@@ -45,7 +45,7 @@ internal sealed partial class Independent
                 _f.Put(p + "Billable % [r]", id, hours > 0 ? billable / hours : (double?)null);
                 _f.Put(p + "Projects [n]", id, (double)rows.Where(t => ClientJob(t.W1)).Select(t => t.W1).Distinct(Ic).Count());
                 _f.Put(p + "Utilization % [r]", id, rows.Count == 0 || available < 37.5 ? null : (hours - leave) / available);
-                StaffDetails(p, id, days, rows.Count > 0, Since(28) / 4, hours, leave);
+                StaffDetails(p, id, days, rows.Count > 0, Since(28) / 4, hours, leave, weeks, Since(7));
             }
         }
     }
@@ -97,9 +97,9 @@ internal sealed partial class Independent
         {
             var k = x.J.W1;
             _f.Put(p + "every job, Total Fee [$]", k, x.Fee);
-            // P1 (round 2), by the raw rows: the first to the last day among the job's timesheet rows (not rejected, not after today)
+            // P1 (round 2), by the raw rows: the first to the last day among the job's timesheet rows that hold hours (C4; not rejected, not after today)
             // and its invoice lines (LedgerAR, type IN, the five revenue accounts); -1 when it has neither.
-            var worked = byJob[k].Where(t => t.Date.HasValue).Select(t => t.Date!.Value).Concat(invoiceDays[k]).ToList();
+            var worked = byJob[k].Where(t => t.Date.HasValue && t.Hours != 0).Select(t => t.Date!.Value).Concat(invoiceDays[k]).ToList();
             _f.Put(p + "every job, Duration [r]", k, worked.Count == 0 ? -1 : (worked.Max() - worked.Min()).TotalDays / 30.44);
             _f.Put(p + "every job, Billed [$]", k, x.Billed);
             _f.Put(p + "every job, Labour cost [$]", k, x.Cost);
@@ -120,7 +120,7 @@ internal sealed partial class Independent
         var shown = past.Values.Where(x => x.Production > 0 && x.Fee > 0).ToList();
         var sample = shown.Where(x => x.Production >= 50).ToList();
         var rated = sample.Where(x => !LeftOut(x)).ToList();   // item 1: the median and its count leave out the jobs with labour before 2019
-        var closed = sample.Where(x => !x.J.M.Active && x.EngBudget + x.DraftBudget > 0).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();
+        var closed = sample.Where(x => !x.Early && !x.J.M.Active && x.EngBudget + x.DraftBudget > 0).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();
         _f.One(p + "Projects shown [n]", (double)shown.Count);
         _f.One(p + "Total Fee [$]", shown.Sum(x => x.Fee));
         _f.One(p + "Eng share [r]", shown.Sum(x => x.Eng) / shown.Sum(x => x.Production));
@@ -168,8 +168,9 @@ internal sealed partial class Independent
 
         var groups = shown.Where(x => who(x).Length > 0).GroupBy(who, Ic).Select(g =>
         {
-            var rated = g.Select(scored).Where(b => b.Budget > 0).ToList();
-            var estimated = g.Where(x => !x.J.M.Active).Select(scored).Where(b => b.Budget > 0 && b.Hours > 0).ToList();   // closed jobs only (Ian 21 Dec, 10)
+            // C3 (round 3): a job with labour before 2019 (Early, from the raw postings) is out of delivery and estimation.
+            var rated = g.Where(x => !x.Early).Select(scored).Where(b => b.Budget > 0).ToList();
+            var estimated = g.Where(x => !x.Early && !x.J.M.Active).Select(scored).Where(b => b.Budget > 0 && b.Hours > 0).ToList();   // closed jobs only (Ian 21 Dec, 10)
             return (Name: g.Key, Rows: g.ToList(), PerHour: Rate(g, x => x.Fee), Rated: Rate(g, x => x.Billed),   // billed, not fee (Ian 21 Dec, 11)
                
                 Delivery: rated.Count == 0 ? 50 : 100.0 * rated.Count(b => b.Hours <= b.Budget * 1.35) / rated.Count,

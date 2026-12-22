@@ -29,7 +29,7 @@
                     • $/Hr — fee divided by production hours. How much the firm earns per hour of eng+draft work
                     • Net$/Hr — (fee minus supplier costs) divided by production hours: the rate after suppliers are paid. This is the number that matters for profitability
                     • Supp% — supplier costs (legal, travel, consultants, printing and others) as a percentage of the fee
-                    • Duration — months from the job&apos;s first to its last timesheet or invoice date (a dash when it has neither)
+                    • Duration — months from the job&apos;s first to its last timesheet or invoice date (timesheet lines with no hours are not counted; a dash when it has neither)
                 </TextBlock>
 
                 <!-- ROW COLORS -->

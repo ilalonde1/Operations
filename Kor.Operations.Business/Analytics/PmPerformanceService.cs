@@ -21,7 +21,9 @@ public static class PmPerformanceService
             {
                 var rows = g.ToList();
                 // Ian 21 Dec (row 10464, finding 10): closed jobs only. A running job's unspent hours are not an estimating error.
-                var closed = rows.Where(r => !ProjectStatus.IsActive(r.Status)).ToList();
+                // Round 3, C3 (waits for Ian's yes): a job with labour before 1 January 2019 has incomplete hours, so it is also out of
+                // delivery and estimation (208 of 900 closed jobs ranked for PM estimation were such jobs).
+                var closed = rows.Where(r => !ProjectStatus.IsActive(r.Status) && !r.HoursIncomplete).ToList();
                 var comparable = closed.Where(r => r.EstEngBudget > 0 && r.EngHrs > 0).ToList();
                 // D22 (Codex 20 Dec): a draft-only job was dropped from the drafting delta (its cohort needed eng hours).
                 var draftComparable = closed.Where(r => r.EstDraftBudget > 0 && r.DraftHrs > 0).ToList();
@@ -36,13 +38,13 @@ public static class PmPerformanceService
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours against the drafting budget.
                 double Budget(HistoricalProjectRow r) => scoreOnDrafting ? r.EstDraftBudget : r.EstEngBudget;
                 double Hours(HistoricalProjectRow r) => scoreOnDrafting ? r.DraftHrs : r.EngHrs;
-                var budgeted = rows.Where(r => Budget(r) > 0).ToList();
+                var budgeted = rows.Where(r => Budget(r) > 0 && !r.HoursIncomplete).ToList();   // C3
                 var healthyCount = budgeted.Count(r => Hours(r) <= Budget(r) * AnalyticsThresholds.OverBudgetFactor);
                 var clientGroups = rows.Where(r => !string.IsNullOrWhiteSpace(r.ClientId)).GroupBy(r => r.ClientId, StringComparer.OrdinalIgnoreCase).ToList();
                 var uniqueClients = clientGroups.Count;
                 var repeatClients = clientGroups.Count(cg => cg.Count() >= 2);
                 var (avgMonthsToFirst, pctIn6) = ComputeBillingVelocity(rows);
-                // A3: a job with labour before 2019 is in every total and in delivery, estimation and AR; no rate reads it.
+                // A3, C3: a job with labour before 2019 is in every total and in AR; no rate reads it, nor delivery, nor estimation.
                 var unrated = rows.Where(r => r.HoursIncomplete).ToList();
 
                 return new PmPerformanceSummaryRow

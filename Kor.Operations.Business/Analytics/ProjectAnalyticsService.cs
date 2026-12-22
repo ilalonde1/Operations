@@ -121,10 +121,12 @@ LEFT JOIN (
              THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs,
         SUM(CASE WHEN LaborCode IN ({Engineering}, {Checking}, {Drafting}, {Inspection}, {DocPrep}, {General})
              THEN COALESCE(RegAmt,0)+COALESCE(OvtAmt,0)+COALESCE(SpecialOvtAmt,0) ELSE 0 END) AS LaborCost,
-        MIN(TransDate) AS FirstTime, MAX(TransDate) AS LastTime -- P1: the job's first and last timesheet date
+        -- P1: the job's first and last timesheet date. Round 3, C4: of the lines that hold hours (54,279 of 287,609 lines hold none).
+        MIN(CASE WHEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) <> 0 THEN TransDate END) AS FirstTime,
+        MAX(CASE WHEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) <> 0 THEN TransDate END) AS LastTime
     FROM [{_catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
-      AND {JobCostSql.NotAfterToday} -- D31: nothing dated after today, as in the person's hours
+      AND {JobCostSql.NotAfterToday(DateTime.Today)} -- D31: nothing dated after today, as in the person's hours
     GROUP BY WBS1
 ) labor ON labor.WBS1 = pr.WBS1
 LEFT JOIN (
@@ -136,13 +138,13 @@ LEFT JOIN (
 LEFT JOIN (
     SELECT WBS1,
         SUM(COALESCE(InvBalanceSourceCurrency, 0)) AS ArTotal,
-        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), CAST(GETDATE() AS date)) <= 30
+        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), {JobCostSql.Today(DateTime.Today)}) <= 30
                  THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS ArCurrent,
-        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), CAST(GETDATE() AS date)) BETWEEN 31 AND 60
+        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), {JobCostSql.Today(DateTime.Today)}) BETWEEN 31 AND 60
                  THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS Ar31To60,
-        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), CAST(GETDATE() AS date)) BETWEEN 61 AND 90
+        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), {JobCostSql.Today(DateTime.Today)}) BETWEEN 61 AND 90
                  THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS Ar61To90,
-        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), CAST(GETDATE() AS date)) > 90
+        SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), {JobCostSql.Today(DateTime.Today)}) > 90
                  THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS Ar90Plus
     FROM [{_catalog}].dbo.AR
     WHERE ABS(COALESCE(InvBalanceSourceCurrency, 0)) > 0.004
@@ -157,7 +159,7 @@ LEFT JOIN (
     FROM (
         SELECT WBS1, Invoice,
             SUM(COALESCE(InvBalanceSourceCurrency, 0)) AS Balance,
-            DATEDIFF(day, MAX(COALESCE(DueDate, InvoiceDate)), CAST(GETDATE() AS date)) AS DaysPastDue
+            DATEDIFF(day, MAX(COALESCE(DueDate, InvoiceDate)), {JobCostSql.Today(DateTime.Today)}) AS DaysPastDue
         FROM [{_catalog}].dbo.AR
         GROUP BY WBS1, Invoice
     ) inv

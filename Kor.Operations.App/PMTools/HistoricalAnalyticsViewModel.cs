@@ -981,7 +981,7 @@ namespace Kor.Operations.PMTools
             {
                 var isClosed = !ProjectStatus.IsActive(r.Status);
                 var estTotal = r.EstEngBudget + r.EstDraftBudget;
-                if (estTotal > 0 && r.TotalEngDraft >= MinProdHrs && isClosed)
+                if (estTotal > 0 && r.TotalEngDraft >= MinProdHrs && isClosed && !r.HoursIncomplete)   // C3 (round 3): not a job with labour before 2019, its hours are incomplete
                 {
                     engDeltas.Add(r.EngBudgetDelta);
                     draftDeltas.Add(r.DraftBudgetDelta);

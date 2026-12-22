@@ -64,7 +64,7 @@ namespace Kor.Operations.PMTools
             WritePctCell(ws.Cell(ri, 7), pctBilled, pctBilled.ToString("P0"));
             WriteBudgetCell(ws.Cell(ri, 8), budget, true);
             WriteNumber(ws.Cell(ri, 9), hours, Hours);
-            WriteNumber(ws.Cell(ri, 10), remaining, Hours, redWhenNegative: true);
+            WriteRemaining(ws.Cell(ri, 10), budget, hours);
             // P2 (round 2): with no budget there is no "% used": a dash, not 0%.
             if (System.Math.Abs(budget) > AnalyticsThresholds.RoundingDollarFloor) WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
             else ws.Cell(ri, 11).Value = UtilizationRow.NoBudgetDash;
@@ -214,11 +214,11 @@ namespace Kor.Operations.PMTools
             ["Eng Budget"] = (c, p) => WriteBudgetCell(c, p.EngBudget, p.IsEngBudgetEstimated),
             ["Eng Hrs"] = (c, p) => WriteNumber(c, p.EngHrs, Hours),
             ["Eng %"] = (c, p) => WritePctCell(c, p.EngPercent, p.EngPercentText, isBudgetBurn: true),
-            ["Eng Remaining"] = (c, p) => WriteNumber(c, p.RemainingEngHours, Hours, redWhenNegative: true),
+            ["Eng Remaining"] = (c, p) => WriteRemaining(c, p.EngBudget, p.EngHrs),
             ["Draft Budget"] = (c, p) => WriteBudgetCell(c, p.DraftBudget, p.IsDraftBudgetEstimated),
             ["Draft Hrs"] = (c, p) => WriteNumber(c, p.DraftHrs, Hours),
             ["Draft %"] = (c, p) => WritePctCell(c, p.DraftPercent, p.DraftPercentText, isBudgetBurn: true),
-            ["Draft Remaining"] = (c, p) => WriteNumber(c, p.RemainingDraftHours, Hours, redWhenNegative: true),
+            ["Draft Remaining"] = (c, p) => WriteRemaining(c, p.DraftBudget, p.DraftHrs),
             ["Insp"] = (c, p) => WriteNumber(c, p.InspHrs, Hours),
             ["Fee/Hrs (CAD)"] = (c, p) => WriteRate(c, p.FeePerHours, p.HoursIncomplete),
             ["Billed/Hrs (CAD)"] = (c, p) => WriteRate(c, p.BilledPerHoursWithUnposted, p.HoursIncomplete),
@@ -240,6 +240,14 @@ namespace Kor.Operations.PMTools
         private static void WriteRate(IXLCell cell, double value, bool hoursIncomplete)
         {
             if (hoursIncomplete) cell.Value = NoRateText; else WriteNumber(cell, value, Money);
+        }
+
+        /// <summary>Round 3 (Q4): one job's remaining hours as the screen shows them: budget less hours (red when over), or "no budget"
+        /// (HoursLeftOver, the one rule; it wrote the hours of a job with no budget as a negative).</summary>
+        internal static void WriteRemaining(IXLCell cell, double budget, double hours)
+        {
+            if (budget > 0) WriteNumber(cell, budget - hours, Hours, redWhenNegative: true);
+            else cell.Value = HoursLeftOver.NoBudgetText;
         }
 
         private static void WriteNumber(IXLCell cell, double value, string format, bool redWhenNegative = false)

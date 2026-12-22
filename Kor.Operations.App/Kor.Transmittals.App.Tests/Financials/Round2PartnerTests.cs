@@ -125,7 +125,8 @@ public sealed class Round2PartnerTests
     public void P1_TheQueryReadsTimesheetAndInvoiceDates_AndTheWordsSayWhatItIs()
     {
         var sql = Src("Kor.Operations.Business", "Analytics", "ProjectAnalyticsService.cs");
-        Assert.Contains("MIN(TransDate) AS FirstTime, MAX(TransDate) AS LastTime", sql);
+        Assert.Contains("THEN TransDate END) AS FirstTime,", sql);   // round 3, C4: of the lines that hold hours (pinned whole in Round3RulesTests)
+        Assert.Contains("THEN TransDate END) AS LastTime", sql);
         Assert.Contains("SELECT WBS1, MIN(TransDate) AS FirstInv, MAX(TransDate) AS LastInv", sql);
         Assert.Contains("WHERE {BillingSql.IsInvoice()}", sql);
         Assert.Contains("FirstWorkDate = HistoricalProjectRow.Earliest(GetDate(r, 42), GetDate(r, 44))", sql);

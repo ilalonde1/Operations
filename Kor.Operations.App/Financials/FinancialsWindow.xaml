@@ -1377,7 +1377,7 @@
                                                     ToolTipService.ToolTip="Estimated engineering hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
                                 <DataGridTextColumn Header="Eng Hours" Binding="{Binding EngHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Engineering hours spent to date (includes checking)"/>
-                                <DataGridTextColumn Header="Remaining Engineering Hours" Binding="{Binding RemainingEngHours, StringFormat={}{0:N1}}" Width="185"
+                                <DataGridTextColumn Header="Remaining Engineering Hours" Binding="{Binding RemainingEngText}" SortMemberPath="RemainingEngHours" Width="185"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_EngRemaining}"/>
                                 <DataGridTextColumn Header="Engineering Budget Used (%)" Binding="{Binding PercentEngUsedText}" SortMemberPath="PercentEngUsed" Width="180"
                                                     ToolTipService.ToolTip="Eng Hours ÷ Eng Budget. Over 100% = over budget. A dash = the job has no engineering budget."/>
@@ -1508,7 +1508,7 @@
                                                     ToolTipService.ToolTip="Estimated drafting hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
                                 <DataGridTextColumn Header="Draft Hours" Binding="{Binding DraftHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Drafting hours spent to date"/>
-                                <DataGridTextColumn Header="Remaining Drafting Hours" Binding="{Binding RemainingDraftHours, StringFormat={}{0:N1}}" Width="170"
+                                <DataGridTextColumn Header="Remaining Drafting Hours" Binding="{Binding RemainingDraftText}" SortMemberPath="RemainingDraftHours" Width="170"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_DraftRemaining}"/>
                                 <DataGridTextColumn Header="Drafting Budget Used (%)" Binding="{Binding PercentDraftUsedText}" SortMemberPath="PercentDraftUsed" Width="180"
                                                     ToolTipService.ToolTip="Draft Hours ÷ Draft Budget. Over 100% = over budget. A dash = the job has no drafting budget."/>

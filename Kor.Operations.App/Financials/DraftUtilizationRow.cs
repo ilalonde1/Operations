@@ -13,6 +13,8 @@ namespace Kor.Operations.Financials
         public double DraftBudget { get; private set; }
         public double DraftHours { get; private set; }
         public double RemainingDraftHours { get; private set; }
+        /// <summary>Round 3 (Q4): budget less hours, or "no budget" (HoursLeftOver, the one rule).</summary>
+        public string RemainingDraftText => HoursLeftOver.RemainingText(DraftBudget, DraftHours);
         public double PercentDraftUsed { get; private set; }
         /// <summary>P2 (round 2): a job with no drafting budget has no "% used": a dash, not "0.0%" beside its hours.</summary>
         public bool HasBudget => System.Math.Abs(DraftBudget) > AnalyticsThresholds.RoundingDollarFloor;

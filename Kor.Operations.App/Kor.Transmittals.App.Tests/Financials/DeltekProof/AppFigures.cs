@@ -525,6 +525,8 @@ internal static partial class AppFigures
         f.One(p + "Active projects [n]", (double)vm.TotalProjects);
         f.One(p + "Eng hours remaining [h]", vm.TotalEngHoursRemaining);
         f.One(p + "Draft hours remaining [h]", vm.TotalDraftHoursRemaining);
+        f.One(p + "Eng hours over [h]", vm.TotalEngHoursOver);
+        f.One(p + "Draft hours over [h]", vm.TotalDraftHoursOver);
         f.One(p + "Over eng budget [n]", (double)vm.OverEngBudgetCount);
         f.One(p + "Over draft budget [n]", (double)vm.OverDraftBudgetCount);
         f.One(p + "Fee remaining [$]", vm.TotalFeeRemaining);

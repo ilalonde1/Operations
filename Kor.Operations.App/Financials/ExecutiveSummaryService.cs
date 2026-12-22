@@ -799,8 +799,8 @@ namespace Kor.Operations.Financials
                     "Projects Over Budget",
                     $"{over.Count:N0}",
                     over.Count > 0
-                        ? $"Top: {string.Join(", ", top3)} (current scope: watchlist or all-active per Scope toggle)."
-                        : "No projects currently flagged Over Budget by the engineering-hours risk rule (current scope).",
+                        ? $"Jobs {OverBudgetNames.Engineering}. Top: {string.Join(", ", top3)} (current scope: watchlist or all-active per Scope toggle)."
+                        : $"No projects currently {OverBudgetNames.Engineering} (current scope).",
                     "",
                     projectRows,
                     Scope: ScopeKind.Scoped);
@@ -1260,14 +1260,14 @@ namespace Kor.Operations.Financials
 
                 if (over.Count == 0)
                 {
-                    list.Add(CreateAlert("Projects Over Budget", "No projects currently over engineering budget."));
+                    list.Add(CreateAlert("Projects Over Budget", $"No projects currently {OverBudgetNames.Engineering}."));
                 }
                 else
                 {
                     var top = over.Take(3).Select(u => $"{u.Wbs1} {u.ProjectName} ({u.RemainingEngHours:N1} hrs)").ToList();
                     list.Add(CreateAlert(
                         "Projects Over Budget",
-                        $"{over.Count:N0} projects over engineering budget. Top: {string.Join("; ", top)}"));
+                        $"{over.Count:N0} projects {OverBudgetNames.Engineering}. Top: {string.Join("; ", top)}"));
                 }
             }
 

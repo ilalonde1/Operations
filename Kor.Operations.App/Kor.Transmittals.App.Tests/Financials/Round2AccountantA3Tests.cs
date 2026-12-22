@@ -78,12 +78,12 @@ public sealed class Round2AccountantA3Tests
     }
 
     [Fact]
-    public void AManagersRates_LeaveTheJobOut_TotalsAndDeliveryKeepIt()
+    public void AManagersRates_LeaveTheJobOut_TotalsKeepIt()
     {
         var jobs = new[]
         {
             Job("1", 100_000, 1_000, estimate: 1_000, sub: 10_000),
-            Job("2", 300_000, 100, earlyRows: 2, estimate: 50, sub: 30_000),   // over budget: stays in delivery
+            Job("2", 300_000, 100, earlyRows: 2, estimate: 50, sub: 30_000),   // over budget on the hours Deltek holds
         };
         var row = Assert.Single(PmPerformanceService.Build(jobs));
         Assert.Equal(2, row.ProjectCount);
@@ -93,7 +93,32 @@ public sealed class Round2AccountantA3Tests
         Assert.Equal(100, row.BilledPerHr, 6);        // 363.64 with the early job in
         Assert.Equal(100, row.AvgFeePerHr, 6);
         Assert.Equal(90, row.InternalFeePerHr, 6);
-        Assert.Equal(50, row.DeliveryHealthScore);    // 1 of 2 budgeted jobs within budget
+        Assert.Equal(100, row.DeliveryHealthScore);   // round 3, C3: the early job is out of delivery too (1 of 1; it was 1 of 2, 50)
+    }
+
+    // Round 3, C3 (waits for Ian's yes): the same job, whose hours are incomplete, is also out of delivery, estimation and Budget Accuracy.
+    [Fact]
+    public void C3_AManagersDeliveryAndEstimation_LeaveTheJobOut()
+    {
+        var jobs = new[]
+        {
+            Job("1", 100_000, 1_000, estimate: 1_000),
+            Job("2", 300_000, 100, earlyRows: 2, estimate: 50),   // 100 h on record against 50 estimated: the rest of its hours are not in Deltek
+        };
+        var row = Assert.Single(PmPerformanceService.Build(jobs));
+        Assert.Equal(100, row.DeliveryHealthScore);
+        Assert.Equal(1, row.EstimatedEngJobs);          // 2 with the early job in
+        Assert.Equal(0, row.EngErrorPct, 6);            // 50 of 1,050 estimated hours with it in
+        Assert.Equal(2, row.ProjectCount);              // still in every total
+        Assert.Contains("delivery and estimation parts of the PM and drafting manager grades", HistoricalProjectRow.HoursIncompleteRule);
+        Assert.Contains("Budget Accuracy", HistoricalProjectRow.HoursIncompleteRule);
+        var vm = File.ReadAllText(Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs"));
+        Assert.Contains("r.TotalEngDraft >= MinProdHrs && isClosed && !r.HoursIncomplete", vm);   // the Budget Accuracy card
+        var own = File.ReadAllText(Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "Independent.People.cs"));
+        // the proof's own side: delivery, estimation and Budget Accuracy from the raw rows
+        Assert.Contains("g.Where(x => !x.Early).Select(scored)", own);
+        Assert.Contains("g.Where(x => !x.Early && !x.J.M.Active).Select(scored)", own);
+        Assert.Contains("sample.Where(x => !x.Early && !x.J.M.Active", own);
     }
 
     [Fact]

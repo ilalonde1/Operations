@@ -340,7 +340,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             }, ct);
 
             // Round 2, accountant (A5, A6, A10): when each job was invoiced and last worked on, and who logged production time lately.
-            var activityTask = Task.Run(() => JobActivitySet.Load(factory, catalog, ct), ct);
+            var activityTask = Task.Run(() => JobActivitySet.Load(factory, catalog, DateTime.Today, ct), ct);
 
             // 1) Base project list + peer dataset — run in parallel (peer doesn't need wbs1List)
             var tBase = Task.Run(() => LoadBaseProjectsSync(factory, catalog, ct, watchlistOnly), ct);
@@ -864,7 +864,7 @@ SELECT WBS1, LaborCode,
 FROM [{catalog}].dbo.tkDetail
 WHERE WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
-  AND {JobCostSql.NotAfterToday}
+  AND {JobCostSql.NotAfterToday(DateTime.Today)}
 GROUP BY WBS1, LaborCode;";
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -1182,7 +1182,7 @@ LEFT JOIN (
 LEFT JOIN (
     -- The Overview's and Analytics' labour, so a job has one profit (JobCostSql; code review 21 Dec 2026).
     -- It was PRSummaryMain.LaborCost: every labor code, and only the months Deltek had posted.
-{JobCostSql.DirectLaborPerWbs1(catalog)}
+{JobCostSql.DirectLaborPerWbs1(catalog, DateTime.Today)}
 ) lifelab ON lifelab.WBS1 = pr.WBS1
 LEFT JOIN (
 {JobCostSql.SuppliersPerWbs1(catalog)}

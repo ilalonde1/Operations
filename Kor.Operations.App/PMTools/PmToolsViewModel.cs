@@ -63,6 +63,12 @@ namespace Kor.Operations.PMTools
         public int AtRiskOrCriticalCount { get; private set; }
         public double TotalEngHoursRemaining { get; private set; }
         public double TotalDraftHoursRemaining { get; private set; }
+        /// <summary>Round 3 (C5, Q4), the one rule HoursLeftOver: the two Remaining figures are the hours LEFT on the jobs under their budget; the hours
+        /// over, on the jobs past it, are these two; a job with no budget is in neither and is counted in the notes.</summary>
+        public double TotalEngHoursOver { get; private set; }
+        public double TotalDraftHoursOver { get; private set; }
+        public string EngHoursLeftOverNote { get; private set; } = "";
+        public string DraftHoursLeftOverNote { get; private set; } = "";
         public double TotalFeeRemaining { get; private set; }
         public int OverEngBudgetCount { get; private set; }
         public int OverDraftBudgetCount { get; private set; }
@@ -659,8 +665,6 @@ namespace Kor.Operations.PMTools
             var watch            = 0;
             var highConfidence   = 0;
             var noBudget         = 0;
-            var engRemaining     = 0.0;
-            var draftRemaining   = 0.0;
             var feeRemaining     = 0.0;
             var riskExposureFee  = 0.0;
 
@@ -681,16 +685,20 @@ namespace Kor.Operations.PMTools
                 if (r.IsEngOverBudget) overEngBudget++;
                 if (r.IsDraftOverBudget) overDraftBudget++;
 
-                engRemaining   += r.RemainingEngHours;
-                draftRemaining += r.RemainingDraftHours;
                 feeRemaining   += r.FeeRemaining;
             }
 
             var total = ProjectRows.Count;
             TotalProjects            = total;
             AtRiskOrCriticalCount    = atRiskOrCritical;
-            TotalEngHoursRemaining   = engRemaining;
-            TotalDraftHoursRemaining = draftRemaining;
+            var engHours = HoursLeftOver.Total(ProjectRows.Select(r => (r.EngBudget, r.EngHrs)));
+            var draftHours = HoursLeftOver.Total(ProjectRows.Select(r => (r.DraftBudget, r.DraftHrs)));
+            TotalEngHoursRemaining   = engHours.Left;
+            TotalEngHoursOver        = engHours.Over;
+            EngHoursLeftOverNote     = engHours.Note("engineering");
+            TotalDraftHoursRemaining = draftHours.Left;
+            TotalDraftHoursOver      = draftHours.Over;
+            DraftHoursLeftOverNote   = draftHours.Note("drafting");
             TotalFeeRemaining        = feeRemaining;
             OverEngBudgetCount       = overEngBudget;
             OverDraftBudgetCount     = overDraftBudget;
@@ -712,6 +720,10 @@ namespace Kor.Operations.PMTools
             OnPropertyChanged(nameof(AtRiskOrCriticalCount));
             OnPropertyChanged(nameof(TotalEngHoursRemaining));
             OnPropertyChanged(nameof(TotalDraftHoursRemaining));
+            OnPropertyChanged(nameof(TotalEngHoursOver));
+            OnPropertyChanged(nameof(TotalDraftHoursOver));
+            OnPropertyChanged(nameof(EngHoursLeftOverNote));
+            OnPropertyChanged(nameof(DraftHoursLeftOverNote));
             OnPropertyChanged(nameof(TotalFeeRemaining));
             OnPropertyChanged(nameof(OverEngBudgetCount));
             OnPropertyChanged(nameof(OverDraftBudgetCount));

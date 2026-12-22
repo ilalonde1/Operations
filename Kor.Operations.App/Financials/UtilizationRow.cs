@@ -17,6 +17,8 @@ namespace Kor.Operations.Financials
         public double EngBudget { get; private set; }
         public double EngHours { get; private set; }
         public double RemainingEngHours { get; private set; }
+        /// <summary>Round 3 (Q4): budget less hours, or "no budget" (HoursLeftOver, the one rule).</summary>
+        public string RemainingEngText => HoursLeftOver.RemainingText(EngBudget, EngHours);
         public double PercentEngUsed { get; private set; }
         /// <summary>P2 (round 2): a job with no engineering budget has no "% used": a dash, not "0.0%" beside its hours.</summary>
         public bool HasBudget => System.Math.Abs(EngBudget) > AnalyticsThresholds.RoundingDollarFloor;

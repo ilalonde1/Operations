@@ -103,7 +103,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "One job's overrun does not give hours back to another, so the two are not netted: on 21 Dec 2026 the net was 34,742 hours, which also took off the hours spent on jobs with no budget at all.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Per job, Hours Budgeted minus Hours Spent (engineering and drafting combined). Hours left is the sum of the results above zero; hours over is the sum of those below zero. A job with no hours budget is in neither figure, whatever hours it holds; the line under the figures says how many such jobs there are.",
+                "Per job, Hours Budgeted minus Hours Spent (engineering and drafting combined). Hours left is the sum of the results above zero; hours over is the sum of those below zero. A job with no hours budget is in neither figure, whatever hours it holds; the line under the figures says how many such jobs there are. The \"over on N jobs\" there counts jobs whose engineering plus drafting hours together are past the two budgets together; the Executive Summary and PM Capacity count jobs over the engineering hours budget alone, a different number.",
             Formula = "left = SUM(MAX(0, budget - spent)); over = SUM(MAX(0, spent - budget)), per job with a budget"
         };
         d["PercentHoursSpent"] = new FinancialMetricDefinition
@@ -112,12 +112,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "% Hours Spent",
             Description =
                 "WHAT:\n" +
-                "Portion of planned engineering hours already used.\n\n" +
+                "The share of the hours budget already used: engineering plus drafting hours spent on the jobs that have a budget, over those budgets.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Quickly signals delivery burn against plan across the selected work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Compares hours spent to hours budgeted for the current view.",
-            Formula = "PercentHoursSpent = TotalHoursSpent / (EngBudget + DraftBudget)"
+                "Engineering plus drafting hours on the jobs with an hours budget, divided by their budgets. The hours on a job with no budget are left out: there is no budget for them to be a share of (on 21 Dec 2026, 4,326 hours on 487 such jobs made it read 80% where the budgeted jobs stood at 77%). The Hours Spent figure beside it is every job's hours.",
+            Formula = "PercentHoursSpent = (EngHours + DraftHours on jobs with a budget) / (EngBudget + DraftBudget)"
         };
         d["AvgFeePerFt2"] = new FinancialMetricDefinition
         {
@@ -138,14 +138,14 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Team-Days Remaining",
             Description =
                 "WHAT:\n" +
-                "Estimated team-days of budget remaining across the projects shown.\n\n" +
+                "Estimated team-days of budgeted work still to do across the projects shown: the hours left, in days of the production team.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Translates remaining hours into an intuitive capacity signal for staffing decisions.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "(hours left minus hours over) ÷ 7.5 hrs/day ÷ the production headcount.\n" +
+                "Hours left ÷ 7.5 hrs/day ÷ the production headcount. Hours left is the figure shown beside it (engineering plus drafting, on the jobs still under their budget); the hours over on other jobs are not taken off, since one job's overrun is not work removed from another, and a job with no budget is in neither.\n" +
                 "7.5 = standard KOR working hours per day. The headcount is counted from Deltek at each load and shown under the figure: the people with engineering, drafting or checking time in the last 12 weeks (21 on 21 Dec 2026; a fixed 35 was used before).\n" +
                 "A person with two Deltek IDs in those weeks would count twice.",
-            Formula = "(hoursLeft - hoursOver) / 7.5 / people with production time in the last 12 weeks"
+            Formula = "hoursLeft / 7.5 / people with production time in the last 12 weeks"
         };
         d["Backlog"] = new FinancialMetricDefinition
         {

@@ -61,7 +61,7 @@ public sealed class ArAgingRule : IAlertRule
                     ia.Currency, ia.OriginalAmount,
                     COUNT(*)                     OVER (PARTITION BY k.ClientKey, ISNULL(ia.Currency, '')) AS ClientOpenInvoiceCount,
                     SUM(a.OutstandingBalance)    OVER (PARTITION BY k.ClientKey, ISNULL(ia.Currency, '')) AS ClientTotalOutstanding,
-                    SUM(CASE WHEN DATEDIFF(DAY, a.InvoiceDate, GETDATE()) > 90
+                    SUM(CASE WHEN DATEDIFF(DAY, a.InvoiceDate, @Today) > 90
                              THEN a.OutstandingBalance ELSE 0 END)
                                                  OVER (PARTITION BY k.ClientKey, ISNULL(ia.Currency, '')) AS ClientOver90Outstanding
                 FROM ARDeduped a
@@ -93,7 +93,7 @@ public sealed class ArAgingRule : IAlertRule
                 a.OriginalAmount                                  AS OriginalAmount,
                 a.OutstandingBalance                              AS OutstandingBalance,
                 CONVERT(DATE, a.InvoiceDate)                      AS InvoiceDate,
-                DATEDIFF(DAY, a.InvoiceDate, GETDATE())           AS DaysOutstanding,
+                DATEDIFF(DAY, a.InvoiceDate, @Today)           AS DaysOutstanding,
                 a.ClientOpenInvoiceCount,
                 a.ClientTotalOutstanding,
                 a.ClientOver90Outstanding
@@ -105,7 +105,7 @@ public sealed class ArAgingRule : IAlertRule
             LEFT JOIN [DELTEK_VP].[C0000052267P_1_KOR00000000].dbo.EMMain em
                 ON em.Employee = pr.ProjMgr
             WHERE a.OutstandingBalance >= 25000
-              AND DATEDIFF(DAY, a.InvoiceDate, GETDATE()) > 90
+              AND DATEDIFF(DAY, a.InvoiceDate, @Today) > 90
             ORDER BY a.InvoiceDate ASC;";
 
         var alerts = new List<RichAlert>();
@@ -114,6 +114,8 @@ public sealed class ArAgingRule : IAlertRule
             await using var cn = new SqlConnection(_options.Value.SqlConnectionString);
             await cn.OpenAsync(ct).ConfigureAwait(false);
             await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 60 };
+            // Round 3, C2: today is this server's local date, passed in; the SQL does not ask its database server for it.
+            cmd.Parameters.Add("@Today", System.Data.SqlDbType.Date).Value = DateTime.Today;
             await using var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {

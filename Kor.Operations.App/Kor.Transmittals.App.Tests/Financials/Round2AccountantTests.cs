@@ -158,9 +158,9 @@ public sealed class Round2AccountantTests
         var unread = FinancialsHeadlineCalculator.Compute(rows, 1.0);
         Assert.Equal("\u2014", unread.TeamDaysText);    // no invented headcount
         Assert.Null(typeof(AnalyticsThresholds).GetField("TeamSize"));
-        var sql = JobActivitySet.ProductionHeadcountSql("Cat");
+        var sql = JobActivitySet.ProductionHeadcountSql("Cat", Today);
         Assert.Contains("LaborCode IN (10, 20, 30)", sql);
-        Assert.Contains("DATEADD(day, -84, CAST(GETDATE() AS date))", sql);
+        Assert.Contains("DATEADD(day, -84, CAST('20261221' AS date))", sql);
         Assert.Contains("<> 'R'", sql);
         Assert.Contains("{Binding Headline.TeamDaysNote}", Source("Kor.Operations.App", "Financials", "FinancialsWindow.xaml"));
         Assert.DoesNotContain("35 staff", Definition("TeamDaysRemaining"));
@@ -180,9 +180,9 @@ public sealed class Round2AccountantTests
         Assert.Equal(100, h.HoursLeft, 6);
         Assert.Equal(60, h.HoursOver, 6);
         Assert.Equal((1, 1, 1), (h.JobsWithHoursLeft, h.JobsOverHours, h.JobsWithNoBudget));
-        Assert.Contains("1 jobs have no budget and are in neither", h.HoursLeftOverNote);
+        Assert.Contains("1 job has no budget and is in neither", h.HoursLeftOverNote);
         Assert.Equal(15, h.HoursRemaining, 6);          // the old net: it also took off the 25 h of the job with no budget
-        Assert.Equal((100 - 60) / 7.5 / 4, FinancialsHeadlineCalculator.Compute(rows, 1.0, 4).TeamDaysRemaining, 6);
+        Assert.Equal(100 / 7.5 / 4, FinancialsHeadlineCalculator.Compute(rows, 1.0, 4).TeamDaysRemaining, 6);   // round 3, C5: hours left only; it was (100 - 60)
         var xaml = Source("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
         Assert.Contains("{Binding Headline.HoursLeftText}", xaml);
         Assert.Contains("{Binding Headline.HoursOverText}", xaml);
@@ -273,8 +273,8 @@ public sealed class Round2AccountantTests
         var note = FinancialsViewModel.IdleBacklogNote(5_570_000, 13_820_000);
         Assert.Contains("40", note);
         Assert.Contains("is on jobs with no time or invoice in the last 6 months", note);
-        Assert.Contains("TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))", JobActivitySet.TimeDatesSql("Cat"));
-        Assert.Contains("<> 0", JobActivitySet.TimeDatesSql("Cat"));
+        Assert.Contains("TransDate < DATEADD(day, 1, CAST('20261221' AS date))", JobActivitySet.TimeDatesSql("Cat", Today));
+        Assert.Contains("<> 0", JobActivitySet.TimeDatesSql("Cat", Today));
         Assert.Contains(BillingSql.IsInvoice(), JobActivitySet.InvoiceDatesSql("Cat"));
         Assert.Contains("no time and no invoice in the last 6 months", Definition("Forecast_MonthsOfRunway"));
     }

@@ -67,10 +67,10 @@ public sealed class CodeReviewFiguresTests
     [Fact]
     public void AJobsLabour_IsOneRule_OnTheOverviewTheClientsAndAnalytics()
     {
-        var sql = (string)Method(typeof(JobCostSql), "DirectLaborPerWbs1").Invoke(null, new object?[] { "CAT" })!;
+        var sql = (string)Method(typeof(JobCostSql), "DirectLaborPerWbs1").Invoke(null, new object?[] { "CAT", new DateTime(2026, 12, 21) })!;   // the PC's date, a day behind the server's that evening
         Assert.Contains("LaborCode IN (10, 20, 30, 40, 50, 60)", sql, StringComparison.Ordinal);
         Assert.Contains("COALESCE(LineItemApprovalStatus,'') <> 'R'", sql, StringComparison.Ordinal);
-        Assert.Contains("TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))", sql, StringComparison.Ordinal);
+        Assert.Contains("TransDate < DATEADD(day, 1, CAST('20261221' AS date))", sql, StringComparison.Ordinal);   // round 3, C2: the date passed in
         Assert.Contains("Period < 201901", sql, StringComparison.Ordinal);      // the labour before the timesheets, and no later posting
         Assert.Contains("RegAmt", sql, StringComparison.Ordinal);
         // Both sides of the UNION return two columns: the earlier-labour read has a third (LaborRows), and with it SQL Server
@@ -82,8 +82,8 @@ public sealed class CodeReviewFiguresTests
         var clients = Body(app, "FROM [{catalog}].dbo.PR pr\nLEFT JOIN".ReplaceLineEndings(app.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"), "var projects = new List<(ClientProjectRow");
         Assert.Contains("JobCostSql.DirectLaborPerWbs1(", clients, StringComparison.Ordinal);
         Assert.DoesNotContain("SUM(COALESCE(LaborCost", clients, StringComparison.Ordinal);
-        Assert.Contains("JobCostSql.NotAfterToday", Body(app, "LoadCostByLaborSync(\r\n".ReplaceLineEndings(app.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"), "GROUP BY WBS1, LaborCode"), StringComparison.Ordinal);
-        Assert.Contains("JobCostSql.NotAfterToday", Source("Kor.Operations.Business", "Analytics", "ProjectAnalyticsService.cs"), StringComparison.Ordinal);
+        Assert.Contains("JobCostSql.NotAfterToday(DateTime.Today)", Body(app, "LoadCostByLaborSync(\r\n".ReplaceLineEndings(app.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"), "GROUP BY WBS1, LaborCode"), StringComparison.Ordinal);
+        Assert.Contains("JobCostSql.NotAfterToday(DateTime.Today)", Source("Kor.Operations.Business", "Analytics", "ProjectAnalyticsService.cs"), StringComparison.Ordinal);
     }
 
     [Theory]

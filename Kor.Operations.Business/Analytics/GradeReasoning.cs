@@ -59,12 +59,15 @@ public static class GradeReasoning
             $"Typical = {PerformanceScoring.TypicalScore:0}, the median graded {role} on each measure.",
         };
         foreach (var g in good) bullets.Add("Did well on " + g.Text + ".");
-        // The total is the sum of the points as SHOWN (each rounded), so "−2" and "−17" add up to 19 on the page, not 18.
-        var dragged = -weak.Sum(w => Math.Round(w.Pts, MidpointRounding.AwayFromZero));
         foreach (var w in weak)
             bullets.Add((good.Count > 0 ? "Not as strong on " : "Weaker on ") + w.Text + ".");
-        if (weak.Count > 0 && dragged >= 0.5)
-            bullets.Add($"Together that brought the overall down by {dragged.ToString("N0", Ic)} point{(Math.Round(dragged) == 1 ? "" : "s")}.");
+        // Round 3, Q2 (21 Dec 2026): the sum uses EVERY point shown, the strong and the weak, each as shown (one decimal, as in
+        // the equation on the same panel). It summed the weak points only, rounded to whole points: "+3 pts", "−3 pts", then
+        // "brought the overall down by 3 points" at a score of 76 against a typical 75.
+        var shown = good.Concat(weak).Sum(p => Shown(p.Pts));
+        var unheld = PerformanceScoring.UnclampedFromParts(r.BillableRateScore, r.EfficiencyScore);
+        bullets.Add($"Together the points shown come to {PointsNumber(shown)} on the typical {PerformanceScoring.TypicalScore:0}: a score of {r.ProductivityScore.ToString("N0", Ic)}"
+            + (unheld < 0 || unheld > 100 ? " (held within 0 to 100)." : "."));
         if (context.Count > 0)
             bullets.Add($"The jobs themselves (the whole team's result over each job's life, on jobs with {EmployeePerformanceService.BandMedianMinHours.ToString("0", Ic)} or more production hours, the ones the typical rate is taken from; hours are this person's in the last {EmployeePerformanceService.ReviewWindowMonths.ToString(Ic)} months): " + string.Join("; ", context) + ".");
         if (r.Band == "Typical" && Math.Abs(r.ProductivityScore - 75) >= 5)
@@ -201,5 +204,8 @@ public static class GradeReasoning
     private static string FirstName(string n) => string.IsNullOrWhiteSpace(n) ? "This person" : n.Trim().Split(' ')[0];
     private static string Pct(double x) => x.ToString("0%", Ic);
     private static string Signed(double pct) => (pct >= 0 ? "+" : "−") + Math.Abs(pct).ToString("0", Ic) + "%";
-    private static string Points(double pts) => (pts >= 0 ? "+" : "−") + Math.Abs(pts).ToString("N0", Ic) + " pts";
+    /// <summary>A point figure as shown: one decimal, like the equation beside it (round 3, Q2; whole points hid +3.4 and −2.7 as "+3" and "−3").</summary>
+    private static double Shown(double pts) => Math.Round(pts, 1, MidpointRounding.AwayFromZero);
+    private static string PointsNumber(double pts) => (Shown(pts) >= 0 ? "+" : "−") + Math.Abs(Shown(pts)).ToString("0.0", Ic);
+    private static string Points(double pts) => PointsNumber(pts) + " pts";
 }
