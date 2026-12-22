@@ -338,10 +338,13 @@
                     </Border>
                     <!-- action bar -->
                     <!-- Open PDF, Reject and Approve keep their size; the hint goes under them when there is no room beside. -->
-                    <local:SplitRowPanel Grid.Row="2" Margin="0,14,0,0" MiddleWraps="True">
+                    <local:SplitRowPanel x:Name="ActionRow" Grid.Row="2" Margin="0,14,0,0" MiddleWraps="True" SizeChanged="ActionRow_SizeChanged">
                         <!-- Open PDF, and beside it Export to CAD (#156958): a detail's drawing as a DWG with the office layers, made on
                              the Revit computer. Shown only where the app is set up to reach that computer (StandardDetails.BridgeRoot). -->
                         <StackPanel Orientation="Horizontal">
+                            <!-- In a slot of its own: on the narrowest panes the slot folds and Open PDF is under "..." too (FitActionRow); the
+                                 button keeps the visibility the window gives it. -->
+                            <Border x:Name="OpenPdfSlot">
                             <Button x:Name="OpenSheetPdfButton"
                                     Width="108"
                                     Style="{StaticResource RejectButtonStyle}"
@@ -350,6 +353,7 @@
                                     ToolTip="Open selected catalog item as a PDF">
                                 <TextBlock x:Name="OpenSheetPdfButtonText" Text="Open PDF" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
+                            </Border>
                             <Button x:Name="ExportCadButton"
                                     MinWidth="120"
                                     Margin="10,0,0,0"
@@ -359,11 +363,23 @@
                                     ToolTip="Save the selected detail as an AutoCAD drawing (DWG) with the office layers and pens, made on the Revit computer">
                                 <TextBlock x:Name="ExportCadButtonText" Text="Export to CAD" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
+                            <!-- Row 10472 (lead, decision a): where Open PDF, Export to CAD, Reject and Approve do not fit in one row, Export to CAD
+                                 goes under this "..." (FitActionRow), so nothing is drawn over Reject and the drawing keeps its height. -->
+                            <Button x:Name="MoreActionsButton" MinWidth="44" Margin="10,0,0,0" Style="{StaticResource RejectButtonStyle}" Visibility="Collapsed"
+                                    Click="MoreActions_Click" ToolTip="More: Export to CAD" AutomationProperties.Name="More actions">
+                                <TextBlock Text="..." Foreground="#FF48515B" FontSize="14" FontWeight="Bold"/>
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem x:Name="OpenPdfMenuItem" Header="Open PDF" Click="OpenSheetPdf_Click"/>
+                                        <MenuItem x:Name="ExportCadMenuItem" Header="Export to CAD" Click="ExportCad_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
                         </StackPanel>
                         <TextBlock x:Name="ActionHintText"
                                    FontSize="12.5" Foreground="#FF7A828B" TextWrapping="Wrap"
                                    Text=""/>
-                        <StackPanel Orientation="Horizontal">
+                        <StackPanel x:Name="DecideButtons" Orientation="Horizontal">
                             <!-- Shown to gatekeepers once the role is known (ShowForRole). -->
                             <Button x:Name="RejectButton" Style="{StaticResource RejectButtonStyle}" Margin="0,0,10,0" Click="Reject_Click" Visibility="Collapsed"
                                     ToolTipService.ShowOnDisabled="True">

@@ -1666,7 +1666,7 @@ public partial class StandardDetailsWindow
         var bridgeRoot = string.IsNullOrWhiteSpace(options.BridgeRoot) ? "." : options.BridgeRoot;
         _openingCatalogPdf = true;
         OpenSheetPdfButton.IsEnabled = false;
-        ExportCadButton.IsEnabled = false;
+        ExportCadButton.IsEnabled = ExportCadMenuItem.IsEnabled = false;
         OpenSheetPdfButtonText.Text = "Generating…";
         try
         {
@@ -2177,8 +2177,46 @@ public partial class StandardDetailsWindow
     {
         var show = ShowsExportCad(OpenSheetPdfButton.Visibility == Visibility.Visible, DocumentsGrid.SelectedItem is DocumentRow { IsDetail: true, IsSheet: false },
             _masterPublishOptions?.BridgeRoot, _cadFolderWritable);
-        ExportCadButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _exportCadShown = show;
         ExportCadButton.IsEnabled = show && _korStandardsRepo != null && !_exportingCad && !_openingCatalogPdf;
+        ExportCadMenuItem.IsEnabled = ExportCadButton.IsEnabled;
+        FitActionRow();
+    }
+
+    // Row 10472 (lead, decision a): Export to CAD is shown as its own button where the row holds Open PDF, it and Reject/Approve side by
+    // side; where it does not, it moves under "..." - never drawn over Reject, and the row stays one line so the drawing keeps its height.
+    private bool _exportCadShown;
+    private const double ExportCadRoom = 130; // the button (MinWidth 120) and its 10 px gap
+
+    private void FitActionRow()
+    {
+        var room = ActionRow.ActualWidth;
+        var decide = DecideButtons.IsVisible ? DecideButtons.DesiredSize.Width : 0;
+        var openPdf = OpenSheetPdfButton.Visibility == Visibility.Visible ? OpenSheetPdfButton.Width : 0;
+        const double more = 58; // "..." and its gap
+        var narrow = _exportCadShown && room > 0 && decide > 0 && openPdf + ExportCadRoom + 4 + decide > room;
+        // Narrower still: Open PDF joins it under "..." (Reject and Approve stay buttons: the gatekeeper's decision is never in a menu).
+        var narrowest = room > 0 && decide > 0 && openPdf > 0 && openPdf + (_exportCadShown ? more : 0) + 4 + decide > room;
+        ExportCadButton.Visibility = _exportCadShown && !narrow ? Visibility.Visible : Visibility.Collapsed;
+        OpenPdfSlot.Visibility = narrowest ? Visibility.Collapsed : Visibility.Visible;
+        ExportCadMenuItem.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+        OpenPdfMenuItem.Visibility = narrowest ? Visibility.Visible : Visibility.Collapsed;
+        OpenPdfMenuItem.IsEnabled = OpenSheetPdfButton.IsEnabled;
+        MoreActionsButton.Visibility = narrow || narrowest ? Visibility.Visible : Visibility.Collapsed;
+        MoreActionsButton.ToolTip = narrowest ? (_exportCadShown ? "More: Open PDF, Export to CAD" : "More: Open PDF") : "More: Export to CAD";
+    }
+
+    private void ActionRow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) FitActionRow();
+    }
+
+    private void MoreActions_Click(object sender, RoutedEventArgs e)
+    {
+        if (MoreActionsButton.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = MoreActionsButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     /// <summary>#156977 (Ian 18 Dec): also only where this PC can write the Revit computer's export folder, checked once when the window
@@ -2237,7 +2275,7 @@ public partial class StandardDetailsWindow
         }
 
         _exportingCad = true;
-        ExportCadButton.IsEnabled = false;
+        ExportCadButton.IsEnabled = ExportCadMenuItem.IsEnabled = false;
         OpenSheetPdfButton.IsEnabled = false;
         ExportCadButtonText.Text = "Exporting…";
         try

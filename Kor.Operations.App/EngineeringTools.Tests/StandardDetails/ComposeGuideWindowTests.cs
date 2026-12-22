@@ -1163,6 +1163,43 @@ public sealed class ComposeGuideWindowTests
             "saved [KOR-D-01001], sheet now [KOR-D-01001 KOR-D-01004], Save>SaveToProjectButton",
         }, seen);
     }
+    /// <summary>Review 6106 (row 10472): the step bar and the folded job set. Job clicked while Find details is shown opens the job set and
+    /// puts the cursor's target in it; Add details clicked while the set is open shows Find details again; with nothing on the sheet the
+    /// sheet's tools (Remove detail, Fit layout, Create PDF sheet) are greyed and say why.</summary>
+    [Fact]
+    public void The_step_bar_opens_and_closes_the_job_set_and_empty_sheet_tools_say_why()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            world.Type(w.SheetNameBox, "Foundations");
+            world.Leave(w.SheetNameBox);
+            string Shown() => $"set {w.JobSetOverlay.Visibility}, find {w.FindGroup.Visibility}";
+            var log = new List<string> { $"details step: {Shown()}" };
+            w.GoToStep(ComposeStep.Job);
+            log.Add($"Job clicked: {Shown()}");
+            w.GoToStep(ComposeStep.Details);
+            log.Add($"Add details clicked: {Shown()}");
+            log.Add($"empty: remove {w.RemoveDetailButton.IsEnabled} [{w.RemoveDetailButton.ToolTip}], fit {w.FitLayoutButton.IsEnabled} [{w.FitLayoutButton.ToolTip}], "
+                + $"pdf {w.CreatePdfSheetButton.IsEnabled} [{w.CreatePdfSheetButton.ToolTip}]");
+            world.Add(0);
+            log.Add($"one detail: remove {w.RemoveDetailButton.IsEnabled}, fit {w.FitLayoutButton.IsEnabled}, pdf {w.CreatePdfSheetButton.IsEnabled}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "details step: set Collapsed, find Visible",
+            "Job clicked: set Visible, find Collapsed",
+            "Add details clicked: set Collapsed, find Visible",
+            "empty: remove False [No detail on this sheet to take off.], fit False [No detail on this sheet to arrange.], pdf False [Create PDF sheet needs a detail on the sheet.]",
+            "one detail: remove True, fit True, pdf True",
+        }, seen);
+    }
+
 
     /// <summary>Review 6078: a second Add to set click while the job's sets are still being read saves nothing more; the job's own "Details"
     /// set, reused, keeps its instructions unless the person says yes to replacing them with the ones typed.</summary>

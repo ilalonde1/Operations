@@ -512,7 +512,7 @@
                                     <Button x:Name="FitLayoutButton" Content="Fit layout" Style="{StaticResource ComposeButton}" VerticalAlignment="Center"
                                             Click="FitLayout_Click" ToolTip="Arrange the sheet's details evenly in the drawing area."
                                             ToolTipService.ShowOnDisabled="True"/>
-                                    <Button Margin="6,0,0,0" Content="Remove detail" Style="{StaticResource ComposeButton}" Click="Remove_Click" VerticalAlignment="Center"
+                                    <Button x:Name="RemoveDetailButton" Margin="6,0,0,0" Content="Remove detail" Style="{StaticResource ComposeButton}" Click="Remove_Click" VerticalAlignment="Center" ToolTipService.ShowOnDisabled="True"
                                             ToolTip="Take the detail picked below off this sheet."/>
                                     <CheckBox x:Name="MoreCheckBox" Content="More" VerticalAlignment="Center" Margin="10,0,0,0"
                                               Checked="More_Changed" Unchecked="More_Changed" ToolTip="Show Snap and each detail's X mm, Y mm and Size."/>
@@ -619,7 +619,7 @@
                         </Border>
                         <Border Style="{StaticResource GuideRing}">
                             <Button x:Name="CreatePdfSheetButton" MinWidth="130" Content="Create PDF sheet" VerticalAlignment="Center"
-                                    Style="{StaticResource ComposeButton}" Click="CreatePdfSheet_Click"
+                                    Style="{StaticResource ComposeButton}" Click="CreatePdfSheet_Click" ToolTipService.ShowOnDisabled="True"
                                     ToolTip="Creates a project PDF with source detail references and your instructions for the drafter. Opens for drawing markups in your PDF application."/>
                         </Border>
                         <Button MinWidth="84" Margin="14,0,6,0" Content="Refresh" ToolTip="Read the list of approved details again."

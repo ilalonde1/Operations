@@ -2279,12 +2279,14 @@ public partial class SheetComposerWindow : Window
     {
         _frame = frame;
         // An office sheet's viewports keep the MASTER's places and sizes (O-A leftover, 18 Dec): no Fit layout, no resize corner, no Size typed.
-        FitLayoutButton.IsEnabled = !frame.Office;
+        FitLayoutButton.IsEnabled = !frame.Office && _placements.Count > 0;
         FitLayoutButton.ToolTip = frame.Office ? OfficeKeepsItsLayout : "Arrange the sheet's details evenly in the drawing area.";
         PlacementItems.Tag = frame.Office ? Visibility.Collapsed : Visibility.Visible;
         SizeColumn.IsReadOnly = frame.Office;
         UpdateSheetCanvas();
     }
+
+    internal const string CreatePdfTip = "Creates a project PDF with source detail references and your instructions for the drafter. Opens for drawing markups in your PDF application.";
 
     internal const string OfficeKeepsItsLayout = "An office sheet keeps each detail at the size the MASTER has it: Fit layout and resizing are off. Drag a detail to move it.";
 
@@ -2573,7 +2575,13 @@ public partial class SheetComposerWindow : Window
 
     private void RefreshActionStates()
     {
-        CreatePdfSheetButton.IsEnabled = CanCreatePdfSheet(_busy, HasSheetName);
+        CreatePdfSheetButton.IsEnabled = CanCreatePdfSheet(_busy, HasSheetName, _placements.Count);
+        // Row 10472 (lead): nothing to act on, nothing to press - and the button says why.
+        CreatePdfSheetButton.ToolTip = CreatePdfSheetButton.IsEnabled ? CreatePdfTip : DescribeActionState(_busy, HasSheetName, _placements.Count);
+        RemoveDetailButton.IsEnabled = !_busy && _placements.Count > 0;
+        RemoveDetailButton.ToolTip = _placements.Count > 0 ? "Take the detail picked below off this sheet." : "No detail on this sheet to take off.";
+        FitLayoutButton.IsEnabled = !_busy && !_frame.Office && _placements.Count > 0;
+        FitLayoutButton.ToolTip = _frame.Office ? OfficeKeepsItsLayout : _placements.Count > 0 ? "Arrange the sheet's details evenly in the drawing area." : "No detail on this sheet to arrange.";
         ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count);
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
         // Office sheets carry no job instructions: no "Project changes" column for them.
@@ -2594,7 +2602,7 @@ public partial class SheetComposerWindow : Window
 
     /// <summary>The PDF is stamped with the sheet's name, so it needs one. The same for everyone: the composer writes no
     /// Revit file (Save to master was removed 8 Dec 2026), so no output here needs publisher permission.</summary>
-    internal static bool CanCreatePdfSheet(bool busy, bool hasSheetName) => !busy && hasSheetName;
+    internal static bool CanCreatePdfSheet(bool busy, bool hasSheetName, int placements = 1) => !busy && hasSheetName && placements > 0; // row 10472: and a detail
 
     /// <summary>
     /// The line beside Create PDF sheet: what that button still needs. What to do next is the guide's (ProjectSetUiState.Sentence).

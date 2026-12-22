@@ -227,7 +227,7 @@
                                             <!-- Over the button, not in it: ticking does not select, and clicking the drawing does not tick. On the
                                                  number's line (above the gap, the edge and the title's 32), so it covers none of the drawing. -->
                                             <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,43" Padding="10,6,6,6" Background="Transparent" Cursor="Hand"
-                                                    PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="Tick to add it to your PDF">
+                                                    PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="{Binding CompactTickTip, RelativeSource={RelativeSource AncestorType=local:DetailsBrowser}}">
                                                 <CheckBox Style="{StaticResource TickBox}" IsChecked="{Binding Row.IsPicked, Mode=TwoWay}" AutomationProperties.Name="{Binding Number, StringFormat=Pick {0}}"/>
                                             </Border>
                                             </Grid>
