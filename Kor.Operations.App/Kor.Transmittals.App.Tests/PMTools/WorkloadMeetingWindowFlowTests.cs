@@ -83,7 +83,7 @@ public sealed class WorkloadMeetingWindowFlowTests
             Exception? failed = null;
 
             await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
-                () => Task.Run(() => PmToolsExportService.ExportMeeting(path, "Nov 30, 2026", new List<PmGroupViewModel>(), priority, "overall")),
+                () => Task.Run(() => PmToolsExportService.ExportMeeting(path, "Nov 30, 2026", new List<PmGroupViewModel>(), priority, "overall", "All active jobs: 1.")),
                 () => { Assert.True(File.Exists(path), "opened before the workbook was written"); opened.Add(path); },
                 ex => failed = ex);
 
