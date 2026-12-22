@@ -231,7 +231,7 @@
 
                 <!-- 4. What is narrowing the list: a live count, a removable tag per filter, and Clear all -->
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,6,0,0">
-                    <TextBlock Text="{Binding FilterCountText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding FilterCountText, Mode=OneWay}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"
                                Foreground="{StaticResource Text.Primary}" VerticalAlignment="Center" Margin="2,0,8,0"/>
                     <!-- D26 (Codex 20 Dec): the default Data filter has no tag, so say it is on. -->
                     <TextBlock Text="{Binding DefaultFilterNote, Mode=OneWay}" FontSize="11" FontStyle="Italic"
@@ -631,7 +631,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Billed" Binding="{Binding WeightedPctBilledWithUnposted, StringFormat='\{0:P0\}'}" Width="55"
-                                        ToolTipService.ToolTip="Weighted % of fee billed across this PM's projects">
+                                        ToolTipService.ToolTip="How much of the total fee of this PM's projects has been invoiced, including invoices not yet posted to Deltek">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}">
                                 <Setter Property="TextAlignment" Value="Right"/>
@@ -654,7 +654,7 @@
                                         ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_FeePerHr}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="60"
                                         ToolTipService.ToolTip="Supplier costs as % of total fee across this PM's projects">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -701,7 +701,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Billed" Binding="{Binding WeightedPctBilledWithUnposted, StringFormat='\{0:P0\}'}" Width="55"
-                                        ToolTipService.ToolTip="Weighted % of fee billed">
+                                        ToolTipService.ToolTip="How much of the total fee of this drafting manager's projects has been invoiced, including invoices not yet posted to Deltek">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}">
                                 <Setter Property="TextAlignment" Value="Right"/>
@@ -724,7 +724,7 @@
                                         ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_FeePerHr}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="60"
                                         ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -874,7 +874,7 @@
                                         ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
+                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="62"
                                         ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. Accuracy and its sample leave them out too; the other columns count every job.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -882,11 +882,11 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="52"
+                    <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="60"
                                         ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="60"
                                         ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -895,7 +895,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="68"
-                                        ToolTipService.ToolTip="Median fee per production hour for this fee band, over projects with 50+ production hours (a dash: none). This is the ideal target rate for budget estimation in this band.">
+                                        ToolTipService.ToolTip="Median fee per production hour for this fee band, over projects with 50+ production hours (a dash: none). Budgets do not use it: the default method divides by one target rate for every band.">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
                                 <Setter Property="FontWeight" Value="SemiBold"/>
@@ -972,7 +972,7 @@
                                         ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
+                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="62"
                                         ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. Accuracy and its sample leave them out too; the other columns count every job.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -980,11 +980,11 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="52"
+                    <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="60"
                                         ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="60"
                                         ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -1095,7 +1095,7 @@
                                         ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
+                    <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="62"
                                         ToolTipService.ToolTip="How many of the row's jobs its $/Hr and Net$/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -1103,11 +1103,11 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="52"
+                    <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedDraftPct" Width="60"
                                         ToolTipService.ToolTip="Drafting as % of production hours. Eng% + Draft% = 100% before rounding (each is rounded on its own); a dash in both means the group has no production hours.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="50"
+                    <DataGridTextColumn Header="Supp%" Binding="{Binding AvgSubPct, StringFormat='\{0:P0\}'}" Width="60"
                                         ToolTipService.ToolTip="Supplier costs as % of total fee">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -1174,8 +1174,9 @@
                                                                         <ColumnDefinition Width="*"/>
                                                                         <ColumnDefinition Width="Auto"/>
                                                                     </Grid.ColumnDefinitions>
-                                                                    <TextBlock Grid.Column="0" Text="{Binding Label}" Style="{StaticResource MetricLabel}"/>
-                                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" Style="{StaticResource MetricValue}"/>
+                                                                    <!-- The value is held to 200 px and wraps, so a long one never takes the name's place (22 Dec 2026). -->
+                                                                    <TextBlock Grid.Column="0" Text="{Binding Label}" TextWrapping="Wrap" Style="{StaticResource MetricLabel}"/>
+                                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" MaxWidth="200" Margin="10,2,0,2" Style="{StaticResource MetricValue}"/>
                                                                 </Grid>
                                                             </ControlTemplate>
                                                         </Setter.Value>
@@ -1380,7 +1381,7 @@
                             <Border Style="{StaticResource SectionBorder}" BorderBrush="#7C3AED" Margin="0,8,0,6">
                                 <TextBlock Text="BUDGET ESTIMATION" Style="{StaticResource SectionHeader}"/>
                             </Border>
-                            <TextBlock Text="KOR does not budget hours, so these are estimates: the fee ÷ the target rate, split between engineering and drafting. In peer mode (the Financials budget mode) they are the median hours of similar closed projects instead, where 3 or more are found."
+                            <TextBlock Text="KOR does not budget hours, so these are estimates: the fee ÷ the target rate, split between engineering and drafting. The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. In peer mode (the Financials budget mode) they are the median hours of similar closed projects instead, where 3 or more are found."
                                        FontSize="10" Foreground="{StaticResource Text.Secondary}" FontStyle="Italic" TextWrapping="Wrap" Margin="0,0,0,4"/>
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>

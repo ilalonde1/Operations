@@ -275,7 +275,7 @@
                         Visibility="{Binding IsChecked, ElementName=BudgetAssumptionsToggle, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
                         <TextBlock FontSize="11.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Each project's hours budget is set one of two ways: from how long similar past jobs took, or from its fee ÷ the target fee per hour. With similar past jobs, the rates are used only for a job with fewer than 3 similar ones. Change them, then Recalculate."/>
+                                   Text="Each project's hours budget is set one of two ways: from how long similar past jobs took, or from its fee ÷ the target fee per hour. The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. With similar past jobs, the rates are used only for a job with fewer than 3 similar ones. Change them, then Recalculate."/>
                         <WrapPanel Orientation="Horizontal">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,4">
                                 <TextBlock Text="Method:" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -304,7 +304,7 @@
                                             <Run FontWeight="SemiBold">Peer-based:</Run><Run Text=" the median hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found) and 50+ hours, best match on construction type, category and phase, the 8 closest in fee."/>
                                         </TextBlock>
                                         <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4">
-                                            <Run FontWeight="SemiBold">Formula:</Run><Run Text=" (Fee / Target) × (Combined / Rate). Used for every project under Target Rate (the default), and under Peer-based only when fewer than 3 peers are found."/>
+                                            <Run FontWeight="SemiBold">Formula:</Run><Run Text=" (Fee / Target) × (Combined / Rate). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. Used for every project under Target Rate (the default), and under Peer-based only when fewer than 3 peers are found."/>
                                         </TextBlock>
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#6B7280" Margin="0,0,0,4">
                                             These rates feed the formula only. The target fee per hour sets the total hours; the engineering and drafting rates set how they are split (474 and 655 give 58% / 42%). The target is a setting you choose, not a measured figure.
@@ -987,7 +987,7 @@
                             <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="260"
                                                 ToolTipService.ToolTip="Project name from Deltek"/>
                             <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
-                                                ToolTipService.ToolTip="Current project phase (SD/DD/CD/CA) from ProjectCustomTabFields"/>
+                                                ToolTipService.ToolTip="Current project phase (PD, SD, DD, CD or CA) from ProjectCustomTabFields"/>
                             <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="160"
                                                 ToolTipService.ToolTip="Project Manager assigned in Deltek"/>
                             <DataGridTextColumn Header="Drafting Manager" Binding="{Binding DraftingManager}" Width="140"
@@ -1167,7 +1167,7 @@
                             <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudget, StringFormat={}{0:N1}}" Width="110"
                                                 ToolTipService.ToolTip="Estimated engineering hours for this project."/>
                             <DataGridTextColumn Header="Budget Src" Binding="{Binding BudgetSource}" Width="85"
-                                                ToolTipService.ToolTip="How this budget was built: Target Rate (fee ÷ target fee per hour, the default method), Peers (n) (median hours of n similar closed projects, Peer method), or Formula (the target-rate formula, used by the Peer method when fewer than 3 peers are found). Budgets entered in Deltek are not read."/>
+                                                ToolTipService.ToolTip="How this budget was built: Target Rate (fee ÷ target fee per hour, the default method), Peers (n) (median hours of n similar closed projects, Peer method), or Formula (the target-rate formula, used by the Peer method when fewer than 3 peers are found). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. Budgets entered in Deltek are not read."/>
                             <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPercent, StringFormat={}{0:P0}}" Width="90"
                                                 ToolTipService.ToolTip="Drafting hours spent as % of drafting budget"/>
                             <DataGridTextColumn Header="Eng%" Binding="{Binding EngPercent, StringFormat={}{0:P0}}" Width="90"
@@ -1374,7 +1374,7 @@
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
                                                     ToolTipService.ToolTip="Current project phase"/>
                                 <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudget, StringFormat={}{0:N1}}" Width="110"
-                                                    ToolTipService.ToolTip="Estimated engineering hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
+                                                    ToolTipService.ToolTip="Estimated engineering hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two."/>
                                 <DataGridTextColumn Header="Eng Hours" Binding="{Binding EngHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Engineering hours spent to date (includes checking)"/>
                                 <DataGridTextColumn Header="Remaining Engineering Hours" Binding="{Binding RemainingEngText}" SortMemberPath="RemainingEngHours" Width="185"
@@ -1505,7 +1505,7 @@
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
                                                     ToolTipService.ToolTip="Current project phase"/>
                                 <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudget, StringFormat={}{0:N1}}" Width="110"
-                                                    ToolTipService.ToolTip="Estimated drafting hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
+                                                    ToolTipService.ToolTip="Estimated drafting hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two."/>
                                 <DataGridTextColumn Header="Draft Hours" Binding="{Binding DraftHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Drafting hours spent to date"/>
                                 <DataGridTextColumn Header="Remaining Drafting Hours" Binding="{Binding RemainingDraftText}" SortMemberPath="RemainingDraftHours" Width="170"
@@ -2649,7 +2649,7 @@
                                 <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat={}{0:C0}}" Width="160"
                                                     ToolTipService.ToolTip="Actual fee billed (historical months) or projected fee billed (forecast months)"/>
                                 <DataGridTextColumn Header="Source" Binding="{Binding Converter={StaticResource BoolToActualLabel}, Mode=OneWay}" Width="*" MinWidth="120"
-                                                    ToolTipService.ToolTip="Actual = invoices (Deltek LedgerAR). Actual (partial) = a recent month still being posted (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
+                                                    ToolTipService.ToolTip="Actual = invoices (Deltek LedgerAR). Actual (partial) = one of the last 4 months, with invoices under 40% of a usual month so far (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>

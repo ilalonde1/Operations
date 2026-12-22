@@ -753,9 +753,9 @@ namespace Kor.Operations.PMTools
             var byTargetRate = ProjectRows.Any(r => r.Source.BudgetSource == BudgetSources.TargetRate);
             BudgetMethodLabel = total == 0 ? "" : byTargetRate ? "Fee ÷ target rate" : "Similar past jobs";
             BudgetMethodTooltip = (byTargetRate
-                ? "Budgets are the total fee ÷ the target fee per hour, split between engineering and drafting."
+                ? "Budgets are the fee ÷ the target fee per hour, split between engineering and drafting."
                 : "Budgets are the median hours of similar closed projects, or fee ÷ target rate where fewer than 3 were found.")
-                + " To change the method, use Budget assumptions in the Financials window.";
+                + " " + BudgetSources.FeeBasis + " To change the method, use Budget assumptions in the Financials window.";
             OnPropertyChanged(nameof(BudgetMethodLabel));
             OnPropertyChanged(nameof(BudgetMethodTooltip));
             OnPropertyChanged(nameof(PortfolioNoBudgetNote));

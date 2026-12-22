@@ -78,7 +78,7 @@
                             Default: Target-Rate Formula
                         </TextBlock>
                         <TextBlock FontSize="11.5" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap">
-                            Used for every job in the default mode, and in peer mode where fewer than 3 peers are found (unusual fee range or rare construction type). Formula: Fee ÷ Target $/hr, split 58% eng / 42% draft. Target rate = $185/hr. The Eng Rate (474) and Draft Rate (655) control the split. These can be adjusted in the Financials section.
+                            Used for every job in the default mode, and in peer mode where fewer than 3 peers are found (unusual fee range or rare construction type). Formula: Fee ÷ Target $/hr, split 58% eng / 42% draft. The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. Target rate = $185/hr. The Eng Rate (474) and Draft Rate (655) control the split. These can be adjusted in the Financials section.
                         </TextBlock>
                     </StackPanel>
                 </Border>

@@ -28,6 +28,8 @@ namespace Kor.Operations.Financials
         public const string PeersName = "Peers";
         public static string Peers(int count) => $"{PeersName} ({count})";
         public static IReadOnlyList<string> All { get; } = new[] { TargetRate, PeersName, Formula };
+        /// <summary>Which fee every one of these methods reads (feeBeforeOverage below); said wherever a text says "fee ÷ target".</summary>
+        public const string FeeBasis = "The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two.";
     }
 
     // Labor codes: Kor.Operations.Business/Analytics/LaborCodes.cs (one copy for the app and the analytics services)
