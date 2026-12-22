@@ -96,12 +96,15 @@ public sealed class MetricDetailVm : ObservableObject
             var aged31 = _arOutstandingGrid.AllRows.Sum(r => r.Aged31To60);
             var aged61 = _arOutstandingGrid.AllRows.Sum(r => r.Aged61To90);
             var aged90 = _arOutstandingGrid.AllRows.Sum(r => r.Aged90Plus);
+            var undated = _arOutstandingGrid.AllRows.Sum(r => r.Undated);
             var over60 = aged61 + aged90;
             var pctOver60 = over60 / total;
             return string.Format(
                 CultureInfo.CurrentCulture,
                 "Current {0:C0} | 31-60 {1:C0} | 61-90 {2:C0} | 90+ {3:C0} | Over 60 {4:P1}",
-                current, aged31, aged61, aged90, pctOver60);
+                current, aged31, aged61, aged90, pctOver60)
+                // Open balance on lines with no date is in the total and in no bucket; without this the buckets fall short of it.
+                + (Math.Abs(undated) < 0.005 ? "" : string.Format(CultureInfo.CurrentCulture, " | No date {0:C0}", undated));
         }
     }
     public ObservableCollection<ArInvoiceRowVm> PagedArInvoiceRows => _arInvoiceGrid.PagedRows;

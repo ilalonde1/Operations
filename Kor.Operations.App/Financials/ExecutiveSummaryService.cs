@@ -45,6 +45,25 @@ namespace Kor.Operations.Financials
             "GL ONLY: what Deltek's GL summary holds, up to period {0}. The ledgers could not be read, so receipts and payments not yet in the GL summary are left out.",
             d.CashPeriod ?? "");
 
+        /// <summary>Row 10464: ledger lines on a cash account that match no single bank account, CAD and USD apart; empty when none.</summary>
+        private static string CashUnmatchedText(ExecutiveSummaryDeltekData d)
+        {
+            var parts = new[] { ("CAD", d.CashUnmatchedCad), ("USD", d.CashUnmatchedUsd) }
+                .Where(p => Math.Abs(p.Item2) > AnalyticsThresholds.RoundingDollarFloor)
+                .Select(p => string.Format(CultureInfo.CurrentCulture, "{0} {1:N0}", p.Item1, p.Item2));
+            var amounts = string.Join(" and ", parts);
+            return amounts.Length == 0 ? "" : $"  Ledger lines not matched to a bank account: {amounts} (last {CashFinancialsService.OverlayPeriods} GL periods).";
+        }
+
+        /// <summary>Row 10464: open AR on lines with no due or invoice date, which no age bucket holds; empty when none. The
+        /// project rows are already CAD-equivalent (ArFinancialsService converts each).</summary>
+        private static string UndatedArText(ExecutiveSummaryDeltekData d, string then)
+        {
+            var undated = d.ArProjectRows.Sum(r => r.Undated);
+            return Math.Abs(undated) <= AnalyticsThresholds.RoundingDollarFloor ? ""
+                : string.Format(CultureInfo.CurrentCulture, " {0:C0} CAD-equivalent of open AR has no due or invoice date, {1}", undated, then);
+        }
+
         /// <summary>E1 (second review 21 Dec): the breakdown flag is false both when the amounts could not be read (no rows)
         /// and when only the project names could not (the rows and their amounts are good). These two tell them apart.</summary>
         private static bool BreakdownAmountsRead(ExecutiveSummaryDeltekData d)
@@ -284,7 +303,7 @@ namespace Kor.Operations.Financials
     return new ExecutiveKpi(
         "Cash Position",
         deltek.CashCombinedCadEquivalent.ToString("C0"),
-        overlayText + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent at the same rate; the newest month may be unfinished.",
+        overlayText + CashUnmatchedText(deltek) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent at the same rate; the newest month may be unfinished.",
         "",
         null,
         deltek.CashHistory
@@ -360,7 +379,8 @@ namespace Kor.Operations.Financials
                             Aged31To60: a.Aged31To60,
                             Aged61To90: a.Aged61To90,
                             Aged90Plus: a.Aged90Plus,
-                            OldestInvoiceDate: a.OldestInvoiceDate);
+                            OldestInvoiceDate: a.OldestInvoiceDate,
+                            Undated: a.Undated);
                     })
                     .ToList();
                 var arInvoiceRows = deltek.ArInvoiceRows
@@ -412,7 +432,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR Outstanding",
                     deltek.ArFirmwideOutstanding.ToString("C0"),
-                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) firmwide. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + collectionsDetail,
+                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) firmwide. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail,
                     "",
                     null,
                     null,
@@ -467,7 +487,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR > 60 Days",
                     deltek.ArFirmwideOver60.ToString("C0"),
-                    "Firmwide AR past-due > 60 days (DueDate; falls back to InvoiceDate). Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle.",
+                    "Firmwide AR past-due > 60 days (DueDate; falls back to InvoiceDate). Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so its age is unknown and it is not counted here."),
                     "",
                     null,
                     null,
@@ -1491,7 +1511,9 @@ namespace Kor.Operations.Financials
         double Aged31To60,
         double Aged61To90,
         double Aged90Plus,
-        DateTime? OldestInvoiceDate);
+        DateTime? OldestInvoiceDate,
+        // Open balance on lines with no due or invoice date: in Total, in no age bucket.
+        double Undated = 0.0);
 
     public sealed record KpiArInvoiceRow(
         string Wbs1,

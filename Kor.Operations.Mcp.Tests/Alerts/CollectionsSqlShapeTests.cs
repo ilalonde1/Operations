@@ -74,6 +74,22 @@ public sealed class CollectionsSqlShapeTests
         Assert.Contains("2 open USD invoices totalling USD 80,000", known.Body, StringComparison.Ordinal);
     }
 
+    /// <summary>Row 10464: the client's other invoices are counted per currency, so for an invoice with no ledger currency the
+    /// count holds only others like it. Neither sentence may speak for the whole account.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void AnInvoiceWithNoCurrency_ClaimsNothingAboutTheClientsOtherInvoices(int counted)
+    {
+        var rule = new Kor.Operations.Mcp.Alerts.Rules.Cash.ArAgingRule(
+            Microsoft.Extensions.Options.Options.Create(new Kor.Operations.Mcp.Options.McpOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Kor.Operations.Mcp.Alerts.Rules.Cash.ArAgingRule>.Instance);
+        var body = rule.Build("0001", "31000", "Job", "CL1", "Client", "Pat", "", null, 50_000m, new DateTime(2026, 1, 1), 354, counted, 150_000m, 100_000m).Body;
+        Assert.Contains("open invoices in a known currency are not counted here", body, StringComparison.Ordinal);
+        foreach (var claim in new[] { "only currently-open", "whole relationship", "Mostly current" })
+            Assert.DoesNotContain(claim, body, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void R2a_AnInvoiceOnAResolvedCase_IsNotOfferedAsFree()
         => Assert.DoesNotMatch(@"cc\.Id = cci\.CaseId AND cc\.Status <> N'Resolved'", CollectionsRepository.BuildOpenArSql("CL00439"));

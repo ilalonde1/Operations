@@ -47,60 +47,8 @@ public sealed class CashTool
         {
             var result = await _svc.LoadAsync(cancellationToken).ConfigureAwait(false);
 
-            // Keep the LLM-facing JSON contract stable while the backing
-            // Business records are CashAccountBalanceRow / CashHistoryPoint.
-            var payload = new
-            {
-                period = result.Period,
-                buckets = new
-                {
-                    cad = result.Cad,
-                    usa = result.Usa,
-                    bcc = result.Bcc,
-                    combinedCadEquivalent = result.CombinedCadEquivalent,
-                },
-                unpostedOverlay = new
-                {
-                    cad = result.UnpostedOverlay.Cad,
-                    usa = result.UnpostedOverlay.Usa,
-                    bcc = result.UnpostedOverlay.Bcc,
-                },
-                usdToCadRate = result.UsdToCadRate,
-                perAccount = result.PerAccount
-                    .OrderByDescending(a => Math.Abs(a.Balance))
-                    .Select(a => new
-                    {
-                        company = a.Company,
-                        account = a.Account,
-                        org = a.Org,
-                        currency = a.Currency,
-                        balance = a.Balance,
-                    }),
-                history = result.History.Select(h => new
-                {
-                    period = h.Period,
-                    cad = h.Cad,
-                    usa = h.Usa,
-                    bcc = h.Bcc,
-                    totalCadEquivalent = h.Cad + (h.Usa * result.UsdToCadRate) + h.Bcc,
-                }),
-                methodology =
-                    "Canonical KOR cash position per CashFinancialsService (real-time, Batch 105). " +
-                    "Posted layer = cumulative GLSummary.Amount for CFGBanks-registered accounts through the " +
-                    "latest closed period, bucketed by Org (CAD / USA / BCC); USA bucket FX-converted to CAD at " +
-                    "Financials.Cash.UsdToCadRate. Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + " +
-                    "LedgerMisc).Amount for the last three GL periods up to today, less what GLSummary already holds for them, added to the headline " +
-                    "buckets so the answer matches the accountant's real-time balance sheet (Deltek's GL ~3-month " +
-                    "posting lag would otherwise miss months of activity). Deltek already records each bank " +
-                    "account's GLSummary amount in its home-org functional currency, so no per-account FX " +
-                    "reclassification is applied (Financials.Cash.UsdAccounts override is empty by default). " +
-                    "History array is the last 12 GL-only cumulative monthly periods (overlay applies only to the " +
-                    "headline). The unpostedOverlay field surfaces the overlay amounts so the LLM can explain " +
-                    "the gap between posted-only and real-time numbers.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(result, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -128,4 +76,68 @@ public sealed class CashTool
         }
     }
 
+    /// <summary>The tool's JSON for one result, apart from the read so it can be tested.</summary>
+    public static string Answer(CashFinancialsResult result, int durationMs)
+    {
+        // Keep the LLM-facing JSON contract stable while the backing
+        // Business records are CashAccountBalanceRow / CashHistoryPoint.
+        var payload = new
+        {
+            period = result.Period,
+            buckets = new
+            {
+                cad = result.Cad,
+                usa = result.Usa,
+                bcc = result.Bcc,
+                combinedCadEquivalent = result.CombinedCadEquivalent,
+            },
+            unpostedOverlay = new
+            {
+                cad = result.UnpostedOverlay.Cad,
+                usa = result.UnpostedOverlay.Usa,
+                bcc = result.UnpostedOverlay.Bcc,
+            },
+            // Row 10464: ledger lines on a cash account that match no single bank account; null when there are none.
+            ledgerLinesNotMatchedToABankAccount = result.UnmatchedCad == 0.0 && result.UnmatchedUsd == 0.0 ? null : new
+            {
+                cad = result.UnmatchedCad,
+                usd = result.UnmatchedUsd,
+                note = "Not in any bucket above. CAD and USD are separate amounts; do not add them together.",
+            },
+            usdToCadRate = result.UsdToCadRate,
+            perAccount = result.PerAccount
+                .OrderByDescending(a => Math.Abs(a.Balance))
+                .Select(a => new
+                {
+                    company = a.Company,
+                    account = a.Account,
+                    org = a.Org,
+                    currency = a.Currency,
+                    balance = a.Balance,
+                }),
+            history = result.History.Select(h => new
+            {
+                period = h.Period,
+                cad = h.Cad,
+                usa = h.Usa,
+                bcc = h.Bcc,
+                totalCadEquivalent = h.Cad + (h.Usa * result.UsdToCadRate) + h.Bcc,
+            }),
+            methodology =
+                "Canonical KOR cash position per CashFinancialsService (real-time, Batch 105). " +
+                "Posted layer = cumulative GLSummary.Amount for CFGBanks-registered accounts through the " +
+                "latest period it has entries for (often the current, unfinished month), bucketed by Org (CAD / USA / BCC); USA bucket FX-converted to CAD at " +
+                "Financials.Cash.UsdToCadRate. Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + " +
+                "LedgerMisc).Amount for the last three GL periods up to today, less what GLSummary already holds for them, added to the headline " +
+                "buckets so the answer matches the accountant's real-time balance sheet (Deltek's GL ~3-month " +
+                "posting lag would otherwise miss months of activity). Deltek already records each bank " +
+                "account's GLSummary amount in its home-org functional currency, so no per-account FX " +
+                "reclassification is applied (Financials.Cash.UsdAccounts override is empty by default). " +
+                "History array is the last 12 GL-only cumulative monthly periods (overlay applies only to the " +
+                "headline). The unpostedOverlay field surfaces the overlay amounts so the LLM can explain " +
+                "the gap between posted-only and real-time numbers.",
+            durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }

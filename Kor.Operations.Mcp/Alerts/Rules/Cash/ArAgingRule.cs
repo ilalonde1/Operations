@@ -137,11 +137,23 @@ public sealed class ArAgingRule : IAlertRule
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "ArAgingRule failed; emitting zero alerts for this run.");
+            // Row 10464: no alerts would read as no overdue AR, and AlertRunner only logs an exception, so a failed read is
+            // itself an alert. The subject carries the date: an alert repeated within 7 days is dropped as a duplicate.
+            _logger.LogError(ex, "ArAgingRule could not read AR ageing; the run says so in an alert.");
+            alerts.Add(CouldNotRead(ex, DateTime.Today));
         }
 
         return alerts;
     }
+
+    private RichAlert CouldNotRead(Exception ex, DateTime today) => new(
+        RuleId: RuleId,
+        Section: Section,
+        Severity: AlertSeverity.High,
+        Title: "AR ageing could not be read",
+        Body: $"The check for invoices over 90 days old could not read Deltek on {today:yyyy-MM-dd} ({ex.GetType().Name}). " +
+              "This run therefore says nothing about overdue invoices: it does not mean there are none. The MCP server log has the full error.",
+        Subject: $"read-failed-{today:yyyy-MM-dd}");
 
     /// <summary>The alert for one invoice. The client totals are the client's invoices in THIS invoice's currency.
     /// <paramref name="origAmt"/> is null and <paramref name="currency"/> blank when the ledger holds no invoice entry; the
@@ -178,15 +190,23 @@ public sealed class ArAgingRule : IAlertRule
 
         // Client-AR posture sentence. Tells you whether this is a one-off or
         // a pattern. The math is on the SQL side; we just narrate.
+        // The counts are per currency, so with no ledger currency they hold only other invoices like this one.
         string posture;
-        if (clOpenN <= 1)
+        if (!known)
         {
-            posture = $"This is the only currently-open {(known ? currency.Trim() + " " : "")}invoice for {clientLabel}. ";
+            posture = clOpenN <= 1
+                ? $"No other open invoice for {clientLabel} is missing its currency; any open invoices in a known currency are not counted here. "
+                : $"{clientLabel} has {clOpenN} open invoices with no currency in the ledger, totalling {Amount(clTotal)}, " +
+                  $"of which {Amount(clOver90)} is >90 days; any open invoices in a known currency are not counted here. ";
+        }
+        else if (clOpenN <= 1)
+        {
+            posture = $"This is the only currently-open {currency.Trim()} invoice for {clientLabel}. ";
         }
         else
         {
             var pctOver90 = clTotal > 0 ? (clOver90 / clTotal) : 0m;
-            posture = $"{clientLabel} has {clOpenN} open {(known ? currency.Trim() + " " : "")}invoices totalling {Amount(clTotal)}, " +
+            posture = $"{clientLabel} has {clOpenN} open {currency.Trim()} invoices totalling {Amount(clTotal)}, " +
                       $"of which {Amount(clOver90)} ({pctOver90:P0}) is also >90 days. " +
                       (pctOver90 >= 0.6m ? "Pattern across the whole relationship, not a one-off. "
                                          : "Mostly current — this overdue invoice looks like an outlier in their account. ");

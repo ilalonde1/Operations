@@ -56,7 +56,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
         ("CashLoaded", "D55", "cash", true, new[]
         {
             "CashTotal", "CashCombinedCadEquivalent", "CashCad", "CashUsa", "CashBcc", "CashPeriod", "CashHistory",
-            "CashPerAccount", "CashOverlayCadEquivalent",
+            "CashPerAccount", "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd",
         }, null),
         ("RevenueLoaded", "D56", "PRSummaryMain revenue series", true, new[]
         {
@@ -80,7 +80,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
         }, null),
         ("CashOverlayLoaded", "D60", "cash sub-ledger overlay", false, new[]
         {
-            "CashOverlayCadEquivalent",
+            "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd",
         }, null),
         ("WipDataLoaded", "D70", "WIP", true, new[]
         {
@@ -176,6 +176,31 @@ public sealed class FailedReadExecutiveSummaryClassTests
     internal static readonly HashSet<string> KnownNewInstances = new(StringComparer.Ordinal)
     {
     };
+
+    /// <summary>Row 10464, the class outside the Executive Summary: a person's details already open when the quarterly read
+    /// fails say so at once; they kept "still loading".</summary>
+    [Fact]
+    public async Task AFailedQuarterlyRead_ReachesTheDetailsAlreadyOpen()
+    {
+        var vm = new Kor.Operations.PMTools.HistoricalAnalyticsViewModel { ViewMode = Kor.Operations.PMTools.HistoricalAnalyticsViewModel.PerformanceSummaryView };
+        await vm.SetEmployeeSummaryDetail(new Kor.Operations.PMTools.EmployeeSummaryRow { EmployeeId = "E1", EmployeeName = "A" });
+        await vm.SetQuarterlyHoursFailed();
+        var trend = vm.DetailMetrics.Single(m => m.Label == "Billable Time Trend").Tooltip;
+        Assert.Contains("could not be read", trend, StringComparison.Ordinal);
+        Assert.DoesNotContain("loading", trend, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Row 10464, the same class in the alert run: an AR ageing read that failed gave zero alerts, which reads as no
+    /// overdue AR. The legal rules (LegalRuleBase) still do; they are not covered here.</summary>
+    [Fact]
+    public async Task AFailedArAgeingRead_IsAnAlert_NotNoAlerts()
+    {
+        var rule = new Kor.Operations.Mcp.Alerts.Rules.Cash.ArAgingRule(
+            Microsoft.Extensions.Options.Options.Create(new Kor.Operations.Mcp.Options.McpOptions { SqlConnectionString = "Server=tcp:127.0.0.1,1;Database=missing;Connection Timeout=1;" }),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Kor.Operations.Mcp.Alerts.Rules.Cash.ArAgingRule>.Instance);
+        var alert = Assert.Single(await rule.RunAsync(CancellationToken.None));
+        Assert.Contains("could not be read", alert.Title, StringComparison.Ordinal);
+    }
 
     [Fact]
     public void EveryLoadedFlagOnTheData_HasAGuardRow()

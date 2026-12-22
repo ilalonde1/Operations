@@ -87,19 +87,28 @@ public sealed class AlertRuleSmokeTests
 
     [Theory]
     [MemberData(nameof(AllRuleTypeData))]
-    public async Task RunAsync_WithUnreachableDb_ReturnsEmptyAndDoesNotThrow(Type ruleType)
+    public async Task RunAsync_WithUnreachableDb_DoesNotThrow_AndArAgeingSaysItCouldNotRead(Type ruleType)
     {
         // The whole point of the catch-and-log fallback in ArAgingRule +
         // LegalRuleBase is that a transient DB hiccup must not abort the
         // weekly alert run. If anyone removes the try/catch in a rule, this
         // test surfaces it as an UNHANDLED exception instead of an empty list.
+        // Row 10464: for AR ageing an empty list read as "no overdue AR", so its failed read is now one alert that
+        // says so. The legal rules (LegalRuleBase) still return an empty list.
         var rule = CreateRule(ruleType, sqlConnectionString: "Server=tcp:127.0.0.1,1;Database=missing;Connection Timeout=1;");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
         var alerts = await rule.RunAsync(cts.Token);
 
         Assert.NotNull(alerts);
-        Assert.Empty(alerts);
+        if (ruleType != typeof(Kor.Operations.Mcp.Alerts.Rules.Cash.ArAgingRule))
+        {
+            Assert.Empty(alerts);
+            return;
+        }
+        var alert = Assert.Single(alerts);
+        Assert.Equal("AR ageing could not be read", alert.Title);
+        Assert.Contains("says nothing about overdue invoices", alert.Body, StringComparison.Ordinal);
     }
 
     [Theory]

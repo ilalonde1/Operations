@@ -84,6 +84,9 @@ public sealed record ExecutiveSummaryDeltekData(
     // D59/D60 (Codex 20 Dec): the sub-ledger overlay inside the cash figures (CAD-equivalent), and whether it was read.
     double CashOverlayCadEquivalent = 0.0,
     bool CashOverlayLoaded = true,
+    // Ledger lines on a cash account that match no single bank account, CAD and USD apart (row 10464).
+    double CashUnmatchedCad = 0.0,
+    double CashUnmatchedUsd = 0.0,
     // D57 (Codex 20 Dec): the 12 whole months the Net Multiplier / DSO / labor margin cover (yyyyMM, inclusive).
     int FirmHealthFromPeriod = 0,
     int FirmHealthToPeriod = 0,
@@ -310,6 +313,8 @@ public sealed class ExecutiveSummaryDeltekLoader
                     // D59/D60 (Codex 20 Dec)
                     CashOverlayCadEquivalent = cash.UnpostedOverlay.Cad + (cash.UnpostedOverlay.Usa * cash.UsdToCadRate) + cash.UnpostedOverlay.Bcc,
                     CashOverlayLoaded = cash.OverlayLoaded,
+                    CashUnmatchedCad = cash.UnmatchedCad,
+                    CashUnmatchedUsd = cash.UnmatchedUsd,
                     // D57 (Codex 20 Dec)
                     FirmHealthFromPeriod = firmHealth.FromPeriod,
                     FirmHealthToPeriod = firmHealth.ToPeriod,

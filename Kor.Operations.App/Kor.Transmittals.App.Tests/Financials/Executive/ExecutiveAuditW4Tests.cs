@@ -97,6 +97,50 @@ public sealed class ExecutiveAuditW4Tests
             Assert.DoesNotContain(wrong, text, StringComparison.OrdinalIgnoreCase);
     }
 
+    private static readonly (string, string)[] Banks = { ("1110.00", "CAD"), ("1111.00", "CAD"), ("1120.00", "USA"), ("1121.00", "USA") };
+
+    /// <summary>Row 10464: a ledger line on no single bank account was left out with only a log warning. CAD and USD stay apart.</summary>
+    [Fact]
+    public void LedgerLinesThatMatchNoBankAccount_AreAddedUp_PerCurrency()
+    {
+        var matched = new System.Collections.Generic.Dictionary<(string, string), double>();
+        var left = CashFinancialsService.MatchLedgerLines(Banks, new[]
+        {
+            ("1110.00", "CAD", 500.0), ("1110", "CAD", 50.0),            // the account, then its one-account prefix
+            ("1199.00", "CAD", 1_000.0), ("1110.00", "HOLD", -200.0),    // no such account; an org with no bank
+            ("1199.00", "USA", 300.0),
+        }, matched);
+        Assert.Equal((800.0, 300.0), left);
+        Assert.Equal(550.0, Assert.Single(matched).Value, 6);
+    }
+
+    [Theory]
+    [InlineData(1_000, 500, "CAD 1,000 and USD 500")]
+    [InlineData(-1_000, 0, "CAD -1,000")]
+    [InlineData(0, 0, null)]
+    public void TheCashTile_StatesUnmatchedLedgerLines_WhenThereAreAny(double cad, double usd, string? says)
+    {
+        var text = T.Kpi(T.Build(deltek: SyntheticDeltekData.Default() with { CashUnmatchedCad = cad, CashUnmatchedUsd = usd }), "Cash Position").SubText;
+        if (says is null) Assert.DoesNotContain("not matched to a bank account", text, StringComparison.Ordinal);
+        else Assert.Contains("Ledger lines not matched to a bank account: " + says, text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Row 10464: open AR on lines with no date is in the total and in no age bucket; the tiles and the detail say so.</summary>
+    [Theory]
+    [InlineData(2_500)]
+    [InlineData(0)]
+    public void UndatedAr_IsStated_WhenThereIsAny(double undated)
+    {
+        var rows = new[] { new ArProjectOutstandingRow("P1", "Job", "PM", 10_000, 7_500 - undated, 0, 2_500, 0, new DateTime(2026, 6, 1), undated) };
+        var kpis = T.Build(deltek: SyntheticDeltekData.Default(arProjectRows: rows));
+        var amount = undated.ToString("C0");
+        foreach (var title in new[] { "AR Outstanding", "AR > 60 Days" })
+            Assert.Equal(undated > 0, T.Kpi(kpis, title).SubText.Contains($"{amount} CAD-equivalent of open AR has no due or invoice date", StringComparison.Ordinal));
+
+        var detail = new MetricDetailVm(MetricKind.Kpi, "AR Outstanding", "", "", "", arOutstandingRows: T.Kpi(kpis, "AR Outstanding").ArOutstandingRows);
+        Assert.Equal(undated > 0, detail.ArAgingSummaryText.Contains($"No date {amount}", StringComparison.Ordinal));
+    }
+
     /// <summary>E5 (Codex second review): December was partly in the GL summary, so the app looked only for lines dated after
     /// December and left out the rest of it (live 21 Dec 2026: 17,062.50). What the summary lacks is added, never twice.</summary>
     [Fact]

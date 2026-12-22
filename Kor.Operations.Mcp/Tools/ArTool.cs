@@ -49,58 +49,8 @@ public sealed class ArTool
         {
             var result = await _svc.LoadAsync(cancellationToken).ConfigureAwait(false);
 
-            // FirmwideOver90CadEquiv: sum Aged90Plus across all ProjectRows
-            // (ArFinancialsResult exposes 60+ but not 90+ at the firmwide
-            // level; AI can't reconstruct it from the top-25 ProjectRows
-            // payload alone, which led to Batch 91 smoke test #6 failing on
-            // an AR-90+ question. Surfacing it directly keeps narrative
-            // answers from improvising around the gap.)
-            var firmwideOver90 = result.ProjectRows.Sum(r => r.Aged90Plus);
-            var payload = new
-            {
-                firmwideOutstandingCadEquiv = result.FirmwideOutstandingCadEquiv,
-                firmwideOver60CadEquiv = result.FirmwideOver60CadEquiv,
-                firmwideOver90CadEquiv = firmwideOver90,
-                firmwideOutstandingCad = result.FirmwideOutstandingCad,
-                firmwideOutstandingUsa = result.FirmwideOutstandingUsa,
-                usdToCadRate = result.UsdToCadRate,
-                topProjects = result.ProjectRows.Take(25).Select(r => new
-                {
-                    wbs1 = r.Wbs1,
-                    projectName = r.ProjectName,
-                    pm = r.Pm,
-                    total = r.Total,
-                    current = r.Current,
-                    aged31To60 = r.Aged31To60,
-                    aged61To90 = r.Aged61To90,
-                    aged90Plus = r.Aged90Plus,
-                    oldestInvoiceDate = r.OldestInvoiceDate,
-                }),
-                topInvoices = result.InvoiceRows.Take(50).Select(i => new
-                {
-                    wbs1 = i.Wbs1,
-                    projectName = i.ProjectName,
-                    pm = i.Pm,
-                    invoice = i.Invoice,
-                    clientId = i.ClientId,
-                    clientName = i.ClientName,
-                    invoiceDate = i.InvoiceDate,
-                    dueDate = i.DueDate,
-                    daysPastDue = i.DaysPastDue,
-                    balance = i.Balance,
-                }),
-                methodology =
-                    "Canonical KOR AR position per ArFinancialsService. " +
-                    "Firmwide SUM(AR.InvBalanceSourceCurrency) bucketed by joined pr.Org (USA -> CAD at " +
-                    "Financials.Billed.UsdToCadRate). Over60 = balances where DATEDIFF(day, " +
-                    "COALESCE(DueDate, InvoiceDate), Today) > 60. Project rows aggregated by WBS1 + Org " +
-                    "(FX applied per row). Invoice detail joins Clendor for client name. " +
-                    "Aging anchor is COALESCE(DueDate, InvoiceDate) - same anchor used by the CRM and " +
-                    "alert pipelines.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(result, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -128,4 +78,63 @@ public sealed class ArTool
         }
     }
 
+    /// <summary>The tool's JSON for one result, apart from the read so it can be tested.</summary>
+    public static string Answer(ArFinancialsResult result, int durationMs)
+    {
+        // FirmwideOver90CadEquiv: sum Aged90Plus across all ProjectRows
+        // (ArFinancialsResult exposes 60+ but not 90+ at the firmwide
+        // level; AI can't reconstruct it from the top-25 ProjectRows
+        // payload alone, which led to Batch 91 smoke test #6 failing on
+        // an AR-90+ question. Surfacing it directly keeps narrative
+        // answers from improvising around the gap.)
+        var firmwideOver90 = result.ProjectRows.Sum(r => r.Aged90Plus);
+        var payload = new
+        {
+            firmwideOutstandingCadEquiv = result.FirmwideOutstandingCadEquiv,
+            firmwideOver60CadEquiv = result.FirmwideOver60CadEquiv,
+            firmwideOver90CadEquiv = firmwideOver90,
+            // Row 10464: open balance on lines with no due or invoice date: in the total, in no age bucket.
+            firmwideUndatedCadEquiv = result.ProjectRows.Sum(r => r.Undated),
+            firmwideOutstandingCad = result.FirmwideOutstandingCad,
+            firmwideOutstandingUsa = result.FirmwideOutstandingUsa,
+            usdToCadRate = result.UsdToCadRate,
+            topProjects = result.ProjectRows.Take(25).Select(r => new
+            {
+                wbs1 = r.Wbs1,
+                projectName = r.ProjectName,
+                pm = r.Pm,
+                total = r.Total,
+                current = r.Current,
+                aged31To60 = r.Aged31To60,
+                aged61To90 = r.Aged61To90,
+                aged90Plus = r.Aged90Plus,
+                undated = r.Undated,
+                oldestInvoiceDate = r.OldestInvoiceDate,
+            }),
+            topInvoices = result.InvoiceRows.Take(50).Select(i => new
+            {
+                wbs1 = i.Wbs1,
+                projectName = i.ProjectName,
+                pm = i.Pm,
+                invoice = i.Invoice,
+                clientId = i.ClientId,
+                clientName = i.ClientName,
+                invoiceDate = i.InvoiceDate,
+                dueDate = i.DueDate,
+                daysPastDue = i.DaysPastDue,
+                balance = i.Balance,
+            }),
+            methodology =
+                "Canonical KOR AR position per ArFinancialsService. " +
+                "Firmwide SUM(AR.InvBalanceSourceCurrency) bucketed by joined pr.Org (USA -> CAD at " +
+                "Financials.Billed.UsdToCadRate). Over60 = balances where DATEDIFF(day, " +
+                "COALESCE(DueDate, InvoiceDate), Today) > 60. Project rows aggregated by WBS1 + Org " +
+                "(FX applied per row). Invoice detail joins Clendor for client name. " +
+                "Aging anchor is COALESCE(DueDate, InvoiceDate) - same anchor used by the CRM and " +
+                "alert pipelines. Undated = open balance on lines with neither date: it is in the total but in no age " +
+                "bucket, so say it when it is not zero.",
+            durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }
