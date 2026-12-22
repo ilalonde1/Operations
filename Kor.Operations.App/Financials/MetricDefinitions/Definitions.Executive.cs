@@ -22,8 +22,7 @@ internal static partial class FinancialMetricDefinitions
                 "for each CFGBanks-registered (Account, Org) pair through the latest period it has entries for (often the current, unfinished month), bucketed by Org " +
                 "(CAD / USA / BCC). Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + LedgerMisc).Amount for the " +
                 "same (Account, Org) pairs over the last three GL periods up to today, less what GLSummary already holds for them, added to the matching " +
-                "Org bucket so the headline reflects real activity (Deltek's GL has ~3-month posting lag at KOR; pure " +
-                "GLSummary cumulative would understate cash by months). USA bucket is FX-converted to CAD at " +
+                "Org bucket so the headline holds the entries of the current month that are not in GLSummary yet (Deltek's general ledger is posted month by month: on 21 Dec 2026 it held every month through November 2026 and the ledgers equalled it). USA bucket is FX-converted to CAD at " +
                 "Financials.Cash.UsdToCadRate. Deltek stores each bank account in its home-org functional currency, " +
                 "so no per-account FX reclassification is applied (Financials.Cash.UsdAccounts override is empty).",
             Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount, last three periods up to today, less GLSummary for the same periods; bucket by CFGBanks.Org; USA bucket × UsdToCadRate"
@@ -139,8 +138,8 @@ internal static partial class FinancialMetricDefinitions
                 "Trailing-12-month Net Service Revenue minus Direct Labor Cost. The dollar version of Net Multiplier: same numerator and denominator, expressed as money rather than a ratio.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Net Multiplier tells you the ratio (e.g. 2.84). This tile tells you the dollars behind that ratio. A 2.84 multiplier means very little without knowing the scale; the dollar amount shows whether a 'healthy' multiplier is on $5M of revenue or $20M of revenue.\n\n" +
-                "IMPORTANT: this is NOT bottom-line firm profit. It does NOT subtract firm overhead (rent, software, admin staff salaries, IT, marketing, principal compensation). The Net Multiplier industry threshold of 3.0 is calibrated so that the first roughly 2x of revenue covers labor + full overhead, leaving the third as actual profit. So a Labor Margin of $3M typically corresponds to bottom-line profit closer to $1M after overhead.\n\n" +
-                "For the true bottom-line number including overhead, see the 'Net Income (T12mo)' tile (sourced from GLSummary, same as the GL P&L tab).\n\n" +
+                "IMPORTANT: this is NOT bottom-line firm profit. It does NOT subtract firm overhead (rent, software, admin staff salaries, IT, marketing), nor partner draws and profit share, which KOR posts to equity. The Net Multiplier industry threshold of 3.0 is calibrated so that the first roughly 2x of revenue covers labor + full overhead, leaving the third as actual profit. So a Labor Margin of $3M typically corresponds to bottom-line profit closer to $1M after overhead.\n\n" +
+                "For the figure after overhead (and still before partner draws and profit share), see the 'Net Income (T12mo)' tile (sourced from GLSummary, same as the GL P&L tab).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Same NSR and DLC inputs as Net Multiplier (see that entry for the full source), simply subtracted instead of divided.",
             Formula = "LaborMargin (T12mo) = NetServiceRevenue12Mo - DirectLaborCost12Mo"
@@ -151,9 +150,9 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Net Income (T12mo)",
             Description =
                 "WHAT:\n" +
-                "Firmwide Net Income of the last 12 complete months from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses already includes every overhead line in the chart of accounts (rent, software, admin salaries, IT, marketing, principal compensation, etc.). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
+                "Firmwide Net Income of the last 12 complete months from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses includes every overhead line in the chart of accounts (rent, software, admin salaries, IT, marketing, etc.). It is BEFORE partner draws and profit share: KOR posts those to equity (accounts 3100 and 3200), not to expenses, so they are not in this figure (in the 12 months to November 2026: draws 833,600 and profit share 454,978; the partner compensation expense accounts 8000 and 8100 were empty). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "This is the bottom-line P&L number. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'did the firm actually make money this past year?' without any allocation games. It is the number that goes on a P&L report.\n\n" +
+                "This is the P&L's bottom line, before the partners are paid. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'what did the firm make this past year, before partner draws and profit share?'. It is the number that goes on a P&L report.\n\n" +
                 "Read it alongside Labor Margin, but do not take the gap between the two as overhead. They cover different months (Labor Margin: the last 12 whole calendar months; this tile: the 12 months ending at the last posted GL month that is complete) and come from different records (Labor Margin: invoices and timesheet labor cost; this tile: the general ledger).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Aggregates GLSummary by GL group-type via the Income Statement table the GL P&L tab opens on (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.GlFlipSign). An income or expense account on no line of that table is counted too, so the total equals the general ledger; the GL P&L tab shows it as its own line. USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Account 4500, the dividend KOR's Canadian books receive from KOR's own US company, is left out and named on the tile: that company's profit is already counted. The window is 12 complete months ending at the last posted month before the current one; the current month is not finished, so it is not in it.",
@@ -165,9 +164,9 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Days Sales Outstanding",
             Description =
                 "WHAT:\n" +
-                "Average number of days an invoice sits in AR before being collected.\n\n" +
+                "Receivables measured in days of billing: AR outstanding over the last 12 months' billing, times 365. It is not the average time taken to collect an invoice: old invoices that stay unpaid raise it however quickly the others are paid. On 21 Dec 2026 it read 164 days, while the receipts of the same 12 months (5,297,224) were collected in 96.6 days on average.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Velocity dimension that AR Outstanding alone cannot show. A growing DSO means collections are slowing — even when AR balance looks healthy. Industry rule of thumb for AEC: < 60 days strong, 60-90 days typical, > 90 days collection problems.\n\n" +
+                "Velocity dimension that AR Outstanding alone cannot show. A growing figure means receivables are growing faster than billing — collections slowing, or old balances building up. Industry rule of thumb for AEC: < 60 days strong, 60-90 days typical, > 90 days collection problems.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "DSO = (Firmwide AR Outstanding (CAD-equiv) / Trailing-12-month firmwide billed) × 365.",
             Formula = "DSO = (ArFirmwideOutstandingCadEquiv / NetServiceRevenue12Mo) * 365"
@@ -235,7 +234,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "High values indicate cash collection is lagging recent invoice production.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Numerator = AR Outstanding on the projects in the current scope, CAD-equivalent (not firm-wide). Denominator (Billed90) = SUM(PRSummaryMain.Billed) across the LATEST 3 CLOSED PERIODS  period-anchored, NOT a literal 90-day calendar window. Period-anchoring matters because Deltek's ~3-month posting lag would collapse a strict calendar window to ~$0. Ratio of 1.0  AR equals ~3 months of billing; higher = collection lagging.",
+                "Numerator = AR Outstanding on the projects in the current scope, CAD-equivalent (not firm-wide). Denominator (Billed90) = SUM(PRSummaryMain.Billed) across the LATEST 3 CLOSED PERIODS  period-anchored, NOT a literal 90-day calendar window. Whole accounting periods are used so that a part-month is never set against whole months. Ratio of 1.0  AR equals ~3 months of billing; higher = collection lagging.",
             Formula = "CollectionExposure = ArScopedOutstanding_CAD_equiv / SUM_last3ClosedPeriods(PRSummaryMain.Billed) over the same projects"
         };
     }

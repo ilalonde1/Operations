@@ -24,7 +24,10 @@ internal sealed partial class Independent
             {
                 double Since(int n) => byPerson[id].Where(t => t.Date >= _today.AddDays(1 - n)).Sum(t => t.Hours);
                 var rows = byPerson[id].Where(t => t.Date >= _today.AddDays(1 - days)).ToList();
-                var weeks = days / 7.0;
+                // A13: availability starts at the hire date (EMCompany, raw): the days of the period on or after it, over 7.
+                var first = _today.AddDays(1 - days);
+                if (_company[id].Hired is DateTime hired && hired.Date > first) first = hired.Date;
+                var weeks = Math.Max(0, (_today.AddDays(1) - first).Days) / 7.0;
                 var hours = rows.Sum(t => t.Hours);
                 var leave = rows.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
                 var billable = rows.Where(BillableTime).Sum(t => t.Hours);
@@ -33,7 +36,7 @@ internal sealed partial class Independent
                 _f.Put(p + "This Week [h]", id, Since(7));
                 _f.Put(p + "4-Wk Avg [h]", id, Since(28) / 4);
                 _f.Put(p + "Period Total [h]", id, hours);
-                _f.Put(p + "Period Avg [h]", id, hours / weeks);
+                _f.Put(p + "Period Avg [h]", id, weeks > 0 ? hours / weeks : 0);
                 _f.Put(p + "Overtime [h]", id, rows.Sum(t => t.Ot));
                 _f.Put(p + "Leave [h]", id, leave);
                 _f.Put(p + "Labor Cost [$]", id, cost);

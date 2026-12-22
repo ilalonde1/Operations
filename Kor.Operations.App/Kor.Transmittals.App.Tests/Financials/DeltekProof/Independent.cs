@@ -29,7 +29,7 @@ internal sealed partial class Independent
     private readonly DateTime _today;
     private readonly Figures _f = new();
 
-    private sealed record Element(string W1, string W2, string W3, string Name, string Status, string Pm, string Principal, string Org, decimal? Fee, DateTime? Open, DateTime? Close, string Client)
+    private sealed record Element(string W1, string W2, string W3, string Name, string Status, string Pm, string Principal, string Org, decimal? Fee, DateTime? Open, DateTime? Close, string Client, string Stage = "", string ChargeType = "")
     {
         public bool Active => Status.Equals("A", StringComparison.OrdinalIgnoreCase) || Status.Equals("ACTIVE", StringComparison.OrdinalIgnoreCase);
         public decimal Fx => IsUsa(Org) ? Usd : 1m;
@@ -103,7 +103,7 @@ internal sealed partial class Independent
         _raw = raw;
         _today = today.Date;
         _elements = raw.Rows("PR").Select(r => new Element(r[0].Trim(), r[1].Trim(), r[2].Trim(), r[3].Trim(), r[4].Trim(), r[5].Trim(), r[6].Trim(), r[7].Trim(),
-            r[8].Length == 0 ? null : RawDeltek.Num(r[8]), RawDeltek.Date(r[9]), RawDeltek.Date(r[10]), r[11].Trim())).ToList();
+            r[8].Length == 0 ? null : RawDeltek.Num(r[8]), RawDeltek.Date(r[9]), RawDeltek.Date(r[10]), r[11].Trim(), r.Length > 13 ? r[12].Trim() : "", r.Length > 13 ? r[13].Trim() : "")).ToList();
         foreach (var e in _elements.Where(e => e.W2.Length == 0 && e.W3.Length == 0 && e.W1.Length > 0)) _master.TryAdd(e.W1, e);
         foreach (var r in raw.Rows("Custom").Where(r => Blank(r[1]) && Blank(r[2])))
             _extra.TryAdd(r[0].Trim(), new Extra(r[0].Trim(), r[3].Trim().ToUpperInvariant() is "Y" or "YES" or "TRUE" or "1", r[4].Trim(), RawDeltek.Num(r[5])));
@@ -272,7 +272,23 @@ internal sealed partial class Independent
         _f.One(p + "% Fee Unbilled [r]", (fees - billed) / fees);
         _f.One(p + "Hours Remaining [h]", budget - spent);
         _f.One(p + "% Hours Spent [r]", spent / budget);
-        _f.One(p + "Team Days Remaining [h]", (budget - spent) / 7.5 / 35);
+        // A6: the people with engineering, drafting or checking hours above zero in the last 84 days, from the raw time rows.
+        var producers = _time.Where(t => !t.Rejected && t.Code is 10 or 20 or 30 && t.Date > _today.AddDays(-84) && t.Date <= _today)
+            .GroupBy(t => t.Emp, Ic).Count(g => g.Sum(t => t.Hours) > 0);
+        _f.One(p + "Production headcount, 12 weeks [n]", (double)producers);
+        // A11: hours left and hours over, job by job, on the jobs that have a budget; the others are counted.
+        var budgeted = jobs.Where(j => j.Budget > 0).ToList();
+        var hoursLeft = budgeted.Where(j => j.Budget > j.Spent).Sum(j => j.Budget - j.Spent);
+        var hoursOver = budgeted.Where(j => j.Spent > j.Budget).Sum(j => j.Spent - j.Budget);
+        _f.One(p + "Hours left [h]", hoursLeft);
+        _f.One(p + "Hours over [h]", hoursOver);
+        _f.One(p + "Jobs with no hours budget [n]", (double)(jobs.Count - budgeted.Count));
+        _f.One(p + "Team Days Remaining [h]", (hoursLeft - hoursOver) / 7.5 / producers);
+        // A4: what the active jobs are, by the master row's charge type and stage.
+        _f.One(p + "Projects won [n]", (double)jobs.Count(j => j.M.ChargeType is not ("P" or "H") && j.M.Stage == "~WDEF~"));
+        _f.One(p + "Projects in pursuit [n]", (double)jobs.Count(j => j.M.ChargeType is not ("P" or "H") && j.M.Stage == "InPursuit"));
+        _f.One(p + "Projects promotional [n]", (double)jobs.Count(j => j.M.ChargeType == "P"));
+        _f.One(p + "Projects overhead [n]", (double)jobs.Count(j => j.M.ChargeType == "H"));
         _f.One(p + "Risk Exposure fee [$]", jobs.Where(j => j.Level == 0).Sum(j => j.Fee * j.Fx));
         foreach (var (name, level) in new[] { ("Critical", 0), ("At Risk", 1), ("Watch", 2), ("High Confidence", 3) })
             _f.One(p + $"{name} count [n]", (double)jobs.Count(j => j.Level == level));
@@ -334,6 +350,11 @@ internal sealed partial class Independent
         _f.One(p + "Trailing 3 months [$]", last12.TakeLast(3).Sum());
         var backlog = jobs.Sum(j => Math.Max(0, (j.Fee - j.Billed) * j.Fx));
         _f.One(p + "Backlog [$]", backlog);
+        // A10: the part of it on jobs with no hour booked and no invoice in the last 6 months, by the raw rows' own dates.
+        var worked = _time.Where(t => !t.Rejected && t.Hours != 0 && t.Date <= _today).GroupBy(t => t.W1, Ic).ToDictionary(g => g.Key, g => g.Max(t => t.Date), Ic);
+        var invoiced = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Max(e => e.Date), Ic);
+        var since = _today.AddMonths(-6);
+        _f.One(p + "Backlog on jobs idle 6 months [$]", jobs.Where(j => !(worked.GetValueOrDefault(j.W1) >= since) && !(invoiced.GetValueOrDefault(j.W1) >= since)).Sum(j => Math.Max(0, (j.Fee - j.Billed) * j.Fx)));
         var pace = (3 * Median(last12.TakeLast(6)) + Median(last12)) / 4;
         var slopes = (from a in Enumerable.Range(0, last12.Length) from b in Enumerable.Range(a + 1, last12.Length - a - 1) select (last12[b] - last12[a]) / (b - a)).ToList();
         var slope = Math.Clamp(Median(slopes), -0.15 * Math.Abs(pace), 0.15 * Math.Abs(pace));

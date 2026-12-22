@@ -106,8 +106,10 @@ namespace Kor.Operations.Financials
         // R5a (second review 21 Dec): a client is one with a project; a row that only holds AR is not counted.
         public int ClientsTotalCount => ClientRows.Count(c => c.ProjectCount > 0);
         public int ClientsRepeatCount => ClientRows.Count(c => c.IsRepeatClient);
-        public double ClientsRepeatPercent => ClientsTotalCount > 0
-            ? (double)ClientsRepeatCount / ClientsTotalCount : 0;
+        /// <summary>A12: the clients with a job that has a fee or a billing; the base of the repeat share.</summary>
+        public int ClientsWithValuedJobCount => ClientRows.Count(c => c.ValuedProjectCount > 0);
+        public double ClientsRepeatPercent => ClientsWithValuedJobCount > 0
+            ? (double)ClientsRepeatCount / ClientsWithValuedJobCount : 0;
         public double ClientsLifetimeFee => ClientRows.Sum(c => c.LifetimeFee);
         /// <summary>R5d: unposted invoices included, as in each client's own Billed.</summary>
         public double ClientsLifetimeBilled => ClientRows.Sum(c => c.LifetimeBilledWithUnposted);
@@ -205,7 +207,20 @@ namespace Kor.Operations.Financials
         public string ForecastMonthsOfBacklogDisplay => ForecastBacklogIsFirmWide
             ? ForecastMonthsOfBacklog.ToString("N1", CultureInfo.CurrentCulture) : "—";
         public string ForecastRunwayNote => ForecastBacklogIsFirmWide
-            ? "months at current pace" : "needs All active: the pace is firm-wide";
+            ? "months at current pace. " + ForecastIdleBacklogNote : "needs All active: the pace is firm-wide";
+
+        /// <summary>A10: the part of the backlog on jobs with no time and no invoice in the last 6 months (or ever).</summary>
+        public double ForecastIdleBacklog { get; private set; }
+        public string ForecastIdleBacklogNote => IdleBacklogNote(ForecastIdleBacklog, ForecastBacklog);
+        internal static string IdleBacklogNote(double idle, double backlog)
+            => string.Format(CultureInfo.CurrentCulture, "{0:C0} of the backlog ({1:P0}) is on jobs with no time or invoice in the last {2} months",
+                idle, Math.Abs(backlog) > AnalyticsThresholds.RoundingDollarFloor ? idle / backlog : 0, JobActivitySet.IdleMonths);
+        internal static double IdleBacklog(IReadOnlyList<FinancialsProjectRow>? activeRows, double usdToCadRate, DateTime today)
+            => activeRows?.Where(r => JobActivitySet.IsIdle(r.LastActivity, today)).Sum(r =>
+            {
+                var fx = OrgFx.IsUsaOrg(r.Org) ? usdToCadRate : 1.0;
+                return Math.Max(0, (r.TotalFee - r.FeeBilledWithUnposted) * fx);
+            }) ?? 0;
 
         /// <summary>D14: months of runway = firm backlog / firm pace; null when the backlog is not firm-wide or there is no pace.</summary>
         internal static double? MonthsOfRunway(double backlog, double baseline, bool backlogIsFirmWide)
@@ -275,6 +290,7 @@ namespace Kor.Operations.Financials
                     var fx = OrgFx.IsUsaOrg(r.Org) ? usdToCadRate : 1.0;
                     return Math.Max(0, (r.TotalFee - r.FeeBilledWithUnposted) * fx);
                 }) ?? 0;
+                ForecastIdleBacklog = IdleBacklog(activeRows, usdToCadRate, DateTime.Today);
                 ForecastNext3 = 0;
                 ForecastNext6 = 0;
                 ForecastNext12 = 0;
@@ -380,6 +396,7 @@ namespace Kor.Operations.Financials
                 ForecastNext12 += projected;
             }
 
+            ForecastIdleBacklog = IdleBacklog(activeRows, usdToCadRate, DateTime.Today);
             // Months-of-runway: backlog ÷ baseline. Independent "no-new-wins" warning.
             ForecastMonthsOfBacklog = MonthsOfRunway(ForecastBacklog, baseline, backlogIsFirmWide) ?? 0;
 
@@ -450,6 +467,8 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(ForecastBacklogNote));
             OnPropertyChanged(nameof(ForecastMonthsOfBacklogDisplay));
             OnPropertyChanged(nameof(ForecastRunwayNote));
+            OnPropertyChanged(nameof(ForecastIdleBacklog));
+            OnPropertyChanged(nameof(ForecastIdleBacklogNote));
         }
         public ObservableCollection<PortfolioTrendPoint> PortfolioTrend { get; } = new();
         public ObservableCollection<string> UtilizationPmOptions { get; } = new();

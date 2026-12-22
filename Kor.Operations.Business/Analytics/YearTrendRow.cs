@@ -24,7 +24,7 @@ public sealed class YearTrendRow
     public double WeightedOverheadRatio { get; init; }
     public double TotalArOutstanding { get; init; }
     /// <summary>Firm-wide billable % for this year (from ALL tkDetail, not just filtered projects); null (a dash) for a
-    /// year with no time records, which start in 2020.</summary>
+    /// year with no time records, which start in 2019.</summary>
     public double? FirmBillablePct { get; init; }
 
     /// <summary>Share of this year's fee on jobs still active in Deltek (Ian 20 Dec: 2026 showed $729/hr against $270-330

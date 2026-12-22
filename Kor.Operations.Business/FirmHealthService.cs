@@ -19,8 +19,8 @@ namespace Kor.Operations.Financials
     ///     most-cited firm-health KPI in the structural engineering industry;
     ///     ZweigGroup benchmarks call &gt;= 3.0 healthy.
     ///   - DSO (Days Sales Outstanding) = AR / annualized billed * 365. The
-    ///     velocity dimension AR Outstanding alone cannot show - how many days
-    ///     a typical invoice sits before collection.
+    ///     receivables in days of billing. It is not the average time taken to
+    ///     collect an invoice (round 2, accountant, A2).
     ///
     /// Both metrics share the trailing-12mo billed query so they are loaded
     /// together to avoid a redundant round-trip.

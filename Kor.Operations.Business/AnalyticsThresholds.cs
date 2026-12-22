@@ -46,13 +46,6 @@ public static class AnalyticsThresholds
     public const double HoursPerDay = 7.5;
 
     /// <summary>
-    /// Approximate production team size at KOR. Used to convert remaining hours
-    /// into team-days: (hours / HoursPerDay / TeamSize) = days of team capacity.
-    /// Update this when firm headcount changes materially.
-    /// </summary>
-    public const double TeamSize = 35.0;
-
-    /// <summary>
     /// Default target billing rate ($/hr) used in the formula-based budget estimator
     /// when no configured value is provided. Calibrated from Historical Analytics
     /// median fee-per-hour in Apr 2026.

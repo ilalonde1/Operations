@@ -192,7 +192,7 @@ public sealed class OverviewBarAndAnalyticsNameTests
                  {
                      ("Money", new[] { "TotalFees", "TotalFeeBilledWithUnposted", "TotalUnbilled", "PercentFeeUnbilled" }),
                      ("Hours", new[] { "HoursSpent", "HoursBudgeted", "PercentHoursSpent" }),
-                     ("Remaining work", new[] { "HoursRemaining", "TeamDaysRemaining" }),
+                     ("Remaining work", new[] { "HoursLeftText", "TeamDaysText" }),   // A11, A6: the two hours figures and team-days at the counted headcount
                  })
         {
             var (start, end) = Span(heading);

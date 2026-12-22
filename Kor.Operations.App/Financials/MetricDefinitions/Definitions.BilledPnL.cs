@@ -15,7 +15,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Revenue from invoices issued to clients in the months of the date range — the immediate source-of-truth for billed top-line, no GL posting delay.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Daler's reference Crystal report uses LedgerAR (not PRSummaryMain) for billed revenue because invoices land in AR the moment they're issued, while PRSummaryMain.BilledFee can lag ~3 months behind period close. For real-time cash-flow questions this is the right source.\n\n" +
+                "Daler's reference Crystal report uses LedgerAR (not PRSummaryMain) for billed revenue because invoices land in AR the moment they're issued, while PRSummaryMain is a posted summary. For real-time cash-flow questions this is the right source.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "SUM(-LedgerAR.Amount) WHERE TransType='IN' AND LEFT(LTRIM(RTRIM(Account)),4) IN ('4001','4003','4210','4220','4240') AND Period from the From month through the To month (whole months, by Deltek accounting period, not by invoice date).\n" +
                 "Excludes account 4260 (intercompany). Account 4500 is Dividend Income: it is not billing, so the Billed P&L leaves it out. The GL P&L includes it for CAD; over All orgs it is shown outside the totals, because it is the profit of KOR's own US company, already counted.\n" +
@@ -76,7 +76,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Delta between Billed-side revenue (LedgerAR) and Posted-side revenue (GLSummary) over the same range. Positive delta = invoices issued but not yet posted into the GL.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Quantifies the timing gap caused by Deltek's accounting close lag (~3 months). A large positive delta means real billed revenue isn't yet visible on the GL P&L tab — leadership needs both views to avoid under-reporting income at period boundaries.\n\n" +
+                "Shows any difference between the invoices and the revenue in the general ledger for the same months. Deltek's general ledger is posted month by month: on 21 Dec 2026 it held every month through November 2026 and the ledgers equalled it, so a difference is not a posting lag: look at the accounts and months it sits in.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Billed (range) = SUM from LedgerAR per Billed_Revenue.\n" +
                 "Posted (range) = SUM from GLSummary on the same canonical revenue accounts, same months, same org and same currency.\n" +

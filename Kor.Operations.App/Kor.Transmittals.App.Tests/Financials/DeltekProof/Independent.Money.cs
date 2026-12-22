@@ -358,6 +358,10 @@ internal sealed partial class Independent
             list.Add((g.Key.W, (double)g.Sum(a => a.Balance * JobFx(a.W1)), (double)g.Where(a => DaysOld(a.Age) > 90).Sum(a => a.Balance * JobFx(a.W1))));
         }
         var rows = Jobs.Values.GroupBy(j => owner[j.W1], Ic).ToDictionary(g => g.Key, g => g.ToList(), Ic);
+        // A5: the raw rows' own dates. Hours booked (not rejected, not after today) and invoices, per job.
+        var hoursOn = _time.Where(t => !t.Rejected && t.Hours != 0 && t.Date <= _today).GroupBy(t => t.W1, Ic).ToDictionary(g => g.Key, g => g.Max(t => t.Date), Ic);
+        var invoicedOn = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => (First: g.Min(e => e.Date), Last: g.Max(e => e.Date)), Ic);
+        var yearAgo = _today.AddMonths(-12);
         var list2 = new List<(string Id, int N, int Active, double Fee, double Billed, double Owed, double Old, bool Cold)>();
         foreach (var id in rows.Keys.Union(debts.Keys, Ic))
         {
@@ -367,9 +371,14 @@ internal sealed partial class Independent
             if (new[] { fee, billed, ar, old }.All(v => Math.Abs(v) <= 0.004)) continue;
             var cost = jobs.Sum(j => j.LabourPosted * j.Fx);
             var profit = billed - cost - jobs.Sum(j => j.Sub * j.Fx) - cost * Overhead;
-            var activity = jobs.Select(j => j.M.Active ? _today : j.M.Close ?? j.M.Open).Max();
             var active = jobs.Count(j => j.M.Active);
-            list2.Add((id, jobs.Count, active, fee, billed, ar, old, active == 0 && activity is DateTime a && (_today - a).TotalDays > 365));
+            // A5: cold = billed, and no hour and no invoice on any of its jobs in the last 12 months.
+            var warm = jobs.Any(j => hoursOn.GetValueOrDefault(j.W1) >= yearAgo || (invoicedOn.TryGetValue(j.W1, out var d) && d.Last >= yearAgo));
+            // A12: the jobs with a fee or a billing.
+            var valued = jobs.Count(j => Math.Abs(j.Fee * j.Fx) > 0.004 || Math.Abs(j.Billed * j.Fx) > 0.004);
+            list2.Add((id, valued, active, fee, billed, ar, old, Math.Abs(billed) > 0.004 && !warm));
+            var began = jobs.SelectMany(j => new[] { j.M.Open, invoicedOn.TryGetValue(j.W1, out var d2) ? d2.First : null }).Where(d => d.HasValue).Min();
+            if (jobs.Count > 0) _f.Put(p + "grid Tenure start [d]", id.Length == 0 ? "(none)" : id, began is DateTime b ? (double)b.Date.Subtract(new DateTime(2000, 1, 1)).Days : (double?)null);
             var k = id.Length == 0 ? "(none)" : id;
             _f.Put(p + "grid Projects [n]", k, (double)jobs.Count);
             _f.Put(p + "grid Active projects [n]", k, (double)active);
@@ -395,9 +404,11 @@ internal sealed partial class Independent
                 _f.Put(p + "client's jobs, Outstanding [$]", k + "/" + o.W1, o.Total);
             }
         }
+        // A12: the repeat share is over the clients with a job that has a fee or a billing; "Clients" stays every client with a project.
         var clients = list2.Where(c => c.N > 0).ToList();
+        var withProject = rows.Keys.Count(id => list2.Any(c => Ic.Equals(c.Id, id)));
         var top = list2.Where(c => c.Id.Length > 0 && _clientNames.GetValueOrDefault(c.Id, "").Length > 0).OrderByDescending(c => c.Fee).First();
-        _f.One(p + "Clients [n]", (double)clients.Count);
+        _f.One(p + "Clients [n]", (double)withProject);
         _f.One(p + "Repeat clients % [r]", (double)clients.Count(c => c.N > 1) / clients.Count);
         _f.One(p + "Lifetime Fee [$]", list2.Sum(c => c.Fee));
         _f.One(p + "Lifetime Billed [$]", list2.Sum(c => c.Billed));

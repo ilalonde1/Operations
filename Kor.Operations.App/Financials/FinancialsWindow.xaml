@@ -534,7 +534,8 @@
                                 </Border>
 
                     <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,28,0">
-                        <TextBlock Text="Projects" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
+                        <!-- A4: "active" is Deltek's status; the split says how many of them are won work. -->
+                        <TextBlock Text="Projects, active in Deltek" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding Headline.Projects}" FontWeight="SemiBold" FontSize="18"/>
                             <!-- Budget mode pill -->
@@ -569,6 +570,7 @@
                                 </TextBlock>
                             </Border>
                         </StackPanel>
+                        <TextBlock Text="{Binding Headline.ProjectsSplitText}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=TotalFees}" Cursor="Hand">
@@ -704,7 +706,7 @@
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="8" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursRemaining}" Cursor="Hand">
-                            <TextBlock Text="Hours Remaining" Foreground="{StaticResource Text.Secondary}" FontSize="12">
+                            <TextBlock Text="Hours Left and Hours Over" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="TextDecorations" Value="{x:Null}"/>
@@ -720,7 +722,12 @@
                                 <TextBlock Style="{StaticResource InfoIconText}"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding Headline.HoursRemaining, StringFormat={}{0:N1}}" FontWeight="SemiBold" FontSize="18"/>
+                        <!-- A11: two figures, not their net; a job with no budget is in neither and is counted in the line below. -->
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Headline.HoursLeftText}" FontWeight="SemiBold" FontSize="18"/>
+                            <TextBlock Text="{Binding Headline.HoursOverText}" FontWeight="SemiBold" FontSize="18" Foreground="#B91C1C" Margin="10,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Headline.HoursLeftOverNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="7" Margin="0,0,28,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=PercentHoursSpent}" Cursor="Hand">
@@ -760,7 +767,9 @@
                                 <TextBlock Style="{StaticResource InfoIconText}"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding Headline.TeamDaysRemaining, StringFormat={}{0:N2}}" FontWeight="SemiBold" FontSize="18"/>
+                        <TextBlock Text="{Binding Headline.TeamDaysText}" FontWeight="SemiBold" FontSize="18"/>
+                        <!-- A6: the headcount is counted from Deltek and shown; it was a fixed 35. -->
+                        <TextBlock Text="{Binding Headline.TeamDaysNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                     </StackPanel>
                             </Grid>
                             </Viewbox>
@@ -1650,7 +1659,7 @@
                                 <TextBlock Text="{Binding ClientsTotalCount, StringFormat={}{0:N0}}" FontSize="22" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,2,0,0"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                     <Run Text="{Binding ClientsRepeatCount, Mode=OneWay}"/><Run Text=" repeat ("/>
-                                    <Run Text="{Binding ClientsRepeatPercent, Mode=OneWay, StringFormat={}{0:P0}}"/><Run Text=")"/>
+                                    <Run Text="{Binding ClientsRepeatPercent, Mode=OneWay, StringFormat={}{0:P0}}"/><Run Text=" of the "/><Run Text="{Binding ClientsWithValuedJobCount, Mode=OneWay}"/><Run Text=" with a fee or a billing)"/>
                                 </TextBlock>
                             </StackPanel>
                         </Border>
@@ -1723,7 +1732,7 @@
                             </Border.Effect>
                             <StackPanel>
                                 <TextBlock Text="COLD CLIENTS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
-                                           ToolTip="Clients with no active projects and no activity in the last 12 months — re-engagement opportunity"/>
+                                           ToolTip="{x:Static fin:ClientRollupRow.ColdRule}"/>
                                 <TextBlock Text="{Binding ClientsColdCount, StringFormat={}{0:N0}}" FontSize="22" FontWeight="Bold" Foreground="#6B7280" Margin="0,2,0,0"/>
                                 <TextBlock Text="re-engage candidates" Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0"/>
                             </StackPanel>
@@ -1790,7 +1799,7 @@
                                     <DataGridTemplateColumn Header="Client" Width="*" MinWidth="280" SortMemberPath="ClientName">
                                         <DataGridTemplateColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Client display name from Deltek Clendor table. ⭐ = repeat client (multiple projects). Red badge = significant aged AR. Gray = cold (no recent activity)."/>
+                                                <Setter Property="ToolTip" Value="Client display name from Deltek Clendor table. ⭐ = repeat client (more than one job with a fee or a billing). Red badge = significant aged AR. Gray = cold (billed, and no time or invoice in the last 12 months)."/>
                                             </Style>
                                         </DataGridTemplateColumn.HeaderStyle>
                                         <DataGridTemplateColumn.CellTemplate>
@@ -1799,7 +1808,7 @@
                                                     <TextBlock Text="⭐" FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center"
                                                                Foreground="#F59E0B"
                                                                Visibility="{Binding IsRepeatClient, Converter={StaticResource BoolToVis}}"
-                                                               ToolTip="Repeat client (more than one project)"/>
+                                                               ToolTip="Repeat client: more than one job with a fee or a billing"/>
                                                     <Border DockPanel.Dock="Right" Background="#FEE2E2" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
                                                             Visibility="{Binding HasArRisk, Converter={StaticResource BoolToVis}}"
                                                             ToolTip="Has more than $5K in AR over 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
@@ -1807,7 +1816,7 @@
                                                     </Border>
                                                     <Border DockPanel.Dock="Right" Background="#F3F4F6" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
                                                             Visibility="{Binding IsCold, Converter={StaticResource BoolToVis}}"
-                                                            ToolTip="No active projects and no activity in the last 12 months">
+                                                            ToolTip="{x:Static fin:ClientRollupRow.ColdRule}">
                                                         <TextBlock Text="COLD" FontSize="8" FontWeight="Bold" Foreground="#6B7280"/>
                                                     </Border>
                                                     <TextBlock Text="{Binding ClientName}" ToolTip="{Binding ClientName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -1832,14 +1841,14 @@
                                     <DataGridTextColumn Header="Tenure" Binding="{Binding TenureDisplay}" Width="65" SortMemberPath="YearsAsClient">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Years since the client's first project opened"/>
+                                                <Setter Property="ToolTip" Value="{x:Static fin:ClientRollupRow.TenureRule}"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
                                     <DataGridTextColumn Header="Last Activity" Binding="{Binding LastActivityDisplay}" Width="85" SortMemberPath="LastActivityDate">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Most recent project activity (today if any active project, otherwise the latest close date)"/>
+                                                <Setter Property="ToolTip" Value="{x:Static fin:ClientRollupRow.LastActivityRule}"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
@@ -2258,12 +2267,12 @@
                                         <TextBlock Text="Forecast Methodology" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,6">
                                             <Run FontWeight="SemiBold">Inputs:</Run>
-                                            <Run Text=" 24 months of actual fee billed from PRSummaryMain (firm-wide). Current backlog is not an input; it is used only for Months of Runway."/>
+                                            <Run Text=" 24 months of invoices (Deltek LedgerAR, client jobs, firm-wide). Current backlog is not an input; it is used only for Months of Runway."/>
                                         </TextBlock>
 
                                         <TextBlock Text="1. Partial-month detection" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,2" Foreground="#7C3AED"/>
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
-                                            Recent months with revenue &lt; 40% of historical median are flagged as still-being-posted in Deltek (typical 60-90 day billing lag). Shown as amber bars in the chart and EXCLUDED from baseline/trend/seasonal computation so they don't drag the forecast down.
+                                            Recent months with revenue &lt; 40% of historical median are flagged as not yet fully invoiced. Shown as amber bars in the chart and EXCLUDED from baseline/trend/seasonal computation so they don't drag the forecast down.
                                         </TextBlock>
 
                                         <TextBlock Text="2. Per-month forecast formula" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,2" Foreground="#7C3AED"/>
@@ -2385,7 +2394,7 @@
                                     <TextBlock Text="Current Backlog" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Unbilled fee on the projects in the current scope: all active projects on All active, the hot-list jobs only on the hot list (the card title says which). Work won but not yet invoiced."/>
+                                        <Run Text=" Unbilled fee on the projects in the current scope: all active projects on All active, the hot-list jobs only on the hot list (the card title says which). Fee not yet invoiced, on work done or not yet started."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
@@ -2426,14 +2435,14 @@
                                         <Run Text=" The single most important sales-pipeline number: anything &lt; 6 means BD effort needs to ramp; &gt; 12 means we're well-stocked."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11" FontStyle="Italic" Foreground="#6B7280">
-                                        Assumes no new project wins. Add new sales to extend runway.
+                                        Assumes no new project wins, and that every dollar of the backlog will be billed: the line under the figure says how much of it is on jobs with no time or invoice in the last 6 months.
                                     </TextBlock>
                                 </StackPanel>
                             </Border.ToolTip>
                             <StackPanel>
                                 <TextBlock Text="MONTHS OF RUNWAY" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ForecastMonthsOfBacklogDisplay}" FontSize="20" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
-                                <TextBlock Text="{Binding ForecastRunwayNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastRunwayNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 
@@ -2510,13 +2519,13 @@
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
                                 <TextBlock Text="MONTHLY FEE BILLED" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource Text.Primary}" VerticalAlignment="Center"
-                                           ToolTip="36-month timeline: 24 historical months from PRSummaryMain followed by 12 forecast months. Bars are scaled relative to the highest single month in the timeline."/>
+                                           ToolTip="36-month timeline: 24 historical months of invoices (Deltek LedgerAR) followed by 12 forecast months. Bars are scaled relative to the highest single month in the timeline."/>
                                 <Border Background="#DBEAFE" CornerRadius="3" Padding="6,2" Margin="14,0,4,0" VerticalAlignment="Center"
-                                        ToolTip="Complete actual billings from PRSummaryMain. These months are used to compute the baseline, trend, and seasonality.">
+                                        ToolTip="Complete months of invoices (Deltek LedgerAR). These months are used to compute the baseline, trend, and seasonality.">
                                     <TextBlock Text="actual" FontSize="9" Foreground="#1E3A8A" FontWeight="SemiBold"/>
                                 </Border>
                                 <Border Background="#FEF3C7" CornerRadius="3" Padding="6,2" Margin="0,0,4,0" VerticalAlignment="Center"
-                                        ToolTip="Partial / still-being-posted in Deltek. Detected automatically when a recent month is &lt; 40% of historical median. Excluded from baseline computation so the forecast isn't dragged down by the typical 60-90 day billing lag.">
+                                        ToolTip="Partial / still-being-posted in Deltek. Detected automatically when a recent month is &lt; 40% of historical median. Excluded from baseline computation so the forecast isn't dragged down by a month that is not fully invoiced yet.">
                                     <TextBlock Text="partial" FontSize="9" Foreground="#92400E" FontWeight="SemiBold"/>
                                 </Border>
                                 <Border Background="#E9D5FF" CornerRadius="3" Padding="6,2" Margin="0,0,4,0" VerticalAlignment="Center"
@@ -2640,7 +2649,7 @@
                                 <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat={}{0:C0}}" Width="160"
                                                     ToolTipService.ToolTip="Actual fee billed (historical months) or projected fee billed (forecast months)"/>
                                 <DataGridTextColumn Header="Source" Binding="{Binding Converter={StaticResource BoolToActualLabel}, Mode=OneWay}" Width="*" MinWidth="120"
-                                                    ToolTipService.ToolTip="Actual = sourced from PRSummaryMain. Actual (partial) = a recent month still being posted (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
+                                                    ToolTipService.ToolTip="Actual = invoices (Deltek LedgerAR). Actual (partial) = a recent month still being posted (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>

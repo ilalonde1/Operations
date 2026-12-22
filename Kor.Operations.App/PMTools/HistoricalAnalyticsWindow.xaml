@@ -1097,7 +1097,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Firm Bill%" Binding="{Binding FirmBillablePct, StringFormat='\{0:P0\}', TargetNullValue='—'}" Width="72">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource YoYHeader}">
-                            <Setter Property="ToolTip" Value="What % of the firm's total hours went to real billable projects this year. Excludes overhead, vacation, sick, CPD (99XXX project codes). A dash: no time records for that year (they start in 2020)."/></Style>
+                            <Setter Property="ToolTip" Value="What % of the firm's total hours went to real billable projects this year. Excludes overhead, vacation, sick, CPD (99XXX project codes). A dash: no time records for that year (they start in 2019)."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">

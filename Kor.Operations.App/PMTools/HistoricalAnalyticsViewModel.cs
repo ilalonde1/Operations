@@ -525,7 +525,7 @@ namespace Kor.Operations.PMTools
                     : $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, from {row.ValueExposure:N0} projects' worth of hours; 80% range in brackets. {EmployeePerformanceService.PeriodRule} The plain average over the same jobs is {row.RawValueIndex:0.00}."),
 
                 DetailMetric.Header("WHOLE HISTORY (FOR CONTEXT, NOT GRADED)", "#64748B"),
-                new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start in 2020)"),
+                new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start on 1 January 2019)"),
                 new DetailMetric("Billed Fee Per Hour", row.CareerFeePerHr.ToString("$#,##0"), "The same measure over the whole history"),
                 new DetailMetric("Billable %", row.CareerBillablePct.ToString("P0"), "The same measure over the whole history"),
                 new DetailMetric("Projects", row.CareerProjectCount.ToString(), "Projects with production hours, whole history"),

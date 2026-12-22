@@ -69,6 +69,7 @@ public sealed class OneRowPerKeyQueryRegistryTests
 
         // ---- per-key results NOT reached by C4 (the key cannot repeat in a dictionary; an amount doubled inside the
         //      SQL GROUP BY is not reference-checked here) ----
+        ["Kor.Operations.App/Financials/JobActivity.cs::Load"] = "NOTREACHED: Dictionary per WBS1 (first and last invoice, last time entry) and one headcount; the figures built on them (idle backlog, cold clients, tenure start, team-days) are proved by DeltekProofLiveTests.S1_Overview, S4_Clients and S5_Forecast",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadFeeBilledSync"] = "NOTREACHED: Dictionary per WBS1 (LedgerAR invoices, BillingSql); amounts proved by DeltekProofLiveTests.S1_Overview",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadHourlyRevenueSync"] = "NOTREACHED: Dictionary per WBS1 (PRSummaryMain x PR phases); amount not reference-checked",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadFeeSplitSync"] = "NOTREACHED: Dictionary per WBS1; amount not reference-checked",

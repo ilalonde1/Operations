@@ -37,8 +37,7 @@ public sealed class CashTool
         "breakdown. Wraps CashFinancialsService (same code path as the WPF Cash tile). Always use this " +
         "instead of querying GLSummary+CFGBanks directly - the canonical version layers a LedgerAR+AP+EX+Misc " +
         "overlay (ledger lines up to today that GLSummary does not hold yet) onto cumulative GLSummary so the answer matches the " +
-        "accountant's real-time balance sheet; Deltek's GL has ~3-month posting lag at KOR and a pure " +
-        "GLSummary cumulative would silently understate cash by months of activity.")]
+        "accountant's real-time balance sheet; the overlay holds the entries of the current month that GLSummary does not hold yet.")]
     public async Task<string> GetCashPositionAsync(CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
@@ -129,8 +128,8 @@ public sealed class CashTool
                 "latest period it has entries for (often the current, unfinished month), bucketed by Org (CAD / USA / BCC); USA bucket FX-converted to CAD at " +
                 "Financials.Cash.UsdToCadRate. Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + " +
                 "LedgerMisc).Amount for the last three GL periods up to today, less what GLSummary already holds for them, added to the headline " +
-                "buckets so the answer matches the accountant's real-time balance sheet (Deltek's GL ~3-month " +
-                "posting lag would otherwise miss months of activity). Deltek already records each bank " +
+                "buckets so the answer matches the accountant's real-time balance sheet (the overlay holds the entries " +
+                "of the current month that GLSummary does not hold yet). Deltek already records each bank " +
                 "account's GLSummary amount in its home-org functional currency, so no per-account FX " +
                 "reclassification is applied (Financials.Cash.UsdAccounts override is empty by default). " +
                 "History array is the last 12 GL-only cumulative monthly periods (overlay applies only to the " +
