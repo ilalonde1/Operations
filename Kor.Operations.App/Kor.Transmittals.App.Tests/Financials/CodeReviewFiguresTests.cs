@@ -73,6 +73,10 @@ public sealed class CodeReviewFiguresTests
         Assert.Contains("TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))", sql, StringComparison.Ordinal);
         Assert.Contains("Period < 201901", sql, StringComparison.Ordinal);      // the labour before the timesheets, and no later posting
         Assert.Contains("RegAmt", sql, StringComparison.Ordinal);
+        // Both sides of the UNION return two columns: the earlier-labour read has a third (LaborRows), and with it SQL Server
+        // refused the whole Clients read on live Deltek (round 3). No offline run executes this SQL, so the text is pinned here.
+        Assert.Contains("SELECT e.WBS1, e.LaborCost", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("UNION ALL\n    SELECT WBS1, SUM(COALESCE(LaborCost, 0)) AS LaborCost,", sql.ReplaceLineEndings("\n"), StringComparison.Ordinal);
 
         var app = Source("Kor.Operations.App", "Financials", "FinancialsService.cs");
         var clients = Body(app, "FROM [{catalog}].dbo.PR pr\nLEFT JOIN".ReplaceLineEndings(app.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n"), "var projects = new List<(ClientProjectRow");

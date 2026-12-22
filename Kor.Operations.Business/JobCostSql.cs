@@ -55,7 +55,12 @@ FROM (
       AND {NotAfterToday}
     GROUP BY WBS1
     UNION ALL
+    -- Two columns on both sides of the UNION: the earlier-labour read also returns LaborRows (round 3, 21 Dec 2026:
+    -- with three columns here SQL Server refused the whole Clients read).
+    SELECT e.WBS1, e.LaborCost
+    FROM (
     {LaborBeforeTimesheetsPerWbs1(catalog)}
+    ) e
 ) d
 GROUP BY d.WBS1";
 }
