@@ -230,6 +230,8 @@ public partial class SheetComposerWindow : Window
     }
 
     /// <summary>A person ticked or unticked a row in a browser of the session (here or the main window).</summary>
+    // async-void OK: the handler of the pick session's Ticked event (its own delegate, not an EventHandler), on the UI thread with
+    // nothing to await it; AddDetailAsync catches its own failures and says them.
     private async void Picks_Ticked(DocumentRow row, bool on)
     {
         if (_syncingTicks || row.IsSheet || row.IsPart) return;
