@@ -30,18 +30,18 @@ internal static partial class FinancialMetricDefinitions
             Key = "PmTools_EngHoursRemaining", Category = "PM",
             DisplayName = "Eng Hours Remaining (Portfolio)",
             Description =
-                "WHAT:\nSum of remaining engineering hours across all active projects.\n\n" +
+                "WHAT:\nSum of remaining engineering hours across the projects in the current scope: the Deltek hot-list jobs, or every active job when All active is chosen (the window says which, with the count).\n\n" +
                 "WHY IT MATTERS:\nShows total available engineering capacity before budgets are exhausted across the portfolio.\n\n" +
-                "HOW IT IS CALCULATED:\nFor each project: Engineering Budget - Engineering Hours Spent. Negative values indicate over-budget projects. Summed across all projects."
+                "HOW IT IS CALCULATED:\nFor each project: Engineering Budget - Engineering Hours Spent. Negative values indicate over-budget projects. Summed across the projects in the current scope."
         };
         d["PmTools_DraftHoursRemaining"] = new FinancialMetricDefinition
         {
             Key = "PmTools_DraftHoursRemaining", Category = "PM",
             DisplayName = "Draft Hours Remaining (Portfolio)",
             Description =
-                "WHAT:\nSum of remaining drafting hours across all active projects.\n\n" +
+                "WHAT:\nSum of remaining drafting hours across the projects in the current scope: the Deltek hot-list jobs, or every active job when All active is chosen (the window says which, with the count).\n\n" +
                 "WHY IT MATTERS:\nShows total available drafting capacity before budgets are exhausted across the portfolio.\n\n" +
-                "HOW IT IS CALCULATED:\nFor each project: Drafting Budget - Drafting Hours Spent. Negative values indicate over-budget projects. Summed across all projects."
+                "HOW IT IS CALCULATED:\nFor each project: Drafting Budget - Drafting Hours Spent. Negative values indicate over-budget projects. Summed across the projects in the current scope."
         };
         d["PmTools_OverEngBudget"] = new FinancialMetricDefinition
         {
