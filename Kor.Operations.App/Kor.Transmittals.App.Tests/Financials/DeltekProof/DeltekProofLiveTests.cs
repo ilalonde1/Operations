@@ -152,27 +152,18 @@ public sealed class DeltekProofLiveTests
     }
 
     /// <summary>
-    /// P10 (round 2): the bad debt note on the P&amp;L, its export and the Net Income tile is a sentence with a date and two
-    /// amounts in it, so it is held to raw GLSummary here: the account's last month with an entry, its amount in each
-    /// currency to the dollar, and that every month with an entry since 2020 is a December. It fails at the next year-end
-    /// entry, which is when the words must change. Does NOT check that 6930 is the only account bad debt is booked to.
+    /// P10 (round 2), a report: what raw GLSummary holds on account 6930 (named "bad debt" in JobCostSql), by month and
+    /// currency. The finding said bad debt is booked once a year in December ($251,734 plus US$194,166 in 2025); the
+    /// live read of 21 Dec 2026 shows entries in many months on this account and neither amount, so no note was written.
     /// </summary>
     [LiveFinancialsFact]
-    public async Task P10_TheBadDebtNote_IsWhatTheLedgerHolds()
+    [Trait("Kind", "Report")]
+    public async Task P10_WhatTheLedgerHoldsOnTheBadDebtAccount()
     {
         await _run.ReadyAsync();
-        var months = _run.GlAccount(FinancialCaveats.BadDebtAccount)
-            .GroupBy(r => (r.Period, Usa: OrgFx.IsUsaOrg(r.Org)))
-            .Select(g => (g.Key.Period, g.Key.Usa, Amount: g.Sum(x => x.Amount)))
-            .Where(m => m.Amount != 0).OrderBy(m => m.Period).ToList();
-        foreach (var m in months) _out.WriteLine($"GLSummary {FinancialCaveats.BadDebtAccount} {m.Period} {(m.Usa ? "USA" : "CAD")} {m.Amount.ToString("N2", CultureInfo.InvariantCulture)}");
-        Assert.NotEmpty(months);
-        var last = months.Max(m => m.Period);
-        Assert.Equal(FinancialCaveats.BadDebtLastPeriod, last);
-        Assert.Equal(FinancialCaveats.BadDebtLastCad, Math.Round(Math.Abs(months.Where(m => m.Period == last && !m.Usa).Sum(m => m.Amount)), 0, MidpointRounding.AwayFromZero));
-        Assert.Equal(FinancialCaveats.BadDebtLastUsd, Math.Round(Math.Abs(months.Where(m => m.Period == last && m.Usa).Sum(m => m.Amount)), 0, MidpointRounding.AwayFromZero));
-        var notDecember = months.Where(m => m.Period >= 202001 && m.Period % 100 != 12).Select(m => m.Period).Distinct().ToList();
-        Assert.True(notDecember.Count == 0, "bad debt entries outside December since 2020: " + string.Join(", ", notDecember));
+        foreach (var m in _run.GlAccount("6930").GroupBy(r => (r.Period, Usa: OrgFx.IsUsaOrg(r.Org)))
+            .Select(g => (g.Key.Period, g.Key.Usa, Amount: g.Sum(x => x.Amount))).Where(m => m.Amount != 0).OrderBy(m => m.Period))
+            _out.WriteLine($"GLSummary 6930 {m.Period} {(m.Usa ? "USA" : "CAD")} {m.Amount.ToString("N2", CultureInfo.InvariantCulture)}");
     }
 
     /// <summary>What in Deltek itself looks wrong and moves a figure: printed for Daler, never a failure of the app.</summary>

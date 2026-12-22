@@ -1,5 +1,5 @@
 #nullable enable
-using System.Globalization;
+
 
 namespace Kor.Operations.Financials;
 
@@ -15,21 +15,6 @@ public static class FinancialCaveats
     public const string ArIncludesGst =
         "Receivables (AR) include the GST charged on the invoices; billings do not. So AR is higher than the billed amount of the same invoices by the tax, " +
         "and a figure that sets AR against billings (DSO, AR/Invoiced) is higher by the same share.";
-
-    /// <summary>P10: the general ledger account bad debt is booked to (its first four digits).</summary>
-    public const string BadDebtAccount = "6930";
-    /// <summary>P10: the last month with a bad debt entry in the general ledger, and its amounts in each currency, as read
-    /// from GLSummary on 21 Dec 2026. DeltekProofLiveTests.P10_TheBadDebtNote_IsWhatTheLedgerHolds fails when the ledger
-    /// no longer says this (the next year-end entry), so the words cannot go stale unseen.</summary>
-    public const int BadDebtLastPeriod = 202512;
-    public const decimal BadDebtLastCad = 251_734m;
-    public const decimal BadDebtLastUsd = 194_166m;
-
-    /// <summary>P10: said on the P&amp;L, its export and the Net Income tile.</summary>
-    public static string BadDebtNote => string.Format(CultureInfo.InvariantCulture,
-        "Bad debt: KOR books it once a year, in December (account {0}), so the months of a year in progress carry none and their Net Income is before bad debt. " +
-        "The last entry, December {1}: ${2:N0} plus US${3:N0}.",
-        BadDebtAccount, BadDebtLastPeriod / 100, BadDebtLastCad, BadDebtLastUsd);
 
     /// <summary>P8: the two grades a partner or manager has, named apart wherever either is shown.</summary>
     public const string OwnWorkGrade = "Own work grade";

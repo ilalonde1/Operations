@@ -283,10 +283,6 @@ namespace Kor.Operations.Financials
                 ws.Cell(row, (2 * f) + 2).Value = filters[f].Value;
             }
             row += 2;
-            // P10 (round 2): the same note as on the screen, above the table.
-            ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;
-            ws.Cell(row, 1).Style.Font.Italic = true;
-            row += 2;
 
             var headers = new List<string> { "Section", "Line Item" };
             headers.AddRange(snap.PeriodHeaders);

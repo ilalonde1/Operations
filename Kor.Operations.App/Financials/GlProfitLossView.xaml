@@ -241,8 +241,6 @@
                                 <TextBlock Text="{Binding SummaryNet}" FontWeight="SemiBold" FontSize="18"/>
                                 <TextBlock Text="{Binding SummaryOtherIncome}" Foreground="{StaticResource Text.Secondary}" FontSize="11"
                                            Visibility="{Binding SummaryOtherIncomeVisibility, FallbackValue=Collapsed, TargetNullValue=Collapsed}"/>
-                                <!-- P10 (round 2): bad debt is booked once a year; said where Net Income is read. -->
-                                <TextBlock Text="{x:Static finb:FinancialCaveats.BadDebtNote}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left" Margin="0,4,0,0"/>
                             </StackPanel>
                         </Border>
 
