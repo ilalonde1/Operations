@@ -122,7 +122,7 @@ public sealed class GradeReviewSheetTests
     [Fact]
     public void TheTrustPointsAreFourInFull_AndFourOnScreenWithWhenTheyWereMeasured()
     {
-        Assert.Equal(4, GradeTrust.Points.Count);
+        Assert.Equal(5, GradeTrust.Points.Count);   // round 2, P8: the fifth says the four are of the own work grade, and names the other grade
         Assert.Equal(5, GradeTrust.ShortPoints.Count);
         Assert.Equal(GradeTrust.MeasuredOn, GradeTrust.ShortPoints[4]);
         Assert.Contains("0.90", GradeTrust.Points[0]);   // the measured figures (#157897, #157047)

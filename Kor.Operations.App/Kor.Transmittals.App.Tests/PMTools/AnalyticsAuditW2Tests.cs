@@ -99,14 +99,14 @@ public sealed class AnalyticsAuditW2Tests
         var labels = vm.DetailMetrics.Select(m => m.Label).ToList();
         Assert.True(labels.Contains("Draft Estimate Error"),
             $"a drafting manager's row (ranked on drafting) shows: {string.Join(", ", labels.Where(l => l.Contains("Error", StringComparison.Ordinal)))}");
-        Assert.Equal("40 hrs over 1 job", vm.DetailMetrics.Single(m => m.Label == "Draft Estimate Error").Value);
+        Assert.Equal("40% of the hours estimated (40 hrs a job over 1 job)", vm.DetailMetrics.Single(m => m.Label == "Draft Estimate Error").Value);   // P7: the percent that is ranked, the hours beside it
     }
 
     // ── D22 round 2 (row 10464, fin-r2g): the detail shows the error Estimation Accuracy ranks, beside the signed delta ──
 
     [Theory]
-    [InlineData("Project Manager", "Eng Estimate Error", "50 hrs over 2 jobs")]
-    [InlineData("Drafting Manager", "Draft Estimate Error", "30 hrs over 3 jobs")]
+    [InlineData("Project Manager", "Eng Estimate Error", "25% of the hours estimated (50 hrs a job over 2 jobs)")]
+    [InlineData("Drafting Manager", "Draft Estimate Error", "10% of the hours estimated (30 hrs a job over 3 jobs)")]
     public void D22_TheDetail_ShowsTheRankedMeanAbsoluteError_WithItsJobCount(string role, string label, string expected)
     {
         // +50 / -50 on two jobs: the signed mean delta is 0, the ranked error 50 (and 30 over 3 drafting jobs).
@@ -114,6 +114,7 @@ public sealed class AnalyticsAuditW2Tests
         {
             Pm = "Alice", ProjectCount = 3, AvgEngDelta = 0, MeanAbsEngError = 50, EstimatedEngJobs = 2,
             AvgDraftDelta = 0, MeanAbsDraftError = 30, EstimatedDraftJobs = 3,
+            EngErrorPct = 0.25, DraftErrorPct = 0.10,   // P7: what is ranked
             ScoredOnDrafting = role.Contains("Drafting", StringComparison.Ordinal),   // as BuildBy sets it for a DM row
         };
         var vm = new HistoricalAnalyticsViewModel();
@@ -523,8 +524,8 @@ public sealed class AnalyticsAuditW2Tests
         }
         Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", pmTool);
         Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", dmTool);
-        Assert.Contains("inverted percentile of meanAbsEngError", pmTool);
-        Assert.Contains("inverted percentile of meanAbsDraftError", dmTool);
+        Assert.Contains("inverted percentile of engErrorPct", pmTool);   // P7
+        Assert.Contains("inverted percentile of draftErrorPct", dmTool);
         Assert.Contains("no budgeted job = 50", pmTool);
         Assert.Contains("no budgeted project = 50", ask);
         // A const prompt cannot read the constant, so it says the number: this fails if the constant moves without it.
@@ -532,8 +533,8 @@ public sealed class AnalyticsAuditW2Tests
         Assert.Contains("EstEngBudget * OverBudgetFactor, 1.35 today", ask);
         // be5d58ad: drafting managers are scored on drafting hours, so their line no longer says "same definitions".
         Assert.DoesNotContain("component definitions as PM Performance", ask);
-        Assert.Contains("ranks meanAbsDraftError", ask);
-        Assert.Contains("percentile rank of meanAbsEngError", ask);
+        Assert.Contains("ranks draftErrorPct", ask);
+        Assert.Contains("percentile rank of engErrorPct", ask);
     }
 
     // ── D105: Help names every view and puts no number on them ──────────────────────────────────

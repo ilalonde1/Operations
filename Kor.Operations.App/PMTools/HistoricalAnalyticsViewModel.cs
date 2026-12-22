@@ -192,7 +192,8 @@ namespace Kor.Operations.PMTools
             $"{PerformanceScoring.TypicalScore:0} = typical for the person's role (engineering or drafting). Above {PerformanceScoring.TypicalScore:0} is better than typical; below has room to improve.";
         public string GradePlainMeasures =>
             $"Two things count: how much of the person's available time is billable ({Pct(PerformanceScoring.BillableWeight)} of the score), " +
-            $"and how much their jobs earn per hour for their size ({Pct(PerformanceScoring.EfficiencyWeight)}). {EmployeePerformanceService.PeriodRule}";
+            // P13 (round 1 finding 13, left over): the second measure is the person's ESTIMATED effect (ContributionModel), not what their jobs earn.
+            $"and the value of their work, their estimated effect on what their jobs bill per hour for their size, with teammates accounted for ({Pct(PerformanceScoring.EfficiencyWeight)}). {EmployeePerformanceService.PeriodRule}";
         /// <summary>"40%" in every culture, as GradeLegendMeasures writes BdCreditWeight (review 5793).</summary>
         internal static string Pct(double share) => share.ToString("0%", System.Globalization.CultureInfo.InvariantCulture);
         private static string Inv(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
@@ -358,11 +359,13 @@ namespace Kor.Operations.PMTools
             const string noEstimate = "— (no estimated job)";
             var engDelta = new DetailMetric("Avg Eng Delta", row.EstimatedEngJobs > 0 ? row.AvgEngDelta.ToString("N0") + " hrs" : noEstimate, "Avg estimated − actual eng hours. Closed jobs only. Positive = overestimate.");
             var draftDelta = new DetailMetric("Avg Draft Delta", row.EstimatedDraftJobs > 0 ? row.AvgDraftDelta.ToString("N0") + " hrs" : noEstimate, "Avg estimated − actual draft hours, over the closed jobs with a drafting estimate and drafting hours");
+            // P7 (round 2): Estimation Accuracy ranks the error as a percent of the hours estimated; the hours stay beside it.
             var (rankedError, rankedJobs) = row.RankedEstimationError;
+            var meanAbsHours = isDrafting ? row.MeanAbsDraftError : row.MeanAbsEngError;
             var error = new DetailMetric(
                 isDrafting ? "Draft Estimate Error" : "Eng Estimate Error",
-                rankedJobs > 0 ? $"{rankedError:N0} hrs over {rankedJobs} job{(rankedJobs == 1 ? "" : "s")}" : noEstimate,
-                $"Mean of |estimated − actual| {measureHours} hours per job, over the CLOSED jobs with a {measureHours} estimate: what Estimation Accuracy ranks (lower is better). An over- and an under-estimate add up here; in the signed delta they cancel.");
+                rankedJobs > 0 ? $"{rankedError.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of the hours estimated ({meanAbsHours:N0} hrs a job over {rankedJobs} job{(rankedJobs == 1 ? "" : "s")})" : noEstimate,
+                $"Total |estimated − actual| {measureHours} hours ÷ total estimated {measureHours} hours, over the CLOSED jobs with a {measureHours} estimate: what Estimation Accuracy ranks (lower is better). A percent, so a manager of large jobs is not ranked lower for their size. An over- and an under-estimate add up here; in the signed delta they cancel.");
             var budgetAccuracy = isDrafting ? new[] { engDelta, draftDelta, error } : new[] { engDelta, error, draftDelta };
             DetailMetrics.ReplaceAll(new[]
             {
@@ -380,8 +383,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Billed Per Hour", row.BilledPerHr.ToString("$#,##0"), "Invoices to date ÷ production hours: what Revenue Efficiency ranks. " + UnratedNote(row)),
 
                 DetailMetric.Header("BILLING VELOCITY", "#0891B2"),
-                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from project open to the first bill posted in Deltek; invoices issued but not yet posted are not counted"),
-                new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Share of the total fee billed within the first 6 months of opening, posted billing only (unlike % Billed above, which includes invoices not yet posted)"),
+                // P5 (round 2): the figure is every invoice (RevenueTimeline = BillingSql.BilledPerPeriodAndWbs1); the tips said "posted" only.
+                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from the month a project opened to the month of its first invoice, over the jobs that have one. Every invoice counts, whether or not Deltek has posted its month."),
+                new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Share of the total fee invoiced in the opening month and the five after it. Every invoice counts, whether or not Deltek has posted its month (the same basis as % Billed above)."),
 
                 DetailMetric.Header("SUPPLIER COSTS & AR", "#EA580C"),
                 new DetailMetric("Supplier %", row.SubPctOfFee.ToString("P0"), "Supplier costs as a share of the fee"),
@@ -399,14 +403,16 @@ namespace Kor.Operations.PMTools
             }.Concat(budgetAccuracy).Concat(!row.IsNamed ? new[]
             {
                 // Round 1, 24: nobody to grade; the line is there so that the managers add up to the jobs shown.
-                DetailMetric.Header("PERFORMANCE GRADE: not graded", row.PerformanceColor),
+                DetailMetric.Header("JOBS MANAGED GRADE: not graded", row.PerformanceColor),
                 new DetailMetric("Why", "No manager named", "These jobs have no " + (isDrafting ? "drafting manager" : "project manager") + " in Deltek. They are in the totals and in no one's grade, rank or median."),
             } : new[]
             {
-                DetailMetric.Header($"PERFORMANCE GRADE: {row.PerformanceGrade}", row.PerformanceColor),
+                DetailMetric.Header($"JOBS MANAGED GRADE: {row.PerformanceGrade}", row.PerformanceColor),
+                // P8 (round 2): two grades per manager, named apart, and what this one rests on.
+                DetailMetric.Explanation(Kor.Operations.Financials.FinancialCaveats.TwoGrades + " " + Kor.Operations.Financials.FinancialCaveats.JobsManagedBasis, "#FEF9C3", "This is the jobs managed grade, not the own work grade."),
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
                 new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%."),
-                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (the mean absolute per-job error) — lower error = higher score, 0 the best; equal values share the middle rank; closed jobs only; no closed job with an estimate is not ranked (50). Weight: 30%."),
+                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (total absolute error ÷ total estimated hours) — lower error = higher score, 0 the best; equal values share the middle rank; closed jobs only; no closed job with an estimate is not ranked (50). Weight: 30%."),
                 new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Billed Per Hour (invoices ÷ production hours) percentile rank vs peers; equal values share the middle rank. " + UnratedNote(row) + " Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
                 new DetailMetric("AR Management", row.HasArExposure ? $"{row.ArManagementScore:N0}/100" : "100/100 (no open AR)",
@@ -530,7 +536,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Billable %", row.CareerBillablePct.ToString("P0"), "The same measure over the whole history"),
                 new DetailMetric("Projects", row.CareerProjectCount.ToString(), "Projects with production hours, whole history"),
 
-                DetailMetric.Header(row.HasGrade ? $"GRADE: {row.ProductivityScore:N0} ({row.ProductivityGrade})" : $"GRADE: n/a — {row.NoGradeReason}", row.ProductivityColor),
+                DetailMetric.Header(row.HasGrade ? $"OWN WORK GRADE: {row.ProductivityScore:N0} ({row.ProductivityGrade})" : $"OWN WORK GRADE: n/a — {row.NoGradeReason}", row.ProductivityColor),
                 new DetailMetric("Billable vs Typical", row.HasGrade ? $"{row.BillableRateScore:N0}" : "—", $"Billable % ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.BillableWeight)}."),
                 new DetailMetric("Value vs Typical", row.HasGrade ? $"{row.EfficiencyScore:N0}" : "—", $"Value index ÷ the typical {row.GradeRole}'s × 100 (100 = typical). Weight {Pct(PerformanceScoring.EfficiencyWeight)}."),
                 new DetailMetric("Billable Time Trend", row.BillableTrendDisplay,
@@ -595,7 +601,7 @@ namespace Kor.Operations.PMTools
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the middle figure (median) on each measure among the graded engineers (or drafters). No ranking.\n" +
                 $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
                 "6. Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\"), an established statistical method.\n" +
-                "Partners are graded by the same rule as everyone. Project health is shown, not graded: it belongs to the PM.\n\n" +
+                "This is the own work grade, and on it partners are graded by the same rule as everyone. Project health is shown, not graded here: it belongs to the PM. " + Kor.Operations.Financials.FinancialCaveats.TwoGrades + "\n\n" +
                 "The grade is evidence for a review conversation and for the partners' calibration, not the verdict.",
                 "#F0FDF4"));
             DetailMetrics.ReplaceAll(metrics);
@@ -704,7 +710,7 @@ namespace Kor.Operations.PMTools
         private bool _quarterlyLoaded;
         private bool _quarterlyFailed;
         public string GradePlainTrend => TrendBand is double band
-            ? $"Trend (in each person's details): billable time in the last 4 quarters (this one so far) against the 4 before. It says Improving or Slipping only when the change is bigger than the normal wobble (±{band:0} points); otherwise Steady. Shown for reviews, not part of the score."
+            ? $"Trend (in each person's details): billable time in the last 4 quarters (this one so far) against the 4 before. It says Improving or Slipping only when the change is bigger than the normal wobble (±{band:0.0} points); otherwise Steady. Shown for reviews, not part of the score."
             : _quarterlyFailed
                 ? "Trend: the quarterly hours could not be read from Deltek, so no trend is shown. Close and reopen this window to try again."
             : _quarterlyLoaded

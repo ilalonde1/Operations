@@ -14,6 +14,9 @@ namespace Kor.Operations.Financials
         public double DraftHours { get; private set; }
         public double RemainingDraftHours { get; private set; }
         public double PercentDraftUsed { get; private set; }
+        /// <summary>P2 (round 2): a job with no drafting budget has no "% used": a dash, not "0.0%" beside its hours.</summary>
+        public bool HasBudget => System.Math.Abs(DraftBudget) > AnalyticsThresholds.RoundingDollarFloor;
+        public string PercentDraftUsedText => HasBudget ? PercentDraftUsed.ToString("P1", System.Globalization.CultureInfo.CurrentCulture) : UtilizationRow.NoBudgetDash;
         public double Fee { get; private set; }
         /// <summary>What the Overview's hours grids show (finding 7): CAD, as every other amount there.</summary>
         public double FeeCad => Project.TotalFeeCad;

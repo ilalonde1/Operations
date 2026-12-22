@@ -56,7 +56,7 @@ namespace Kor.Operations.PMTools
                 sb.AppendLine($"=== CURRENTLY SELECTED PROJECT: {sel.Wbs1} — {sel.Name} ===");
                 sb.AppendLine($"  PM: {sel.Pm} | DM: {sel.DraftingManager} | Phase: {sel.Phase} | Status: {sel.Status}");
                 sb.AppendLine($"  Type: {sel.ConstructionType} | Category: {sel.ProjectCategory} | Drafting: {sel.DraftingType}");
-                sb.AppendLine($"  Duration: {sel.DurationDisplay} | Fee/Month: ${sel.FeePerMonth:N0}");
+                sb.AppendLine($"  Duration (first to last timesheet or invoice date): {sel.DurationDisplay} | Fee/Month: ${sel.FeePerMonth:N0}");
                 var selBilled = sel.HasUnpostedBilling
                     ? $"Billed: ${sel.FeeBilled:N0} ({sel.PercentBilled:P0}) posted, ${sel.FeeBilledWithUnposted:N0} ({sel.PercentBilledWithUnposted:P0}) all-in (+${sel.UnpostedFeeBilled:N0} unposted)"
                     : $"Billed: ${sel.FeeBilled:N0} ({sel.PercentBilled:P0})";

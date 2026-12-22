@@ -213,13 +213,24 @@ public sealed class HistoricalProjectRow
     public double NetFee => TotalFee - SubCost;
     public double NetFeePerHr => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? NetFee / TotalEngDraft : 0;
 
-    public double? DurationMonths => (OpenDate.HasValue && CloseDate.HasValue)
-        ? Math.Max(0, (CloseDate.Value - OpenDate.Value).TotalDays / 30.44)
-        : (OpenDate.HasValue ? (DateTime.Today - OpenDate.Value).TotalDays / 30.44 : (double?)null);
-    public string DurationDisplay => DurationMonths.HasValue
-        ? $"{DurationMonths.Value:N0} mo"
-        : "\u2014";
-    public double FeePerMonth => Math.Abs(DurationMonths ?? 0) > AnalyticsThresholds.RoundingDollarFloor ? TotalFee / DurationMonths!.Value : 0;
+    /// <summary>P1 (round 2): the job's first and last day of work on record, the earliest and latest of its timesheet
+    /// dates (tkDetail) and invoice dates (LedgerAR, the BillingSql invoice rule). Null when it has neither.</summary>
+    public DateTime? FirstWorkDate { get; init; }
+    public DateTime? LastWorkDate { get; init; }
+    public static DateTime? Earliest(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : (a < b ? a : b);
+    public static DateTime? Latest(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : (a > b ? a : b);
+    public const string DurationRule = "Months from the job's first to its last timesheet or invoice date in Deltek. A dash when it has neither. Not Deltek's open and close dates, which are the same day on about half of the jobs.";
+
+    /// <summary>P1: first to last timesheet or invoice date. It was Deltek's open to close date, which are the same day on
+    /// 1,066 of 2,239 jobs, so a job with 2,924 hours over 29 months (31030-01) read "0 mo".</summary>
+    public double? DurationMonths => FirstWorkDate.HasValue && LastWorkDate.HasValue
+        ? Math.Max(0, (LastWorkDate.Value - FirstWorkDate.Value).TotalDays / 30.44)
+        : (double?)null;
+    public string DurationDisplay => DurationMonths is not double d ? "\u2014"
+        : d < 0.5 ? "<1 mo"
+        : $"{d:N0} mo";
+    /// <summary>Total Fee per month of <see cref="DurationMonths"/>; a job of under one month counts as one month. 0 = no duration.</summary>
+    public double FeePerMonth => DurationMonths is double d ? TotalFee / Math.Max(1.0, d) : 0;
     public int? OpenYear => OpenDate?.Year;
 
     public double EstEngBudget { get; set; }

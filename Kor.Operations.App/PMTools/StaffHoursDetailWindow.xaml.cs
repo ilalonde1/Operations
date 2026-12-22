@@ -87,7 +87,7 @@ namespace Kor.Operations.PMTools
             {
                 $"{r.PeriodShortLabel} total: {r.PeriodHrs:0.0} hrs",
                 $"Avg: {r.PeriodAvg:0.0} hrs/wk", // D43 (Codex 20 Dec): was 0.1, a literal 1
-                $"Utilization: {(r.UtilizationPct is double util ? util.ToString("P0") : r.Status)}",   // "No time" or "On leave"
+                $"Hours vs target: {(r.UtilizationPct is double util ? util.ToString("P0") : r.Status)}",   // "No time" or "On leave"
                 $"Projects: {r.ProjectCount}",
                 $"Billable: {r.BillablePct?.ToString("P0") ?? "—"}",
             };

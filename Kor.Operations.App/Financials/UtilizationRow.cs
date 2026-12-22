@@ -18,6 +18,10 @@ namespace Kor.Operations.Financials
         public double EngHours { get; private set; }
         public double RemainingEngHours { get; private set; }
         public double PercentEngUsed { get; private set; }
+        /// <summary>P2 (round 2): a job with no engineering budget has no "% used": a dash, not "0.0%" beside its hours.</summary>
+        public bool HasBudget => System.Math.Abs(EngBudget) > AnalyticsThresholds.RoundingDollarFloor;
+        public string PercentEngUsedText => HasBudget ? PercentEngUsed.ToString("P1", System.Globalization.CultureInfo.CurrentCulture) : NoBudgetDash;
+        internal const string NoBudgetDash = "\u2014";
         public double Fee { get; private set; }
         /// <summary>What the Overview's hours grids show (finding 7): CAD, as every other amount there.</summary>
         public double FeeCad => Project.TotalFeeCad;

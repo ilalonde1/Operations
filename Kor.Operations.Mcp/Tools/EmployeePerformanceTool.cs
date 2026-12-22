@@ -46,7 +46,7 @@ public sealed class EmployeePerformanceTool
 
     [McpServerTool(Name = "get_employee_performance")]
     [Description(
-        "Get KOR-canonical per-employee grade from Historical Analytics (each person against the typical of their own role; no ranking). Wraps " +
+        "Get KOR-canonical per-employee OWN WORK grade from Historical Analytics (each person against the typical of their own role; no ranking). It is not the JOBS MANAGED grade of get_pm_performance / get_dm_performance, and one person can have both: name which one you give. Wraps " +
         "ProjectAnalyticsService + EmployeeAnalyticsService + EmployeePerformanceService (same row construction and scoring " +
         "as the WPF Performance Summary view). ProductivityScore = 75 + 0.4*(BillableRateScore-100) + 0.6*(EfficiencyScore-100), 0-100; 75 = the typical (median) graded person of the same role (Engineering/Drafting). " +
         "BillableRateScore = billable % of available hours (project hours plus BD/marketing 99999-10/-01 at bdCreditWeight of a project hour (given in each row), so totalBillableHrs includes bdCreditWeight x bdHrs; leave out; last 24 months) vs the role's typical x100; EfficiencyScore = ValueIndex (the person's own effect on billed $/hr vs the typical for the job's fee size, teammates held constant by ridge regression) vs the role's typical x100. " + EmployeePerformanceService.PeriodRule + " Band and an 80% score range; Reasoning = plain-language why. Partners are graded like everyone (Engineering or Drafting by their hours); under 500 production hours: HasGrade false. Project health shown, not graded. Use this for employee performance, grades and their reasoning, fee-per-hour, peer comparison, " +

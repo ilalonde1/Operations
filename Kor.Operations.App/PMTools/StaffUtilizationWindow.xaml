@@ -263,7 +263,7 @@
                     <DataGridTextColumn Binding="{Binding LeaveHrs, StringFormat={}{0:0.0}}" Width="80">
                         <DataGridTextColumn.Header>
                             <TextBlock Text="Leave" Style="{StaticResource ColHeader}"
-                                       ToolTip="Hours on leave codes (time off, sick, vacation, statutory holiday, banked OT) in the period. Utilization % leaves them out of both the hours worked and the hours available."/>
+                                       ToolTip="Hours on leave codes (time off, sick, vacation, statutory holiday, banked OT) in the period. Hours vs Target % leaves them out of both the hours worked and the hours available."/>
                         </DataGridTextColumn.Header>
                     </DataGridTextColumn>
 
@@ -339,7 +339,7 @@
                     <DataGridTextColumn Binding="{Binding UtilizationPct, StringFormat={}{0:P0}}" Width="120">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Utilization %" Style="{StaticResource ColHeader}"/>
+                                <TextBlock Text="Hours vs Target %" Style="{StaticResource ColHeader}"/>
                                 <Border Style="{StaticResource InfoIconBorder}" Margin="5,0,0,0"
                                         ToolTip="{fin:FinancialMetricTooltip Key=StaffUtil_UtilizationPct}">
                                     <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -377,7 +377,7 @@
                 <!-- The status has its own line and the legend wraps: side by side, the count was drawn over the legend at 1200. -->
                 <TextBlock x:Name="StatusText" FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                 <WrapPanel>
-                    <TextBlock Text="Utilization:" Foreground="{StaticResource Text.Secondary}"
+                    <TextBlock Text="Hours vs target:" Foreground="{StaticResource Text.Secondary}"
                                FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Border CornerRadius="10" Background="#DCFCE7" Padding="8,2" Margin="0,0,6,0">
                         <TextBlock Text="High  ≥ 90%" FontSize="12" Foreground="#166534" FontWeight="SemiBold"/>

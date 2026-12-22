@@ -64,7 +64,7 @@ namespace Kor.Operations.PMTools
 
             sb.AppendFormat(ic,
                 "Window: " + rows[0].PeriodSpan + " (tkDetail). Headcount in view: {0} (of {1} loaded). " +
-                "Avg utilization {2} (worked / available, leave out), avg billable {3}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {8} No time. " +
+                "Avg hours vs target {2} (hours worked / the 37.5 h week, leave out; NOT utilization, which is the billable share), avg billable {3}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {8} No time. " +
                 "Total OT hours across the team: {9:N1}.",
                 headcount, loadedCount, avgUtil, avgBillable,
                 highCount, normalCount, lowCount, onLeave, noTime, totalOt).AppendLine();
@@ -73,7 +73,7 @@ namespace Kor.Operations.PMTools
             // ── Per-employee detail ─────────────────────────────────────
             // Cap to keep prompt budget bounded; sort by utilization desc so
             // the highest-loaded staff appear first.
-            sb.AppendLine("--- PER-EMPLOYEE (sorted by Utilization% desc) ---");
+            sb.AppendLine("--- PER-EMPLOYEE (sorted by Hours vs Target % desc) ---");
             var ordered = rows
                 .OrderByDescending(r => r.UtilizationPct ?? -1)
                 .Take(150)
@@ -82,7 +82,7 @@ namespace Kor.Operations.PMTools
             foreach (var r in ordered)
             {
                 sb.AppendFormat(ic,
-                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Util {2} ({3}) | Leave {9:N1} h | Billable {4} | " +
+                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Hours vs target {2} ({3}) | Leave {9:N1} h | Billable {4} | " +
                     "OT " + r.PeriodShortLabel + " {5:N1} | Projects {6} | Cost/billable-hr {7} | Trend {8}",
                     r.EmployeeName,
                     r.PeriodAvg, Pct(r.UtilizationPct), r.Status,

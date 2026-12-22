@@ -643,7 +643,7 @@
                           </StackPanel>
                       </WrapPanel>
                           <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="{StaticResource Panel.Border}" BorderThickness="1" CornerRadius="6" Padding="10,6" VerticalAlignment="Center"
-                                  ToolTip="Budget estimation uses peer-based matching: median hours from similar completed projects.&#x0a;&#x0a;How peers are found:&#x0a;1. Projects within ±15% of the total fee (tight match)&#x0a;2. Widens to ±30% if fewer than 3 tight peers exist&#x0a;3. Further filtered by construction type, category, and phase&#x0a;&#x0a;Falls back to formula when &lt;3 peers found:&#x0a;Budget = Total Fee ÷ Target $/hr, split by Eng/Draft rates&#x0a;&#x0a;To compare peer vs target-rate budgets, use the Financials window toggle.">
+                                  ToolTip="How the hours budgets are estimated.&#x0a;&#x0a;The default: Budget = Total Fee ÷ Target $/hr, split between engineering and drafting by the two rates shown here.&#x0a;&#x0a;The other method (Peers) is used only when it is chosen under Budget assumptions in the Financials window:&#x0a;the median hours of similar closed projects, within ±15% of the fee (±30% if fewer than 3 are found), best match on construction type, category and phase;&#x0a;with fewer than 3 similar projects the job falls back to the formula above.&#x0a;&#x0a;PM Capacity names the method in use beside its totals.">
                               <StackPanel>
                                   <TextBlock Text="BUDGET ESTIMATION RATES" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}" Margin="0,0,0,4"/>
                                   <StackPanel Orientation="Horizontal">

@@ -12,7 +12,8 @@ public static class PerformanceScoring
         if (groups.Count == 0) return;
         var error = estimation ?? (r => (r.MeanAbsEngError, r.EstimatedEngJobs));
 
-        // Estimation Accuracy: percentile rank of the mean ABSOLUTE per-job error — LOWER = HIGHER score. D22 (Codex
+        // Estimation Accuracy: percentile rank of the error the caller gives (P7: total absolute error ÷ total estimated
+        // hours; it was the mean ABSOLUTE per-job error in hours) — LOWER = HIGHER score. D22 (Codex
         // 20 Dec, round 2): it ranked |signed mean delta| and skipped a delta of exactly 0, so a perfect estimate was
         // unranked and +50 / -50 on two jobs looked perfect. Now every group with an estimated job is ranked, 0 the best.
         bool Ranked(PmPerformanceSummaryRow r) => error(r).Jobs > 0;

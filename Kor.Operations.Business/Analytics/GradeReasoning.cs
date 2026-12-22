@@ -66,7 +66,7 @@ public static class GradeReasoning
         if (weak.Count > 0 && dragged >= 0.5)
             bullets.Add($"Together that brought the overall down by {dragged.ToString("N0", Ic)} point{(Math.Round(dragged) == 1 ? "" : "s")}.");
         if (context.Count > 0)
-            bullets.Add($"The jobs themselves (the whole team's result over each job's life; hours are this person's in the last {EmployeePerformanceService.ReviewWindowMonths.ToString(Ic)} months): " + string.Join("; ", context) + ".");
+            bullets.Add($"The jobs themselves (the whole team's result over each job's life, on jobs with {EmployeePerformanceService.BandMedianMinHours.ToString("0", Ic)} or more production hours, the ones the typical rate is taken from; hours are this person's in the last {EmployeePerformanceService.ReviewWindowMonths.ToString(Ic)} months): " + string.Join("; ", context) + ".");
         if (r.Band == "Typical" && Math.Abs(r.ProductivityScore - 75) >= 5)
             bullets.Add("The likely range crosses typical, so the data cannot yet say this person is clearly above or below it.");
         if (r.ValueExposure < 10)
@@ -88,7 +88,8 @@ public static class GradeReasoning
     /// (<see cref="MinJobHours"/>+ hours, best first): each the JOB's result, the whole team's.</summary>
     private static (List<(string Band, double Hours, double Index)> ByBand, List<GradeWorkingLine> Jobs) BandsAndJobs(EmployeeSummaryRow r)
     {
-        var lines = r.WorkedLines.Where(w => w.BandMedianPerHour > 0 && w.ProjectBilledPerHour > 0).ToList();
+        // P9: like with like. The typical rate is the median of the jobs that pass InTypicalPool, so only those are compared with it.
+        var lines = r.WorkedLines.Where(w => w.BandMedianPerHour > 0 && w.ProjectBilledPerHour > 0 && w.InTypicalPool).ToList();
         var byBand = lines.GroupBy(w => w.FeeBand)
             .Select(g => (Band: g.Key, Hours: g.Sum(w => w.Hours), Index: g.Sum(w => w.Hours * w.ProjectIndex) / g.Sum(w => w.Hours)))
             .Where(b => b.Hours >= MinBandHours)

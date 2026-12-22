@@ -1,6 +1,7 @@
 <Window x:Class="Kor.Operations.Financials.MetricDetailWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:finb="clr-namespace:Kor.Operations.Financials;assembly=Kor.Operations.Business"
         Title="Metric Details"
         Width="760"
         Height="720"
@@ -1249,7 +1250,7 @@
                                         <DataGridTextColumn Header="Invoiced" Binding="{Binding BilledText}" Width="110">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="AR/Invoiced" Binding="{Binding ArVsBilledText}" Width="105">
+                                        <DataGridTextColumn Header="AR/Invoiced" Binding="{Binding ArVsBilledText}" Width="105" ToolTipService.ToolTip="{x:Static finb:FinancialCaveats.ArIncludesGst}">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
                                         <DataGridTextColumn Header="AR Outstanding" Binding="{Binding ArOutstandingText}" Width="120">

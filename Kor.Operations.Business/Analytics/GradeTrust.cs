@@ -24,14 +24,17 @@ public static class GradeTrust
     /// D28: every figure is from the current grade (both halves the last 24 months, Ian #157824; each job at its whole-life rate,
     /// Ian #157883). Re-run LiveTrustOnTheCurrentGrade and replace the numbers if the method changes.
     /// </summary>
-    public const string MeasuredOn = "Tested on KOR's own Deltek data on 21 Dec 2026, on the current grade (the last 24 months), 20 people.";
+    public const string MeasuredOn = "Tested on KOR's own Deltek data on 21 Dec 2026, on the current own work grade (the last 24 months), 20 people.";
 
     public static readonly IReadOnlyList<string> Points = new[]
     {
         "Billable time is steady, not luck. Split a person's last 24 months into alternate quarters and it puts people in almost the same order both times (agreement 0.90 out of 1). The value of work is less steady: split their jobs into two separate halves and the two agree at 0.58.",
         "Billable time predicts well, the value of work moderately. Measured on 2023-24, they were compared with 2025-26: agreement 0.81 for billable time, and 0.39 for the value of work on 77 new jobs.",
-        "It is the same rule for everyone. Each person, partners included, is compared with the typical person in their own role. Location does not drag a grade down: jobs named for Okanagan towns earn the same per hour for their size as the rest (0.82 vs 0.82).",
-        "It says how sure it is. Every grade shows a likely range. Anything that failed these tests is left out: on-budget (the budget is a formula), planned hours (none recorded), timesheet notes (too few), and trends in value of work.",
+        // P8 (round 2): these four points are measurements of the OWN WORK grade. A partner also has a jobs managed grade,
+        // which is another rule and does rest on budgets, so "one rule" and "what failed is left out" are said of this grade only.
+        "On this grade it is the same rule for everyone. Each person, partners included, is compared with the typical person in their own role. Location does not drag a grade down: jobs named for Okanagan towns earn the same per hour for their size as the rest (0.82 vs 0.82).",
+        "It says how sure it is. Every own work grade shows a likely range. Anything that failed these tests is left out of it: on-budget (the budget is a formula), planned hours (none recorded), timesheet notes (too few), and trends in value of work.",
+        "These tests are of the own work grade only. " + Kor.Operations.Financials.FinancialCaveats.TwoGrades + " " + Kor.Operations.Financials.FinancialCaveats.JobsManagedBasis,
     };
 
     /// <summary>The same four points, one line each, then when and on what they were measured, for the Performance Summary
@@ -40,8 +43,8 @@ public static class GradeTrust
     {
         "Billable time is steady: alternate quarters agree at 0.90 out of 1. The value of work is less so: two separate halves of a person's jobs agree at 0.58.",
         "2023-24 results predicted 2025-26 well for billable time (0.81) and moderately for the value of work (0.39, on 77 new jobs).",
-        "One rule for everyone, partners included; location makes no difference (Okanagan jobs 0.82 of typical, the rest 0.82).",
-        "It says how sure it is: every grade has a likely range, and data that failed these tests is not used. Details in Help.",
+        "One rule for everyone on this grade (own work), partners included; location makes no difference (Okanagan jobs 0.82 of typical, the rest 0.82).",
+        "It says how sure it is: every own work grade has a likely range, and data that failed these tests is not used in it. A manager's jobs managed grade (PM and DM views) is a separate rule that does rest on hours against the estimate, and has not had these tests. Details in Help.",
         MeasuredOn,
     };
 

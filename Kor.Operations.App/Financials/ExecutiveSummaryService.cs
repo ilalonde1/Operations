@@ -460,7 +460,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR Outstanding",
                     deltek.ArFirmwideOutstanding.ToString("C0"),
-                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) on every job, the staff, partner and intercompany numbers included; the Clients tab counts client jobs only. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail,
+                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) on every job, the staff, partner and intercompany numbers included; the Clients tab counts client jobs only. The balances include the GST on the invoices; billings do not. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail,
                     "",
                     null,
                     null,
@@ -704,7 +704,7 @@ namespace Kor.Operations.Financials
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
                     deltek.GlExpenses12Mo,
-                    OwnDividendText(deltek));
+                    OwnDividendText(deltek) + " " + FinancialCaveats.BadDebtNote);   // P10
 
                 return new ExecutiveKpi(
                     "Net Income (T12mo)",
@@ -726,7 +726,7 @@ namespace Kor.Operations.Financials
                 var dso = deltek.DaysSalesOutstanding;
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    "Receivables measured in days of billing: AR outstanding over the last 12 months' billing, times 365. It is not the average time taken to collect an invoice. (AR Outstanding {0:C0} / billed {1:C0}) × 365; billed over " + FirmHealthWindowText().TrimEnd(' ', ':') + ".",
+                    "Receivables measured in days of billing: AR outstanding over the last 12 months' billing, times 365. It is not the average time taken to collect an invoice. (AR Outstanding {0:C0} / billed {1:C0}) × 365; billed over " + FirmHealthWindowText().TrimEnd(' ', ':') + ". AR includes GST and billed does not, so this reads higher by the tax.",
                     deltek.ArFirmwideOutstanding,
                     deltek.NetServiceRevenue12Mo);
                 return new ExecutiveKpi(

@@ -191,6 +191,9 @@ internal sealed partial class Independent
 
     internal decimal CashMonthEnd(int period, string account) => _gl.Where(g => g.Period <= period && g.Account.StartsWith(account, StringComparison.Ordinal)).Sum(g => g.Amount);
 
+    /// <summary>P10 (round 2): the raw GLSummary rows of one account (its first four digits), for the bad debt note.</summary>
+    internal IReadOnlyList<(int Period, string Org, decimal Amount)> GlAccount(string account) => _gl.Where(g => g.Account.StartsWith(account, StringComparison.Ordinal)).Select(g => (g.Period, g.Org, g.Amount)).ToList();
+
     private void BilledPnl()
     {
         var (from, to) = AppFigures.BilledDefault(_today);

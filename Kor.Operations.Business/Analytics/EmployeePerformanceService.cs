@@ -97,6 +97,12 @@ public static class EmployeePerformanceService
             .GroupBy(FeeBandOf)
             .ToDictionary(g => g.Key, g => PerformanceScoring.Median(g.Select(BilledPerHour).ToList()));
 
+    /// <summary>P9 (round 2): the test a job passes to be one of those its fee band's typical rate is the median of; the same
+    /// three conditions as <see cref="BandMedians"/>. The written reasons compare a job with typical only when it passes
+    /// (the typical of the 98 small jobs with 50+ hours was being compared with all 1,525 small jobs).</summary>
+    public static bool InTypicalPool(HistoricalProjectRow p)
+        => p.TotalEngDraft >= BandMedianMinHours && p.FeeBilledWithUnposted > 0 && !p.HoursIncomplete;
+
     /// <summary>A project's value index: its billed $/hr ÷ its fee band's median, capped; null when no median.</summary>
     public static double? ProjectIndex(HistoricalProjectRow p, IReadOnlyDictionary<string, double> medians)
         => !p.HoursIncomplete && medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
@@ -162,7 +168,7 @@ public static class EmployeePerformanceService
                         var perHour = BilledPerHour(p);
                         var band = FeeBandOf(p);
                         return new GradeWorkingLine(p.Wbs1, p.Name, p.Status, hrs, perHour, perHour * hrs,
-                            band, p.HoursIncomplete ? 0 : medians.GetValueOrDefault(band), ProjectIndex(p, medians) ?? 1.0, p.HoursIncomplete);
+                            band, p.HoursIncomplete ? 0 : medians.GetValueOrDefault(band), ProjectIndex(p, medians) ?? 1.0, p.HoursIncomplete, InTypicalPool(p));
                     })
                     .OrderByDescending(w => w.Hours)
                     .ToList();

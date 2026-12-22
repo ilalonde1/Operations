@@ -177,10 +177,10 @@ public sealed class AnalyticsScreenSecondReviewTests
         Unknown(row.CostPerBillableHr);
         Assert.NotEqual("Low", row.BillableStatus);
         var ai = StaffUtilizationWindow.BuildContextText(new[] { row }, 1);
-        Assert.DoesNotContain("Avg utilization 0", ai, StringComparison.Ordinal);
-        Assert.Contains("Avg utilization n/a", ai, StringComparison.Ordinal);
+        Assert.DoesNotContain("Avg hours vs target 0", ai, StringComparison.Ordinal);   // round 2, P12: the figure's own name
+        Assert.Contains("Avg hours vs target n/a", ai, StringComparison.Ordinal);
         var summary = StaffHoursDetailWindow.BuildSummary(row);
-        Assert.Contains("Utilization: No time", summary, StringComparison.Ordinal);
+        Assert.Contains("Hours vs target: No time", summary, StringComparison.Ordinal);
         Assert.Contains("Billable: —", summary, StringComparison.Ordinal);
     }
 

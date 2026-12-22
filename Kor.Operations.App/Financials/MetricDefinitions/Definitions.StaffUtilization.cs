@@ -59,7 +59,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Period Average (hrs/wk)",
             Description =
                 "WHAT:\nAverage hours per week over the chosen period (12 weeks unless changed in the Period box).\n\n" +
-                "WHY IT MATTERS:\nThe numerator of Utilization %. Over 12 weeks or more it gives a stable, seasonality-smoothed view of sustained workload.\n\n" +
+                "WHY IT MATTERS:\nThe numerator of Hours vs Target %. Over 12 weeks or more it gives a stable, seasonality-smoothed view of sustained workload.\n\n" +
                 "HOW IT IS CALCULATED:\nPeriod Total / weeks in the period (days / 7; 84 days = 12); for a person hired inside the period, the weeks since the hire date.\n" +
                 "Values consistently above 37.5 indicate overtime culture; consistently below may signal bench time.",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1) / (PeriodDays / 7)"
@@ -131,9 +131,9 @@ internal static partial class FinancialMetricDefinitions
         d["StaffUtil_UtilizationPct"] = new FinancialMetricDefinition
         {
             Key = "StaffUtil_UtilizationPct", Category = "Staff",
-            DisplayName = "Utilization %",
+            DisplayName = FinancialCaveats.HoursVsTarget,
             Description =
-                "WHAT:\nHow fully a staff member's available time is being used relative to the 37.5 hr/week full-time standard. Leave (time off, sick, vacation, statutory holiday, banked OT) is not work and not available time, so it comes out of both sides.\n\n" +
+                "WHAT:\nHours worked against the 37.5 hr/week full-time standard, billable or not. It is NOT utilization: on every screen \"utilization\" means the billable share of hours (this window's Billable % column). Leave (time off, sick, vacation, statutory holiday, banked OT) is not work and not available time, so it comes out of both sides.\n\n" +
                 "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time or material non-billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks available - leave hours).\n" +
                 "Weeks available are the weeks of the period from the person's hire date in Deltek (the whole period for a person hired before it, or with no hire date): the weeks before a hire are not available time. A leaving date is not read; the list is active employees only.\n" +
@@ -147,11 +147,11 @@ internal static partial class FinancialMetricDefinitions
         d["StaffUtil_Status"] = new FinancialMetricDefinition
         {
             Key = "StaffUtil_Status", Category = "Staff",
-            DisplayName = "Utilization Status",
+            DisplayName = "Hours vs Target Status",
             Description =
-                "WHAT:\nA label summarising an individual's utilization vs. the 37.5 hr/week target, for every active employee (a person with no time in the period is listed, not left out).\n\n" +
+                "WHAT:\nA label summarising an individual's hours against the 37.5 hr/week target (billable or not), for every active employee (a person with no time in the period is listed, not left out).\n\n" +
                 "WHY IT MATTERS:\nAllows quick scanning to identify over-capacity and under-capacity staff across the team.\n\n" +
-                "HOW IT IS CALCULATED:\nDerived from Utilization %.\n" +
+                "HOW IT IS CALCULATED:\nDerived from Hours vs Target %.\n" +
                 "High ≥ 90%     — fully loaded; overtime risk\n" +
                 "Normal 60–89% — on-target workload\n" +
                 "Low < 60%      — available capacity\n" +

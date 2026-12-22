@@ -91,7 +91,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nShare of the engineering hour budget consumed so far.\n\n" +
                 "WHY IT MATTERS:\nWhen compared to % fee billed, reveals whether engineering effort is outpacing billing progress.\n\n" +
-                "HOW IT IS CALCULATED:\nEngineering Hours Spent / Engineering Budget."
+                "HOW IT IS CALCULATED:\nEngineering Hours Spent / Engineering Budget. A dash when the job has no engineering budget."
         };
         d["PmTools_EngRemaining"] = new FinancialMetricDefinition
         {
@@ -131,7 +131,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nShare of the drafting hour budget consumed so far.\n\n" +
                 "WHY IT MATTERS:\nHighlights drafting-heavy projects that may exhaust production capacity before completion.\n\n" +
-                "HOW IT IS CALCULATED:\nDrafting Hours Spent / Drafting Budget."
+                "HOW IT IS CALCULATED:\nDrafting Hours Spent / Drafting Budget. A dash when the job has no drafting budget."
         };
         d["PmTools_DraftRemaining"] = new FinancialMetricDefinition
         {
@@ -168,7 +168,7 @@ internal static partial class FinancialMetricDefinitions
                 $"At Risk  the gap is more than {AnalyticsThresholds.DeliveryGapThreshold * 100:0} percentage points.\n" +
                 $"Watch  remaining engineering hours are below {AnalyticsThresholds.WatchRemainingFraction * 100:0}% of the total budgeted hours (engineering + drafting).\n" +
                 "High Confidence  none of the above conditions apply.\n" +
-                "No budget  the project has no hours budget (no fee), so it is not rated: it has no colour and is left out of the counts and of the total they are shares of."
+                "No budget  the project has no hours budget (no fixed fee and no hourly tasks in Deltek to make one from; its Total Fee can still show what has been billed), so it is not rated: it has no colour and is left out of the counts and of the total they are shares of."
         };
         d["PmTools_CapacityRisk"] = new FinancialMetricDefinition
         {

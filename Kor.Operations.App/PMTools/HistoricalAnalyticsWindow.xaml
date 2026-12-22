@@ -572,7 +572,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Duration" Binding="{Binding DurationDisplay}" Width="62">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Project duration in months. Open to Close date, or Open to today if still active."/></Style>
+                            <Setter Property="ToolTip" Value="Months from the job&apos;s first to its last timesheet or invoice date in Deltek. A dash when it has neither. Not Deltek&apos;s open and close dates."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -783,7 +783,7 @@
                             <Setter Property="ToolTip" Value="Employee name from Deltek"/></Style>
                         </DataGridTextColumn.HeaderStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Grade" Binding="{Binding ProductivityGrade}" SortMemberPath="GradeSortKey" Width="60">
+                    <DataGridTextColumn Header="Own Work Grade" Binding="{Binding ProductivityGrade}" SortMemberPath="GradeSortKey" Width="110">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                             <Setter Property="ToolTip" Value="A+ (93+), A (87-92), A- (83-86), B+ (77-82), B (73-76), B- (70-72), C+ (67-69), C (63-66), C- (60-62), D+ (57-59), D (53-56), D- (50-52), F (below 50); n/a = no grade, most often under 500 production hours in the last 24 months; hover it for the person's reason. Hover a grade for the reasoning behind it."/></Style>
                         </DataGridTextColumn.HeaderStyle>

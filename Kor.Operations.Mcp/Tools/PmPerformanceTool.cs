@@ -31,6 +31,7 @@ public sealed class PmPerformanceTool
     [Description(
         "Get KOR-canonical per-PM performance ranking from Historical Analytics. Wraps " +
         "ProjectAnalyticsService + PmPerformanceService (same row construction and scoring as the WPF PM tab). " +
+        "This is the JOBS MANAGED grade (the jobs the person manages, whoever did the work); it is not the OWN WORK grade of get_employee_performance, and one person can have both: name which one you give. " +
         "PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
         "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20. Use this for PM ranking, PM performance, " +
         "delivery health, estimation accuracy, PM revenue efficiency, AR management, and who is the top PM.")]
@@ -80,6 +81,8 @@ public sealed class PmPerformanceTool
                         avgEngDelta = r.AvgEngDelta,
                         avgDraftDelta = r.AvgDraftDelta,
                         meanAbsEngError = r.MeanAbsEngError,
+                        engErrorPct = r.EngErrorPct,
+                        draftErrorPct = r.DraftErrorPct,
                         billedPerHr = r.BilledPerHr,
                         avgFeePerHr = r.AvgFeePerHr,
                         unratedJobs = r.UnratedJobs,
@@ -105,8 +108,8 @@ public sealed class PmPerformanceTool
                     "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. PMs are scored on " +
                     "ENGINEERING hours: DeliveryHealthScore = % of projects with an engineering budget whose engineering hours are within " +
                     $"it times the over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} " +
-                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of meanAbsEngError, the mean absolute " +
-                    "per-job engineering error |estimate - actual| over estimatedEngJobs CLOSED jobs (0 = best; no closed job with an estimate = not ranked, 50); " +
+                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of engErrorPct, the total absolute " +
+                    "engineering error |estimate - actual| divided by the total estimated engineering hours, over estimatedEngJobs CLOSED jobs (0 = best; no closed job with an estimate = not ranked, 50; meanAbsEngError, the same error in hours a job, is shown, not ranked); " +
                     "avgEngDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
                     "percentile of billedPerHr (invoices to date / production hours; avgFeePerHr is shown, not ranked; both leave out the unratedJobs, which had labour before 1 January 2019, because their hours from before that date are not in Deltek; those jobs stay in every total and in the other three parts; a manager with nothing billed is not ranked and keeps 50); ArManagementScore = 100*(1 - debit over 90 days old, from the invoice date / open debit) over invoices, " +
                     "each netted first and counted only when owed, so a credit never offsets a debt; 100 when nothing is owed.",

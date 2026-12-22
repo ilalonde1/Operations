@@ -91,11 +91,16 @@ internal sealed partial class Independent
             past[j.W1] = x;
         }
 
+        var invoiceDays = Invoices.Where(e => e.Date.HasValue).ToLookup(e => e.W1, e => e.Date!.Value, Ic);
         const string p = "9 Analytics / project totals / ";
         foreach (var x in past.Values)
         {
             var k = x.J.W1;
             _f.Put(p + "every job, Total Fee [$]", k, x.Fee);
+            // P1 (round 2), by the raw rows: the first to the last day among the job's timesheet rows (not rejected, not after today)
+            // and its invoice lines (LedgerAR, type IN, the five revenue accounts); -1 when it has neither.
+            var worked = byJob[k].Where(t => t.Date.HasValue).Select(t => t.Date!.Value).Concat(invoiceDays[k]).ToList();
+            _f.Put(p + "every job, Duration [r]", k, worked.Count == 0 ? -1 : (worked.Max() - worked.Min()).TotalDays / 30.44);
             _f.Put(p + "every job, Billed [$]", k, x.Billed);
             _f.Put(p + "every job, Labour cost [$]", k, x.Cost);
             _f.Put(p + "every job, Margin [$]", k, x.Billed - x.Cost - x.Sub - x.Cost * Overhead);
@@ -164,7 +169,8 @@ internal sealed partial class Independent
             return (Name: g.Key, Rows: g.ToList(), PerHour: Rate(g, x => x.Fee), Rated: Rate(g, x => x.Billed),   // billed, not fee (Ian 21 Dec, 11)
                
                 Delivery: rated.Count == 0 ? 50 : 100.0 * rated.Count(b => b.Hours <= b.Budget * 1.35) / rated.Count,
-                Error: estimated.Count == 0 ? (double?)null : estimated.Average(b => Math.Abs(b.Budget - b.Hours)),
+                // P7 (round 2), from the raw rows: the errors of the closed jobs as a share of the hours estimated on them (it was their mean in hours).
+                Error: estimated.Count == 0 ? (double?)null : estimated.Sum(b => Math.Abs(b.Budget - b.Hours)) / estimated.Sum(b => b.Budget),
                 Ar: g.Sum(x => x.Owed) > 0 ? 100 * (1 - g.Sum(x => x.OwedOld) / g.Sum(x => x.Owed)) : 100);
         }).ToList();
         // Rank share 0-100: beaten by none = 100, ties share the middle.

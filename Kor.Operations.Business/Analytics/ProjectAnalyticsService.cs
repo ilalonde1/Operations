@@ -89,7 +89,8 @@ SELECT
     ISNULL(owed.OpenDebit, 0) AS ArOpenDebit,
     ISNULL(owed.AgedDebit, 0) AS ArAgedDebit,
     ISNULL(labor.LaborCost, 0) + ISNULL(earlier.LaborCost, 0) AS LaborCost,
-    ISNULL(earlier.LaborRows, 0) AS LaborRowsBeforeTimesheets
+    ISNULL(earlier.LaborRows, 0) AS LaborRowsBeforeTimesheets,
+    labor.FirstTime, labor.LastTime, invDates.FirstInv, invDates.LastInv
 FROM [{_catalog}].dbo.PR pr
 LEFT JOIN [{_catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
@@ -119,7 +120,8 @@ LEFT JOIN (
               AND WBS1 NOT LIKE '99%'
              THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs,
         SUM(CASE WHEN LaborCode IN ({Engineering}, {Checking}, {Drafting}, {Inspection}, {DocPrep}, {General})
-             THEN COALESCE(RegAmt,0)+COALESCE(OvtAmt,0)+COALESCE(SpecialOvtAmt,0) ELSE 0 END) AS LaborCost
+             THEN COALESCE(RegAmt,0)+COALESCE(OvtAmt,0)+COALESCE(SpecialOvtAmt,0) ELSE 0 END) AS LaborCost,
+        MIN(TransDate) AS FirstTime, MAX(TransDate) AS LastTime -- P1: the job's first and last timesheet date
     FROM [{_catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
       AND {JobCostSql.NotAfterToday} -- D31: nothing dated after today, as in the person's hours
@@ -167,6 +169,13 @@ LEFT JOIN (
 LEFT JOIN (
 {BillingSql.HourlyPerWbs1(_catalog)}
 ) hourly ON hourly.WBS1 = pr.WBS1
+LEFT JOIN (
+    -- P1 (round 2): the first and last invoice date of the job, by the one invoice rule (BillingSql).
+    SELECT WBS1, MIN(TransDate) AS FirstInv, MAX(TransDate) AS LastInv
+    FROM [{_catalog}].dbo.LedgerAR
+    WHERE {BillingSql.IsInvoice()}
+    GROUP BY WBS1
+) invDates ON invDates.WBS1 = pr.WBS1
 WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
   AND pr.WBS1 NOT LIKE '[A-Z]%'
   AND pr.WBS1 NOT LIKE '9[A-Z]%'
@@ -201,6 +210,8 @@ ORDER BY pr.Fee DESC;";
                 Status = GetTrimmed(r, 6),
                 OpenDate = GetDate(r, 7),
                 CloseDate = GetDate(r, 8),
+                FirstWorkDate = HistoricalProjectRow.Earliest(GetDate(r, 42), GetDate(r, 44)),
+                LastWorkDate = HistoricalProjectRow.Latest(GetDate(r, 43), GetDate(r, 45)),
                 Fee = fee,
                 HourlyRevenue = hourlyRev,
                 FeeBilled = GetDouble(r, 10) * fx,

@@ -108,10 +108,12 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "How many dollars of fee we billed for every dollar of staff time spent on the project.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "The single number that tells you whether a project is making money. The first dollar pays the staff salary. The next dollar or so pays for rent, software, admin, IT, and other firm overhead. The third dollar is actual profit. So:\n" +
-                "  • <2.0 (red badge): losing money — the project isn't even covering the labor cost.\n" +
-                "  • 2.0–3.0 (amber badge): treading water — covers labor and most overhead, no real profit.\n" +
-                "  • ≥3.0 (green badge): healthy — covers everything and leaves profit.\n" +
+                // P3 (round 2): what it is, and nothing about profit. It said under 2.0 "isn't even covering the labor cost" of a job that
+                // billed 1.66 times its labour, and 2.0-3.0 "no real profit" of a job with a 6% margin.
+                "Billed fee over direct labour cost: 1.66 means $1.66 was billed for each $1.00 of staff time on the job. Overhead and supplier costs still come out of what was billed, so the multiplier alone does not say whether a job made or lost money: the Margin and Profit columns on the same row do. The badge colours are bands of the multiplier, nothing more:\n" +
+                "  • <2.0 (red badge)\n" +
+                "  • 2.0–3.0 (amber badge)\n" +
+                "  • ≥3.0 (green badge)\n" +
                 "This is the per-project version of the Net Multiplier KPI on the Executive Summary; the two definitions reconcile.\n\n" +
                 "PAIRS WITH:\n" +
                 "Multiplier is the LABOR lens (does not subtract overhead). The Margin and Profit columns on the same row are the OVERHEAD-INCLUSIVE lens. A project with Multiplier 2.8 (labor-decent) can show a negative Margin once overhead is allocated; both readings are simultaneously true.\n\n" +

@@ -77,9 +77,19 @@ namespace Kor.Operations.PMTools
         /// on engineering (a PM). Set once, by PmPerformanceService.BuildBy; the score and the detail both read it.</summary>
         public bool ScoredOnDrafting { get; init; }
         /// <summary>The estimation error accuracy ranks and its job count: drafting when ScoredOnDrafting, else engineering.
-        /// The one place the choice is made (row 10464, fin-r2g).</summary>
-        public (double MeanAbsError, int Jobs) RankedEstimationError
-            => ScoredOnDrafting ? (MeanAbsDraftError, EstimatedDraftJobs) : (MeanAbsEngError, EstimatedEngJobs);
+        /// The one place the choice is made (row 10464, fin-r2g).
+        /// P7 (round 2, the lead's ruling, waiting for Ian's yes): the error as a PERCENT, total |estimated − actual| hours over
+        /// total estimated hours on the same closed jobs. Ranked in hours, a manager of large jobs lost for their size alone.</summary>
+        public (double Error, int Jobs) RankedEstimationError
+            => ScoredOnDrafting ? (DraftErrorPct, EstimatedDraftJobs) : (EngErrorPct, EstimatedEngJobs);
+        /// <summary>P7: total |estimated − actual| engineering hours ÷ total estimated engineering hours, over the jobs
+        /// MeanAbsEngError is over (0.88 = the errors add up to 88% of the hours estimated). What PMs are ranked on.</summary>
+        public double EngErrorPct { get; init; }
+        /// <summary>P7: as EngErrorPct, for drafting (what DMs are ranked on).</summary>
+        public double DraftErrorPct { get; init; }
+        /// <summary>P7: the mean of each job's own |estimated − actual| ÷ estimated. Shown for comparison, not ranked.</summary>
+        public double MeanJobEngErrorPct { get; init; }
+        public double MeanJobDraftErrorPct { get; init; }
 
         // ── Client Retention ──
         public int UniqueClients { get; init; }
@@ -102,8 +112,8 @@ namespace Kor.Operations.PMTools
         /// <summary>% of the jobs WITH a budget whose hours are within it × AnalyticsThresholds.OverBudgetFactor (1.35):
         /// engineering for PMs, drafting for drafting managers; 50 when no job is budgeted (D22). Weight: 30%.</summary>
         public double DeliveryHealthScore { get; set; }
-        /// <summary>Estimation accuracy percentile rank of the mean absolute per-job error (MeanAbsEngError for PMs,
-        /// MeanAbsDraftError for DMs) — lower = higher score, 0 the best; 50 when not ranked. Weight: 30%.</summary>
+        /// <summary>Estimation accuracy percentile rank of the error as a percent of the estimate (EngErrorPct for PMs,
+        /// DraftErrorPct for DMs; P7) — lower = higher score, 0 the best; 50 when not ranked. Weight: 30%.</summary>
         public double EstimationAccuracyScore { get; set; } = 50;
         /// <summary>Fee/Hr percentile rank vs peers. Weight: 20%.</summary>
         public double RevenueEfficiencyScore { get; set; } = 50;
