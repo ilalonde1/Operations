@@ -116,8 +116,10 @@ public partial class SheetComposerWindow : Window
         if (!projectSets)
         {
             ProjectSetTitleText.Text = "Job";
-            ProjectSetJobText.Text = ProjectSetAccess.Refusal(ProjectSetAccess.JobOwner, canContribute, canPublish)
-                ?? "Project sets need the KorStandards promoter connection.";
+            // Beside the Project # box, which this person fills in too (every sheet names its job): what the box is for first, then why
+            // the set's controls are not here - on its own that reason read as "you may not use this box" (cold look 22 Dec).
+            ProjectSetJobText.Text = "Printed on the PDF. " + (ProjectSetAccess.Refusal(ProjectSetAccess.JobOwner, canContribute, canPublish)
+                ?? "Project sets need the KorStandards promoter connection.");
         }
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         ToggleBusy(false);

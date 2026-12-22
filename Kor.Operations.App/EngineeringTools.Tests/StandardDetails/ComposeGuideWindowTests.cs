@@ -284,7 +284,7 @@ public sealed class ComposeGuideWindowTests
         Assert.Equal(new[]
         {
             "Job>ProjectNumberBox",
-            "Project detail sets need the Standard Details contributor role or higher.",
+            "Printed on the PDF. Project detail sets need the Standard Details contributor role or higher.",
             "Collapsed|Collapsed|True",
             "Job,Name the sheet,Add details,Notes,PDF",
             "Type the job number. Every sheet needs it: it is printed on the PDF. | job line: no job yet | box shown Visible",

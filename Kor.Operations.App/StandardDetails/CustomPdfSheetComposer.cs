@@ -80,7 +80,7 @@ internal static class CustomPdfSheetComposer
             }
 
             // Every sheet an engineer makes names its job (Ian 22 Dec, Griffin 3.1). The one sheet with no Project # is an office standard
-            // sheet printed by itself, which carries nothing typed for a drafter: words typed for one are never printed nowhere.
+            // sheet printed by itself, which carries nothing typed for a drafter: words typed for one are refused here, not left out of the print.
             if (spec.ProjectNumber is null && (!string.IsNullOrWhiteSpace(spec.ProjectInstructions) || spec.Placements.Any(p => !string.IsNullOrWhiteSpace(p.Instructions))))
                 throw new InvalidOperationException(ProjectNumberFirst);
             if (spec.ProjectNumber is not null && spec.CheckLayout) ValidateProjectLayout(spec);

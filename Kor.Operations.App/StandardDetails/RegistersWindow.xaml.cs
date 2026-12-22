@@ -387,7 +387,7 @@ public partial class RegistersWindow : Window
     /// read-only only when the buttons are not there.</summary>
     internal static string Subtitle(bool canApproveReject, bool proposalsOnly = false) => proposalsOnly
         ? canApproveReject
-            ? "What people proposed for the catalogue. It opens on your own; Show lists the open ones to decide, or all of them."
+            ? "What people proposed for the catalogue. It opens on your own; the box above the list changes it to the open ones to decide, or all of them."
             : "What you proposed for the catalogue. The gatekeeper decides each one."
         : canApproveReject
             ? "Both registers the engineer governs: the KOR-D details and the canonical components. You can approve or reject a detail here; nothing else is edited."
