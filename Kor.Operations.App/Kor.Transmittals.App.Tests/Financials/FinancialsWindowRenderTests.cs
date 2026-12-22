@@ -77,6 +77,7 @@ public sealed class FinancialsWindowRenderTests
                     pm.UtilizationRows.Add(UtilizationRow.FromProject(r));
                 }
                 typeof(PmToolsViewModel).GetMethod("RecalcKpis", Any)!.Invoke(pm, null);
+                typeof(PmToolsViewModel).GetField("_shownWatchlistOnly", Any)!.SetValue(pm, (bool?)true);   // as after a load, or the figures stay hidden
                 written += InspectionsWindowRenderTests.Render(new PmCapacityWindow(pm), new Size(1500, 900), Path.Combine(dir, "capacity.png"));
                 written += InspectionsWindowRenderTests.Render(new ProjectFinancialDetailWindow(Jobs()[3]), Path.Combine(dir, "detail-no-budget.png"));
             }
