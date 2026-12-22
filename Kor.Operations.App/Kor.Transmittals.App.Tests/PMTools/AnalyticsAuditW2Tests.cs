@@ -166,19 +166,21 @@ public sealed class AnalyticsAuditW2Tests
 
     // ── D22: PM / DM score parts ────────────────────────────────────────────────────────────────
 
+    /// <summary>Two managers tied above a third. With rows that have nothing billed nobody is ranked and all keep the default
+    /// 50, so the old form of this test passed whatever the tie rule did (code review 21 Dec).</summary>
     [Fact]
-    public void D22_TiedFeePerHour_ScoresTheSame_AtTheMidpoint()
+    public void D22_TiedBilledPerHour_ScoresTheSame_AtTheMidpoint()
     {
         var rows = new List<PmPerformanceSummaryRow>
         {
-            new() { Pm = "A", TotalFee = 1_000, TotalEngHrs = 10 },
-            new() { Pm = "B", TotalFee = 1_000, TotalEngHrs = 10 },
+            new() { Pm = "A", TotalFee = 1_000, TotalFeeBilled = 1_000, TotalEngHrs = 10 },
+            new() { Pm = "B", TotalFee = 2_000, TotalFeeBilled = 1_000, TotalEngHrs = 10 },
+            new() { Pm = "C", TotalFee = 9_000, TotalFeeBilled = 500, TotalEngHrs = 10 },
         };
 
         PerformanceScoring.ScorePmDmGroups(rows);
 
-        Assert.Equal(50.0, rows[0].RevenueEfficiencyScore, 6);
-        Assert.Equal(50.0, rows[1].RevenueEfficiencyScore, 6);
+        Assert.Equal(new[] { 75.0, 75.0, 0.0 }, rows.Select(r => r.RevenueEfficiencyScore));   // (1 below + half of 1 tied) of 2
     }
 
     [Fact]
