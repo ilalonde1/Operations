@@ -416,7 +416,7 @@ namespace Kor.Operations.PMTools
                 // P8 (round 2): two grades per manager, named apart, and what this one rests on.
                 DetailMetric.Explanation(Kor.Operations.Financials.FinancialCaveats.TwoGrades + " " + Kor.Operations.Financials.FinancialCaveats.JobsManagedBasis, "#FEF9C3", "This is the jobs managed grade, not the own work grade."),
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
-                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%." + " " + HistoricalProjectRow.HoursIncompleteRule),
+                new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of the jobs with a {measureHours} estimate whose {measureHours} hrs are within it ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}). " + DeliveryHealthRunningJobs + $" A job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%." + " " + HistoricalProjectRow.HoursIncompleteRule),
                 new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (total absolute error ÷ total estimated hours) — lower error = higher score, 0 the best; equal values share the middle rank; closed jobs only; no closed job with an estimate is not ranked (50). Weight: 30%." + " " + HistoricalProjectRow.HoursIncompleteRule),
                 new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Billed Per Hour (invoices ÷ production hours) percentile rank vs peers; equal values share the middle rank. " + UnratedNote(row) + " Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
@@ -442,6 +442,12 @@ namespace Kor.Operations.PMTools
         public void ClearSelectedEmployee() => SelectedEmployee = null;
 
         /// <summary>D36: the detail line that stands in for the saved-quarter trend when it cannot be read.</summary>
+        /// <summary>Row 10574 (22 Dec 2026): the Delivery Health tooltip read "budgeted projects not over budget" and did not say
+        /// that jobs still running are counted (253 of the 958 scored jobs were running, 200 of them counted healthy). The words
+        /// say what PmPerformanceService counts; the rule itself is Ian's call and is unchanged.</summary>
+        internal const string DeliveryHealthRunningJobs =
+            "Jobs still running count beside the closed ones: a running job counts as within its estimate while its hours so far are, though it may yet go over.";
+
         internal const string SavedQuartersLabel = "Saved quarterly grades";
 
         public async Task SetEmployeeSummaryDetail(EmployeeSummaryRow? row)

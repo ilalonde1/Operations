@@ -68,11 +68,23 @@ namespace Kor.Operations.PMTools
 
             ProjectGrid.ItemsSource = projectRows;
             WeekGrid.ItemsSource    = weekRows;
-            StatusText.Text = $"{projectRows.Count} jobs and overhead codes  ·  {weekRows.Count} weeks shown ({_staff.PeriodSpan})";
+            StatusText.Text = $"{projectRows.Count} jobs and overhead codes  ·  {WeeksShownText(weekRows, _staff.PeriodSpan)}";
 
             _calendarPanel = new CalendarHeatmapPanel(_staff, _odbcOptions);
             CalendarHost.Content = _calendarPanel;
             await _calendarPanel.LoadAsync().ConfigureAwait(true); // the panel says its own failure (D42)
+        }
+
+        /// <summary>
+        /// The footer's count of week rows (row 10574, 22 Dec 2026). The rows are calendar weeks, Monday to Sunday, and the period
+        /// is a run of days ending today, so 84 days touch 13 calendar weeks unless today is a Sunday: every person read
+        /// "13 weeks shown (the last 12 weeks)". It says calendar weeks, and how many of them the period only partly covers.
+        /// </summary>
+        internal static string WeeksShownText(IReadOnlyList<WeekDetailRow> weeks, string span)
+        {
+            var partial = weeks.Count(w => w.IsPartial);
+            var part = partial == 0 ? "" : weeks.Count == 1 ? ", a part week" : $", {partial} of them part weeks";
+            return $"{weeks.Count} calendar week{(weeks.Count == 1 ? "" : "s")} shown{part} ({span})";
         }
 
         /// <summary>The row's window; a row built before PeriodEnd existed reads the default 12 weeks to today.</summary>
