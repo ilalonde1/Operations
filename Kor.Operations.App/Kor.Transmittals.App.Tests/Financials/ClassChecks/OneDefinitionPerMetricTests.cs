@@ -239,11 +239,133 @@ public sealed class OneDefinitionPerMetricTests
     /// <summary>A grid column's header tooltip, wherever the column sets it: its own ToolTip attribute
     /// (ToolTipService.ToolTip), else a ToolTip setter in its HeaderStyle (row 10464, fin-r2g: the setter form used to
     /// get past these checks).</summary>
-    private static string? ColumnTooltip(XElement col)
-        => col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value
-           ?? col.Elements().Where(e => e.Name.LocalName.EndsWith(".HeaderStyle", StringComparison.Ordinal))
+    private static string? ColumnTooltip(XElement col) => OwnTooltip(col) ?? HeadingStyleTooltip(col);
+
+    private static string? OwnTooltip(XElement col)
+        => col.Attributes().FirstOrDefault(a => a.Name.LocalName.EndsWith("ToolTip", StringComparison.Ordinal))?.Value;
+
+    private static string? HeadingStyleTooltip(XElement col)
+        => col.Elements().Where(e => e.Name.LocalName.EndsWith(".HeaderStyle", StringComparison.Ordinal))
                  .Descendants().Where(s => s.Name.LocalName == "Setter" && (string?)s.Attribute("Property") == "ToolTip")
                  .Select(s => (string?)s.Attribute("Value")).FirstOrDefault();
+
+    private static IEnumerable<XElement> GridColumns(XElement grid) => grid.Elements().Where(e => e.Name.LocalName == "DataGrid.Columns").Elements()
+        .Where(e => e.Name.LocalName.StartsWith("DataGrid", StringComparison.Ordinal) && e.Name.LocalName.EndsWith("Column", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Row 10464, 22 Dec 2026: 116 grid columns had a tooltip that WPF never handed to their heading, so nobody could read one.
+    /// COMPARES: every DataGrid in every XAML file of the app that sets a tooltip on a column, drawn with those columns and their
+    /// HeaderStyle tooltips, against the tooltip each drawn heading carries; and that the app registers the carrier at start.
+    /// DOES NOT COMPARE: a grid whose columns are made in code, a tooltip inside a heading's own content, or the popup itself.
+    /// A same-class fault it would NOT catch: a heading whose custom template covers it with an element that has another tooltip.
+    /// </summary>
+    [Fact]
+    public void EveryColumnTooltip_ReachesItsHeading() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var faults = new List<string>();
+        var (tips, files) = (0, new HashSet<string>());
+        foreach (var f in AppFiles("*.xaml"))
+            foreach (var xaml in XDocument.Load(f).Descendants().Where(e => e.Name.LocalName == "DataGrid"))
+            {
+                var columns = GridColumns(xaml).ToList();
+                if (!columns.Any(c => OwnTooltip(c) is not null)) continue;
+                files.Add(Rel(f));
+                var grid = new System.Windows.Controls.DataGrid { AutoGenerateColumns = false, HeadersVisibility = System.Windows.Controls.DataGridHeadersVisibility.Column };
+                var expected = new Dictionary<System.Windows.Controls.DataGridColumn, (string Header, string Tip)>();
+                foreach (var c in columns)
+                {
+                    var header = (string?)c.Attribute("Header") ?? c.Name.LocalName;
+                    var column = new System.Windows.Controls.DataGridTextColumn { Header = header, Width = 60 };
+                    if (OwnTooltip(c) is { } own)
+                    {
+                        System.Windows.Controls.ToolTipService.SetToolTip(column, own);
+                        expected[column] = (header, own);
+                    }
+                    if (HeadingStyleTooltip(c) is { } styled)
+                        column.HeaderStyle = new System.Windows.Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)) { Setters = { new System.Windows.Setter(System.Windows.FrameworkElement.ToolTipProperty, styled) } };
+                    grid.Columns.Add(column);
+                }
+                tips += expected.Count;
+                var host = new System.Windows.Window { Content = grid };
+                var size = new System.Windows.Size(60 * columns.Count + 200, 200);
+                grid.Measure(size);
+                grid.Arrange(new System.Windows.Rect(size));
+                grid.UpdateLayout();
+                Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.DrainDispatcher();
+                var carried = Headings(grid).Where(h => h.Column is not null).ToDictionary(h => h.Column, h => TooltipText(h.ToolTip));
+                GC.KeepAlive(host);
+                foreach (var (column, (header, tip)) in expected)
+                    if (tip.StartsWith("{Binding", StringComparison.Ordinal)) faults.Add($"{Rel(f)} '{header}': a binding on a column has nothing to bind to");
+                    else if (!carried.TryGetValue(column, out var shown) || shown != tip) faults.Add($"{Rel(f)} '{header}'");
+            }
+        Assert.True(tips >= 100 && files.Count >= 4, $"only {tips} column tooltips in {files.Count} files found: the scan is broken");
+        Assert.True(faults.Count == 0, $"{faults.Count} of {tips} column tooltips do not reach their heading: " + string.Join("; ", faults));
+        Assert.Contains("GridHeadingTooltip.Register();", File.ReadAllText(Path.Combine(App, "App.xaml.cs")));
+    });
+
+    /// <summary>Row 10464, 22 Dec 2026: the column texts were read against the code before they were shown for the first time.
+    /// COMPARES: the count read, and the claims found untrue then. DOES NOT COMPARE: what the other texts say; a reworded or a new
+    /// text is caught only by the count, when it adds one.</summary>
+    [Fact]
+    public void TheColumnTexts_AreTheOnesReadAgainstTheCode_AndTheUntrueClaimsAreGone()
+    {
+        var texts = AppFiles("*.xaml").SelectMany(f => XDocument.Load(f).Descendants().Where(e => e.Name.LocalName == "DataGrid").SelectMany(GridColumns)
+            .Select(c => (Where: $"{Path.GetFileName(f)} '{(string?)c.Attribute("Header")}'", Binding: (string?)c.Attribute("Binding") ?? "", Tip: OwnTooltip(c) ?? "")))
+            .Where(t => t.Tip.Length > 0 && !t.Tip.StartsWith("{", StringComparison.Ordinal)).ToList();
+        Assert.True(texts.Count == 92, $"{texts.Count} literal column texts, 92 were read: read the new one against its code, then change the count");
+        var faults = new List<string>();
+        foreach (var t in texts)
+        {
+            if (t.Tip.Contains("being posted", StringComparison.Ordinal)) faults.Add($"{t.Where}: the months are invoices; a partial one is under 40% of the usual month (MarkPartialMonths), whatever is posted");
+            if (t.Tip.Contains("ideal target rate", StringComparison.Ordinal)) faults.Add($"{t.Where}: one target rate makes every budget, from another fee than this median's");
+            if (t.Tip.Contains("SD/DD/CD/CA", StringComparison.Ordinal)) faults.Add($"{t.Where}: leaves out PD, a phase the column shows");
+            if (t.Binding.Contains("WithUnposted", StringComparison.Ordinal) && !t.Tip.Contains("posted", StringComparison.Ordinal)) faults.Add($"{t.Where}: does not say it counts invoices not yet posted");
+        }
+        Assert.True(faults.Count == 0, string.Join("; ", faults));
+        Assert.DoesNotContain("posted", BoolToActualLabelConverter.Partial);
+    }
+
+    [Fact]
+    public void AHeadingsOwnTooltip_IsKept_AndAReusedHeadingFollowsItsColumn() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var column = new System.Windows.Controls.DataGridTextColumn { Header = "A", Width = 60 };
+        System.Windows.Controls.ToolTipService.SetToolTip(column, "the column's");
+        var other = new System.Windows.Controls.DataGridTextColumn { Header = "B", Width = 60, HeaderStyle = new System.Windows.Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)) { Setters = { new System.Windows.Setter(System.Windows.FrameworkElement.ToolTipProperty, "the heading's") } } };
+        System.Windows.Controls.ToolTipService.SetToolTip(other, "never shown");
+        var grid = new System.Windows.Controls.DataGrid { AutoGenerateColumns = false, Columns = { column, other } };
+        var host = new System.Windows.Window { Content = grid };
+        grid.Measure(new System.Windows.Size(400, 200));
+        grid.Arrange(new System.Windows.Rect(0, 0, 400, 200));
+        grid.UpdateLayout();
+        GC.KeepAlive(host);
+        System.Windows.Controls.Primitives.DataGridColumnHeader Of(System.Windows.Controls.DataGridColumn c) => Headings(grid).Single(h => h.Column == c);
+        Assert.Equal("the heading's", Of(other).ToolTip);
+        Assert.Equal("the column's", TooltipText(Of(column).ToolTip));
+        // The column's text changes, then goes: the heading follows when the pointer comes to it.
+        foreach (var now in new[] { "another", null })
+        {
+            System.Windows.Controls.ToolTipService.SetToolTip(column, now);
+            Of(column).RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
+            Assert.Equal(now, Of(column).ToolTip is null ? null : TooltipText(Of(column).ToolTip));
+        }
+    });
+
+    private static IEnumerable<System.Windows.Controls.Primitives.DataGridColumnHeader> Headings(System.Windows.DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (c is System.Windows.Controls.Primitives.DataGridColumnHeader h) yield return h;
+            foreach (var g in Headings(c)) yield return g;
+        }
+    }
+
+    private static string? TooltipText(object? tip) => tip switch
+    {
+        System.Windows.Controls.ToolTip t => TooltipText(t.Content),
+        System.Windows.Controls.TextBlock b => b.Text,
+        _ => tip as string,
+    };
 
     private static IEnumerable<string> ScreenXaml() => AppFiles("*.xaml").Where(f =>
     {

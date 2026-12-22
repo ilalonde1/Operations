@@ -369,8 +369,14 @@
                                             SortMemberPath="LastRunStartedAt"/>
                         <DataGridTextColumn Header="Schedule"
                                             Binding="{Binding CronExpression, Converter={StaticResource CronHuman}}"
-                                            Width="180"
-                                            ToolTipService.ToolTip="{Binding CronExpression, FallbackValue='manual fire only'}"/>
+                                            Width="180">
+                            <!-- On the cell: a tooltip on the column has no row to read, and its heading would say "manual fire only". -->
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="ToolTip" Value="{Binding CronExpression, TargetNullValue='manual fire only'}"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
                         <DataGridTextColumn Header="Next fire"
                                             Binding="{Binding UntilNextFire, Converter={StaticResource HumanTime}, ConverterParameter=future}"
                                             Width="120"

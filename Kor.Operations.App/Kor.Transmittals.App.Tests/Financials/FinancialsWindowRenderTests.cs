@@ -150,6 +150,7 @@ public sealed class FinancialsWindowRenderTests
                     Application.Current.Resources.MergedDictionaries.Add(ProjectFinancialDetailWindowRenderTests.AppXamlResources());
                 AppServices.Initialize(new OnlyAiContext());
                 GridColumnFloor.Register();
+                GridHeadingTooltip.Register();
                 body();
             }
             catch (Exception ex) { failure = ex; }

@@ -97,7 +97,7 @@ public sealed class FinancialsSharedAuditFixesTests
         var label = new BoolToActualLabelConverter();
         string L(RevenueMonthRow r) => (string)label.Convert(r, typeof(string), null!, System.Globalization.CultureInfo.InvariantCulture);
         Assert.Equal("Actual", L(new RevenueMonthRow { IsActual = true }));
-        Assert.Equal("Actual (partial, still being posted)", L(new RevenueMonthRow { IsActual = true, IsPartial = true }));
+        Assert.Equal("Actual (partial, left out of the baseline)", L(new RevenueMonthRow { IsActual = true, IsPartial = true }));
         Assert.Equal("Forecast", L(new RevenueMonthRow { IsActual = false }));
     }
 
