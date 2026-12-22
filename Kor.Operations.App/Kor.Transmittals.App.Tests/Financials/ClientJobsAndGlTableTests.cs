@@ -127,7 +127,7 @@ public sealed class ClientJobsAndGlTableTests
                     found++;
                     var sql = m.Value.Replace("\r\n", "\n").Replace("\n", "\r\n");
                     if (probes.Any(p => sql.Contains(p, StringComparison.Ordinal)) && Path.GetFileName(file) == "WipFinancialsService.cs") continue;
-                    if (!Regex.IsMatch(sql, @"WBS1\s*(IN\s*\(|NOT LIKE|=\s*\?)|GROUP BY[^;]*WBS1"))
+                    if (!Regex.IsMatch(sql, @"WBS1\s*(IN\s*\(|NOT LIKE|=\s*\?)|GROUP BY[^;]*WBS1|SELECT WBS1, SUM\("))
                         bare.Add($"{Path.GetFileName(file)}: {Regex.Replace(sql, @"\s+", " ")[..Math.Min(120, Regex.Replace(sql, @"\s+", " ").Length)]}");
                 }
             }

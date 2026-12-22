@@ -129,7 +129,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         {
             if (!issued.TryGetValue(p.Wbs1, out var m)) return 0;
             var fx = OrgFx.IsUsaOrg(p.Org) ? usd : 1.0;
-            var posted = (p.RevenueTimeline ?? new List<PeriodRevenue>()).GroupBy(Per).ToDictionary(g => g.Key, g => g.Sum(x => x.Revenue));
+            var posted = (p.RevenueTimeline ?? new List<PeriodRevenue>()).GroupBy(Per).ToDictionary(g => g.Key, g => g.Sum(x => x.Billed));
             return m.Where(kv => kv.Key >= since).Sum(kv => Math.Max(0, kv.Value * fx - posted.GetValueOrDefault(kv.Key)));
         }
 
@@ -142,7 +142,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         {
             Wbs1 = p.Wbs1, Name = p.Name, Pm = p.Pm, DraftingManager = p.DraftingManager, Phase = p.Phase, Status = p.Status, Org = p.Org,
             OpenDate = p.OpenDate, CloseDate = p.CloseDate, ConstructionType = p.ConstructionType, Fee = p.Fee, HourlyRevenue = p.HourlyRevenue,
-            FeeBilled = (p.RevenueTimeline ?? new List<PeriodRevenue>()).Where(x => Per(x) >= fromPeriod).Sum(x => x.Revenue),
+            FeeBilled = (p.RevenueTimeline ?? new List<PeriodRevenue>()).Where(x => Per(x) >= fromPeriod).Sum(x => x.Billed),
             UnpostedFeeBilled = Unposted(p, fromPeriod),
             EngHrs = recent.GetValueOrDefault(p.Wbs1).Eng, DraftHrs = recent.GetValueOrDefault(p.Wbs1).Draft,
         }).ToList();

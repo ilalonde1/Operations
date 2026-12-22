@@ -67,33 +67,6 @@ public sealed class AnalyticsAuditW2Tests
         EmployeeId = emp, SourceEmployeeId = emp, EmployeeName = emp, Wbs1 = wbs1, EngHrs = billable, BillableHrs = billable, TotalHrs = billable,
     };
 
-    [Fact]
-    public void D19_HoursWithNoCostRate_AreCountedAndFlagged_NotSilentlyCostedAtZero()
-    {
-        var vm = new HistoricalAnalyticsViewModel();
-        vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("E1", "25001", 100), Hours("LEAVER", "25001", 40) });
-        vm.SetEmployeeRates(new List<EmployeeRate> { new() { EmployeeId = "E1", CostRate = 50, EffectiveCostRate = 50 } });
-        vm.SetRows(new List<HistoricalProjectRow> { Job("25001") });
-
-        var row = vm.Rows.Single(r => r.Wbs1 == "25001");
-        Assert.Equal(5_000, row.TotalCost, 3);
-        Assert.Equal(40, row.UnratedHrs, 3);
-        Assert.True(row.IsCostIncomplete);
-    }
-
-    [Fact]
-    public void D19_AFormerEmployeeWithARate_IsCosted()
-    {
-        var vm = new HistoricalAnalyticsViewModel();
-        vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("LEAVER", "25001", 100) });
-        vm.SetEmployeeRates(new List<EmployeeRate> { new() { EmployeeId = "LEAVER", CostRate = 50, EffectiveCostRate = 50 } });
-        vm.SetRows(new List<HistoricalProjectRow> { Job("25001") });
-
-        var row = vm.Rows.Single(r => r.Wbs1 == "25001");
-        Assert.Equal(5_000, row.TotalCost, 3);
-        Assert.False(row.IsCostIncomplete);
-    }
-
     // ── D20: the PM / DM detail's % Billed left out issued-but-unposted invoices the grid counts ──
 
     [Theory]
@@ -167,7 +140,7 @@ public sealed class AnalyticsAuditW2Tests
         Wbs1 = Guid.NewGuid().ToString("N"), Pm = pm, DraftingManager = pm, Status = "C", Fee = fee, OpenDate = Jan1,
         EngHrs = eng, EstEngBudget = estEng, DraftHrs = draft, EstDraftBudget = estDraft, ArTotal = ar, ArCurrent = arCurrent, Ar90Plus = ar90,
         ArOpenDebit = Math.Max(0, arCurrent) + Math.Max(0, ar90), ArAgedDebit = Math.Max(0, ar90),   // one invoice per bucket
-        RevenueTimeline = timeline is null ? null : timeline.Select(t => new PeriodRevenue(t.Period, t.Revenue, t.Revenue)).ToList(),
+        RevenueTimeline = timeline is null ? null : timeline.Select(t => new PeriodRevenue(t.Period, t.Revenue)).ToList(),
     };
 
     [Fact]

@@ -102,8 +102,8 @@ public sealed class FinancialsR3OverviewTests
         Assert.DoesNotContain("unbilled posted", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Active Portfolio:", text, StringComparison.Ordinal);
         Assert.Contains("Watchlist", text, StringComparison.Ordinal);       // the default scope is the hot list
-        Assert.Contains("Fee: $1,000 USD", text, StringComparison.Ordinal);
-        Assert.Contains("Fee: $1,000 USD", ai.BuildLocalContext(), StringComparison.Ordinal);
+        Assert.Contains("Fee: $1,360 CAD", text, StringComparison.Ordinal);
+        Assert.Contains("Fee: $1,360 CAD", ai.BuildLocalContext(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -232,13 +232,11 @@ public sealed class FinancialsR3OverviewTests
     }
 
     [Fact]
-    public void R11a_TheTargetIsInTheJobsOwnCurrency()
+    public void R11a_AUsaPhase_IsHeldAgainstTheCadTarget_InCad()
     {
-        var m = typeof(ProjectFinancialDetailWindow).GetMethod("TargetRateInJobCurrency", Any)
-            ?? throw new Xunit.Sdk.XunitException("a USD fee per hour is compared with the CAD target");
-        var usd = (double)m.Invoke(null, new object?[] { 185.0, "USA", 1.36 })!;
-        Assert.False(new FeeBreakdownRow { Fee = 1_500, Hours = 10, TargetRate = usd }.IsBelowTarget); // USD 150/h = CAD 204/h
-        Assert.Equal(185.0, (double)m.Invoke(null, new object?[] { 185.0, "CAD", 1.36 })!, 6);
+        // Finding 7: the window reads a USA job's fees in CAD, so USD 150/h is CAD 204/h, above the 185 target.
+        Assert.False(new FeeBreakdownRow { Fee = 1_500 * 1.36, Hours = 10, TargetRate = 185 }.IsBelowTarget);
+        Assert.True(new FeeBreakdownRow { Fee = 1_500, Hours = 10, TargetRate = 185 }.IsBelowTarget);
     }
 
     [Fact]

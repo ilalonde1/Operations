@@ -109,13 +109,13 @@ internal static class AppFigures
         foreach (var r in snap.Rows)
         {
             var k = r.Wbs1;
-            f.Put(p + "grid Total Fee [$]", k, r.TotalFee);
-            f.Put(p + "grid Fee Billed [$]", k, r.FeeBilledWithUnposted);
-            f.Put(p + "grid Sub Cost [$]", k, r.SubconsultantCost);
+            f.Put(p + "grid Total Fee [$]", k, r.TotalFeeCad);
+            f.Put(p + "grid Fee Billed [$]", k, r.FeeBilledCad);
+            f.Put(p + "grid Supplier Costs [$]", k, r.SupplierCostCad);
             f.Put(p + "grid % Billed [r]", k, r.PercentBilledWithUnposted);
             f.Put(p + "grid Multiplier [r]", k, r.Multiplier);
             f.Put(p + "grid Margin [r]", k, r.Margin);
-            f.Put(p + "grid Profit [$]", k, r.ProfitDollars);
+            f.Put(p + "grid Profit [$]", k, r.ProfitCad);
             f.Put(p + "grid Eng hours [h]", k, r.EngHrs);
             f.Put(p + "grid Draft hours [h]", k, r.DraftHrs);
             f.Put(p + "grid Insp hours [h]", k, r.InspHrs);
@@ -125,8 +125,8 @@ internal static class AppFigures
             f.Put(p + "grid Eng Budget [h]", k, r.EngBudget);
             f.Put(p + "grid Draft % [r]", k, r.DraftPercent);
             f.Put(p + "grid Eng % [r]", k, r.EngPercent);
-            f.Put(p + "grid Fee/Hours [$]", k, r.FeePerHours);
-            f.Put(p + "grid Billed/Hours [$]", k, r.BilledPerHoursWithUnposted);
+            f.Put(p + "grid Fee/Hours [$]", k, r.FeePerHoursCad);
+            f.Put(p + "grid Billed/Hours [$]", k, r.BilledPerHoursCad);
         }
         Capacity(f, p, vm.UtilizationRows, vm.DraftUtilizationRows);
 
@@ -214,6 +214,8 @@ internal static class AppFigures
             f.One(fw + "Net Income 12 months, revenue [$]", d.GlRevenue12Mo);
             f.One(fw + "Net Income 12 months, expenses [$]", d.GlExpenses12Mo);
             f.One(fw + "Net Income as shown [$0]", Shown(K("Net Income (T12mo)").ValueText));
+            f.One(fw + "Net Income, dividend left out [$]", d.GlOwnDividend12Mo);
+            f.One(fw + "Allowance for doubtful accounts [$]", d.ArDoubtfulAllowance);
             f.One(fw + "Days Sales Outstanding [r]", d.DaysSalesOutstanding);
             f.One(fw + "Utilization [r]", d.UtilizationPct30);
             f.One(fw + "Utilization as shown [%1]", Shown(K("Utilization").ValueText));
@@ -237,23 +239,18 @@ internal static class AppFigures
         f.One(p + "Portfolio Delivery Risk [n]", Shown(K("Portfolio Delivery Risk").ValueText));
         f.One(p + "Projects Over Budget [n]", Shown(K("Projects Over Budget").ValueText));
         foreach (var r in K("Projects Over Budget").ProjectDrilldownRows!) f.Put(p + "Over budget by job, hours over [h]", r.Wbs1, r.OverByHours);
-        f.One(p + "Earned, latest period [$]", d.Revenue30);
-        f.One(p + "Earned, last 3 periods [$]", d.Revenue90);
         f.One(p + "Invoiced, latest period [$]", d.Billed30);
         f.One(p + "Invoiced, last 3 periods [$]", d.Billed90);
-        f.One(p + "Unbilled gap, last 3 periods [$]", d.Revenue90 - d.Billed90);
         f.One(p + "Real-time invoiced since the latest period [$]", d.LedgerArInvoicedSinceLatestPosted);
         f.One(p + "Latest period [n]", double.Parse(d.SeriesLatestPeriod, CultureInfo.InvariantCulture));
         f.One(p + "AR of the jobs in scope [$]", d.ArScopedOutstanding);
         f.One(p + "Collection exposure [r]", d.Billed90 > 0.004 ? d.ArScopedOutstanding / d.Billed90 : null);
-        for (var i = 0; i < d.RevenueSeries.Length; i++)
+        for (var i = 0; i < d.BilledSeries.Length; i++)
         {
-            f.Put(p + "Earned trend [$]", $"{i:00}", d.RevenueSeries[i]);
             f.Put(p + "Invoiced trend [$]", $"{i:00}", d.BilledSeries[i]);
             f.Put(p + "AR trend [$]", $"{i:00}", d.ArSeries[i]);
         }
         f.One(p + "AR Outstanding (Recent Months) as shown [$0]", Shown(result.Trends.Single(t => t.Title.StartsWith("AR Outstanding", StringComparison.Ordinal)).ValueText));
-        foreach (var r in d.RevenuePayerRows) f.Put(p + "Earned by job, last 3 periods [$]", r.Wbs1, r.Amount);
         foreach (var r in d.BilledPayerRows) f.Put(p + "Invoiced by job, last 3 periods [$]", r.Wbs1, r.Amount);
         f.One(p + "Alert Projects Over Budget [n]", Shown(result.Alerts.Single(a => a.Title.StartsWith("Projects Over", StringComparison.Ordinal)).Message.Split(' ')[0]));
         var burn = result.Alerts.SingleOrDefault(a => a.Title.StartsWith("Billing Lagging", StringComparison.Ordinal));
@@ -554,7 +551,6 @@ internal static class AppFigures
         if (vm.GradesMayBeSaved) throw new InvalidOperationException("refused: this run would save grades");
         vm.SetUtilization(util);
         vm.SetEmployeeHours(hours);
-        vm.SetEmployeeRates(rates);
         vm.SetRows(rows);
 
         const string p = "9 Analytics / project totals / ";
@@ -573,8 +569,9 @@ internal static class AppFigures
             var k = r.Wbs1;
             f.Put(p + "every job, Total Fee [$]", k, r.TotalFee);
             f.Put(p + "every job, Billed [$]", k, r.FeeBilledWithUnposted);
-            f.Put(p + "every job, Labour cost [$]", k, r.TotalCost);
-            f.Put(p + "every job, Margin (posted billing less cost) [$]", k, r.Margin);
+            f.Put(p + "every job, Labour cost [$]", k, r.LaborCost);
+            f.Put(p + "every job, Margin [$]", k, r.Margin);
+            foreach (var m in r.RevenueTimeline ?? new()) f.Put(p + "every job, invoices by month [$]", k + "/" + m.Period, m.Billed);
             f.Put(p + "every job, Eng hours [h]", k, r.EngHrs);
             f.Put(p + "every job, Draft hours [h]", k, r.DraftHrs);
             f.Put(p + "every job, All hours [h]", k, r.TotalAllHrs);

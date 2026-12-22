@@ -40,18 +40,19 @@ public sealed class LoaderIntegrationTests
             .GroupBy(r => (r.Period, r.OrgBucket))
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
 
-        Assert.Equal(446_467.11m, totals[(202601, "CAD")]);
+        // Client jobs only (finding 14): Daler's deck also holds -16.58 (January) and -2,500.00 (March) of staff and partner recharges.
+        Assert.Equal(446_467.11m + 16.58m, totals[(202601, "CAD")]);
         Assert.Equal(53_517.50m, totals[(202601, "USA")]);
         Assert.Equal(428_971.85m, totals[(202602, "CAD")]);
         Assert.Equal(25_950.00m, totals[(202602, "USA")]);
-        Assert.Equal(380_897.49m, totals[(202603, "CAD")]);
+        Assert.Equal(380_897.49m + 2_500.00m, totals[(202603, "CAD")]);
         Assert.Equal(57_073.20m, totals[(202603, "USA")]);
         Assert.Equal(325_310.15m, totals[(202604, "CAD")]);
         Assert.Equal(29_908.32m, totals[(202604, "USA")]);
         Assert.Equal(299_013.25m, totals[(202605, "CAD")]);
         Assert.Equal(10_000.00m, totals[(202605, "USA")]);
 
-        Assert.Equal(1_880_659.85m, rows.Where(r => r.OrgBucket == "CAD").Sum(r => r.Amount));
+        Assert.Equal(1_880_659.85m + 2_516.58m, rows.Where(r => r.OrgBucket == "CAD").Sum(r => r.Amount));
         Assert.Equal(176_449.02m, rows.Where(r => r.OrgBucket == "USA").Sum(r => r.Amount));
     }
 

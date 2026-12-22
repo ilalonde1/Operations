@@ -97,11 +97,7 @@ public sealed class ToolDefinitionDriftTests
             new[] { "Billed90", "period-anchored" }),
 
         // ── Earned vs Invoiced (EarnedVsInvoicedTool) ──
-        // Earned = PRSummaryMain.BilledFee (legacy Revenue fallback);
-        // Invoiced = PRSummaryMain.Billed; UnbilledGap = Earned - Invoiced.
-        new("Exec_Revenue3090", "EarnedVsInvoicedTool.cs",
-            new[] { "BilledFee", "PRSummaryMain.Billed", "UnbilledGap" }),
-
+        // No earned figure exists (finding 3, row 10464); the tool returns what was invoiced.
         new("Exec_Billed3090", "EarnedVsInvoicedTool.cs",
             new[] { "PRSummaryMain.Billed" }),
 

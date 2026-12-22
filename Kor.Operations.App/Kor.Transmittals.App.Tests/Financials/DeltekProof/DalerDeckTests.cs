@@ -54,6 +54,9 @@ public sealed class DalerDeckTests
         ("John Markulin", "Omar Alcazar Pastrana", 2, 6950.00, "job 31130-01, invoice of February 2026"),
     };
 
+    /// <summary>In the deck, no longer on the screen (finding 14, 21 Dec): the invoices of staff and partner numbers, all Daler Singh's.</summary>
+    private static readonly Dictionary<int, double> InternalRecharges = new() { [1] = -16.58, [3] = -2500.00 };
+
     [LiveFinancialsFact]
     public async Task PartnerBillingsAndCash_AgainstTheDeck()
     {
@@ -71,17 +74,17 @@ public sealed class DalerDeckTests
             var app = _run.App.Groups[$"6 Partner / 2026 / {grid} / partner months [$]"];
             for (var m = 1; m <= 5; m++)
             {
-                Check($"{grid} total month {m}", app.Where(r => r.Key.EndsWith($"/{m:00}", StringComparison.Ordinal)).Sum(r => r.Value), deck["Total"][m - 1]);
+                Check($"{grid} total month {m}", app.Where(r => r.Key.EndsWith($"/{m:00}", StringComparison.Ordinal)).Sum(r => r.Value), deck["Total"][m - 1] - (grid == "CAD" ? InternalRecharges.GetValueOrDefault(m) : 0));
                 foreach (var (partner, months) in deck.Where(d => d.Key != "Total"))
                 {
                     var moved = grid == "CAD" ? Moved.Where(x => x.Month == m).Sum(x => x.To == partner ? x.Amount : x.From == partner ? -x.Amount : 0) : 0;
-                    Check($"{grid} {partner} month {m}", app.GetValueOrDefault($"{partner}/{m:00}"), months[m - 1] + moved);
+                    Check($"{grid} {partner} month {m}", app.GetValueOrDefault($"{partner}/{m:00}"), months[m - 1] + moved - (partner == "Daler Singh" ? InternalRecharges.GetValueOrDefault(m) : 0));
                 }
             }
         }
         // The deck adds partner lines it has already rounded, so its converted totals can sit a cent off.
         var both = _run.App.Groups["6 Partner / 2026 / CAD+USD / partner months [$]"];
-        for (var m = 1; m <= 5; m++) Check($"CAD+USD total month {m}", both.Where(r => r.Key.EndsWith($"/{m:00}", StringComparison.Ordinal)).Sum(r => r.Value), BothTotal[m - 1], 0.0151);
+        for (var m = 1; m <= 5; m++) Check($"CAD+USD total month {m}", both.Where(r => r.Key.EndsWith($"/{m:00}", StringComparison.Ordinal)).Sum(r => r.Value), BothTotal[m - 1] - InternalRecharges.GetValueOrDefault(m), 0.0151);
         foreach (var x in Moved) _out.WriteLine($"moved since the deck: {x.Amount:N2} from {x.From} to {x.To}, {x.Why}");
         // The deck's cash is accounts 1110 and 1170 at 1.378457; the screen's is 1110, 1120 and 1170 at 1.36 (Ian's ruling on accounts).
         for (var m = 1; m <= 5; m++)

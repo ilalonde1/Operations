@@ -109,7 +109,7 @@ public sealed class AnalyticsSecondReviewTests
     public void ABillBeforeTheJobOpened_DoesNotHideItsFirstBill()
     {
         var job = Job("1");
-        job.RevenueTimeline = new List<PeriodRevenue> { new("202411", 50, 50), new("202503", 100, 100) };
+        job.RevenueTimeline = new List<PeriodRevenue> { new("202411", 50), new("202503", 100) };
         Assert.Equal(2.0, PmPerformanceService.Build(new[] { job }).Single().AvgMonthsToFirstBill);
     }
 
@@ -151,7 +151,9 @@ public sealed class AnalyticsSecondReviewTests
         };
         var rows = EmployeePerformanceService.Build(projects, hours, new List<string>()).OrderBy(r => r.EmployeeId);
         var actual = string.Join(" | ", rows.Select(r => FormattableString.Invariant($"{r.EmployeeId} {r.ProductivityScore:0} {r.BillableRateScore:0.0000} {r.EfficiencyScore:0.0000}")));
-        Assert.True(actual == "A 75 100.0000 100.0000 | B 65 90.0000 90.7375 | C 76 100.0000 101.7662", actual);
+        // Finding 8 (row 10464): job 1 is billed 300,000 on a fee of 200,000, so its fee band is now the one of 300,000 (A was
+        // 100.0000, B 65 / 90.7375, C 76 / 101.7662).
+        Assert.True(actual == "A 75 100.0000 100.7698 | B 66 90.0000 91.9392 | C 75 100.0000 100.0000", actual);
     }
 
     /// <summary>Ian 21 Dec (#157883): the legend, the review sheet and the server's text say one sentence on the period.</summary>

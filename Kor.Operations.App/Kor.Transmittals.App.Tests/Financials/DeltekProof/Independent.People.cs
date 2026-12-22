@@ -49,7 +49,7 @@ internal sealed partial class Independent
     private sealed class Past
     {
         public Job J = null!;
-        public double Fx, Fee, Size, Billed, Posted, Eng, Draft, All, Cost, Sub, Ar, Old, Owed, OwedOld, EngBudget, DraftBudget;
+        public double Fx, Fee, Size, Billed, Eng, Draft, All, Cost, Sub, Ar, Old, Owed, OwedOld, EngBudget, DraftBudget;
         public double Production => Eng + Draft;
         public double PerHour => Production > 0 ? Billed / Production : 0;
     }
@@ -60,16 +60,17 @@ internal sealed partial class Independent
         var time = _time.Where(t => !t.Rejected && t.Date is DateTime d && d.Date <= _today).ToList();
         var byJob = time.ToLookup(t => t.W1, Ic);
         var arByJob = _ar.ToLookup(a => a.W1, Ic);
-        double CostRate(string id) => id.StartsWith("P", StringComparison.OrdinalIgnoreCase) ? PartnerCost : _company.TryGetValue(id, out var c) ? c.Cost : 0;
+        var before2019 = _postings.Where(p => string.CompareOrdinal(p.Period, "201901") < 0).GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Labour), Ic);
         var past = new Dictionary<string, Past>(Ic);
         foreach (var j in Jobs.Values)
         {
             var rows = byJob[j.W1].ToList();
-            var x = new Past { J = j, Fx = j.Fx, Fee = j.Fee * j.Fx, Size = j.PublishedFee * j.Fx, Billed = j.Billed * j.Fx, Posted = j.Posted * j.Fx, Sub = j.Sub * j.Fx, EngBudget = j.EngBudget, DraftBudget = j.DraftBudget, Ar = j.Ar * j.Fx };
+            var x = new Past { J = j, Fx = j.Fx, Fee = j.Fee * j.Fx, Size = j.Fee * j.Fx, Billed = j.Billed * j.Fx, Sub = j.Sub * j.Fx, EngBudget = j.EngBudget, DraftBudget = j.DraftBudget, Ar = j.Ar * j.Fx };
             x.Eng = rows.Where(t => t.Code is 10 or 30).Sum(t => t.Hours);
             x.Draft = rows.Where(t => t.Code == 20).Sum(t => t.Hours);
             x.All = rows.Sum(t => t.Hours);
-            x.Cost = rows.Where(t => t.Emp.Length > 0 && BillableTime(t)).Sum(t => t.Hours * CostRate(t.Emp));
+            // Labour at the timesheets' own amounts (codes 10 to 60), plus what was posted before they begin (finding 12).
+            x.Cost = (double)rows.Where(t => t.Code is >= 10 and <= 60).Sum(t => t.Amount) * j.Fx + (double)Of(before2019, j.W1) * j.Fx;
             x.Old = (double)arByJob[j.W1].Where(a => OpenAr(a) && DaysOld(a.Age) > 90).Sum(a => a.Balance) * j.Fx;
             foreach (var inv in arByJob[j.W1].GroupBy(a => a.Invoice, Ic))
             {
@@ -88,7 +89,7 @@ internal sealed partial class Independent
             _f.Put(p + "every job, Total Fee [$]", k, x.Fee);
             _f.Put(p + "every job, Billed [$]", k, x.Billed);
             _f.Put(p + "every job, Labour cost [$]", k, x.Cost);
-            _f.Put(p + "every job, Margin (posted billing less cost) [$]", k, x.Posted - x.Cost);
+            _f.Put(p + "every job, Margin [$]", k, x.Billed - x.Cost - x.Sub - x.Cost * Overhead);
             _f.Put(p + "every job, Eng hours [h]", k, x.Eng);
             _f.Put(p + "every job, Draft hours [h]", k, x.Draft);
             _f.Put(p + "every job, All hours [h]", k, x.All);
@@ -98,6 +99,8 @@ internal sealed partial class Independent
             _f.Put(p + "every job, AR [$]", k, x.Ar);
             _f.Put(p + "every job, AR 90+ [$]", k, x.Old);
         }
+        foreach (var g in Invoices.Where(e => past.ContainsKey(e.W1)).GroupBy(e => (W: e.W1.ToUpperInvariant(), e.Period)))
+            if (g.Sum(e => e.Amount) != 0) _f.Put(p + "every job, invoices by month [$]", g.Key.W + "/" + g.Key.Period, -(double)g.Sum(e => e.Amount * JobFx(e.W1)));
         var shown = past.Values.Where(x => x.Production > 0 && x.Fee > 0).ToList();
         var sample = shown.Where(x => x.Production >= 50).ToList();
         var closed = sample.Where(x => !x.J.M.Active && x.EngBudget + x.DraftBudget > 0).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();

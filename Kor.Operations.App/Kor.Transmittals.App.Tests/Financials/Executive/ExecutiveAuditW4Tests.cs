@@ -19,17 +19,13 @@ namespace Kor.Operations.Tests.Financials.Executive;
 /// </summary>
 public sealed class ExecutiveAuditW4Tests
 {
-    private const string Revenue = "Revenue (Earned) (latest 1 / 3 periods)";
     private const string Billings = "Billings (Invoiced) (latest 1 / 3 periods)";
     private const string ArTrend = "AR Outstanding (Recent Months)";
 
     [Fact]
-    public void D56_AFailedRevenueRead_IsUnavailable_NeverAligned()
+    public void D56_AFailedRevenueRead_IsUnavailable()
     {
         var deltek = SyntheticDeltekData.Default(revenue30: 0, billed30: 0, revenue90: 0, billed90: 0) with { RevenueLoaded = false };
-        var trend = T.Trend(T.Build(deltek: deltek), Revenue);
-        Assert.False(trend.IsAligned);
-        Assert.Contains("failed", trend.StatusMessage, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("failed", T.Trend(T.Build(deltek: deltek), Billings).StatusMessage, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -37,7 +33,7 @@ public sealed class ExecutiveAuditW4Tests
     public void D56_AFailedRealtimeRead_SaysSo_NotZeroSince()
     {
         var deltek = SyntheticDeltekData.Default() with { RealtimeOverlayLoaded = false, LedgerArInvoicedSincePeriod = 0 };
-        Assert.Contains("read failed", T.Trend(T.Build(deltek: deltek), Revenue).ValueText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("read failed", T.Trend(T.Build(deltek: deltek), Billings).ValueText, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -213,17 +209,16 @@ public sealed class ExecutiveAuditW4Tests
     }
 
     [Fact]
-    public void D63_ABilledProjectWithNoRevenue_IsInTheEarnedGapList()
+    public void D63_ABilledProject_IsInTheBillingsList()
     {
         var deltek = SyntheticDeltekData.Default() with
         {
             RevenuePayerRows = new[] { new TrendPayerAmountRow("P001", "One", 100) },
             BilledPayerRows = new[] { new TrendPayerAmountRow("P001", "One", 80), new TrendPayerAmountRow("P002", "Two", 50) },
         };
-        var rows = T.Trend(T.Build(deltek: deltek), Revenue).TrendPayerRows!;
+        var rows = T.Trend(T.Build(deltek: deltek), Billings).TrendPayerRows!;
         var p2 = Assert.Single(rows, r => r.Wbs1 == "P002");
         T.AssertClose(50, p2.BilledAmount!.Value);
-        T.AssertClose(0, p2.RevenueAmount!.Value);
     }
 
     [Fact]
@@ -281,7 +276,6 @@ public sealed class ExecutiveAuditW4Tests
     /// reason. Checks the detail's model and copied text, not the window's layout.</summary>
     [Theory]
     [InlineData(Billings)]
-    [InlineData(Revenue)]
     public void E1_AFailedArRead_IsADashWithItsReason_InTheTrendDetail(string title)
     {
         var vm = Detail(T.Trend(T.Build(deltek: SyntheticDeltekData.Default() with { ArLoaded = false, ArPayerRows = Array.Empty<TrendPayerAmountRow>(), ArScopedOutstanding = 0 }), title));
@@ -294,12 +288,12 @@ public sealed class ExecutiveAuditW4Tests
     }
 
     [Fact]
-    public void E1_AFailedBreakdown_LeavesEarnedAndInvoicedBlank_AndNamesNoProjectAsUnbilled()
+    public void E1_AFailedBreakdown_LeavesInvoicedBlank_AndNamesNoProjectAsUnbilled()
     {
         var none = Array.Empty<TrendPayerAmountRow>();
         var summary = T.Build(deltek: SyntheticDeltekData.Default() with { RevenuePayerRowsLoaded = false, RevenuePayerRows = none, BilledPayerRows = none });
         var row = Assert.Single(Detail(T.Trend(summary, ArTrend)).PagedTrendPayerRows);
-        Assert.Equal(("—", "—"), (row.RevenueText, row.BilledText));
+        Assert.Equal("—", row.BilledText);
         Assert.DoesNotContain("no positive billing", T.Trend(summary, Billings).StatusMessage, StringComparison.Ordinal);
     }
 

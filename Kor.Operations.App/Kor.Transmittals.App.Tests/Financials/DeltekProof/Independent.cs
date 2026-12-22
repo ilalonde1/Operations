@@ -17,7 +17,7 @@ internal sealed partial class Independent
     // Settled constants, typed here on purpose.
     private const decimal Usd = 1.36m;                                             // Financials.Billed / Cash.UsdToCadRate
     private static readonly Dictionary<int, decimal> PartnerUsd = new() { [2024] = 1.3698m, [2025] = 1.3985m, [2026] = 1.378457m };
-    private const double Target = 185, EngRate = 474, DraftRate = 655, Overhead = 1.65, PartnerCost = 250;
+    private const double Target = 185, EngRate = 474, DraftRate = 655, Overhead = 1.65;
     private static readonly HashSet<string> RevenueAccounts = new() { "4001", "4003", "4210", "4220", "4240" };
     private static readonly HashSet<string> CashAccounts = new() { "1110", "1120", "1170" };
     private static readonly HashSet<string> Leave = new(StringComparer.OrdinalIgnoreCase) { "99999-03", "99999-04", "99999-05", "99999-06", "99999-12" };
@@ -70,8 +70,8 @@ internal sealed partial class Independent
 
     // Per job.
     private readonly Dictionary<string, decimal> _posted, _unposted, _hourly;
-    /// <summary>The settled billing basis: invoices in LedgerAR on the five revenue accounts, and Deltek's own Billed column.</summary>
-    private readonly Dictionary<string, decimal> _invoiced, _billedColumn;
+    /// <summary>The settled billing basis: invoices in LedgerAR on the five revenue accounts.</summary>
+    private readonly Dictionary<string, decimal> _invoiced;
     private readonly ILookup<string, Time> _timeByJob;
 
     private static bool IsUsa(string org) => org.Trim().Equals("USA", StringComparison.OrdinalIgnoreCase);
@@ -87,6 +87,8 @@ internal sealed partial class Independent
     private int DaysOld(DateTime? d) => d is DateTime x ? (int)(_today - x.Date).TotalDays : int.MinValue;
     private static decimal Of(Dictionary<string, decimal> d, string k) => d.GetValueOrDefault(k);
     private static double Ratio(double a, double b) => Math.Abs(b) > 0.004 ? a / b : 0;
+    /// <summary>A share of billing or revenue: nothing when that is zero or a net credit (finding 17).</summary>
+    private static double Share(double part, double billed) => billed > 0.004 ? part / billed : 0;
     private static int AddMonths(int period, int n) { var d = new DateTime(period / 100, period % 100, 1).AddMonths(n); return d.Year * 100 + d.Month; }
     private static int P(DateTime d) => d.Year * 100 + d.Month;
     private static bool IsMonth(string period, out int p) => int.TryParse(period, out p) && p is > 199000 and < 210013 && p % 100 is >= 1 and <= 12;
@@ -124,7 +126,11 @@ internal sealed partial class Independent
         double H(string s) => s.Length == 0 ? 0 : double.Parse(s, CultureInfo.InvariantCulture);
         _time = raw.Rows("Time").Select(r => new Time(S(r[0]), S(r[1]), RawDeltek.Int(r[2]), RawDeltek.Date(r[3]), H(r[4]), H(r[5]) + H(r[6]),
             RawDeltek.Num(r[7]), RawDeltek.Num(r[8]) + RawDeltek.Num(r[9]), RawDeltek.Num(r[10]), r[11].Trim().Equals("R", StringComparison.OrdinalIgnoreCase))).ToList();
-        _suppliers = raw.Rows("ApDetail").GroupBy(r => r[0].Trim(), Ic).ToDictionary(g => g.Key, g => g.Sum(r => RawDeltek.Num(r[1])), Ic);
+        // Supplier costs (finding 2, 21 Dec): the job's expense lines, 5000 to 8999, in the three cost ledgers, in the job's own org's
+        // currency. Not a second copy or a payment (marked not to post), except the history loaded at Deltek's start (HE); not what
+        // KOR charges itself (units, in-house plotting) nor bad debt.
+        _suppliers = _ledger.Where(e => e.Ledger != "LedgerAR" && e.A4.Length == 4 && e.A4[0] is >= '5' and <= '8' && e.Type != "UN" && (!e.NotInGl || e.Type == "HE")
+            && e.A4 is not ("5070" or "5080" or "6070" or "6930")).GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount), Ic);
 
         _posted = _postings.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Fee), Ic);
         // Invoices issued but not yet posted: per job and month, what was invoiced above what is posted (settled basis).
@@ -138,7 +144,6 @@ internal sealed partial class Independent
         _hourlyRows = Invoices.Where(p => p.W2.Length > 0 && p.W3.Length > 0 && noFee.Contains(Key(p.W1, p.W2, p.W3))).ToList();
         _hourly = _hourlyRows.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => Math.Max(0, g.Sum(p => -p.Amount)), Ic);
         _invoiced = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(e => -e.Amount), Ic);
-        _billedColumn = _postings.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Billed), Ic);
         _timeByJob = _time.ToLookup(t => t.W1, Ic);
         static string Key(string a, string b, string c) => (a + "|" + b + "|" + c).ToUpperInvariant();
     }
@@ -185,6 +190,8 @@ internal sealed partial class Independent
     {
         var thisMonth = new DateTime(_today.Year, _today.Month, 1);
         var labour = _postings.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Labour), Ic);
+        var earlier = _postings.Where(p => string.CompareOrdinal(p.Period, "201901") < 0).GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Labour), Ic);
+        var inPosted = _invoicedByMonth.Where(x => x.HasPosting).GroupBy(x => x.W, Ic).ToDictionary(g => g.Key, g => g.Sum(x => x.Inv), Ic);
         var ar = _ar.Where(a => Math.Abs(a.Balance) > 0.004m).GroupBy(a => a.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(a => a.Balance), Ic);
         var xFee = _elements.Where(e => e.W2.StartsWith("X", StringComparison.OrdinalIgnoreCase) && e.W3.Length == 0).GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(e => e.Fee ?? 0), Ic);
         var xHourly = _hourlyRows.Where(p => p.W2.StartsWith("X", StringComparison.OrdinalIgnoreCase)).GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => -p.Amount), Ic);
@@ -194,7 +201,7 @@ internal sealed partial class Independent
             var j = new Job { M = m, Hot = _extra.GetValueOrDefault(m.W1)?.Hot ?? false, Dm = _extra.GetValueOrDefault(m.W1)?.Dm ?? "", Fx = (double)m.Fx };
             j.PublishedFee = (double)((m.Fee ?? 0) + Of(_hourly, m.W1));
             j.Billed = (double)Of(_invoiced, m.W1);
-            j.Posted = (double)Of(_billedColumn, m.W1);
+            j.Posted = (double)Of(inPosted, m.W1);
             j.AppBilled = (double)(Of(_posted, m.W1) + Of(_unposted, m.W1));
             // Ian 21 Dec (#158121): overages past the fixed fee are part of the total fee. What is billed beyond the fixed fee and the
             // hourly tasks is added, so a job with no fee is worth what it has billed.
@@ -214,6 +221,8 @@ internal sealed partial class Independent
                 j.Earned += (double)t.BillExt;
                 if (t.Code == 40 && t.Hours > 0 && t.Date is DateTime d && d.Date <= _today) days.Add(d.Date);
             }
+            // Labour before 2019, when the timesheets begin, is only in Deltek's posted total (finding 12).
+            j.DirectCost += (double)Of(earlier, m.W1);
             j.InspDays = days.Count;
             j.InspLastMonth = days.Count(d => d >= thisMonth.AddMonths(-1) && d < thisMonth);
             (j.EngBudget, j.DraftBudget) = Budget(j.PublishedFee, IsUsa(m.Org));
@@ -270,13 +279,13 @@ internal sealed partial class Independent
         foreach (var j in jobs)
         {
             var k = j.W1;
-            _f.Put(p + "grid Total Fee [$]", k, j.Fee);
-            _f.Put(p + "grid Fee Billed [$]", k, j.Billed);
-            _f.Put(p + "grid Sub Cost [$]", k, j.Sub);
+            _f.Put(p + "grid Total Fee [$]", k, j.Fee * j.Fx);
+            _f.Put(p + "grid Fee Billed [$]", k, j.Billed * j.Fx);
+            _f.Put(p + "grid Supplier Costs [$]", k, j.Sub * j.Fx);
             _f.Put(p + "grid % Billed [r]", k, j.Pct);
             _f.Put(p + "grid Multiplier [r]", k, j.DirectCost > 0.004 ? j.Billed / j.DirectCost : 0);
-            _f.Put(p + "grid Margin [r]", k, Ratio(j.Profit, j.Billed));
-            _f.Put(p + "grid Profit [$]", k, j.Profit);
+            _f.Put(p + "grid Margin [r]", k, Share(j.Profit, j.Billed));
+            _f.Put(p + "grid Profit [$]", k, j.Profit * j.Fx);
             _f.Put(p + "grid Eng hours [h]", k, j.Eng);
             _f.Put(p + "grid Draft hours [h]", k, j.Draft);
             _f.Put(p + "grid Insp hours [h]", k, j.Insp);
@@ -286,8 +295,8 @@ internal sealed partial class Independent
             _f.Put(p + "grid Eng Budget [h]", k, j.EngBudget);
             _f.Put(p + "grid Draft % [r]", k, j.DraftBudget > 0 ? j.Draft / j.DraftBudget : 0);
             _f.Put(p + "grid Eng % [r]", k, j.EngBudget > 0 ? j.Eng / j.EngBudget : 0);
-            _f.Put(p + "grid Fee/Hours [$]", k, j.Spent > 0 ? j.Fee / j.Spent : 0);
-            _f.Put(p + "grid Billed/Hours [$]", k, j.AllCodes != 0 ? j.Billed / j.AllCodes : 0);
+            _f.Put(p + "grid Fee/Hours [$]", k, j.Spent > 0 ? j.Fee * j.Fx / j.Spent : 0);
+            _f.Put(p + "grid Billed/Hours [$]", k, j.AllCodes != 0 ? j.Billed * j.Fx / j.AllCodes : 0);
         }
         Capacity(p, jobs);
     }

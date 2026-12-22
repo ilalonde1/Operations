@@ -120,20 +120,6 @@ public sealed class MetricDefinitionsAiContextTests
     }
 
     [Fact]
-    public void TryGetAiMethodology_EmitsBidirectionalPair_ForEarnedVsInvoiced()
-    {
-        // Earned and Invoiced point at each other — the unbilled gap is
-        // the spread. Either direction should surface its counterpart.
-        var earned = AppFin.FinancialMetricDefinitions.TryGetAiMethodology("Exec_Revenue3090");
-        var invoiced = AppFin.FinancialMetricDefinitions.TryGetAiMethodology("Exec_Billed3090");
-        Assert.NotNull(earned);
-        Assert.NotNull(invoiced);
-        Assert.Contains("Exec_Billed3090", earned, System.StringComparison.Ordinal);
-        Assert.Contains("Exec_Revenue3090", invoiced, System.StringComparison.Ordinal);
-        Assert.Contains("UnbilledGap", earned, System.StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void TryGetAiMethodology_RelatedKpiUsesDisplayName_NotJustKey()
     {
         // The "Related KPIs" line should be readable: it shows the display

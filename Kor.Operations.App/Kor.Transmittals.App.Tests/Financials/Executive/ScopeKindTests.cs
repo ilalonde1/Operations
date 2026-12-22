@@ -36,7 +36,6 @@ public sealed class ScopeKindTests
     }
 
     [Theory]
-    [InlineData("Revenue (Earned) (latest 1 / 3 periods)")]
     [InlineData("Billings (Invoiced) (latest 1 / 3 periods)")]
     [InlineData("AR Outstanding (Recent Months)")]
     [InlineData("Delivery Risk (Critical Count)")]

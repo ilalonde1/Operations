@@ -42,22 +42,18 @@ internal sealed partial class Independent
         double Sum(int from, int to, Func<Posting, decimal> what) => (double)rows.Where(x => IsMonth(x.Period, out var m) && m >= from && m <= to).Sum(x => what(x) * JobFx(x.W1));
         var from3 = AddMonths(last, -2);
         _f.One(p + "Latest period [n]", (double)last);
-        _f.One(p + "Earned, latest period [$]", Sum(last, last, x => x.Fee));
-        _f.One(p + "Earned, last 3 periods [$]", Sum(from3, last, x => x.Fee));
         _f.One(p + "Invoiced, latest period [$]", Sum(last, last, x => x.Billed));
         var billed3 = Sum(from3, last, x => x.Billed);
         _f.One(p + "Invoiced, last 3 periods [$]", billed3);
-        _f.One(p + "Unbilled gap, last 3 periods [$]", Sum(from3, last, x => x.Fee) - billed3);
         for (var i = 0; i < 12; i++)
         {
             var m = AddMonths(last, i - 11);
-            _f.Put(p + "Earned trend [$]", $"{i:00}", Sum(m, m, x => x.Fee));
             _f.Put(p + "Invoiced trend [$]", $"{i:00}", Sum(m, m, x => x.Billed));
             // AR holds each period's change; the balance is every change up to the month, the opening one included.
             _f.Put(p + "AR trend [$]", $"{i:00}", (double)rows.Where(x => (int.TryParse(x.Period, out var q) ? q : 0) <= m).Sum(x => x.Ar * JobFx(x.W1)));
         }
         _f.One(p + "AR Outstanding (Recent Months) as shown [$0]", (double)rows.Where(x => (int.TryParse(x.Period, out var q) ? q : 0) <= last).Sum(x => x.Ar * JobFx(x.W1)));
-        foreach (var (name, what) in new (string, Func<Posting, decimal>)[] { ("Earned by job, last 3 periods [$]", x => x.Fee), ("Invoiced by job, last 3 periods [$]", x => x.Billed) })
+        foreach (var (name, what) in new (string, Func<Posting, decimal>)[] { ("Invoiced by job, last 3 periods [$]", x => x.Billed) })
         {
             _f.Declare(p + name);
             foreach (var g in rows.Where(x => IsMonth(x.Period, out var m) && m >= from3 && m <= last).GroupBy(x => x.W1, Ic))
@@ -109,6 +105,11 @@ internal sealed partial class Independent
         foreach (var m in periods)
             _f.Put(p + "Cash month-ends [$]", m.ToString(CultureInfo.InvariantCulture), (double)_gl.Where(g => g.Period <= m && banks.Any(b => Mine(g.Account, g.Org, b))).Sum(g => g.Amount * Fx(g.Org)));
 
+        // A second route to the supplier costs: Deltek's own project summary, what is spent on a job less its labour.
+        var other = _raw.Rows("PRSummary").Where(r => r.Length > 9).GroupBy(r => r[0].Trim(), Ic).ToDictionary(g => g.Key, g => g.Sum(r => RawDeltek.Num(r[9]) - RawDeltek.Num(r[8])), Ic);
+        foreach (var (name, set) in new[] { ("active client jobs", Jobs.Values.Where(j => j.M.Active).ToList()), ("all client jobs", Jobs.Values.ToList()) })
+            _notes.Add($"Supplier costs, {name}: {set.Sum(j => j.Sub * j.Fx):#,0.00} by the ledgers; {set.Sum(j => (double)Of(other, j.W1) * j.Fx):#,0.00} by Deltek's project summary (spent less labour); {set.Count(j => Math.Abs(j.Sub - (double)Of(other, j.W1)) > 1)} of {set.Count} jobs more than 1 apart; largest: {string.Join("; ", set.OrderByDescending(j => Math.Abs(j.Sub - (double)Of(other, j.W1))).Take(8).Select(j => $"{j.W1} {j.Sub:0} / {Of(other, j.W1):0}"))}");
+
         // Receivables: open balances, USD jobs converted by the job's org, aged on the due date (else the invoice date).
         var open = _ar.Where(OpenAr).ToList();
         var ar = (double)open.Sum(a => a.Balance * JobFx(a.W1));
@@ -130,6 +131,8 @@ internal sealed partial class Independent
         }
         foreach (var g in open.GroupBy(a => a.W1 + "/" + a.Invoice, Ic)) _f.Put(p + "AR by invoice [$]", g.Key, (double)g.Sum(a => a.Balance * JobFx(a.W1)));
 
+        _f.One(p + "Allowance for doubtful accounts [$]", -(double)_gl.Where(g => g.Account.StartsWith("1205", StringComparison.Ordinal)).Sum(g => g.Amount * Fx(g.Org)));
+
         // The 12 whole months before this one.
         var end = new DateTime(_today.Year, _today.Month, 1);
         var start = end.AddMonths(-12);
@@ -142,7 +145,8 @@ internal sealed partial class Independent
         _f.One(p + "Labor Margin as shown [$0]", revenue - labour);
         _f.One(p + "Days Sales Outstanding [r]", ar / revenue * 365);
 
-        var lastPosted = _gl.Max(g => g.Period);
+        // Complete months only (finding 5): the current month is not finished.
+        var lastPosted = Math.Min(_gl.Max(g => g.Period), AddMonths(P(_today), -1));
         var gl = GlLines(1500, AddMonths(lastPosted, -11), lastPosted, "");
         var income = (double)gl.Where(l => l.Type is 4 or 8).Sum(l => l.Amount);
         var spend = -(double)gl.Where(l => l.Type is 5 or 6 or 7).Sum(l => l.Amount) - (double)Unmapped(1500, AddMonths(lastPosted, -11), lastPosted, "").Sum(u => u.Amount);
@@ -150,7 +154,8 @@ internal sealed partial class Independent
         _f.One(p + "Net Income 12 months, expenses [$]", spend);
         _f.One(p + "Net Income 12 months [$]", income - spend);
         _f.One(p + "Net Income as shown [$0]", income - spend);
-        _notes.Add($"GL net income {AddMonths(lastPosted, -11)}..{lastPosted}: {income - spend:#,0.00} by Income Statement table 1500; {-_gl.Where(g => g.Period >= AddMonths(lastPosted, -11) && g.Period <= lastPosted && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9').Sum(g => g.Amount * Fx(g.Org)):#,0.00} by a plain sum of accounts 4000 to 9999");
+        _f.One(p + "Net Income, dividend left out [$]", -(double)_gl.Where(g => IsDividend(g.Account) && g.Period >= AddMonths(lastPosted, -11) && g.Period <= lastPosted).Sum(g => g.Amount * Fx(g.Org)));
+        _notes.Add($"GL net income {AddMonths(lastPosted, -11)}..{lastPosted}: {income - spend:#,0.00} by Income Statement table 1500; {-_gl.Where(g => g.Period >= AddMonths(lastPosted, -11) && g.Period <= lastPosted && !IsDividend(g.Account) && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9').Sum(g => g.Amount * Fx(g.Org)):#,0.00} by a plain sum of accounts 4000 to 9999");
 
         // Utilization: the 30 whole days before today, active staff only.
         var window = _time.Where(t => !t.Rejected && t.Emp.Length > 0 && t.Date >= _today.AddDays(-30) && t.Date < _today && (!_company.TryGetValue(t.Emp, out var c) || c.Active)).ToList();
@@ -213,7 +218,7 @@ internal sealed partial class Independent
             _f.One(p + "card Revenue [$]", rev);
             _f.One(p + "card Expenses [$]", totals["Expenses"].Sum());
             _f.One(p + "card Net Income [$]", net.Sum());
-            _f.One(p + "card Net Margin [r]", Math.Abs(rev) > 0.01m ? net.Sum() / rev : (decimal?)null);
+            _f.One(p + "card Net Margin [r]", rev > 0.01m ? net.Sum() / rev : (decimal?)null);
             // Current is the latest month in the range with billing; the range starts in January, so year to date is every month to it.
             var billedTo = Invoices.Where(e => InOrg(e.Org)).Select(e => e.Period).DefaultIfEmpty(0).Max();
             var at = billedTo == 0 || months.All(m => m > billedTo) ? months.Count - 1 : months.FindLastIndex(m => m <= billedTo);
@@ -226,7 +231,7 @@ internal sealed partial class Independent
                 _f.Put(p + "column MoMPct [r]", key, prior is decimal q && q != 0 ? (v[at] - q) / q : null);
                 _f.Put(p + "column YTD [$]", key, v.Take(at + 1).Sum());
                 _f.Put(p + "column TTM [$]", key, at >= 11 ? v.Skip(at - 11).Take(12).Sum() : null);
-                _f.Put(p + "column PctOfRevenue [r]", key, totals["Revenue"][at] != 0 ? v[at] / totals["Revenue"][at] : null);
+                _f.Put(p + "column PctOfRevenue [r]", key, totals["Revenue"][at] > 0.01m ? v[at] / totals["Revenue"][at] : null);
             }
             foreach (var (section, rows, sign) in parts)
             {
@@ -241,6 +246,9 @@ internal sealed partial class Independent
         }
     }
 
+    /// <summary>4500: the dividend from KOR's own US company, whose profit all orgs together already hold (finding 1).</summary>
+    private static bool IsDividend(string account) => account.StartsWith("4500", StringComparison.Ordinal);
+
     private sealed record GlLine(string Section, int Type, string Group, int Period, decimal Amount);
 
     /// <summary>Income Statement table lines: GLSummary summed over each line group's account ranges, revenue positive.</summary>
@@ -251,7 +259,7 @@ internal sealed partial class Independent
         var sections = _raw.Rows("GLParentHeading").Where(r => RawDeltek.Int(r[0]) == table).Select(r => r[1]).ToList();
         var groups = _raw.Rows("GLParentDetail").Where(r => RawDeltek.Int(r[0]) == table).Select(r => (Section: r[1], Group: r[2])).ToList();
         var ranges = _raw.Rows("GLGroupDetail").Where(r => RawDeltek.Int(r[0]) == table).ToLookup(r => r[1], r => (From: Pad(r[2]), To: Pad(r[3])));
-        var gl = _gl.Where(g => g.Period >= from && g.Period <= to && (org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)))
+        var gl = _gl.Where(g => g.Period >= from && g.Period <= to && (org.Length == 0 ? !IsDividend(g.Account) : g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)))
             .GroupBy(g => (g.Account, g.Period)).Select(g => (A: Pad(g.Key.Account), g.Key.Period, Amount: g.Sum(x => -x.Amount * (org.Length == 0 ? Fx(x.Org) : 1m)))).ToList();
         var months = Enumerable.Range(0, 400).Select(i => AddMonths(from, i)).TakeWhile(m => m <= to).ToList();
         return (from s in sections from g in groups.Where(g => g.Section == s) from m in months
@@ -265,7 +273,7 @@ internal sealed partial class Independent
         var sections = _raw.Rows("GLParentHeading").Where(r => RawDeltek.Int(r[0]) == table).Select(r => r[1]).ToHashSet();
         var groups = _raw.Rows("GLParentDetail").Where(r => RawDeltek.Int(r[0]) == table && sections.Contains(r[1])).Select(r => r[2]).ToHashSet();
         var ranges = _raw.Rows("GLGroupDetail").Where(r => RawDeltek.Int(r[0]) == table && groups.Contains(r[1])).Select(r => (From: Pad(r[2]), To: Pad(r[3]))).ToList();
-        return _gl.Where(g => g.Period >= from && g.Period <= to && (org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)) && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9' && g.Amount != 0
+        return _gl.Where(g => g.Period >= from && g.Period <= to && (org.Length == 0 ? !IsDividend(g.Account) : g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)) && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9' && g.Amount != 0
                 && !ranges.Any(r => string.CompareOrdinal(Pad(g.Account), r.From) >= 0 && string.CompareOrdinal(Pad(g.Account), r.To) <= 0))
             .Select(g => (g.Account, g.Org, g.Period, -g.Amount * (org.Length == 0 ? Fx(g.Org) : 1m))).ToList();
     }
@@ -282,6 +290,10 @@ internal sealed partial class Independent
             foreach (var a in Unmapped(1500, P(from), P(to), org).GroupBy(u => u.Account[..4]).Where(a => a.GroupBy(u => u.Period).Any(m => m.Sum(u => u.Amount) != 0)))
                 foreach (var m in Enumerable.Range(0, 400).Select(i => AddMonths(P(from), i)).TakeWhile(m => m <= P(to)))
                     lines.Add(new GlLine(a.Key[0] is '4' or '8' ? "Revenue on no statement line" : "Expenses on no statement line", a.Key[0] is '4' or '8' ? 4 : 5, "-" + a.Key, m, a.Where(u => u.Period == m).Sum(u => u.Amount)));
+            // Over all orgs the dividend is a line of its own, of a type no total counts.
+            if (org.Length == 0)
+                foreach (var m in Enumerable.Range(0, 400).Select(i => AddMonths(P(from), i)).TakeWhile(m => m <= P(to)))
+                    lines.Add(new GlLine("Left out of All orgs (already counted as the US company's own profit)", 0, "-4500", m, _gl.Where(g => g.Period == m && IsDividend(g.Account)).Sum(g => -g.Amount * Fx(g.Org))));
             var months = lines.Select(l => l.Period).Distinct().OrderBy(m => m).ToList();
             var posted = _gl.Where(g => org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)).Max(g => g.Period);
             var current = months.Last(m => m <= posted);
@@ -301,7 +313,7 @@ internal sealed partial class Independent
                 _f.Put(p + "column MoMPct [r]", key, prior is decimal q && q != 0 ? (v[at] - q) / q : null);
                 _f.Put(p + "column YTD [$]", key, months.Contains(current / 100 * 100 + 1) ? months.Select((m, i) => m / 100 == current / 100 && m <= current ? v[i] : 0).Sum() : null);
                 _f.Put(p + "column TTM [$]", key, at >= 11 ? v.Skip(at - 11).Take(12).Sum() : null);
-                _f.Put(p + "column PctOfRevenue [r]", key, income[at] != 0 ? v[at] / income[at] : null);
+                _f.Put(p + "column PctOfRevenue [r]", key, income[at] > 0.01m ? v[at] / income[at] : null);
             }
             foreach (var g in lines.GroupBy(l => (l.Section, l.Group))) Columns($"{g.Key.Section}/{g.Key.Group}", months.Select(m => g.Where(l => l.Period == m).Sum(l => l.Amount)).ToArray());
             foreach (var (name, v) in new[] { ("Total Revenue", income), ("Total Expenses", spend), ("Net Income", net) })
@@ -354,7 +366,7 @@ internal sealed partial class Independent
             _f.Put(p + "grid Average fee [$]", k, jobs.Count > 0 ? fee / jobs.Count : 0);
             _f.Put(p + "grid % Billed [r]", k, Ratio(billed, fee));
             _f.Put(p + "grid Multiplier [r]", k, cost > 0.004 ? billed / cost : 0);
-            _f.Put(p + "grid Margin [r]", k, Ratio(profit, billed));
+            _f.Put(p + "grid Margin [r]", k, Share(profit, billed));
             _f.Put(p + "grid Profit [$]", k, profit);
             _f.Put(p + "grid Outstanding [$]", k, ar);
             _f.Put(p + "grid Outstanding 90+ [$]", k, old);
@@ -397,9 +409,10 @@ internal sealed partial class Independent
         foreach (var year in new[] { _today.Year, _today.Year - 1 })
         {
             var rate = PartnerUsd[year];
-            var inv = Invoices.Where(e => e.Period / 100 >= year - 4 && e.Period / 100 <= year)
+            var inv = Invoices.Where(e => ClientJob(e.W1) && e.Period / 100 >= year - 4 && e.Period / 100 <= year)
                 .Select(e => (e.W1, e.Period, Usa: _master.TryGetValue(e.W1, out var m) && IsUsa(m.Org), Amount: -e.Amount)).ToList();
-            var last = inv.Where(e => e.Period / 100 == year).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Amount)) > 0.004m).Max(g => g.Key.Period) % 100;
+            // Client jobs only, compared through the last complete month with billing (findings 4 and 14).
+            var last = inv.Where(e => e.Period / 100 == year && e.Period < P(_today)).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Amount)) > 0.004m).Max(g => g.Key.Period) % 100;
             var compared = year >= _today.Year ? last : 12;
             foreach (var (grid, which, usd) in new[] { ("CAD+USD", (bool?)null, rate), ("CAD", false, 1m), ("USD", true, 1m) })
             {
@@ -425,7 +438,7 @@ internal sealed partial class Independent
                     _f.Put(p + $"{level} last month [$]", key, m[last - 1]);
                     _f.Put(p + $"{level} month before [$]", key, last > 1 ? m[last - 2] : 0);
                     _f.Put(p + $"{level} streak [n]", key, (double)m.Take(last).Reverse().TakeWhile(x => Math.Abs(x) > 0.004).Count());
-                    _f.Put(p + $"{level} YoY [$]", key, m.Sum() - Months(v, year - 1).Take(compared).Sum());
+                    _f.Put(p + $"{level} YoY [$]", key, m.Take(compared).Sum() - Months(v, year - 1).Take(compared).Sum());
                 }
             }
             var q = $"6 Partner / {year} / ";

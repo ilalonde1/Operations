@@ -397,7 +397,7 @@ public sealed class MorningBriefTests
     public void Executive_trends_print_series_drilldowns_and_unavailable_coverage_in_engine_order()
     {
         var payers = new[] { 4, 1, 11, 2, 12, 3, 10, 5, 9, 6, 8, 7 }.Select(i =>
-            new TrendPayerRow("P" + i, "Project", "PM", "Payer " + i, i * 1000.0, i * 2000.0, i * 3000.0, i * 4000.0)).ToArray();
+            new TrendPayerRow("P" + i, "Project", "PM", "Payer " + i, i * 1000.0, i * 3000.0, i * 4000.0)).ToArray();
         var risk = new[]
         {
             new KpiDeliveryRiskRow("R2", "Second project", "PM", "Critical", "Over budget", 1.2, -20),
@@ -436,7 +436,7 @@ public sealed class MorningBriefTests
         Assert.Equal("3,000 / 9,000", revenue.Lines[0]);
         Assert.Equal("Engine revenue status", revenue.Lines[1]);
         Assert.Equal("Series, 3 periods, oldest first (period labels are not carried by the engine): 3,000; -1,500; 12", revenue.Lines[2]);
-        Assert.Equal("P4 Project, PM PM, payer Payer 4: amount 4,000; earned 8,000; invoiced 12,000; AR 16,000.", revenue.Lines[3]);
+        Assert.Equal("P4 Project, PM PM, payer Payer 4: amount 4,000; invoiced 12,000; AR 16,000.", revenue.Lines[3]);
         for (var i = 0; i < 10; i++)
             Assert.StartsWith(payers[i].Wbs1 + " ", revenue.Lines[3 + i], StringComparison.Ordinal);
         var delivery = facts[3];

@@ -94,7 +94,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
         }, null),
         ("GlPnlDataLoaded", "class", "GL P&L trailing 12 months", true, new[]
         {
-            "GlRevenue12Mo", "GlExpenses12Mo", "GlNetIncome12Mo", "GlPnlFromPeriod", "GlPnlToPeriod", "GlPnlMaxPostedPeriod",
+            "GlRevenue12Mo", "GlExpenses12Mo", "GlNetIncome12Mo", "GlPnlFromPeriod", "GlPnlToPeriod", "GlPnlMaxPostedPeriod", "GlOwnDividend12Mo",
         }, null),
     };
 
@@ -102,6 +102,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
     /// reason the collections-case lookup did not run (D12: it reports a failure, of an HTTP lookup, not a Deltek read).</summary>
     internal static readonly string[] Unguarded =
     {
+        "ArDoubtfulAllowance",   // null when it could not be read, and the tile says so
         "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "SchemaDriftMessages", "LoaderFailureMessages", "CollectionsSplitUnknownReason",
     };
 

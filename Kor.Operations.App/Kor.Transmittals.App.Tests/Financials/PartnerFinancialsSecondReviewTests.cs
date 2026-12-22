@@ -32,7 +32,7 @@ public sealed class PartnerFinancialsSecondReviewTests
         vm.ApplyRows(Enumerable.Range(1, 12).Select(m => R("1", 202600 + m, 100m)).ToArray(), 2027);
         Assert.Equal(0.0, vm.CombinedRows.Single(r => r.IsHeader).YoyDelta, 6);
         Assert.Equal(0.0, vm.YoyLastYearTotal, 6);
-        Assert.Contains("Nothing is billed in 2027 yet", vm.YoyBasisText, StringComparison.Ordinal);
+        Assert.Contains("Nothing is billed in a complete month of 2027 yet", vm.YoyBasisText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class PartnerFinancialsSecondReviewTests
     [Fact]
     public void BeforeJune_ThereIsNoTrendArrow()
     {
-        var vm = Vm(new DateTime(2026, 6, 1));
+        var vm = Vm(new DateTime(2026, 7, 1));
         vm.ApplyRows(new[] { R("1", 202603, 100m) }, 2026);
         Assert.Equal("", vm.CombinedRows.Single(r => r.IsHeader).TrendArrow);
         vm.ApplyRows(Enumerable.Range(1, 6).Select(m => R("1", 202600 + m, 100m)).ToArray(), 2026);

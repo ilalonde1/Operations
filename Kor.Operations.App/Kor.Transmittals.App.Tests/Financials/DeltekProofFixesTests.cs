@@ -49,7 +49,7 @@ public sealed class DeltekProofFixesTests
     [Fact]
     public void P1_AnalyticsMargin_CountsEveryInvoice()
     {
-        var job = new HistoricalProjectRow { FeeBilled = 900, UnpostedFeeBilled = 100, TotalCost = 400 };
+        var job = new HistoricalProjectRow { FeeBilled = 900, UnpostedFeeBilled = 100, LaborCost = 200, OverheadRate = 1.0 };
         Assert.Equal(600, job.Margin, 6);
         Assert.Equal(0.6, job.MarginPct, 6);
     }
@@ -126,8 +126,8 @@ public sealed class DeltekProofFixesTests
         Assert.True(row.TotalFee - row.FeeBilledWithUnposted >= 0);
         Assert.True(row.PercentBilledWithUnposted <= 1.0);
         Assert.Equal(fee + hourly, row.FeeBeforeOverage, 6);
-        // The staff grades' fee band reads the fee before any overage, so billing past it moves no grade.
-        Assert.Equal(EmployeePerformanceService.FeeBandOf(new HistoricalProjectRow { Fee = fee, HourlyRevenue = hourly }), EmployeePerformanceService.FeeBandOf(past));
+        // The staff grades' fee band is the one of the total fee (finding 8, 21 Dec).
+        Assert.Equal(EmployeePerformanceService.FeeBandOf(new HistoricalProjectRow { Fee = expected }), EmployeePerformanceService.FeeBandOf(past));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class DeltekProofFixesTests
     {
         var text = FinancialMetricDefinitions.Definitions["Billed_Revenue"].Description;
         Assert.Contains("Account 4500 is Dividend Income", text, StringComparison.Ordinal);
-        Assert.Contains("the Billed P&L leaves it out and the GL P&L includes it", text, StringComparison.Ordinal);
+        Assert.Contains("The GL P&L includes it for CAD; over All orgs it is shown outside the totals", text, StringComparison.Ordinal);
         var prompt = File.ReadAllText(Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.Mcp", "Ai", "AskService.cs"));
         Assert.DoesNotContain("4500 does NOT exist", prompt, StringComparison.Ordinal);
     }
