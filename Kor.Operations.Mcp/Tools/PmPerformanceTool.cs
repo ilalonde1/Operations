@@ -53,8 +53,18 @@ public sealed class PmPerformanceTool
 
             var payload = new
             {
-                groupCount = rows.Count,
+                groupCount = rows.Count(r => r.IsNamed),
+                // Jobs with no PM in Deltek: in the totals, in no one's score or rank; null when every job has one.
+                noManagerNamed = rows.Where(r => !r.IsNamed).Select(r => new
+                {
+                    projectCount = r.ProjectCount,
+                    totalFee = r.TotalFee,
+                    totalFeeBilledWithUnposted = r.TotalFeeBilledWithUnposted,
+                    totalEngHrs = r.TotalEngHrs,
+                    totalDraftHrs = r.TotalDraftHrs,
+                }).FirstOrDefault(),
                 rows = rows
+                    .Where(r => r.IsNamed)
                     .OrderByDescending(r => r.PerformanceScore)
                     .Take(n)
                     .Select(r => new
@@ -87,7 +97,7 @@ public sealed class PmPerformanceTool
                 methodology =
                     "Canonical KOR PM performance per PmPerformanceService. Groups by PM the projects the Analytics screen shows by default (production hours and a fee); " +
                     "totalFeeBilledWithUnposted = every invoice of the jobs, LedgerAR (the screen's Billed column); totalFeeBilled = the part in months Deltek has posted; " +
-                    "avgMonthsToFirstBill null = no project has a first bill; " +
+                    "avgMonthsToFirstBill null = no project has a first bill; noManagerNamed = the jobs with none in Deltek, not scored; " +
                     "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
                     "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. PMs are scored on " +
                     "ENGINEERING hours: DeliveryHealthScore = % of projects with an engineering budget whose engineering hours are within " +

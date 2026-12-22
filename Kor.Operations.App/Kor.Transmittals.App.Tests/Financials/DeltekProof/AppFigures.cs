@@ -598,6 +598,7 @@ internal static class AppFigures
                 f.Put(q + "Fee per hour [$]", k, r.AvgFeePerHr);
                 f.Put(q + "Sub % of fee [r]", k, r.SubPctOfFee);
                 f.Put(q + "AR 90+ [$]", k, r.TotalAr90Plus);
+                if (!r.IsNamed) continue;   // the line for jobs with no manager has totals and no score
                 f.Put(q + "Score part Delivery, KOR method [r]", k, r.DeliveryHealthScore);
                 f.Put(q + "Score part Estimation, KOR method [r]", k, r.EstimationAccuracyScore);
                 f.Put(q + "Score part Revenue, KOR method [r]", k, r.RevenueEfficiencyScore);
