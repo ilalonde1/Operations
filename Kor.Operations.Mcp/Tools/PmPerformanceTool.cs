@@ -82,6 +82,7 @@ public sealed class PmPerformanceTool
                         meanAbsEngError = r.MeanAbsEngError,
                         billedPerHr = r.BilledPerHr,
                         avgFeePerHr = r.AvgFeePerHr,
+                        unratedJobs = r.UnratedJobs,
                         estimatedEngJobs = r.EstimatedEngJobs,
                         meanAbsDraftError = r.MeanAbsDraftError,
                         estimatedDraftJobs = r.EstimatedDraftJobs,
@@ -107,7 +108,7 @@ public sealed class PmPerformanceTool
                     "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of meanAbsEngError, the mean absolute " +
                     "per-job engineering error |estimate - actual| over estimatedEngJobs CLOSED jobs (0 = best; no closed job with an estimate = not ranked, 50); " +
                     "avgEngDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
-                    "percentile of billedPerHr (invoices to date / production hours; avgFeePerHr is shown, not ranked; a manager with nothing billed is not ranked and keeps 50); ArManagementScore = 100*(1 - debit over 90 days old, from the invoice date / open debit) over invoices, " +
+                    "percentile of billedPerHr (invoices to date / production hours; avgFeePerHr is shown, not ranked; both leave out the unratedJobs, which had labour before 1 January 2019, because their hours from before that date are not in Deltek; those jobs stay in every total and in the other three parts; a manager with nothing billed is not ranked and keeps 50); ArManagementScore = 100*(1 - debit over 90 days old, from the invoice date / open debit) over invoices, " +
                     "each netted first and counted only when owed, so a credit never offsets a debt; 100 when nothing is owed.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

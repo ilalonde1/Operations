@@ -163,7 +163,7 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_PM_FeePerHr", Category = "Analytics & Insights",
             DisplayName = "Fee/Hr (PM)",
-            Description = "Total fee ÷ total production hours (eng + draft) across all this manager's projects. It is shown, not scored: it credits fees not billed yet. The score's revenue part ranks Billed Per Hour, the invoices to date ÷ the same hours. Its estimation part counts closed jobs only; a manager with no closed job that has an estimate gets the neutral 50. Both hold for drafting managers too, on drafting hours for the estimate.",
+            Description = Kor.Operations.PMTools.HistoricalProjectRow.HoursIncompleteRule + " Total fee ÷ total production hours (eng + draft) across this manager's other projects. It is shown, not scored: it credits fees not billed yet. The score's revenue part ranks Billed Per Hour, the invoices to date ÷ the same hours. Its estimation part counts closed jobs only; a manager with no closed job that has an estimate gets the neutral 50. Both hold for drafting managers too, on drafting hours for the estimate.",
             Formula = "SUM(Fee) / SUM(EngHrs + DraftHrs)"
         };
 

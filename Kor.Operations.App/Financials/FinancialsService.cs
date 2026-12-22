@@ -327,6 +327,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 }
             }, ct);
 
+            // Round 2, accountant (A5, A6, A10): when each job was invoiced and last worked on, and who logged production time lately.
+            var activityTask = Task.Run(() => JobActivitySet.Load(factory, catalog, ct), ct);
+
             // 1) Base project list + peer dataset — run in parallel (peer doesn't need wbs1List)
             var tBase = Task.Run(() => LoadBaseProjectsSync(factory, catalog, ct, watchlistOnly), ct);
             // D04 (Codex 20 Dec): the peer set is read only when budgets come from similar past jobs. In target-rate
@@ -353,7 +356,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 // Even with zero active projects, load the lifetime client portfolio and revenue
                 // history so those tabs render historical data.
                 var emptyInCollections = await inCollectionsTask.ConfigureAwait(false);
-                var emptyRollupsTask = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, emptyInCollections.Split, ct), ct);
+                var emptyActivity = await activityTask.ConfigureAwait(false);
+                var emptyRollupsTask = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, emptyInCollections.Split, ct, emptyActivity), ct);
                 var emptyHistoryTask = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
                 var emptyMaxPostedTask = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
                 await Task.WhenAll(emptyRollupsTask, emptyHistoryTask, emptyMaxPostedTask).ConfigureAwait(false);
@@ -385,7 +389,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             // is amortized against the parallel Deltek loads we kicked off
             // alongside it, so net wall-clock impact is minimal.
             var inCollectionsSplit = await inCollectionsTask.ConfigureAwait(false);
-            var t8  = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, inCollectionsSplit.Split, ct), ct);
+            var activity = await activityTask.ConfigureAwait(false);
+            var t8  = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, inCollectionsSplit.Split, ct, activity), ct);
             var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
             var t10 = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
 
@@ -498,6 +503,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     EarnedFee        = feeSplitByWbs1.TryGetValue(p.Wbs1, out var fe) ? fe.Earned : 0.0,
                     FeeBilled        = feeBilled,
                     UnpostedFeeBilled = unpostedFeeBilled,
+                    Stage            = p.Stage,
+                    ChargeType       = p.ChargeType,
+                    LastActivity     = activity.Of(p.Wbs1)?.Last,
                     SubconsultantCost = apByWbs1.TryGetValue(p.Wbs1, out var ap) ? ap : 0.0,
                     PercentBilled    = SafeDiv(feeBilled, totalFee),
 
@@ -548,7 +556,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 
             // 8) Compute headline KPIs (match Excel) — USA rows roll into CAD-equivalent.
             var fxRate = UsdToCadRate;
-            var headline = FinancialsHeadlineCalculator.Compute(rows, fxRate);
+            var headline = FinancialsHeadlineCalculator.Compute(rows, fxRate, activity.ProductionHeadcount);
             return new FinancialsSnapshot
             {
                 RefreshedAt = DateTimeOffset.Now,
@@ -595,7 +603,9 @@ SELECT
     pctf.CustConstructionType,
     pctf.CustProjectCategory,
     pctf.CustDraftingType,
-    pr.Org
+    pr.Org,
+    pr.Stage,
+    pr.ChargeType
  FROM [{catalog}].dbo.PR pr
  LEFT JOIN [{catalog}].dbo.ProjectCustomTabFields pctf
      ON pctf.WBS1 = pr.WBS1
@@ -641,6 +651,7 @@ LEFT JOIN [{catalog}].dbo.EMMain em3
                     ConstructionType = GetTrimmed(r, 16), ProjectCategory = GetTrimmed(r, 17), DraftingType = GetTrimmed(r, 18),
                     IsOnHotlist = isHotlisted,
                     Org = GetTrimmed(r, 19),
+                    Stage = GetTrimmed(r, 20), ChargeType = GetTrimmed(r, 21),
                 });
             }
             return KeepOneRowPerProject(projects);
@@ -1107,7 +1118,7 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
         private static List<ClientRollupRow> LoadClientPortfolioSync(
             VpOdbcDsnFactory factory, string catalog, double usdToCadRate, double overheadRate,
             IReadOnlyDictionary<string, Dictionary<string, (double Total, double Aged90Plus)>>? inCollections,
-            CancellationToken ct)
+            CancellationToken ct, JobActivitySet? activity = null)
         {
             var asOf = DateTime.Today;
 
@@ -1215,6 +1226,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
                         DirectLaborCost = GetDouble(r, 13) * fx,
                         SubconsultantCost = GetDouble(r, 14) * fx,
                         OverheadRate = overheadRate,
+                        // A5: the job's own invoice and time dates (JobActivitySet), for tenure, last activity and cold.
+                        FirstInvoiceDate = activity?.Of(wbs1)?.FirstInvoice,
+                        LastWorkDate = activity?.Of(wbs1)?.Last,
                     };
                     projects.Add((project, GetTrimmed(r, 9), GetTrimmed(r, 10), fx));
                 }
@@ -1347,13 +1361,19 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
                 roll.LifetimeSubconsultantCost += project.SubconsultantCost;
                 if (project.TotalFee > roll.LargestProjectFee) roll.LargestProjectFee = project.TotalFee;
 
-                // Tenure: earliest open date
-                if (project.OpenDate.HasValue && (!roll.FirstProjectDate.HasValue || project.OpenDate.Value < roll.FirstProjectDate.Value))
-                    roll.FirstProjectDate = project.OpenDate.Value;
-                // Activity: latest of (active → today, closed → CloseDate, fallback OpenDate)
-                var activityCandidate = project.IsActive ? today : (project.CloseDate ?? project.OpenDate);
-                if (activityCandidate.HasValue && (!roll.LastActivityDate.HasValue || activityCandidate.Value > roll.LastActivityDate.Value))
-                    roll.LastActivityDate = activityCandidate.Value;
+                // A12: a record with no fee and no billing (a pursuit, a promotional number) is not a job the client came back for.
+                if (Math.Abs(project.TotalFee) <= AnalyticsThresholds.RoundingDollarFloor && Math.Abs(project.FeeBilledWithUnposted) <= AnalyticsThresholds.RoundingDollarFloor)
+                    roll.WorthlessProjectCount++;
+
+                // A5. Tenure starts at the first invoice or the first project opened, whichever is earlier (129 clients were
+                // invoiced two or more years before their earliest open date in Deltek; 415 billed clients had no open date).
+                foreach (var start in new[] { project.OpenDate, project.FirstInvoiceDate })
+                    if (start.HasValue && (!roll.FirstProjectDate.HasValue || start.Value < roll.FirstProjectDate.Value))
+                        roll.FirstProjectDate = start.Value;
+                // A5. Last activity is the last time entry or invoice on any of the client's jobs. It was today for any
+                // job with an active status, else a close or open date, which most jobs do not have.
+                if (project.LastWorkDate.HasValue && (!roll.LastActivityDate.HasValue || project.LastWorkDate.Value > roll.LastActivityDate.Value))
+                    roll.LastActivityDate = project.LastWorkDate.Value;
 
                 // D11: invoices on this job billed to another client are that client's receivable. They add to its
                 // AR, not to its projects, fees or tenure.
@@ -1844,6 +1864,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
             public string DraftingType { get; set; } = "";
             public bool IsOnHotlist { get; set; }
             public string Org { get; set; } = "";
+            public string Stage { get; set; } = "";
+            public string ChargeType { get; set; } = "";
         }
     }
 
@@ -1865,7 +1887,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
 
     /// <summary>
     /// One month of historical or forecast revenue. Used to drive the Revenue Forecast section.
-    /// IsActual = true for historical months from PRSummaryMain; false for forecast months.
+    /// IsActual = true for historical months (invoices, LedgerAR); false for forecast months.
     /// IsPartial = true when the month is in the historical window but its revenue is suspiciously
     /// low compared to historical median, indicating Deltek hasn't finished posting it yet.
     /// </summary>
@@ -1940,6 +1962,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public bool   HasCollectionsExposure => OutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor;
         // D11 (Codex 20 Dec): a row for invoices on a job now owned by another client; it adds AR only, no fee or count.
         public bool   IsReceivableOnly { get; set; }
+        /// <summary>A5: the job's first invoice, and the later of its last invoice and last time entry (JobActivitySet).</summary>
+        public DateTime? FirstInvoiceDate { get; set; }
+        public DateTime? LastWorkDate { get; set; }
         // D12 (Codex 20 Dec): false when the collections lookup failed or is not configured; the split is then shown
         // as "unknown", never as all-regular AR.
         public bool   CollectionsSplitKnown { get; set; } = true;
@@ -2011,14 +2036,21 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double PercentBilledWithUnposted => Math.Abs(LifetimeFee) > AnalyticsThresholds.RoundingDollarFloor ? LifetimeBilledWithUnposted / LifetimeFee : 0;
         public bool   HasUnpostedBilling => LifetimeUnpostedBilled > AnalyticsThresholds.RoundingDollarFloor;
         public double AvgFeePerProject => ProjectCount > 0 ? LifetimeFee / ProjectCount : 0;
-        public bool IsRepeatClient => ProjectCount > 1;
+        /// <summary>A12: the client's records with no fee and no billing; they are projects in Deltek and not work won.</summary>
+        public int WorthlessProjectCount { get; set; }
+        public int ValuedProjectCount => ProjectCount - WorthlessProjectCount;
+        /// <summary>A12: more than one job with a fee or a billing.</summary>
+        public bool IsRepeatClient => ValuedProjectCount > 1;
         public double YearsAsClient => FirstProjectDate.HasValue
             ? Math.Max(0, (DateTime.Today - FirstProjectDate.Value).TotalDays / 365.25)
             : 0;
-        /// <summary>True when client has no active projects AND no activity in the last 12 months.</summary>
-        public bool IsCold => ActiveProjectCount == 0
-            && LastActivityDate.HasValue
-            && (DateTime.Today - LastActivityDate.Value).TotalDays > 365;
+        /// <summary>A5: a client KOR has billed, with no time booked and no invoice on any of its jobs in the last 12 months.
+        /// An active status in Deltek does not make a client warm, and a missing date does not hide one.</summary>
+        public bool IsCold => Math.Abs(LifetimeBilledWithUnposted) > AnalyticsThresholds.RoundingDollarFloor
+            && !(LastActivityDate >= DateTime.Today.AddMonths(-12));
+        public const string ColdRule = "A client KOR has billed, with no time booked and no invoice on any of its jobs in the last 12 months";
+        public const string TenureRule = "Time since the client's first invoice or first project opened, whichever is earlier";
+        public const string LastActivityRule = "The last time entry or invoice on any of the client's jobs";
         /// <summary>Has significant aged AR (>$5K at 90+ days).</summary>
         public bool HasArRisk => Outstanding90Plus > 5000;
         public string TenureDisplay => YearsAsClient >= 1
@@ -2038,6 +2070,11 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
 
     public sealed class FinancialsProjectRow : System.ComponentModel.INotifyPropertyChanged
     {
+        /// <summary>A4: PR.Stage and PR.ChargeType, which say whether an active job is won work, a pursuit, promotional or overhead.</summary>
+        public string Stage { get; set; } = "";
+        public string ChargeType { get; set; } = "";
+        /// <summary>A10: the later of the job's last invoice and last time entry; null when it has neither.</summary>
+        public DateTime? LastActivity { get; set; }
         public string Wbs1 { get; set; } = "";
         public string Name { get; set; } = "";
         public string Phase { get; set; } = "";

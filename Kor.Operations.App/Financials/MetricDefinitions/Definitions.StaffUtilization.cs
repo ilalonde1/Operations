@@ -19,7 +19,8 @@ internal static partial class FinancialMetricDefinitions
                 "↑ = 4-wk avg > period avg × 1.10 (more than 10% above baseline)\n" +
                 "↓ = 4-wk avg < period avg × 0.90 (more than 10% below baseline)\n" +
                 "→ = within ±10% of the period baseline (stable)\n" +
-                "— = no trend: nothing logged in the period, or the period is 4 weeks (it would compare the 4 weeks with themselves)"
+                "— = no trend: nothing logged in the period; the period is 4 weeks (it would compare the 4 weeks with themselves); nothing logged in the last 7 days (the week's timesheet is not in yet, so the 4-week average is a week short and would read as a fall); or the person was hired within the last 4 weeks.\n" +
+                "The period average is over the weeks since the hire date for a person hired inside the period."
         };
         d["StaffUtil_ThisWeek"] = new FinancialMetricDefinition
         {
@@ -59,7 +60,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nAverage hours per week over the chosen period (12 weeks unless changed in the Period box).\n\n" +
                 "WHY IT MATTERS:\nThe numerator of Utilization %. Over 12 weeks or more it gives a stable, seasonality-smoothed view of sustained workload.\n\n" +
-                "HOW IT IS CALCULATED:\nPeriod Total / weeks in the period (days / 7; 84 days = 12).\n" +
+                "HOW IT IS CALCULATED:\nPeriod Total / weeks in the period (days / 7; 84 days = 12); for a person hired inside the period, the weeks since the hire date.\n" +
                 "Values consistently above 37.5 indicate overtime culture; consistently below may signal bench time.",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1) / (PeriodDays / 7)"
         };
@@ -134,13 +135,14 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nHow fully a staff member's available time is being used relative to the 37.5 hr/week full-time standard. Leave (time off, sick, vacation, statutory holiday, banked OT) is not work and not available time, so it comes out of both sides.\n\n" +
                 "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time or material non-billable work.\n\n" +
-                "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks in the period - leave hours).\n" +
-                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\").\n\n" +
+                "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks available - leave hours).\n" +
+                "Weeks available are the weeks of the period from the person's hire date in Deltek (the whole period for a person hired before it, or with no hire date): the weeks before a hire are not available time. A leaving date is not read; the list is active employees only.\n" +
+                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\", or \"New hire\" for a person hired within the last week).\n\n" +
                 "Status bands:\n" +
                 "High ≥ 90%     — fully loaded or working overtime\n" +
                 "Normal 60–89% — a normal workload (all work counts here, billable or not; see Billable %)\n" +
                 "Low < 60%      — bandwidth may be available",
-            Formula = "(SUM(hours) - SUM(leave hours)) / (37.5 × PeriodDays / 7 - SUM(leave hours))"
+            Formula = "(SUM(hours) - SUM(leave hours)) / (37.5 × days from the later of the period start and the hire date / 7 - SUM(leave hours))"
         };
         d["StaffUtil_Status"] = new FinancialMetricDefinition
         {
@@ -154,6 +156,7 @@ internal static partial class FinancialMetricDefinitions
                 "Normal 60–89% — on-target workload\n" +
                 "Low < 60%      — available capacity\n" +
                 "On leave       — less than one week available after leave\n" +
+                "New hire       — hired within the last week of the period\n" +
                 "No time        — nothing logged in the period (unknown, not Low)"
         };
         d["StaffUtil_RegHrs"] = new FinancialMetricDefinition

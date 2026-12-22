@@ -44,8 +44,8 @@ public sealed class GlPnLTool
     [McpServerTool(Name = "get_gl_pnl")]
     [Description(
         "Get KOR-canonical GL (posted) P&L totals + top expense/revenue account drivers for a period range. " +
-        "Wraps GlProfitLossService (the same code path the WPF GL P&L screen uses). GL is posted with ~3-month " +
-        "lag - tool surfaces the latest posted period in `maxPostedPeriod`. Amounts returned with sign flipped " +
+        "Wraps GlProfitLossService (the same code path the WPF GL P&L screen uses). The " +
+        "tool gives the latest posted period in `maxPostedPeriod` (there is no 3-month posting lag). Amounts returned with sign flipped " +
         "to user-friendly convention (revenue positive, expenses positive); the methodology field documents this. " +
         "ALWAYS use this tool for GL P&L period totals, breakdowns, comparisons, and 'why is X high/low' " +
         "questions instead of querying GLSummary directly.")]
@@ -178,7 +178,7 @@ public sealed class GlPnLTool
                     "With org null, account 4500 (the dividend KOR's Canadian books receive from KOR's own US company) is NOT in the totals: " +
                     "that company's profit is already counted. It is in `leftOut`; name it when you give a firmwide net. With org CAD it is revenue. " +
                     "The current calendar month is unfinished: do not compare it. " +
-                    "GL is posted with ~3 month lag; `maxPostedPeriod` shows the latest period with posted data. " +
+                    "`maxPostedPeriod` shows the latest period with posted data (there is no 3-month posting lag: on 21 Dec 2026 the GL held every month through November 2026). " +
                     "USA-org rows FX-converted to CAD when org is null.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

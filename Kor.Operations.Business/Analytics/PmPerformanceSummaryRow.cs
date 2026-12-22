@@ -31,11 +31,24 @@ namespace Kor.Operations.PMTools
         public double DraftPct => (TotalEngHrs + TotalDraftHrs) > 0 ? TotalDraftHrs / (TotalEngHrs + TotalDraftHrs) : 0;
 
         /// <summary>Total fee ÷ total production hours (eng + draft).</summary>
-        public double AvgFeePerHr => (TotalEngHrs + TotalDraftHrs) > 0 ? TotalFee / (TotalEngHrs + TotalDraftHrs) : 0;
+        public double AvgFeePerHr => RatedHrs > 0 ? RatedFee / RatedHrs : 0;
+
+        /// <summary>A3 (lead's ruling, 21 Dec): the jobs a dollars-per-hour rate is taken from, which leave out a job with labour
+        /// before 2019 (HistoricalProjectRow.HoursIncomplete): the totals less what such jobs hold.</summary>
+        public int UnratedJobs { get; init; }
+        public double UnratedFee { get; init; }
+        public double UnratedBilled { get; init; }
+        public double UnratedSubCost { get; init; }
+        public double UnratedHrs { get; init; }
+        public int RatedJobs => ProjectCount - UnratedJobs;
+        public double RatedFee => TotalFee - UnratedFee;
+        public double RatedBilled => TotalFeeBilledWithUnposted - UnratedBilled;
+        public double RatedSubCost => TotalSubCost - UnratedSubCost;
+        public double RatedHrs => TotalEngHrs + TotalDraftHrs - UnratedHrs;
 
         /// <summary>Invoices to date ÷ production hours: what the revenue part ranks (Ian 21 Dec, finding 11). The fee per hour above
         /// credits fees never billed; it is shown, not ranked.</summary>
-        public double BilledPerHr => (TotalEngHrs + TotalDraftHrs) > 0 ? TotalFeeBilledWithUnposted / (TotalEngHrs + TotalDraftHrs) : 0;
+        public double BilledPerHr => RatedHrs > 0 ? RatedBilled / RatedHrs : 0;
 
         public double TotalSubCost { get; init; }
         public double SubPctOfFee => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? TotalSubCost / TotalFee : 0;
@@ -82,7 +95,7 @@ namespace Kor.Operations.PMTools
 
         // ── Supplier share ──
         /// <summary>Fee per internal production hour after subtracting sub costs from fee.</summary>
-        public double InternalFeePerHr => (TotalEngHrs + TotalDraftHrs) > 0 ? (TotalFee - TotalSubCost) / (TotalEngHrs + TotalDraftHrs) : 0;
+        public double InternalFeePerHr => RatedHrs > 0 ? (RatedFee - RatedSubCost) / RatedHrs : 0;
 
         // ── Performance Score (0-100) ──
 

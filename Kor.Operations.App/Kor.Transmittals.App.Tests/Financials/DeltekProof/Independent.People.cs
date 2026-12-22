@@ -24,7 +24,10 @@ internal sealed partial class Independent
             {
                 double Since(int n) => byPerson[id].Where(t => t.Date >= _today.AddDays(1 - n)).Sum(t => t.Hours);
                 var rows = byPerson[id].Where(t => t.Date >= _today.AddDays(1 - days)).ToList();
-                var weeks = days / 7.0;
+                // A13: availability starts at the hire date (EMCompany, raw): the days of the period on or after it, over 7.
+                var first = _today.AddDays(1 - days);
+                if (_company[id].Hired is DateTime hired && hired.Date > first) first = hired.Date;
+                var weeks = Math.Max(0, (_today.AddDays(1) - first).Days) / 7.0;
                 var hours = rows.Sum(t => t.Hours);
                 var leave = rows.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
                 var billable = rows.Where(BillableTime).Sum(t => t.Hours);
@@ -33,7 +36,7 @@ internal sealed partial class Independent
                 _f.Put(p + "This Week [h]", id, Since(7));
                 _f.Put(p + "4-Wk Avg [h]", id, Since(28) / 4);
                 _f.Put(p + "Period Total [h]", id, hours);
-                _f.Put(p + "Period Avg [h]", id, hours / weeks);
+                _f.Put(p + "Period Avg [h]", id, weeks > 0 ? hours / weeks : 0);
                 _f.Put(p + "Overtime [h]", id, rows.Sum(t => t.Ot));
                 _f.Put(p + "Leave [h]", id, leave);
                 _f.Put(p + "Labor Cost [$]", id, cost);
@@ -51,7 +54,9 @@ internal sealed partial class Independent
         public Job J = null!;
         public double Fx, Fee, Size, Billed, Eng, Draft, All, Cost, Sub, Ar, Old, Owed, OwedOld, EngBudget, DraftBudget;
         public double Production => Eng + Draft;
-        public double PerHour => Production > 0 ? Billed / Production : 0;
+        /// <summary>A3: a posting before 2019 holds labour, so the timesheets (from 1 January 2019) do not hold all the job's hours.</summary>
+        public bool Early;
+        public double PerHour => !Early && Production > 0 ? Billed / Production : 0;
     }
 
     private void Analytics()
@@ -61,6 +66,8 @@ internal sealed partial class Independent
         var byJob = time.ToLookup(t => t.W1, Ic);
         var arByJob = _ar.ToLookup(a => a.W1, Ic);
         var before2019 = _postings.Where(p => string.CompareOrdinal(p.Period, "201901") < 0).GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Labour), Ic);
+        // A3, by the raw rows: any posting before 2019 with labour on it, whatever the rows add up to.
+        var early = _postings.Where(p => string.CompareOrdinal(p.Period, "201901") < 0 && p.Labour != 0).Select(p => p.W1).ToHashSet(Ic);
         var past = new Dictionary<string, Past>(Ic);
         foreach (var j in Jobs.Values)
         {
@@ -69,6 +76,7 @@ internal sealed partial class Independent
             x.Eng = rows.Where(t => t.Code is 10 or 30).Sum(t => t.Hours);
             x.Draft = rows.Where(t => t.Code == 20).Sum(t => t.Hours);
             x.All = rows.Sum(t => t.Hours);
+            x.Early = early.Contains(j.W1);
             // Labour at the timesheets' own amounts (codes 10 to 60), plus what was posted before they begin (finding 12).
             x.Cost = (double)rows.Where(t => t.Code is >= 10 and <= 60).Sum(t => t.Amount) * j.Fx + (double)Of(before2019, j.W1) * j.Fx;
             x.Old = (double)arByJob[j.W1].Where(a => OpenAr(a) && DaysOld(a.Age) > 90).Sum(a => a.Balance) * j.Fx;
@@ -127,7 +135,14 @@ internal sealed partial class Independent
         var p = $"9 Analytics / {view} / ";
         // Round 1, 24: the jobs with nobody named are one line of the view, with totals and no score.
         var nobody = shown.Where(x => who(x).Length == 0).ToList();
-        if (nobody.Count > 0) Totals("No manager named", nobody, nobody.Sum(x => x.Fee) / nobody.Sum(x => x.Production));
+        if (nobody.Count > 0) Totals("No manager named", nobody, Rate(nobody, x => x.Fee));
+        // A3: a rate is over the jobs whose hours are whole.
+        static double Rate(IEnumerable<Past> jobs, Func<Past, double> money)
+        {
+            var whole = jobs.Where(x => !x.Early).ToList();
+            var hours = whole.Sum(x => x.Production);
+            return hours > 0 ? whole.Sum(money) / hours : 0;
+        }
         void Totals(string name, List<Past> jobs, double perHour)
         {
             _f.Put(p + "Projects [n]", name, (double)jobs.Count);
@@ -144,7 +159,7 @@ internal sealed partial class Independent
         {
             var rated = g.Select(scored).Where(b => b.Budget > 0).ToList();
             var estimated = g.Where(x => !x.J.M.Active).Select(scored).Where(b => b.Budget > 0 && b.Hours > 0).ToList();   // closed jobs only (Ian 21 Dec, 10)
-            return (Name: g.Key, Rows: g.ToList(), PerHour: g.Sum(x => x.Fee) / g.Sum(x => x.Production), Rated: g.Sum(x => x.Billed) / g.Sum(x => x.Production),   // billed, not fee (Ian 21 Dec, 11)
+            return (Name: g.Key, Rows: g.ToList(), PerHour: Rate(g, x => x.Fee), Rated: Rate(g, x => x.Billed),   // billed, not fee (Ian 21 Dec, 11)
                
                 Delivery: rated.Count == 0 ? 50 : 100.0 * rated.Count(b => b.Hours <= b.Budget * 1.35) / rated.Count,
                 Error: estimated.Count == 0 ? (double?)null : estimated.Average(b => Math.Abs(b.Budget - b.Hours)),
@@ -195,8 +210,8 @@ internal sealed partial class Independent
         var since = _today.AddMonths(-24);
         string Who(string id) => ApprovedLinks.GetValueOrDefault(id, id);
         static int Band(double fee) => fee < 25e3 ? 0 : fee < 50e3 ? 1 : fee < 100e3 ? 2 : fee < 250e3 ? 3 : fee < 500e3 ? 4 : fee < 1e6 ? 5 : 6;
-        var typical = past.Values.Where(x => x.Production >= 50 && x.Billed > 0).GroupBy(x => Band(x.Size)).ToDictionary(g => g.Key, g => Median(g.Select(x => x.PerHour)));
-        double? Index(Past x) => typical.TryGetValue(Band(x.Size), out var m) && m > 0 ? Math.Min(3, x.PerHour / m) : null;
+        var typical = past.Values.Where(x => x.Production >= 50 && x.Billed > 0 && !x.Early).GroupBy(x => Band(x.Size)).ToDictionary(g => g.Key, g => Median(g.Select(x => x.PerHour)));
+        double? Index(Past x) => !x.Early && typical.TryGetValue(Band(x.Size), out var m) && m > 0 ? Math.Min(3, x.PerHour / m) : null;
 
         var recent = time.Where(t => t.Date >= since && t.Emp.Length > 0).ToList();
         var made = recent.Where(t => t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).ToList();

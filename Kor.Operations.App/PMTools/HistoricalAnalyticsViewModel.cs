@@ -333,6 +333,10 @@ namespace Kor.Operations.PMTools
         public double AvgSubPct { get => _avgSubPct; private set => SetField(ref _avgSubPct, value); }
         public double AvgBillablePct { get => _avgBillablePct; private set => SetField(ref _avgBillablePct, value); }
         public double FeePerHrComparisonRate => MedianFeePerHr;
+        /// <summary>A3: the rule, and how many of this manager's jobs it leaves out of the rates.</summary>
+        internal static string UnratedNote(PmPerformanceSummaryRow row)
+            => HistoricalProjectRow.HoursIncompleteRule + (row.UnratedJobs > 0 ? $" Left out here: {row.UnratedJobs:N0} of {row.ProjectCount:N0} jobs." : " None of these jobs is left out.");
+
         public string FeePerHrComparisonTooltip => HistoricalAnalyticsTooltipText.FeePerHourComparison(FeePerHrComparisonRate);
 
         public int LoadedCount => _allRows.Count;
@@ -372,8 +376,8 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Engineering Hours", row.TotalEngHrs.ToString("N0"), "Total engineering + checking hours"),
                 new DetailMetric("Drafting Hours", row.TotalDraftHrs.ToString("N0"), "Total drafting hours"),
                 new DetailMetric("Eng / Draft Split", SplitText(row.EngPct, row.DraftPct), "Production time split"),
-                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Full project fee ÷ production hours. Not split by who did the work. Shown, not scored."),
-                new DetailMetric("Billed Per Hour", row.BilledPerHr.ToString("$#,##0"), "Invoices to date ÷ production hours: what Revenue Efficiency ranks."),
+                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Full project fee ÷ production hours. Not split by who did the work. Shown, not scored. " + UnratedNote(row)),
+                new DetailMetric("Billed Per Hour", row.BilledPerHr.ToString("$#,##0"), "Invoices to date ÷ production hours: what Revenue Efficiency ranks. " + UnratedNote(row)),
 
                 DetailMetric.Header("BILLING VELOCITY", "#0891B2"),
                 new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from project open to the first bill posted in Deltek; invoices issued but not yet posted are not counted"),
@@ -381,7 +385,7 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("SUPPLIER COSTS & AR", "#EA580C"),
                 new DetailMetric("Supplier %", row.SubPctOfFee.ToString("P0"), "Supplier costs as a share of the fee"),
-                new DetailMetric("Internal Fee/Hr", row.InternalFeePerHr.ToString("$#,##0"), "Fee minus supplier costs ÷ production hours. True internal revenue rate."),
+                new DetailMetric("Internal Fee/Hr", row.InternalFeePerHr.ToString("$#,##0"), "Fee minus supplier costs ÷ production hours. " + UnratedNote(row)),
                 new DetailMetric("Supplier Costs", row.TotalSubCost.ToString("$#,##0"), "Supplier invoices and staff expense claims on the jobs"),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
                 new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "This manager's client jobs: open invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."),
@@ -403,7 +407,7 @@ namespace Kor.Operations.PMTools
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
                 new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%."),
                 new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (the mean absolute per-job error) — lower error = higher score, 0 the best; equal values share the middle rank; closed jobs only; no closed job with an estimate is not ranked (50). Weight: 30%."),
-                new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Billed Per Hour (invoices ÷ production hours) percentile rank vs peers; equal values share the middle rank. Weight: 20%."),
+                new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Billed Per Hour (invoices ÷ production hours) percentile rank vs peers; equal values share the middle rank. " + UnratedNote(row) + " Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
                 new DetailMetric("AR Management", row.HasArExposure ? $"{row.ArManagementScore:N0}/100" : "100/100 (no open AR)",
                     "% of open AR (money owed) NOT more than 90 days old, counted from the invoice date; a credit does not offset an old debt. With no open AR there is nothing to collect and the part scores 100. Weight: 20%."),
@@ -521,7 +525,7 @@ namespace Kor.Operations.PMTools
                     : $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, from {row.ValueExposure:N0} projects' worth of hours; 80% range in brackets. {EmployeePerformanceService.PeriodRule} The plain average over the same jobs is {row.RawValueIndex:0.00}."),
 
                 DetailMetric.Header("WHOLE HISTORY (FOR CONTEXT, NOT GRADED)", "#64748B"),
-                new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start in 2020)"),
+                new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start on 1 January 2019)"),
                 new DetailMetric("Billed Fee Per Hour", row.CareerFeePerHr.ToString("$#,##0"), "The same measure over the whole history"),
                 new DetailMetric("Billable %", row.CareerBillablePct.ToString("P0"), "The same measure over the whole history"),
                 new DetailMetric("Projects", row.CareerProjectCount.ToString(), "Projects with production hours, whole history"),
@@ -574,7 +578,9 @@ namespace Kor.Operations.PMTools
             var worked = row.WorkedLines;
             metrics.Add(DetailMetric.Header($"THE WORKING: {worked.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
             foreach (var w in worked.Take(25))
-                metrics.Add(new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
+                metrics.Add(w.HoursIncomplete
+                    ? new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h, not rated", HistoricalProjectRow.HoursIncompleteRule)
+                    : new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h at ${w.ProjectBilledPerHour:N0}/h = {w.ProjectIndex:0.00}× typical",
                     $"{w.Wbs1} ({(ProjectStatus.IsActive(w.Status) ? "active" : "closed")}, fee band {w.FeeBand}): billed fee (posted + unposted) ÷ the project's production hours, over its whole life = ${w.ProjectBilledPerHour:N0}/h; typical for {w.FeeBand} jobs ${w.BandMedianPerHour:N0}/h; index capped at {EmployeePerformanceService.ProjectIndexCap:0}; the value estimate also counts any index below {ContributionModel.IndexFloor:0.00} as {ContributionModel.IndexFloor:0.00}. This person's hours here in the period: {w.Hours:N0}."));
             if (worked.Count > 25)
                 metrics.Add(new DetailMetric("…and more", $"{worked.Count - 25} projects", $"{worked.Skip(25).Sum(w => w.Hours):N0} h"));

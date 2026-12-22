@@ -621,6 +621,7 @@ public sealed class FailedReadScreenClassTests
         [Fin + "FinancialsService.cs::LoadInspectionAllowancesSync"] = "Overview", [Fin + "FinancialsService.cs::LoadMaxPostedPeriodSync"] = "Overview",
         [Fin + "FinancialsService.cs::LoadClientPortfolioSync"] = "Clients", [Fin + "FinancialsService.cs::LoadInCollectionsByWbs1AndClientSync"] = "Clients",
         [Fin + "FinancialsService.cs::LoadRevenueHistorySync"] = "Forecast",
+        [Fin + "JobActivity.cs::Load"] = "Overview",   // round 2, accountant: read inside the one snapshot, so its failure fails the snapshot
         // P&L
         [Bus + "GlProfitLossService.cs::LoadTables"] = "GlPnl", [Bus + "GlProfitLossService.cs::LoadSections"] = "GlPnl",
         [Bus + "GlProfitLossService.cs::LoadLineGroups"] = "GlPnl", [Bus + "GlProfitLossService.cs::LoadAmountsByGroupAndPeriod"] = "GlPnl",

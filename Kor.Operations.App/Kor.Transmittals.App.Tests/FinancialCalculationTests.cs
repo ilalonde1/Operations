@@ -251,9 +251,10 @@ public sealed class FinancialCalculationTests
             new() { EngHrs = 0, DraftHrs = 0, EngBudget = 750, DraftBudget = 0 },
         };
 
-        var kpis = FinancialsHeadlineCalculator.Compute(rows);
+        // A6: the headcount is given (counted from Deltek), not a fixed 35.
+        var kpis = FinancialsHeadlineCalculator.Compute(rows, 1.0, productionHeadcount: 21);
 
-        Assert.Equal(750.0 / AnalyticsThresholds.HoursPerDay / AnalyticsThresholds.TeamSize, kpis.TeamDaysRemaining, 6);
+        Assert.Equal(750.0 / AnalyticsThresholds.HoursPerDay / 21, kpis.TeamDaysRemaining, 6);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

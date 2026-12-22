@@ -9,12 +9,12 @@ using ModelContextProtocol.Server;
 namespace Kor.Operations.Mcp.Tools;
 
 /// <summary>
-/// Structured KOR-canonical Collection Exposure: ratio of current AR Outstanding
-/// (CAD-equiv) to SUM(PRSummaryMain.Billed) over the latest 3 closed periods.
-/// Composes ArFinancialsService + RecentBilledService so both halves match the
-/// WPF Executive Summary tile by construction. "Billed90" is period-anchored,
-/// NOT a literal 90-day calendar window - Deltek's ~3-month posting lag would
-/// otherwise collapse a strict calendar window to near zero.
+/// FIRM-WIDE collection exposure: AR on every job with an open balance, active or closed (CAD-equiv), over the billing of
+/// every client job in the latest 3 closed periods. Round 2, accountant, A8: it said it matched the Executive Summary
+/// tile "by construction" and gave 1.85 while the tile showed 1.22. They differ because the tile counts the active jobs
+/// in its scope only: on 21 Dec 2026, 830,551 of the 2,209,022 AR was on 37 jobs no longer active. The tool now names
+/// its scope and claims no match. A15: whole periods are used so a part-month is never set against whole months; there
+/// is no 3-month posting lag (the ledgers equal the GL through November 2026).
 /// </summary>
 [McpServerToolType]
 public sealed class CollectionExposureTool
@@ -38,14 +38,13 @@ public sealed class CollectionExposureTool
 
     [McpServerTool(Name = "get_collection_exposure")]
     [Description(
-        "Get KOR-canonical Collection Exposure ratio: AR Outstanding firmwide (CAD-equiv) divided " +
-        "by SUM(PRSummaryMain.Billed) over the latest 3 closed periods. Composes ArFinancialsService " +
-        "+ RecentBilledService so both halves match the WPF Executive Summary tile by construction. " +
-        "NOTE: 'Billed90' is period-anchored (last 3 closed periods), NOT a literal 90-day calendar " +
-        "window - at KOR, PRSummaryMain has a ~3-month posting lag, so a strict calendar window " +
-        "would collapse to ~$0 and produce misleading 'we billed nothing recently' headlines. " +
-        "High ratio = collection lagging recent billing pace. ALWAYS use this for 'collection " +
-        "exposure', 'AR vs recent billing', 'how much AR vs recent invoicing' questions.")]
+        "Get FIRM-WIDE collection exposure: AR outstanding on EVERY job with an open balance, active or closed " +
+        "(CAD-equiv), divided by the billing of every client job over the latest 3 closed periods (whole accounting " +
+        "periods, not a 90-day calendar window). This is NOT the Executive Summary's collection exposure: that one " +
+        "counts only the active jobs in its scope (All active, or the hot list) and reads lower, because AR on jobs " +
+        "no longer active is left out of it. Always say 'firm-wide, closed jobs included' when quoting this ratio. " +
+        "High ratio = receivables are large against recent billing. Use for 'collection exposure', 'AR vs recent " +
+        "billing', 'how much AR vs recent invoicing' questions.")]
     public async Task<string> GetCollectionExposureAsync(CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
@@ -64,6 +63,7 @@ public sealed class CollectionExposureTool
 
             var payload = new
             {
+                scope = "firm-wide: every job with open AR, active or closed, over the billing of every client job; the Executive Summary's figure counts active jobs in its scope only and reads lower",
                 ratio = ratio,
                 arOutstandingCadEquiv = arOutstanding,
                 billed90CadEquiv = billed90,
@@ -75,15 +75,13 @@ public sealed class CollectionExposureTool
                 arDataLoaded = ar.UsdToCadRate > 0,
                 billedDataLoaded = rb.DataLoaded,
                 methodology =
-                    "Canonical KOR Collection Exposure. Numerator = ArFinancialsService " +
-                    "firmwideOutstandingCadEquiv (AR firmwide, CAD-equiv, USA bucket FX-converted). " +
-                    "Denominator is period-anchored: RecentBilledService Billed90 = SUM(PRSummaryMain.Billed) over the " +
-                    "latest 3 closed periods, Org-bucketed (USA -> CAD at Financials.Billed.UsdToCadRate). " +
-                    "Periods are determined via 'SELECT TOP 3 Period ... ORDER BY Period DESC' against " +
-                    "PRSummaryMain - a deliberate simplification of the WPF flow's accounting-calendar " +
-                    "join (PRSummaryMain only contains posted/closed periods at KOR, so the proxy is " +
-                    "equivalent in practice). Client jobs only: the intercompany, staff, partner and overhead jobs are left out of the billing. Ratio interpretation: 1.0 = AR equals 3 months of billing; " +
-                    "higher = collection is lagging recent billing pace; lower = healthy collection cadence.",
+                    "FIRM-WIDE collection exposure. Numerator = ArFinancialsService firmwideOutstandingCadEquiv: AR on every job " +
+                    "with an open balance, ACTIVE OR CLOSED (CAD-equiv, USA bucket FX-converted). Denominator = RecentBilledService " +
+                    "Billed90: the billing of every client job over the latest 3 closed periods (period-anchored: whole accounting periods, not a 90-day calendar window; Org-bucketed, " +
+                    "USA -> CAD at Financials.Billed.UsdToCadRate); the intercompany, staff, partner and overhead jobs are left out of the billing. " +
+                    "It is not the Executive Summary's collection exposure, which counts only the active jobs in its scope and reads lower " +
+                    "(21 Dec 2026: 1.85 here, 1.22 on All active, 0.94 on the hot list; 830,551 of the AR was on 37 jobs no longer active). " +
+                    "Ratio: 1.0 = AR equals 3 periods of billing; higher = receivables are large against recent billing.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

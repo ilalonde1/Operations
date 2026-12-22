@@ -15,8 +15,8 @@ internal sealed class AtRiskProjectsCalibrator : CalibratorBase
     {
         var svc = new ProjectAnalyticsService(Odbc, Financials);
         var rows = await Task.Run(() => svc.LoadProjectRowsSync(ct), ct).ConfigureAwait(false);
-        var threshold = AnalyticsThresholds.OverBudgetFactor;
-        var atRiskCount = rows.Count(r => r.EstEngBudget > 0 && r.EngHrs > r.EstEngBudget * threshold);
+        // A7: the Overview's jobs and rule (DeliveryGapRule), not every job over 1.35 x its engineering budget.
+        var atRiskCount = DeliveryGapRule.AtRiskOrCritical(rows).Count(x => x.Level == DeliveryGapRule.AtRisk);
 
         return new CalibratedExpectation(
             "At-risk project count",

@@ -62,8 +62,7 @@ public sealed class EarnedVsInvoicedTool
                     "SUM(COALESCE(sm.Billed, 0)) per period, Org-bucketed via joined PR " +
                     "(USA -> CAD at Financials.Billed.UsdToCadRate). 'latest1Period' = the latest " +
                     "closed PRSummaryMain period; 'last3Periods' = sum across the latest 3 closed " +
-                    "periods. Period-anchored framing absorbs " +
-                    "Deltek's ~3-month posting lag; a literal calendar window would collapse to ~$0.",
+                    "periods. Whole accounting periods are used so that a part-month is never set against whole months.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

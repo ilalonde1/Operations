@@ -33,8 +33,10 @@ public static class JobCostSql
       AND ({LedgerSql.PostsToGl("l")} OR l.TransType = 'HE'){(wbs1InList is null ? "" : $"\n      AND l.WBS1 IN ({wbs1InList})")}"))
            + "\n) s\nGROUP BY s.WBS1";
 
-    /// <summary>(WBS1, LaborCost) posted before the timesheets begin. A given list is bound once. No trailing semicolon.</summary>
-    public static string LaborBeforeTimesheetsPerWbs1(string catalog, string? wbs1InList = null) => $@"SELECT WBS1, SUM(COALESCE(LaborCost, 0)) AS LaborCost
+    /// <summary>(WBS1, LaborCost, LaborRows) posted before the timesheets begin; LaborRows counts the rows that hold labour, so a
+    /// job whose early labour nets to zero is still known to have had some (A3). A given list is bound once. No trailing semicolon.</summary>
+    public static string LaborBeforeTimesheetsPerWbs1(string catalog, string? wbs1InList = null) => $@"SELECT WBS1, SUM(COALESCE(LaborCost, 0)) AS LaborCost,
+       SUM(CASE WHEN COALESCE(LaborCost, 0) <> 0 THEN 1 ELSE 0 END) AS LaborRows
 FROM [{catalog}].dbo.PRSummaryMain
 WHERE Period < 201901{(wbs1InList is null ? "" : $" AND WBS1 IN ({wbs1InList})")}
 GROUP BY WBS1";

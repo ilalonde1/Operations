@@ -265,11 +265,11 @@ namespace Kor.Operations.Financials
                 ["Exec_NetProfit"] = new[]
                 {
                     new KpiRelationship("Exec_NetMultiplier", "ratio version of this dollar amount (Labor Margin / DLC)"),
-                    new KpiRelationship("Exec_GlNetIncome", "GL bottom-line — gap between the two = firm overhead burden over the trailing 12 months"),
+                    new KpiRelationship("Exec_GlNetIncome", "GL net income, before partner draws and profit share; the gap between the two is not overhead (different months, different records)"),
                 },
                 ["Exec_GlNetIncome"] = new[]
                 {
-                    new KpiRelationship("Exec_NetProfit", "pre-overhead labor margin — gap to this number ≈ firm overhead burden"),
+                    new KpiRelationship("Exec_NetProfit", "pre-overhead labor margin; the gap to this number is not overhead (different months, different records)"),
                 },
                 ["Billed_Net"] = new[]
                 {

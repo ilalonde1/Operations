@@ -100,6 +100,14 @@ internal static class AppFigures
         f.One(p + "Hours Remaining [h]", h.HoursRemaining);
         f.One(p + "% Hours Spent [r]", h.PercentHoursSpent);
         f.One(p + "Team Days Remaining [h]", h.TeamDaysRemaining);
+        f.One(p + "Production headcount, 12 weeks [n]", (double)h.ProductionHeadcount);
+        f.One(p + "Hours left [h]", h.HoursLeft);
+        f.One(p + "Hours over [h]", h.HoursOver);
+        f.One(p + "Jobs with no hours budget [n]", (double)h.JobsWithNoBudget);
+        f.One(p + "Projects won [n]", (double)h.WonProjects);
+        f.One(p + "Projects in pursuit [n]", (double)h.InPursuitProjects);
+        f.One(p + "Projects promotional [n]", (double)h.PromotionalProjects);
+        f.One(p + "Projects overhead [n]", (double)h.OverheadProjects);
         var vm = Filled(snap, scope == "Hot list", odbc, fin);
         f.One(p + "Risk Exposure fee [$]", vm.PortfolioRiskExposureFee);
         f.One(p + "Critical count [n]", (double)vm.PortfolioCriticalCount);
@@ -135,6 +143,7 @@ internal static class AppFigures
         f.One(q + "Trailing 12 months [$]", vm.ForecastTrailing12);
         f.One(q + "Trailing 3 months [$]", vm.ForecastTrailing3);
         f.One(q + "Backlog [$]", vm.ForecastBacklog);
+        f.One(q + "Backlog on jobs idle 6 months [$]", vm.ForecastIdleBacklog);
         f.One(q + "Next 3 months, KOR method [$]", vm.ForecastNext3);
         f.One(q + "Next 12 months, KOR method [$]", vm.ForecastNext12);
         f.One(q + "Months of runway, KOR method [r]", vm.ForecastMonthsOfBacklogDisplay == "—" ? null : vm.ForecastMonthsOfBacklog);
@@ -277,6 +286,7 @@ internal static class AppFigures
             var k = c.ClientId.Length == 0 ? "(none)" : c.ClientId;
             f.Put(p + "grid Projects [n]", k, (double)c.ProjectCount);
             f.Put(p + "grid Active projects [n]", k, (double)c.ActiveProjectCount);
+            if (c.ProjectCount > 0) f.Put(p + "grid Tenure start [d]", k, c.FirstProjectDate is DateTime began ? (double)began.Date.Subtract(new DateTime(2000, 1, 1)).Days : (double?)null);
             f.Put(p + "grid Lifetime Fee [$]", k, c.LifetimeFee);
             f.Put(p + "grid Billed [$]", k, c.LifetimeBilledWithUnposted);
             f.Put(p + "grid Average fee [$]", k, c.AvgFeePerProject);
@@ -474,7 +484,8 @@ internal static class AppFigures
             while (r.Read())
             {
                 double D(int i) => r.IsDBNull(i) ? 0 : Convert.ToDouble(r.GetValue(i), CultureInfo.InvariantCulture);
-                var row = StaffUtilizationRow.Build(period, today, r.GetString(0).Trim(), r.IsDBNull(1) ? "" : r.GetString(1), D(2), D(3), D(4), D(5), D(6), D(10), (int)D(7), D(8), D(9), D(11) > 0);
+                var row = StaffUtilizationRow.Build(period, today, r.GetString(0).Trim(), r.IsDBNull(1) ? "" : r.GetString(1), D(2), D(3), D(4), D(5), D(6), D(10), (int)D(7), D(8), D(9), D(11) > 0,
+                    r.IsDBNull(12) ? null : Convert.ToDateTime(r.GetValue(12), CultureInfo.InvariantCulture));   // A13: the hire date
                 var k = row.EmployeeId;
                 f.Put(p + "This Week [h]", k, row.WeekHrs);
                 f.Put(p + "4-Wk Avg [h]", k, row.FourWkAvg);

@@ -181,6 +181,13 @@ public sealed class HistoricalProjectRow
     /// <summary>Direct labour at cost, in CAD: the timesheets' own amounts (labor codes 10 to 60), and before 2019, when the
     /// timesheets begin, the labour Deltek posted (JobCostSql).</summary>
     public double LaborCost { get; init; }
+    /// <summary>How many of the job's Deltek postings before 2019 hold labour (JobCostSql.LaborBeforeTimesheetsPerWbs1).</summary>
+    public int LaborRowsBeforeTimesheets { get; init; }
+    /// <summary>A3 (lead's ruling, 21 Dec; waits for Ian's yes): the job had labour before 1 January 2019, when Deltek's
+    /// timesheets begin, so its hours are short and no dollars-per-hour rate of a grade is taken from it.</summary>
+    public bool HoursIncomplete => LaborRowsBeforeTimesheets > 0;
+    /// <summary>The one sentence shown wherever a rate leaves such a job out.</summary>
+    public const string HoursIncompleteRule = "A job with labour before 1 January 2019 is left out of the dollars-per-hour rates of the PM, drafting manager and staff grades, because its hours from before that date are not in Deltek; it still counts in the other parts of the grade.";
     public double OverheadRate { get; init; } = FinancialsOverheadRate.Default;
     public double AllocatedOverhead => LaborCost * OverheadRate;
     /// <summary>Labour, suppliers and overhead: billed less this is the margin.</summary>

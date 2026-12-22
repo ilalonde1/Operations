@@ -699,7 +699,7 @@ namespace Kor.Operations.Financials
 
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    "12 complete months ({0} - {1}): firmwide Net Income from GLSummary: Revenue {2:C0} - Expenses {3:C0}. Includes ALL chart-of-accounts overhead (rent, software, admin staff, IT, marketing, principal compensation). This is the bottom-line P&L number - same source as the GL P&L tab. USA-org rows FX-converted to CAD-equivalent.{4}",
+                    "12 complete months ({0} - {1}): firmwide Net Income from GLSummary: Revenue {2:C0} - Expenses {3:C0}. Includes every expense in the chart of accounts (rent, software, admin staff, IT, marketing). It is BEFORE partner draws and profit share, which KOR posts to equity and not to expenses, so it is not what is left after the partners are paid. Same source as the GL P&L tab. USA-org rows FX-converted to CAD-equivalent.{4}",
                     FormatPeriod(deltek.GlPnlFromPeriod),
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
@@ -726,7 +726,7 @@ namespace Kor.Operations.Financials
                 var dso = deltek.DaysSalesOutstanding;
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    "Average days an invoice sits in AR before collection. (AR Outstanding {0:C0} / billed {1:C0}) × 365; billed over " + FirmHealthWindowText().TrimEnd(' ', ':') + ".",
+                    "Receivables measured in days of billing: AR outstanding over the last 12 months' billing, times 365. It is not the average time taken to collect an invoice. (AR Outstanding {0:C0} / billed {1:C0}) × 365; billed over " + FirmHealthWindowText().TrimEnd(' ', ':') + ".",
                     deltek.ArFirmwideOutstanding,
                     deltek.NetServiceRevenue12Mo);
                 return new ExecutiveKpi(
@@ -899,10 +899,8 @@ namespace Kor.Operations.Financials
             }
 
             // Trends (best-effort; placeholders for not-sourced items)
-            // "1mo / 3mo" labels use the latest closed PRSummaryMain period (and the
-            // last 3) rather than calendar windows, since PRSummaryMain posts ~3
-            // months behind real-time at KOR. Calendar windows produce misleading
-            // $0 headlines in the steady state.
+            // "1mo / 3mo" labels use the latest closed period (and the last 3) rather than calendar windows.
+            // A15 (round 2, accountant): it is not because of a posting lag; the ledgers equal the GL through November 2026.
             // Finding 3 (row 10464): there is no "Revenue (Earned)" trend. Deltek's Revenue equals its Billed on 46,017 of the
             // 46,025 client rows (KOR does not run Revenue Generation), so "earned" and its "unbilled gap" measured nothing.
             trends.Add(SafeTrend("Billings (Invoiced) (latest 1 / 3 periods)", () =>
@@ -933,22 +931,19 @@ namespace Kor.Operations.Financials
                     : deltek.Billed90 > AnalyticsThresholds.RoundingDollarFloor
                     ? string.Format(CultureInfo.CurrentCulture, "Collection exposure: AR / last-3-period billing {0:P1}", deltek.ArScopedOutstanding / deltek.Billed90)
                     : string.Format(CultureInfo.CurrentCulture, "Collection exposure: not measurable (no positive billing in the last 3 periods; open AR {0:C0})", deltek.ArScopedOutstanding);
-                var topExposure = payerRows
-                    .Where(_ => deltek.ArLoaded)
-                    .Where(r => r.BilledAmount > AnalyticsThresholds.RoundingDollarFloor)
-                    .Select(r => new { r.PayerName, Ratio = (r.ArOutstandingAmount ?? 0) / r.BilledAmount!.Value, r.ArOutstandingAmount })
-                    .OrderByDescending(x => x.Ratio)
-                    .ThenByDescending(x => x.ArOutstandingAmount)
-                    .FirstOrDefault();
+                // A14 (round 2, accountant): the job with the most owing over 90 days, then the most owing. It was the highest
+                // AR over 3 months' billing, which named a job owing 48,212 because it had billed little lately, over one
+                // owing 92,400 with 70,980 of it more than 90 days old.
+                var topExposure = deltek.ArLoaded ? CollectionRisk.Top(deltek.ArProjectRows, deltek.ArPayerRows) : null;
                 var status = topExposure == null
                     ? exposureText
                     : string.Format(
                         CultureInfo.CurrentCulture,
-                        "{0}  •  Top collection risk: {1} ({2:P1}, AR {3:C0})",
+                        "{0}  •  Top collection risk: {1} ({2:C0} over 90 days old, {3:C0} owing)",
                         exposureText,
-                        topExposure.PayerName,
-                        topExposure.Ratio,
-                        topExposure.ArOutstandingAmount);
+                        topExposure.Value.Name,
+                        topExposure.Value.Over90,
+                        topExposure.Value.Owing);
                 if (arNoBilling.Count > 0)
                     status += string.Format(CultureInfo.CurrentCulture, "  •  {0:N0} project(s) with open AR ({1:C0}) and no positive billing in the last 3 periods", arNoBilling.Count, arNoBilling.Sum(a => a.Amount));
                 if (!deltek.RevenuePayerRowsLoaded) status += BreakdownFailedText(deltek);
@@ -1485,6 +1480,25 @@ namespace Kor.Operations.Financials
         double UtilizationPct);
 
     /// <summary>One project behind a trend. A null amount could not be read (E1): shown as a dash, never $0.</summary>
+    /// <summary>A14: of the jobs in scope (those of <paramref name="scopedAr"/>) that owe money, the one with the most more than
+    /// 90 days old, then the most owing; null when none owes. Amounts are in each job's own currency, as the AR list is.</summary>
+    internal static class CollectionRisk
+    {
+    internal static (string Name, double Over90, double Owing)? Top(
+        IEnumerable<ArProjectOutstandingRow> projectRows, IEnumerable<TrendPayerAmountRow> scopedAr)
+    {
+        var names = scopedAr.GroupBy(a => (a.Wbs1 ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().PayerName, StringComparer.OrdinalIgnoreCase);
+        var top = projectRows
+            .Where(r => names.ContainsKey((r.Wbs1 ?? string.Empty).Trim()) && r.Total > AnalyticsThresholds.RoundingDollarFloor)
+            .OrderByDescending(r => Math.Max(0, r.Aged90Plus))
+            .ThenByDescending(r => r.Total)
+            .ThenBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+        return top == null ? null : (names[(top.Wbs1 ?? string.Empty).Trim()], Math.Max(0, top.Aged90Plus), top.Total);
+    }
+    }
+
     public sealed record TrendPayerRow(
         string Wbs1,
         string ProjectName,

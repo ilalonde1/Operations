@@ -88,7 +88,8 @@ SELECT
     pr.Org,
     ISNULL(owed.OpenDebit, 0) AS ArOpenDebit,
     ISNULL(owed.AgedDebit, 0) AS ArAgedDebit,
-    ISNULL(labor.LaborCost, 0) + ISNULL(earlier.LaborCost, 0) AS LaborCost
+    ISNULL(labor.LaborCost, 0) + ISNULL(earlier.LaborCost, 0) AS LaborCost,
+    ISNULL(earlier.LaborRows, 0) AS LaborRowsBeforeTimesheets
 FROM [{_catalog}].dbo.PR pr
 LEFT JOIN [{_catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
@@ -214,6 +215,7 @@ ORDER BY pr.Fee DESC;";
                 BillableHrs = GetDouble(r, 19),
                 SubCost = GetDouble(r, 20) * fx,
                 LaborCost = GetDouble(r, 40) * fx,
+                LaborRowsBeforeTimesheets = (int)GetDouble(r, 41),
                 OverheadRate = _overheadRate,
                 ArTotal = GetDouble(r, 21) * fx,
                 ArCurrent = GetDouble(r, 22) * fx,

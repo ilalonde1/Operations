@@ -62,7 +62,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "What percentage of the total fee has NOT been billed yet.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Shows billing progress at a glance. A high percentage means lots of work has been done but not yet invoiced.\n\n" +
+                "Shows billing progress at a glance. A high percentage means much of the fee is still to be billed, whether or not the work has been done: it is fee not yet billed, not work done and waiting for an invoice (16 active jobs with 1,297,510 unbilled on 21 Dec 2026 had no hour and no invoice ever).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Total Unbilled divided by Total Fees. Both include fixed fees, hourly work and any billing past them.",
             Formula = ""
@@ -96,15 +96,15 @@ internal static partial class FinancialMetricDefinitions
         d["HoursRemaining"] = new FinancialMetricDefinition
         {
             Key = "HoursRemaining",
-            DisplayName = "Hours Remaining",
+            DisplayName = "Hours Left and Hours Over",
             Description =
                 "WHAT:\n" +
-                "Remaining engineering + drafting hours before projects reach their budget.\n\n" +
+                "Two figures. Hours left: the engineering + drafting budget hours not yet used, on the jobs still under their budget. Hours over: the hours spent past the budget, on the jobs over it. On one project's own window it is that project's budget less its hours.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Shows how much production capacity is left before overrun risk increases. When this hits zero, the project is over budget.\n\n" +
+                "One job's overrun does not give hours back to another, so the two are not netted: on 21 Dec 2026 the net was 34,742 hours, which also took off the hours spent on jobs with no budget at all.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Hours Budgeted minus Hours Spent (both engineering and drafting combined).",
-            Formula = "Hours Budgeted - Hours Spent"
+                "Per job, Hours Budgeted minus Hours Spent (engineering and drafting combined). Hours left is the sum of the results above zero; hours over is the sum of those below zero. A job with no hours budget is in neither figure, whatever hours it holds; the line under the figures says how many such jobs there are.",
+            Formula = "left = SUM(MAX(0, budget - spent)); over = SUM(MAX(0, spent - budget)), per job with a budget"
         };
         d["PercentHoursSpent"] = new FinancialMetricDefinition
         {
@@ -142,10 +142,10 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Translates remaining hours into an intuitive capacity signal for staffing decisions.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "remaining_hours ÷ 7.5 hrs/day ÷ 35 staff = team-days of capacity.\n" +
-                "7.5 = standard KOR working hours per day. 35 = approximate production headcount.\n" +
-                "Update TeamSize in AnalyticsThresholds.cs if headcount changes.",
-            Formula = "hoursRemaining / 7.5 / 35"
+                "(hours left minus hours over) ÷ 7.5 hrs/day ÷ the production headcount.\n" +
+                "7.5 = standard KOR working hours per day. The headcount is counted from Deltek at each load and shown under the figure: the people with engineering, drafting or checking time in the last 12 weeks (21 on 21 Dec 2026; a fixed 35 was used before).\n" +
+                "A person with two Deltek IDs in those weeks would count twice.",
+            Formula = "(hoursLeft - hoursOver) / 7.5 / people with production time in the last 12 weeks"
         };
         d["Backlog"] = new FinancialMetricDefinition
         {
@@ -194,7 +194,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Current Backlog",
             Description =
                 "WHAT:\n" +
-                "Unbilled fee on the projects in the current scope — all active projects on All active, the hot-list jobs on the hot list (the card title says which). Work won but not yet invoiced.\n\n" +
+                "Unbilled fee on the projects in the current scope — all active projects on All active, the hot-list jobs on the hot list (the card title says which). Fee not yet invoiced, on work done or not yet started.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Indicates how much fee is locked in from existing contracts — a sales-pipeline-health signal. The 12-month forecast is NOT capped by backlog (it assumes steady-state new wins); see \"Months of Runway\" for the no-new-wins runout.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -211,7 +211,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "The single most actionable BD metric. Below 6 months: BD effort needs to ramp aggressively. Above 12 months: pipeline is well-stocked. Assumes no new project wins.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Current Backlog ÷ Baseline pace. Baseline = (3 × trailing-6mo median + 1 × trailing-12mo median) / 4 — robust to lumpy invoicing.",
+                "Current Backlog ÷ Baseline pace. Baseline = (3 × trailing-6mo median + 1 × trailing-12mo median) / 4 — robust to lumpy invoicing. The backlog counts every active job's unbilled fee, whether or not the job is moving: the line under the figure gives the part on jobs with no time and no invoice in the last 6 months (5.57M of 13.82M on 21 Dec 2026), which may never be billed.",
             Formula = "Backlog / Baseline pace"
         };
         d["Forecast_Next3"] = new FinancialMetricDefinition
