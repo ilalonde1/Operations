@@ -100,6 +100,9 @@ public sealed class RateRuleEverywhereTests
         var year = Assert.Single(YearTrendService.Build(new[] { Whole }));
         Assert.Contains("hours logged so far, finished or not", year.FeePerHrNote);
         Assert.DoesNotContain("is the firm getting more efficient", Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs"));
+        var xaml = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        Assert.Equal(3, xaml.Split("finished or not: a job still open adds its whole fee and only its hours to date").Length - 1);   // the three tables
+        Assert.DoesNotContain("Fee per production hour for this year", xaml);
     }
 
     [Fact]

@@ -108,8 +108,8 @@ internal sealed partial class Independent
             _f.Put(p + "every job, Draft hours [h]", k, x.Draft);
             _f.Put(p + "every job, All hours [h]", k, x.All);
             // Item 1: no rate on a job with a posting before 2019 that holds labour (x.Early, from the raw postings).
-            _f.Put(p + "every job, Fee per hour [$]", k, x.Early ? 0 : Ratio(x.Fee, x.Production));
-            _f.Put(p + "every job, Net fee per hour [$]", k, x.Early ? 0 : Ratio(x.Fee - x.Sub, x.Production));
+            _f.Put(p + "every job, Fee per hour [$]", k, LeftOut(x) ? 0 : Ratio(x.Fee, x.Production));
+            _f.Put(p + "every job, Net fee per hour [$]", k, LeftOut(x) ? 0 : Ratio(x.Fee - x.Sub, x.Production));
             _f.Put(p + "every job, Sub cost [$]", k, x.Sub);
             _f.Put(p + "every job, AR [$]", k, x.Ar);
             _f.Put(p + "every job, AR 90+ [$]", k, x.Old);
@@ -119,7 +119,7 @@ internal sealed partial class Independent
             if (g.Sum(e => e.Amount) != 0) _f.Put(p + "every job, invoices by month [$]", g.Key.W + "/" + g.Key.Period, -(double)g.Sum(e => e.Amount * JobFx(e.W1)));
         var shown = past.Values.Where(x => x.Production > 0 && x.Fee > 0).ToList();
         var sample = shown.Where(x => x.Production >= 50).ToList();
-        var rated = sample.Where(x => !x.Early).ToList();   // item 1: the median and its count leave out the jobs with labour before 2019
+        var rated = sample.Where(x => !LeftOut(x)).ToList();   // item 1: the median and its count leave out the jobs with labour before 2019
         var closed = sample.Where(x => !x.J.M.Active && x.EngBudget + x.DraftBudget > 0).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();
         _f.One(p + "Projects shown [n]", (double)shown.Count);
         _f.One(p + "Total Fee [$]", shown.Sum(x => x.Fee));

@@ -315,8 +315,8 @@ internal sealed partial class Independent
             _f.Put(p + "grid Eng Budget [h]", k, j.EngBudget);
             _f.Put(p + "grid Draft % [r]", k, j.DraftBudget > 0 ? j.Draft / j.DraftBudget : 0);
             _f.Put(p + "grid Eng % [r]", k, j.EngBudget > 0 ? j.Eng / j.EngBudget : 0);
-            _f.Put(p + "grid Fee/Hours [$]", k, !EarlyLabour.Contains(k) && j.Spent > 0 ? j.Fee * j.Fx / j.Spent : 0);
-            _f.Put(p + "grid Billed/Hours [$]", k, !EarlyLabour.Contains(k) && j.AllCodes != 0 ? j.Billed * j.Fx / j.AllCodes : 0);
+            _f.Put(p + "grid Fee/Hours [$]", k, !LeftOut(k) && j.Spent > 0 ? j.Fee * j.Fx / j.Spent : 0);
+            _f.Put(p + "grid Billed/Hours [$]", k, !LeftOut(k) && j.AllCodes != 0 ? j.Billed * j.Fx / j.AllCodes : 0);
         }
         Capacity(p, jobs);
         OverviewDetails(p, jobs);
@@ -414,8 +414,8 @@ internal sealed partial class Independent
             _f.Put(w + "job Billed / earned [r]", k, j.Earned * j.Fx > 0.004 ? j.Billed / j.Earned : 0);
             _f.Put(w + "job Billed / cost [r]", k, j.AllCost * j.Fx > 0.004 ? j.Billed / j.AllCost : 0);
             _f.Put(w + "job % billed [r]", k, j.Pct);
-            _f.Put(w + "job Fee per hour [$]", k, !EarlyLabour.Contains(k) && j.Spent > 0 ? j.Fee * j.Fx / j.Spent : 0);
-            _f.Put(w + "job Billed per hour [$]", k, !EarlyLabour.Contains(k) && j.AllCodes != 0 ? j.Billed * j.Fx / j.AllCodes : 0);
+            _f.Put(w + "job Fee per hour [$]", k, !LeftOut(k) && j.Spent > 0 ? j.Fee * j.Fx / j.Spent : 0);
+            _f.Put(w + "job Billed per hour [$]", k, !LeftOut(k) && j.AllCodes != 0 ? j.Billed * j.Fx / j.AllCodes : 0);
         }
     }
 }

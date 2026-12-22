@@ -10,11 +10,17 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 /// posting before 2019 holding labour (Past.Early) gives no rate. In the commit of that rule (waits for Ian's yes).</summary>
 internal sealed partial class Independent
 {
+    /// <summary>For the before-and-after report only (RatesBeforeAfterReport): true calculates the figures item 1 moved as they were
+    /// before it, with no job left out. The grades' rates (A3) are not touched by it.</summary>
+    internal bool NoRateRule;
+    private bool LeftOut(Past x) => !NoRateRule && x.Early;
+    private bool LeftOut(string w1) => !NoRateRule && EarlyLabour.Contains(w1);
+
     private void AnalyticsTableRates(List<Past> shown)
     {
         void Rates(string p, string k, List<Past> jobs, bool median)
         {
-            var whole = jobs.Where(x => !x.Early).ToList();
+            var whole = jobs.Where(x => !LeftOut(x)).ToList();
             var hours = whole.Sum(x => x.Production);
             _f.Put(p + "Fee per hour [$]", k, hours > 0 ? whole.Sum(x => x.Fee) / hours : 0);
             _f.Put(p + "Net fee per hour [$]", k, hours > 0 ? whole.Sum(x => x.Fee - x.Sub) / hours : 0);

@@ -867,11 +867,11 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58"
-                                        ToolTipService.ToolTip="Avg fee per production hour for this band">
+                                        ToolTipService.ToolTip="The total fee of the row's jobs (billed or not yet) ÷ their engineering and drafting hours logged so far, finished or not: a job still open adds its whole fee and only its hours to date, so the rate reads high until its hours are in. Jobs with labour before 2019 are left out (No rate).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="62"
-                                        ToolTipService.ToolTip="Avg (fee minus subs) per production hour">
+                                        ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
@@ -965,11 +965,11 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58"
-                                        ToolTipService.ToolTip="Fee per production hour for this construction type">
+                                        ToolTipService.ToolTip="The total fee of the row's jobs (billed or not yet) ÷ their engineering and drafting hours logged so far, finished or not: a job still open adds its whole fee and only its hours to date, so the rate reads high until its hours are in. Jobs with labour before 2019 are left out (No rate).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="62"
-                                        ToolTipService.ToolTip="Fee minus supplier costs per production hour">
+                                        ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
@@ -1068,7 +1068,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58"
-                                        ToolTipService.ToolTip="Fee per production hour for this year">
+                                        ToolTipService.ToolTip="The total fee of the row's jobs (billed or not yet) ÷ their engineering and drafting hours logged so far, finished or not: a job still open adds its whole fee and only its hours to date, so the rate reads high until its hours are in. Jobs with labour before 2019 are left out (No rate).">
                         <DataGridTextColumn.ElementStyle>
                             <!-- A year whose fee is mostly on active jobs reads high until their hours land (Ian 20 Dec, 2026 at $729/hr). -->
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
@@ -1089,7 +1089,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding AvgNetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="62"
-                                        ToolTipService.ToolTip="Fee minus supplier costs per production hour">
+                                        ToolTipService.ToolTip="$/Hr with supplier costs taken off the fee first.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
