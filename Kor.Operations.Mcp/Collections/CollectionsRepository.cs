@@ -144,8 +144,11 @@ WHERE cc.ClientID = @ClientID
     /// D49: one row per invoice. The active-case lookup is one OUTER APPLY, so a resolved link beside an active one
     /// no longer yields a second, unlocked row.
     /// </summary>
-    public static string BuildOpenArSql(string clientId)
+    /// <param name="today">The day the ages are counted to: this PC's date by default. It was GETDATE() on the Deltek server, whose clock is a day
+    /// ahead of the office in the evening: on 21 Dec 2026 at 23:49 each of 366 open invoices read one day older than its dates give.</param>
+    public static string BuildOpenArSql(string clientId, DateTime? today = null)
     {
+        var asOf = (today ?? DateTime.Today).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var inner = $@"
 WITH ARDeduped AS (
     SELECT WBS1, Invoice, MAX(InvoiceDate) AS InvoiceDate, SUM(InvBalanceSourceCurrency) AS OutstandingBalance
@@ -165,7 +168,7 @@ InvoiceAmounts AS (
 SELECT a.WBS1, a.Invoice, pr.Name AS ProjectName,
        ia.Currency, ia.OriginalAmount, a.OutstandingBalance,
        CONVERT(DATE, a.InvoiceDate) AS InvoiceDate,
-       DATEDIFF(DAY, a.InvoiceDate, GETDATE()) AS DaysOutstanding
+       DATEDIFF(DAY, a.InvoiceDate, '{asOf}') AS DaysOutstanding
 FROM ARDeduped a
 LEFT JOIN InvoiceAmounts ia ON a.WBS1 = ia.WBS1 AND a.Invoice = ia.Invoice
 LEFT JOIN C0000052267P_1_KOR00000000.dbo.PR pr ON a.WBS1 = pr.WBS1 AND LTRIM(RTRIM(pr.WBS2)) = '' AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')

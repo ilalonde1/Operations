@@ -29,6 +29,18 @@ public sealed class CollectionsSqlShapeTests
     }
 
     [Fact]
+    public void InvoiceAges_AreCountedToTheDateGiven_NotTheDeltekServersClock()
+    {
+        // Last worker, item 1 (row 10464): GETDATE() on the Deltek server was a day ahead of the office at 23:49, so 366 open invoices read
+        // one day older than the proof counted. A run after local midnight would hide it, so the date is passed here.
+        var sql = CollectionsRepository.BuildOpenArSql("CL00439", new DateTime(2026, 12, 21));
+        Assert.Contains("DATEDIFF(DAY, a.InvoiceDate, ''2026-12-21'') AS DaysOutstanding", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("GETDATE()", sql, StringComparison.Ordinal);
+        var today = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Contains($"DATEDIFF(DAY, a.InvoiceDate, ''{today}'')", CollectionsRepository.BuildOpenArSql("CL00439"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void D49_TheActiveCase_IsOneLookupPerInvoice()
     {
         var sql = CollectionsRepository.BuildOpenArSql("CL00439");
