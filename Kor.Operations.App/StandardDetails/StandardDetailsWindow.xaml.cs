@@ -92,6 +92,7 @@ public partial class StandardDetailsWindow : Window
         DocumentsGrid.SelectionChanged += DocumentsGrid_SelectionChanged; // after the browser's own (its thumbnails follow first)
         _previewZoom = new PreviewZoomPan(PreviewImage, PreviewSurface);
         _previewZoom.Changed += () => FitPreviewButton.Visibility = _previewZoom.IsFitted ? Visibility.Collapsed : Visibility.Visible;
+        Closed += (_, _) => _closed = true;
         Loaded += StandardDetailsWindow_Loaded;
     }
 
@@ -244,11 +245,12 @@ public partial class StandardDetailsWindow : Window
     internal CatalogueWatch CatalogueWatch => _catalogueWatch;
     private System.Windows.Threading.DispatcherTimer? _catalogueTimer;
     private bool _readingCatalogue;
+    private bool _closed;
     private bool _catalogueLoadFailed; // the last list read failed (LoadDocumentsUiAsync)
 
     private void StartCatalogueWatch()
     {
-        if (_korStandardsRepo is null || _catalogueTimer is not null) return;
+        if (_closed || _korStandardsRepo is null || _catalogueTimer is not null) return; // closed while it loaded: no timer (review 6153)
         _ = CatalogueTickAsync(); // where it starts
         _catalogueTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher) { Interval = CatalogueEvery };
         _catalogueTimer.Tick += async (_, _) => await CatalogueTickAsync(); // a timer's handler: what it throws goes to the app's handler

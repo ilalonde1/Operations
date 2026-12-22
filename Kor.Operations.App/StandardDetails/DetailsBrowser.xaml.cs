@@ -108,6 +108,9 @@ public partial class DetailsBrowser : UserControl
         ToolbarGrid.ColumnDefinitions[1].Width = GridLength.Auto;
         ListHeaderRow.Visibility = Visibility.Collapsed;
         _compact = true;
+        // No pane of its own here: the switch is List and Thumbnails, as it was (review 6153).
+        IndividualSwitch.Content = "List";
+        IndividualSwitch.ToolTip = "One line for each detail";
         // Rows as tall as their words (a one-line title 34 px, not the Details tab's 48): more of the list in the room there is.
         var rows = new Style(typeof(DataGridRow), DocumentsGrid.RowStyle);
         rows.Setters.Add(new Setter(MinHeightProperty, 34.0));
@@ -323,7 +326,8 @@ public partial class DetailsBrowser : UserControl
     // A double-click on a drawing shows that one detail, with its pane (Open PDF, the zoom, Approve).
     private void Thumbnail_DoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || sender is not FrameworkElement { DataContext: ThumbnailTile tile }) return; // not a double right-click (the menu)
+        // Not a double right-click (the menu); not in a compact host, where a double-click places the detail (the composer's own handler).
+        if (_compact || e.ChangedButton != MouseButton.Left || sender is not FrameworkElement { DataContext: ThumbnailTile tile }) return;
         DocumentsGrid.SelectedItem = tile.Row;
         ShowIndividual();
     }
