@@ -303,9 +303,10 @@ internal sealed partial class Independent
             _f.Put(q + "Supplier costs [$]", k, jobs.Sum(x => x.Sub));
             _f.Put(q + "AR outstanding [$]", k, jobs.Sum(x => x.Ar));
 
-            // "Average months from the month a project opened to the month of its first invoice, over the jobs that have one."
-            var waits = new List<double>();
-            var waitsAfter = new List<double>();   // for the note only: the first invoice in or after the opening month
+            // "Average months from the month a project opened to the month of its first invoice in or after that month, over the jobs
+            // that have one. An invoice dated before the opening month is not counted" (row 10574, item 3: the words changed, not the figure).
+            var waits = new List<double>();        // for the note only: the first invoice of all, as the words read before
+            var waitsAfter = new List<double>();   // the figure: the first invoice in or after the opening month
             double inSix = 0, feeDated = 0;
             foreach (var x in jobs)
             {
@@ -322,8 +323,8 @@ internal sealed partial class Independent
                 }
                 inSix += bills.Where(b => b.Period >= P(open) && b.Period <= AddMonths(P(open), 5)).Sum(b => b.V);
             }
-            _f.Put(q + "Avg months to first bill [r]", k, waits.Count > 0 ? waits.Average() : (double?)null);
-            later.Add($"{k} {(waitsAfter.Count > 0 ? waitsAfter.Average() : 0):0.######}");
+            _f.Put(q + "Avg months to first bill [r]", k, waitsAfter.Count > 0 ? waitsAfter.Average() : (double?)null);
+            later.Add($"{k} {(waits.Count > 0 ? waits.Average() : 0):0.######}");
             // "Share of the total fee invoiced in the opening month and the five after it": only a job with an opening month has one.
             _f.Put(q + "% billed within 6 months [r]", k, feeDated > 0 ? inSix / feeDated : 0);
 
@@ -346,7 +347,7 @@ internal sealed partial class Independent
             _f.Text(q + "Grade letter, KOR method [n]", k, named ? Letter(Own(q + "Score, KOR method [n]", k)) : "—");
         }
         _notes.Add($"P1 {view}: {undated} of {shown.Count} jobs shown have no opening date, so the two billing speed figures leave them out ({shown.Where(x => x.J.M.Open is null).Sum(x => x.Fee):#,0} of {shown.Sum(x => x.Fee):#,0} total fee); {before} jobs have an invoice dated before the month they opened; {otherClient} jobs have another client in Deltek's project record than on their latest invoice");
-        _notes.Add($"P1 {view}, months to the first invoice in or after the opening month: {string.Join("; ", later)}");
+        _notes.Add($"P1 {view}, months to the first invoice of all (one before the opening month counted, as the words read before 22 Dec): {string.Join("; ", later)}");
     }
 
     private void PeopleDetails(Dictionary<string, Past> past, List<Time> time)

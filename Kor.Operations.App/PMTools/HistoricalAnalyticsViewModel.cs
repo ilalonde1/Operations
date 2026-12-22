@@ -344,6 +344,16 @@ namespace Kor.Operations.PMTools
         internal static string UnratedNote(PmPerformanceSummaryRow row)
             => HistoricalProjectRow.HoursIncompleteRule + (row.UnratedJobs > 0 ? $" Left out here: {row.UnratedJobs:N0} of {row.ProjectCount:N0} jobs." : " None of these jobs is left out.");
 
+        /// <summary>Row 10574, item 7: the two billing speed figures count from the opening month, so a job with no opening
+        /// date in Deltek is in neither (1,010 of the 2,239 jobs shown on 22 Dec 2026); the figure says how many of these.</summary>
+        internal static string UndatedNote(PmPerformanceSummaryRow row)
+            => row.UndatedJobs > 0
+                ? $" {row.UndatedJobs:N0} of these {row.ProjectCount:N0} jobs {(row.UndatedJobs == 1 ? "has" : "have")} no opening date in Deltek and {(row.UndatedJobs == 1 ? "is" : "are")} left out of this figure."
+                : " Each of these jobs has an opening date in Deltek.";
+
+        /// <summary>Row 10574, item 8: whose client a manager's client counts go by, and that the Clients screen goes by another.</summary>
+        internal const string ClientCountRule = " A job's client here is the client on Deltek's project record; the Clients screen goes by the party last invoiced, so the two can count a job under different clients.";
+
         public string FeePerHrComparisonTooltip => HistoricalAnalyticsTooltipText.FeePerHourComparison(FeePerHrComparisonRate);
 
         public int LoadedCount => _allRows.Count;
@@ -390,8 +400,8 @@ namespace Kor.Operations.PMTools
 
                 DetailMetric.Header("BILLING VELOCITY", "#0891B2"),
                 // P5 (round 2): the figure is every invoice (RevenueTimeline = BillingSql.BilledPerPeriodAndWbs1); the tips said "posted" only.
-                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from the month a project opened to the month of its first invoice, over the jobs that have one. Every invoice counts, whether or not Deltek has posted its month."),
-                new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Share of the total fee invoiced in the opening month and the five after it. Every invoice counts, whether or not Deltek has posted its month (the same basis as % Billed above)."),
+                new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from the month a project opened to the month of its first invoice in or after that month, over the jobs that have one. An invoice dated before the opening month is not counted, so the figure is never below 0. Every other invoice counts, whether or not Deltek has posted its month." + UndatedNote(row)),
+                new DetailMetric("% Billed Within 6 Months", row.PctBilledWithin6Months.ToString("P0"), "Share of the total fee invoiced in the opening month and the five after it. Every invoice counts, whether or not Deltek has posted its month (the same basis as % Billed above)." + UndatedNote(row)),
 
                 DetailMetric.Header("SUPPLIER COSTS & AR", "#EA580C"),
                 new DetailMetric("Supplier %", row.SubPctOfFee.ToString("P0"), "Supplier costs as a share of the fee"),
@@ -401,9 +411,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "This manager's client jobs: open invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."),
 
                 DetailMetric.Header("CLIENT RETENTION", "#059669"),
-                new DetailMetric("Unique Clients", row.UniqueClients.ToString(), "Distinct clients across all projects"),
-                new DetailMetric("Repeat Clients", row.RepeatClients.ToString(), "Clients with 2+ projects"),
-                new DetailMetric("Repeat Rate", row.RepeatRate.ToString("P0"), "% of clients who came back"),
+                new DetailMetric("Unique Clients", row.UniqueClients.ToString(), "Distinct clients across all projects." + ClientCountRule),
+                new DetailMetric("Repeat Clients", row.RepeatClients.ToString(), "Clients with 2+ projects." + ClientCountRule),
+                new DetailMetric("Repeat Rate", row.RepeatRate.ToString("P0"), "% of clients who came back: repeat clients ÷ unique clients." + ClientCountRule),
 
                 DetailMetric.Header("BUDGET ACCURACY", "#7C3AED"),
             }.Concat(budgetAccuracy).Concat(!row.IsNamed ? new[]
@@ -607,7 +617,7 @@ namespace Kor.Operations.PMTools
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the middle figure (median) on each measure among the graded engineers (or drafters). No ranking.\n" +
                 $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
                 "6. Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\"), an established statistical method.\n" +
-                "This is the own work grade, and on it partners are graded by the same rule as everyone. Project health is shown, not graded here: it belongs to the PM. " + Kor.Operations.Financials.FinancialCaveats.TwoGrades + "\n\n" +
+                "This is the own work grade, and on it partners are graded by the same rule as everyone. Project health is not shown or graded here: it belongs to the PM's grade. " + Kor.Operations.Financials.FinancialCaveats.TwoGrades + "\n\n" +
                 "The grade is evidence for a review conversation and for the partners' calibration, not the verdict.",
                 "#F0FDF4"));
             DetailMetrics.ReplaceAll(metrics);

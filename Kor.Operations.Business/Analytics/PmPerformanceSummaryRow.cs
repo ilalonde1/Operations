@@ -97,11 +97,13 @@ namespace Kor.Operations.PMTools
         public double RepeatRate => UniqueClients > 0 ? (double)RepeatClients / UniqueClients : 0;
 
         // ── Billing Velocity ──
-        /// <summary>Average months from project open to first revenue across PM's projects.</summary>
+        /// <summary>Average months from the opening month to the first invoice in or after it (one dated before it is not counted).</summary>
         /// <summary>D21 (Codex 20 Dec): null when no job in the group has billed yet; 0 = billed in the opening month.</summary>
         public double? AvgMonthsToFirstBill { get; init; }
         /// <summary>% of total fee billed within first 6 months of project opening.</summary>
         public double PctBilledWithin6Months { get; init; }
+        /// <summary>Row 10574, item 7: how many of these jobs have no opening date in Deltek, so neither billing speed figure reads them.</summary>
+        public int UndatedJobs { get; init; }
 
         // ── Supplier share ──
         /// <summary>Fee per internal production hour after subtracting sub costs from fee.</summary>
