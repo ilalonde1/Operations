@@ -319,7 +319,12 @@ public partial class StandardDetailsWindow : Window
 
     /// <summary>The count over the list breaks only between its parts, after a dot (cold look 21 Dec: at 1060 it read "572 / approved"
     /// and "5 collections / · 0 approved"): the words of a part are held together, and the dot stays at the end of the line it ends.</summary>
-    internal static string BreaksOnlyBetween(string summary) => string.Join("\u00A0\u00A0·  ", summary.Split("  ·  ").Select(part => part.Replace(' ', '\u00A0')));
+    internal static string BreaksOnlyBetween(string summary)
+    {
+        // One break at most, after the first part: "630 details" over "572 approved · 58 pending" (two lines within the chips' 38).
+        var parts = summary.Split("  ·  ").Select(part => part.Replace(' ', '\u00A0')).ToList();
+        return parts.Count == 1 ? parts[0] : parts[0] + "\u00A0\u00A0·  " + string.Join("\u00A0\u00A0·\u00A0\u00A0", parts.Skip(1));
+    }
 
     /// <summary>The Parts header. A part is labelled Approved, Held, Pending or Rejected (PartStatusLabel), never "Retired", so
     /// the old "N parts · A approved · 0 retired" left the rest unaccounted for (walk 9 Dec, row 9677: 313 parts, 288 approved,

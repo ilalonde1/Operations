@@ -142,7 +142,7 @@ public sealed class StandardDetailsPicksTests
     public void The_count_breaks_only_between_its_parts()
     {
         var shown = StandardDetailsWindow.BreaksOnlyBetween("57 sheets  ·  5 collections  ·  0 approved");
-        Assert.Equal("57\u00A0sheets\u00A0\u00A0·  5\u00A0collections\u00A0\u00A0·  0\u00A0approved", shown);
+        Assert.Equal("57\u00A0sheets\u00A0\u00A0·  5\u00A0collections\u00A0\u00A0·\u00A0\u00A00\u00A0approved", shown);
         Assert.Equal("No details", StandardDetailsWindow.BreaksOnlyBetween("No details").Replace('\u00A0', ' '));
         Assert.Equal(new[] { 64.0, 64.0, 96.0, 96.0 }, new[] { 100.0, 300.0, 410.0, 900.0 }.Select(StandardDetailsWindow.ChipStripHeight));
     }

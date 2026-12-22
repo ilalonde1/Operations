@@ -189,8 +189,8 @@
                                     Click="BackToSheet_Click" Visibility="Collapsed" ToolTip="Return to that sheet, where you were in the list">
                                 <TextBlock x:Name="BackToSheetText" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
                             </Button>
-            <TextBlock x:Name="HeroSummaryText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap" TextAlignment="Right" FontSize="13" Foreground="#FF5B646E" Text="Loading..."
-                       LineStackingStrategy="BlockLineHeight" LineHeight="12.7"/> <!-- three lines (a gatekeeper at 1060) take the chips' 38, no more -->
+            <TextBlock x:Name="HeroSummaryText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap" TextAlignment="Right" FontSize="12" Foreground="#FF5B646E" Text="Loading..."
+                       /> <!-- 12 (was 13): at 1060 a gatekeeper's count takes two lines, its parts whole, within the chips' 38 (LayoutFaults: a tighter line height reads as cut) -->
                     <Border x:Name="CatalogTabs" Background="#FFE7EAEE" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="SheetsTab" GroupName="Catalog" Content="Sheets" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>

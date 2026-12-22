@@ -153,7 +153,7 @@
                 <RadioButton GroupName="Disc" Content="General" Style="{StaticResource ChipRadio}" Checked="DisciplineChip_Checked"/>
                 <RadioButton GroupName="Disc" Content="Wood Frame" Style="{StaticResource ChipRadio}" Checked="DisciplineChip_Checked"/>
                 <ComboBox x:Name="KindFilterCombo"
-                          Width="166"
+                          Width="150"
                           Height="34"
                           Margin="6,0,0,0"
                           VerticalContentAlignment="Center"
