@@ -272,7 +272,10 @@
         </Border>
 
         <!-- ═══ Row 1: Portfolio Summary ═══ -->
-        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10,6" Margin="0,0,0,5">
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10" Margin="0,0,0,5" Visibility="{Binding DataStateVisibility}">
+            <TextBlock Text="{Binding DataStateMessage, Mode=OneWay}" FontSize="13" TextWrapping="Wrap"/>
+        </Border>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10,6" Margin="0,0,0,5" Visibility="{Binding FiguresVisibility}">
             <StackPanel>
                 <!-- Key metric cards: hidden on Performance Summary (Ian 20 Dec pick). There they showed the employee count and the employees' median $/hr (KpiCount, MedianFeePerHr switch views), which no longer appear on that view; the rest are project totals that do not feed the grades. -->
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center"
