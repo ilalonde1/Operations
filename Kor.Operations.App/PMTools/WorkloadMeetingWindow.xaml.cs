@@ -142,6 +142,8 @@ namespace Kor.Operations.PMTools
         private readonly MeetingJobNames _jobNames = new((wbs1s, ct) =>
             Kor.Operations.Services.AppServices.Get<FinancialsService>().GetJobNamesAsync(wbs1s, ct));
 
+        // async-void OK: started from the grid-loaded step on the UI thread with nothing to await it; MeetingJobNames.ReadAsync
+        // catches its own read failures and says them in Error, and a closing window cancels it.
         private async void ReadMissingJobNames(System.Collections.Generic.IReadOnlyDictionary<string, PmProjectRow> inGrid)
         {
             // Not before the grid has loaded: until then every job would look missing.

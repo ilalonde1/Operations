@@ -400,7 +400,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     public ObservableCollection<WorkloadMeetingProjectRow> NoDeadlineProjects { get; } = new();
 
-    public bool HasDueProjects => DueProjects.Count > 0;
+    private bool HasDueProjects => DueProjects.Count > 0;   // read only by ShowNothingDue since round 1; no binding
 
     public bool HasNoDeadlineProjects => NoDeadlineProjects.Count > 0;
 
@@ -486,7 +486,6 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         NoDeadlineProjects.Clear();
         foreach (var r in split.NoDeadline) NoDeadlineProjects.Add(r);
         _laterThanWindowCount = split.LaterCount;
-        OnPropertyChanged(nameof(HasDueProjects));
         OnPropertyChanged(nameof(HasNoDeadlineProjects));
         OnPropertyChanged(nameof(NoDeadlineTitle));
         OnPropertyChanged(nameof(ShowNothingDue));
