@@ -985,8 +985,9 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity,officeDocument,session", // F01: the MASTER file name, not a filter
             string.Join(",", window.GetParameters().Select(p => p.Name)));
         // Row 10472: the main window's session is handed over for the ticks and the saved view - it holds no chip and no type (those are each
-        // browser's own, so Find details opens on All).
-        Assert.Equal("Picks,View", string.Join(",", typeof(DetailsBrowserSession).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).Select(p => p.Name).OrderBy(x => x)));
+        // browser's own, so Find details opens on All). Row 10472 W4: and the subject groups read once for both (Groups, LoadGroups) - a
+        // grouping of the list, not a filter: every detail read stays listed.
+        Assert.Equal("Groups,LoadGroups,Picks,View", string.Join(",", typeof(DetailsBrowserSession).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).Select(p => p.Name).OrderBy(x => x)));
         Assert.Equal("query", string.Join(",", read.GetParameters().Select(p => p.Name)));
     }
 
