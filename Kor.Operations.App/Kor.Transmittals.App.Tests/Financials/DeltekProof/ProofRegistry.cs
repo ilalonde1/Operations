@@ -20,7 +20,8 @@ internal static class ProofRegistry
         Bi = "3 Billed P&L / {org} / ", Gl = "3 GL P&L / {org} / ", Cl = "4 Clients / ", Bd = "4 Clients / BD client card / ", Fo = "5 Forecast / {scope} / ",
         Pa = "6 Partner / {year} / {grid} / ", Py = "6 Partner / {year} / ", Pm = "8 PM Capacity / {scope} / ", Wm = "8 Workload Meeting / {scope} / ",
         Su = "8 Staff Utilization / {period} / ", Sh = "8 Staff hours detail / 12 weeks / ", An = "9 Analytics / project totals / ",
-        Ps = "9 Analytics / PM Summary / ", Ds = "9 Analytics / DM Summary / ";
+        Ps = "9 Analytics / PM Summary / ", Ds = "9 Analytics / DM Summary / ",
+        Fb = "9 Analytics / Fee Bands / ", Ct = "9 Analytics / Construction Type / ", Yt = "9 Analytics / YoY Trend / ";   // item 2: the three tables
 
     /// <summary>Metric key to the figure groups that prove it, spelled as in proof-groups.txt.</summary>
     internal static readonly IReadOnlyDictionary<string, string[]> Proofs = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -175,24 +176,24 @@ internal static class ProofRegistry
         ["Hist_EngHrs"] = new[] { An + "every job, Eng hours [h]" },
         ["Hist_DraftHrs"] = new[] { An + "every job, Draft hours [h]" },
         ["Hist_TotalHrs"] = new[] { An + "every job, Eng hours [h]", An + "every job, Draft hours [h]" },
-        ["Hist_EngPct"] = new[] { An + "every job, Eng share [r]" },
-        ["Hist_DraftPct"] = new[] { An + "every job, Draft share [r]" },
+        ["Hist_EngPct"] = new[] { An + "every job, Eng share [r]", Fb + "Eng share [r]", Ct + "Eng share [r]", Yt + "Eng share [r]" },
+        ["Hist_DraftPct"] = new[] { An + "every job, Draft share [r]", Fb + "Draft share [r]", Ct + "Draft share [r]", Yt + "Draft share [r]" },
         ["Hist_FeePerHr"] = new[] { An + "every job, Fee per hour [$]" },
         ["Hist_EstEngBgt"] = new[] { An + "every job, Eng Budget, KOR method [h]" },
         ["Hist_EstDraftBgt"] = new[] { An + "every job, Draft Budget, KOR method [h]" },
         ["Hist_EngDelta"] = new[] { An + "every job, Eng Budget less hours [h]" },
         ["Hist_DraftDelta"] = new[] { An + "every job, Draft Budget less hours [h]" },
         ["Hist_PM_Pm"] = new[] { Ps + "Projects [n]", Ds + "Projects [n]" },   // its rows are the managers' names
-        ["Hist_PM_ProjectCount"] = new[] { Ps + "Projects [n]", Ds + "Projects [n]" },
-        ["Hist_PM_TotalFee"] = new[] { Ps + "Total Fee [$]", Ds + "Total Fee [$]", An + "Total Fee [$]" },
+        ["Hist_PM_ProjectCount"] = new[] { Ps + "Projects [n]", Ds + "Projects [n]", Fb + "Projects [n]", Ct + "Projects [n]", Yt + "Projects [n]" },
+        ["Hist_PM_TotalFee"] = new[] { Ps + "Total Fee [$]", Ds + "Total Fee [$]", An + "Total Fee [$]", Fb + "Total Fee [$]", Ct + "Total Fee [$]", Yt + "Total Fee [$]", Yt + "Average fee [$]" },
         ["Hist_PM_FeePerHr"] = new[] { Ps + "Fee per hour [$]", Ds + "Fee per hour [$]" },
-        ["Hist_ArTotal"] = new[] { An + "every job, AR [$]" },
+        ["Hist_ArTotal"] = new[] { An + "every job, AR [$]", Fb + "AR outstanding [$]", Ct + "AR outstanding [$]", Yt + "AR outstanding [$]" },
         ["Hist_ArCurrent"] = new[] { An + "every job, AR 0-30 [$]" },
         ["Hist_Ar31To60"] = new[] { An + "every job, AR 31-60 [$]" },
         ["Hist_Ar61To90"] = new[] { An + "every job, AR 61-90 [$]" },
         ["Hist_Ar90Plus"] = new[] { An + "every job, AR 90+ [$]" },
         ["Hist_SubCost"] = new[] { An + "every job, Sub cost [$]", Ov + "grid Supplier Costs [$]" },
-        ["Hist_SubPctOfFee"] = new[] { An + "every job, Sub % of fee [r]", Ps + "Sub % of fee [r]", Ds + "Sub % of fee [r]" },
+        ["Hist_SubPctOfFee"] = new[] { An + "every job, Sub % of fee [r]", Ps + "Sub % of fee [r]", Ds + "Sub % of fee [r]", Fb + "Sub % of fee [r]", Ct + "Sub % of fee [r]", Yt + "Sub % of fee [r]" },
         ["Hist_TotalInspections"] = new[] { An + "every job, # Insp [n]", Ov + "grid # Insp [n]" },
         ["Hist_LastMonthInspections"] = new[] { An + "every job, # Insp last month [n]", Ov + "grid # Insp last month [n]" },
         ["Hist_InspectionsIncluded"] = new[] { Ov + "detail Inspections included [n]" },
@@ -202,7 +203,7 @@ internal static class ProofRegistry
         ["Hist_AdminHrs"] = new[] { An + "every job, Admin hours [h]" },
         ["Hist_NonBillHrs"] = new[] { An + "every job, Non-billable hours [h]" },
         ["Hist_TotalAllHrs"] = new[] { An + "every job, All hours [h]" },
-        ["Hist_BillablePct"] = new[] { An + "every job, Billable % [r]" },
+        ["Hist_BillablePct"] = new[] { An + "every job, Billable % [r]", Fb + "Billable % [r]", Yt + "Billable % [r]", Yt + "Firm billable % [r]" },
 
         // ---- Business Development's client card, read from Deltek ----
         ["Bd_LifetimeFee"] = new[] { Bd + "Lifetime Fee, contract fees [$]" },

@@ -132,6 +132,7 @@ internal sealed partial class Independent
         _f.One(p + "Total sub cost [$]", shown.Sum(x => x.Sub));
         _f.One(p + "Total AR outstanding [$]", shown.Sum(x => x.Ar));
 
+        AnalyticsTables(shown);       // item 2: Fee Bands, Construction Type, YoY Trend
         Managers("PM Summary", shown, x => PersonName(x.J.M.Pm), x => (x.EngBudget, x.Eng));
         Managers("DM Summary", shown, x => PersonName(x.J.Dm), x => (x.DraftBudget, x.Draft));
         People(past, time);

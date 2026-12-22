@@ -107,7 +107,7 @@ public sealed class DeltekProofCollection : ICollectionFixture<ProofRun> { }
 /// calculated again from raw Deltek tables (<see cref="Independent"/>) and compared with what the app gives
 /// (<see cref="AppFigures"/>), one test per screen, each listing all its differences before it fails.
 /// COVERS: every group both sides name; every row of a grid (row count, sum, largest single gap). DOES NOT COVER: the XAML
-/// (a right figure under a wrong label), the Fee Bands / Construction Type / YoY Trend tabs of Analytics, the stored weekly
+/// (a right figure under a wrong label), the stored weekly
 /// trends, the accountants' year-end entries. A same-class fault it would NOT catch: a wrong entry in Deltek itself, or a
 /// definition both sides share that is not what the partners mean. Run: KOR_FINANCIALS_RENDER_LIVE=1, own process.
 /// </summary>
