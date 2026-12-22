@@ -100,13 +100,7 @@ WHERE WBS1 = ? AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')";
                 using (var cmd3 = cn.CreateCommand())
                 {
                     cmd3.CommandTimeout = 30;
-                    cmd3.CommandText = $@"
-SELECT COALESCE(WBS2,''), COALESCE(WBS3,''),
-       SUM(-Amount) AS Invoiced
-FROM [{catalog}].dbo.LedgerAR
-WHERE WBS1 = ? AND {BillingSql.IsInvoice()}
-GROUP BY WBS2, WBS3
-ORDER BY WBS2, WBS3";
+                    cmd3.CommandText = BillingSql.BilledPerElement(catalog);
                     cmd3.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
                     using var r3 = await Task.Run(() => cmd3.ExecuteReader());
                     while (r3.Read())

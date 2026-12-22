@@ -228,6 +228,22 @@ public sealed class BilledOutsideTheProofLiveTests
             foreach (var p in card.Projects) Compare("client card", p.Wbs1, (double)p.FeeBilled);
             _out.WriteLine($"LIVE client card {client.Key}: {card.Projects.Count} jobs, billed {card.Projects.Sum(p => p.FeeBilled):N2}, invoices through {card.SummaryPostedThrough:yyyy-MM}");
         }
+        // The project detail's fee breakdown reads one job by phase and task: its rows add up to the job's invoices.
+        var catalog = DeltekCatalogValidator.ResolveCatalog(odbc.Catalog);
+        using (var cn = Get<Kor.Operations.Data.VpOdbcDsnFactory>().Create())
+        {
+            cn.Open();
+            foreach (var wbs1 in new[] { "31202-01", "40116-01", "31084-01", "31113-02" }.Where(jobs.ContainsKey))
+            {
+                using var cmd = cn.CreateCommand();
+                cmd.CommandText = BillingSql.BilledPerElement(catalog);
+                cmd.Parameters.Add(new System.Data.Odbc.OdbcParameter { OdbcType = System.Data.Odbc.OdbcType.NVarChar, Value = wbs1 });
+                using var r = cmd.ExecuteReader();
+                var sum = 0.0;
+                while (r.Read()) sum += Convert.ToDouble(r.GetValue(2), System.Globalization.CultureInfo.InvariantCulture);
+                Compare("fee breakdown", wbs1, sum * (OrgFx.IsUsaOrg(jobs[wbs1].Org) ? OrgFx.ParseUsdToCadRate(fin.BilledUsdToCadRate) : 1.0));
+            }
+        }
         LiveReport.RequireSample("jobs compared", compared, 40);
         Assert.True(off.Count == 0, $"{off.Count} of {compared} differ:\n" + string.Join("\n", off.Take(20)));
     }

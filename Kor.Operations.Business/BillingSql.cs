@@ -83,6 +83,13 @@ GROUP BY inv.WBS1";
     GROUP BY l.WBS1
     HAVING SUM(-l.Amount) > 0";
 
+    /// <summary>One job's invoices per phase and task (WBS2, WBS3; blank when the line is on the job or the phase itself).</summary>
+    public static string BilledPerElement(string catalog) => $@"SELECT COALESCE(WBS2,''), COALESCE(WBS3,''), SUM(-Amount) AS Invoiced
+FROM [{catalog}].dbo.LedgerAR
+WHERE WBS1 = ? AND {IsInvoice()}
+GROUP BY WBS2, WBS3
+ORDER BY WBS2, WBS3";
+
     /// <summary>Invoices per (Period, WBS1), WBS1 as in LedgerAR: the billing history. No trailing semicolon.</summary>
     public static string BilledPerPeriodAndWbs1(string catalog) => $@"SELECT Period, WBS1, SUM(-Amount) AS InvAmt
 FROM [{catalog}].dbo.LedgerAR
