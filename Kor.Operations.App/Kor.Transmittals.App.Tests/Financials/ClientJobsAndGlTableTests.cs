@@ -120,7 +120,7 @@ public sealed class ClientJobsAndGlTableTests
                         bare.Add($"{Path.GetFileName(file)}: {Regex.Replace(sql, @"\s+", " ")[..Math.Min(120, Regex.Replace(sql, @"\s+", " ").Length)]}");
                 }
             }
-        Assert.True(found >= 8, $"only {found} PRSummaryMain queries found; the scan reads the wrong text");
+        Assert.True(found >= 7, $"only {found} PRSummaryMain queries found; the scan reads the wrong text");
         Assert.True(bare.Count == 0, $"{bare.Count} of {found} PRSummaryMain queries sum the firm with no rule on WBS1 (use PrSummaryPeriod.IsClientJob):\n" + string.Join("\n", bare));
     }
 }

@@ -249,7 +249,7 @@ internal static class ProofRegistry
     };
 
     /// <summary>Metrics another worker is taking out (row 10473). The offline test turns red once a key here has left the dictionary: take it off.</summary>
-    internal static readonly IReadOnlyList<string> BeingRemoved = new[] { "Exec_WipUnbilled", "Exec_WipFirmwide" };
+    internal static readonly IReadOnlyList<string> BeingRemoved = System.Array.Empty<string>();
 
     /// <summary>A figure group's name with its variable part (scope, company, year, currency grid, period) as a pattern. People, jobs
     /// and months are rows inside a group, never part of its name.</summary>
