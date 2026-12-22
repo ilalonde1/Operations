@@ -206,6 +206,8 @@ internal sealed partial class Independent
         _f.One(p + "Net fee per hour, limit of the red rows [$]", limit);
         // "Red row: this project earns less per hour (after supplier costs) than about 75% of the projects shown": a loss is less too.
         foreach (var x in shown) _f.Put(p + "row marked Low earning rate [n]", x.J.W1, !LeftOut(x) && Net(x) < limit ? 1.0 : 0.0);
+        var losses = shown.Where(x => !LeftOut(x) && Net(x) <= 0).ToList();
+        _notes.Add($"P1 red rows: {losses.Count} jobs shown have supplier costs at or above their fee, a net rate of zero or less: {string.Join(", ", losses.Select(x => $"{x.J.W1} {Net(x):N2}"))}; of the marked rows {shown.Count(x => !LeftOut(x) && Net(x) < limit && x.Production < 50)} have under 50 production hours");
     }
 
     private void ProjectDetails(Dictionary<string, Past> past, List<Past> shown)
@@ -231,15 +233,20 @@ internal sealed partial class Independent
         var pool = past.Values.Where(x => !x.J.M.Active && x.Production >= 50)
             .Select(x => (X: x, Fee: Math.Round((decimal)x.Fee, 4), Type: Field(x.J.W1, 6), Cat: Field(x.J.W1, 9), Phase: PhaseOf(x.J.W1))).ToList();
         int none = 0, early = 0, tied = 0;
+        var edge = new List<string>();   // jobs whose peers change when the limits are worked in binary fractions: a fee exactly 15% or 30% away
         foreach (var x in shown)
         {
             var k = x.J.W1;
             var fee = Math.Round((decimal)x.Fee, 4);
             string type = Field(k, 6), cat = Field(k, 9), phase = PhaseOf(k);
+            List<(Past X, decimal Fee, string Type, string Cat, string Phase)> Choose(bool binary)
+            {
             var chosen = new List<(Past X, decimal Fee, string Type, string Cat, string Phase)>();
             foreach (var part in new[] { 0.15m, 0.30m })
             {
-                var near = pool.Where(c => !Ic.Equals(c.X.J.W1, k) && c.Fee >= fee * (1 - part) && c.Fee <= fee * (1 + part)).ToList();
+                var near = pool.Where(c => !Ic.Equals(c.X.J.W1, k) && (binary
+                    ? c.X.Fee >= x.Fee * (1.0 - (double)part) && c.X.Fee <= x.Fee * (1.0 + (double)part)
+                    : c.Fee >= fee * (1 - part) && c.Fee <= fee * (1 + part))).ToList();
                 if (near.Count < 3) continue;
                 bool T((Past X, decimal Fee, string Type, string Cat, string Phase) c) => type.Length > 0 && Ic.Equals(c.Type, type);
                 bool C((Past X, decimal Fee, string Type, string Cat, string Phase) c) => cat.Length > 0 && Ic.Equals(c.Cat, cat);
@@ -251,6 +258,10 @@ internal sealed partial class Independent
                 }
                 break;
             }
+            return chosen;
+            }
+            var chosen = Choose(false);
+            if (!chosen.Select(c => c.X).ToHashSet().SetEquals(Choose(true).Select(c => c.X))) edge.Add(k);
             // Two jobs equally far in fee: the one with the higher fee in Deltek first, as the list is read.
             var ranked = chosen.OrderBy(c => Math.Abs(c.Fee - fee)).ThenByDescending(c => c.X.J.M.Fee ?? decimal.MinValue).ToList();
             if (ranked.Count > 8 && Math.Abs(ranked[7].Fee - fee) == Math.Abs(ranked[8].Fee - fee)) tied++;
@@ -265,6 +276,7 @@ internal sealed partial class Independent
             foreach (var e in peers) _f.Put(s + "jobs listed [n]", k + "/" + e.J.W1, 1.0);
         }
         _notes.Add($"P1 similar jobs: {none} of {shown.Count} jobs shown have none; on {early} the median hours take in a job with labour before 2019, whose hours are short ({pool.Count(c => c.X.Early)} of the {pool.Count} closed jobs that can be a peer); on {tied} the eighth and ninth are equally close in fee");
+        _notes.Add($"P1 similar jobs, a fee exactly at the 15% or 30% limit falls out in binary arithmetic: {edge.Count} jobs: {string.Join(", ", edge)}");
     }
 
     private void ManagerDetails(string view, List<Past> shown, Func<Past, string> who, bool drafting)
@@ -272,6 +284,7 @@ internal sealed partial class Independent
         var q = $"9 Analytics / {view} / ";
         var invoiced = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.GroupBy(e => e.Period).Select(m => (Period: m.Key, V: (double)m.Sum(e => -e.Amount * JobFx(e.W1)))).OrderBy(m => m.Period).ToList(), Ic);
         int undated = 0, before = 0, otherClient = 0;
+        var later = new List<string>();
         foreach (var g in shown.GroupBy(x => who(x).Length == 0 ? "No manager named" : who(x), Ic))
         {
             var k = g.Key;
@@ -290,6 +303,7 @@ internal sealed partial class Independent
 
             // "Average months from the month a project opened to the month of its first invoice, over the jobs that have one."
             var waits = new List<double>();
+            var waitsAfter = new List<double>();   // for the note only: the first invoice in or after the opening month
             double inSix = 0, feeDated = 0;
             foreach (var x in jobs)
             {
@@ -297,6 +311,8 @@ internal sealed partial class Independent
                 feeDated += x.Fee;
                 if (!invoiced.TryGetValue(x.J.W1, out var bills)) continue;
                 var first = bills.FirstOrDefault(b => b.V > 0);
+                var after = bills.FirstOrDefault(b => b.V > 0 && b.Period >= P(open));
+                if (after.Period > 0) waitsAfter.Add((after.Period / 100 - open.Year) * 12 + after.Period % 100 - open.Month);
                 if (first.Period > 0)
                 {
                     waits.Add((first.Period / 100 - open.Year) * 12 + first.Period % 100 - open.Month);
@@ -305,6 +321,7 @@ internal sealed partial class Independent
                 inSix += bills.Where(b => b.Period >= P(open) && b.Period <= AddMonths(P(open), 5)).Sum(b => b.V);
             }
             _f.Put(q + "Avg months to first bill [r]", k, waits.Count > 0 ? waits.Average() : (double?)null);
+            later.Add($"{k} {(waitsAfter.Count > 0 ? waitsAfter.Average() : 0):0.######}");
             // "Share of the total fee invoiced in the opening month and the five after it": only a job with an opening month has one.
             _f.Put(q + "% billed within 6 months [r]", k, feeDated > 0 ? inSix / feeDated : 0);
 
@@ -327,6 +344,7 @@ internal sealed partial class Independent
             _f.Text(q + "Grade letter, KOR method [n]", k, named ? Letter(Own(q + "Score, KOR method [n]", k)) : "—");
         }
         _notes.Add($"P1 {view}: {undated} of {shown.Count} jobs shown have no opening date, so the two billing speed figures leave them out ({shown.Where(x => x.J.M.Open is null).Sum(x => x.Fee):#,0} of {shown.Sum(x => x.Fee):#,0} total fee); {before} jobs have an invoice dated before the month they opened; {otherClient} jobs have another client in Deltek's project record than on their latest invoice");
+        _notes.Add($"P1 {view}, months to the first invoice in or after the opening month: {string.Join("; ", later)}");
     }
 
     private void PeopleDetails(Dictionary<string, Past> past, List<Time> time)
