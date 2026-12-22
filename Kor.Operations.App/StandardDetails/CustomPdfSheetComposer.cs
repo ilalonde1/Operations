@@ -225,37 +225,50 @@ internal static class CustomPdfSheetComposer
         // The KOR number: on a job's sheet and on a numbered (one-off) sheet. An office standard sheet printed by itself keeps its
         // viewports whole, as before (cold look 22 Dec): it is neither.
         var referenced = projectHandoff || placement.SheetDetailNumber is not null;
-        if (referenced)
-        {
-            gfx.DrawString(placement.DetailNumber, new XFont("Arial", 12, XFontStyleEx.Bold), XBrushes.Black,
-                new XRect(whole.X, whole.Y, whole.Width, 18), XStringFormats.TopLeft);
-            if (!string.IsNullOrWhiteSpace(placement.Instructions))
-                gfx.DrawString("Project changes: see instructions", new XFont("Arial", 8), XBrushes.Black,
-                    new XRect(whole.X, whole.Y + 16, whole.Width, 12), XStringFormats.TopLeft);
-        }
-
         var box = ArtBox(whole, placement.SheetDetailNumber is not null, referenced);
+
+        // The KOR number and the marker go on AFTER the drawing (or its placeholder, which is nearly opaque): in a short box they print
+        // over its edges, and nothing may paint over them (review 6424).
+        void Labels(XRect art)
+        {
+            if (referenced)
+            {
+                gfx.DrawString(placement.DetailNumber, new XFont("Arial", 12, XFontStyleEx.Bold), XBrushes.Black,
+                    new XRect(whole.X, whole.Y, whole.Width, 18), XStringFormats.TopLeft);
+                if (!string.IsNullOrWhiteSpace(placement.Instructions))
+                    gfx.DrawString("Project changes: see instructions", new XFont("Arial", 8), XBrushes.Black,
+                        new XRect(whole.X, whole.Y + 16, whole.Width, 12), XStringFormats.TopLeft);
+            }
+
+            if (placement.SheetDetailNumber is { } number) DrawDetailMarker(gfx, whole, art, number, placement.ShownTitle, sheetNumber);
+        }
 
         if (placement.DetailPdf is { Length: > 0 })
         {
+            XRect? drawn = null;
             try
             {
                 using var stream = new MemoryStream(CapturedDetailPdf.Normalize(placement.DetailPdf));
                 using var form = XPdfForm.FromStream(stream);
                 var target = FitToBox(form, box);
                 gfx.DrawImage(form, target);
-                if (placement.SheetDetailNumber is { } under) DrawDetailMarker(gfx, whole, target, under, placement.ShownTitle, sheetNumber);
-                return;
+                drawn = target;
             }
             catch (Exception ex)
             {
                 issues.Add(new PdfArtIssue(placement.DetailNumber, ex.Message));
             }
+
+            if (drawn is { } art)
+            {
+                Labels(art);
+                return;
+            }
         }
         else issues.Add(new PdfArtIssue(placement.DetailNumber, "No stored PDF"));
 
-        if (placement.SheetDetailNumber is { } number) DrawDetailMarker(gfx, whole, box, number, placement.ShownTitle, sheetNumber);
         DrawPlaceholder(gfx, placement.DetailNumber, box);
+        Labels(box);
     }
 
     /// <summary>

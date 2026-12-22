@@ -292,6 +292,28 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.True(art.Height > 1.5, $"the drawing in a 20 mm box is {art.Height:0.##} pt high: it has vanished");
         }
 
+        /// <summary>Review 6424: where a detail has no stored drawing its placeholder (nearly opaque) is painted FIRST, and the KOR number,
+        /// the marker's number and its title after it - in a short box they sit over the placeholder and must not be under it. Read as
+        /// the order the page's letters are drawn in (covered text is still extracted, so its presence alone proves nothing).
+        /// DOES NOT: measure the fill's opacity or look at the page (the short box is in the pictures looked at).</summary>
+        [Theory]
+        [InlineData(22.5)]
+        [InlineData(120)]
+        public void A_placeholder_is_painted_before_the_number_and_the_marker(double heightMm)
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "No art", "Ian", DateTime.UtcNow, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", null, 20, 20, 45, heightMm, "TYPICAL FOOTING", SheetDetailNumber: 7, JobTitle: "MARKERTITLE"),
+            }, "31180-01");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(spec));
+            var drawn = string.Concat(pdf.GetPage(1).Letters.Select(l => l.Value));
+            var placeholder = drawn.IndexOf("captured", StringComparison.Ordinal);
+            Assert.True(placeholder >= 0, "the placeholder's words are not on the page");
+            Assert.True(drawn.IndexOf("MARKERTITLE", StringComparison.Ordinal) > placeholder, "the marker's title is drawn before the placeholder that covers it");
+            Assert.True(drawn.LastIndexOf("KOR-D-01004", StringComparison.Ordinal) > placeholder, "the KOR number is drawn before the placeholder that covers it");
+            Assert.True(drawn.IndexOf("7MARKERTITLE", StringComparison.Ordinal) > placeholder, "the marker's number is drawn before the placeholder that covers it");
+        }
+
         /// <summary>The title rule the list, the save and the PDF share: empty or the master's own words = no job title.</summary>
         [Theory]
         [InlineData("", "TYPICAL FOOTING", null)]
