@@ -979,7 +979,7 @@
                                                 ToolTipService.ToolTip="Project Manager assigned in Deltek"/>
                             <DataGridTextColumn Header="Drafting Manager" Binding="{Binding DraftingManager}" Width="140"
                                                 ToolTipService.ToolTip="Drafting Manager assigned in ProjectCustomTabFields"/>
-                            <DataGridTextColumn Header="Construction Type" Binding="{Binding ConstructionType}" Width="150"
+                            <DataGridTextColumn Header="Construction Type" Binding="{Binding ConstructionType}" Width="195"
                                                 ToolTipService.ToolTip="Construction type (Woodframe, Concrete, Steel, etc.) from ProjectCustomTabFields"/>
                             <DataGridTextColumn Header="Category" Binding="{Binding ProjectCategory}" Width="100"
                                                 ToolTipService.ToolTip="Project category from ProjectCustomTabFields"/>
@@ -1201,7 +1201,8 @@
                                 <TextBlock Text="{Binding CapacityRiskSubtitle}"
                                            Foreground="{StaticResource Text.Secondary}"
                                            FontSize="11"
-                                           Margin="0,2,0,0"/>
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,16,0"/>
                             </StackPanel>
 
                             <Border Grid.Column="1"
@@ -1311,7 +1312,8 @@
                                   CanUserDeleteRows="False"
                                   CanUserSortColumns="True"
                                   HeadersVisibility="Column"
-                                  HorizontalScrollBarVisibility="Disabled"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  FrozenColumnCount="1"
                                   EnableRowVirtualization="True"
                                   EnableColumnVirtualization="True"
                                   VirtualizingPanel.IsVirtualizing="True"
@@ -1362,9 +1364,9 @@
                                                     ToolTipService.ToolTip="Estimated engineering hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
                                 <DataGridTextColumn Header="Eng Hours" Binding="{Binding EngHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Engineering hours spent to date (includes checking)"/>
-                                <DataGridTextColumn Header="Remaining Engineering Hours" Binding="{Binding RemainingEngHours, StringFormat={}{0:N1}}" Width="120"
+                                <DataGridTextColumn Header="Remaining Engineering Hours" Binding="{Binding RemainingEngHours, StringFormat={}{0:N1}}" Width="185"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_EngRemaining}"/>
-                                <DataGridTextColumn Header="Engineering Budget Used (%)" Binding="{Binding PercentEngUsed, StringFormat={}{0:P1}}" Width="100"
+                                <DataGridTextColumn Header="Engineering Budget Used (%)" Binding="{Binding PercentEngUsed, StringFormat={}{0:P1}}" Width="180"
                                                     ToolTipService.ToolTip="Eng Hours ÷ Eng Budget. Over 100% = over budget."/>
                                 <DataGridTemplateColumn Header="Delivery Risk" Width="150" SortMemberPath="ConfidenceLevel">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -1441,7 +1443,8 @@
                                   CanUserDeleteRows="False"
                                   CanUserSortColumns="True"
                                   HeadersVisibility="Column"
-                                  HorizontalScrollBarVisibility="Disabled"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  FrozenColumnCount="1"
                                   EnableRowVirtualization="True"
                                   EnableColumnVirtualization="True"
                                   VirtualizingPanel.IsVirtualizing="True"
@@ -1492,9 +1495,9 @@
                                                     ToolTipService.ToolTip="Estimated drafting hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found)."/>
                                 <DataGridTextColumn Header="Draft Hours" Binding="{Binding DraftHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Drafting hours spent to date"/>
-                                <DataGridTextColumn Header="Remaining Drafting Hours" Binding="{Binding RemainingDraftHours, StringFormat={}{0:N1}}" Width="120"
+                                <DataGridTextColumn Header="Remaining Drafting Hours" Binding="{Binding RemainingDraftHours, StringFormat={}{0:N1}}" Width="170"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_DraftRemaining}"/>
-                                <DataGridTextColumn Header="Drafting Budget Used (%)" Binding="{Binding PercentDraftUsed, StringFormat={}{0:P1}}" Width="100"
+                                <DataGridTextColumn Header="Drafting Budget Used (%)" Binding="{Binding PercentDraftUsed, StringFormat={}{0:P1}}" Width="180"
                                                     ToolTipService.ToolTip="Draft Hours ÷ Draft Budget. Over 100% = over budget."/>
                                 <DataGridTemplateColumn Header="Delivery Risk" Width="150" SortMemberPath="ConfidenceLevel">
                                     <DataGridTemplateColumn.CellTemplate>
@@ -1762,6 +1765,7 @@
                                       SelectionUnit="FullRow"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Auto"
+                                      FrozenColumnCount="1"
                                       RowHeight="32"
                                       ItemsSource="{Binding ClientView}"
                                       SelectedItem="{Binding SelectedClient, Mode=TwoWay}">
@@ -1779,7 +1783,7 @@
                                     </Style>
                                 </DataGrid.RowStyle>
                                 <DataGrid.Columns>
-                                    <DataGridTemplateColumn Header="Client" Width="*" SortMemberPath="ClientName">
+                                    <DataGridTemplateColumn Header="Client" Width="*" MinWidth="280" SortMemberPath="ClientName">
                                         <DataGridTemplateColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Client display name from Deltek Clendor table. ⭐ = repeat client (multiple projects). Red badge = significant aged AR. Gray = cold (no recent activity)."/>
@@ -1787,23 +1791,23 @@
                                         </DataGridTemplateColumn.HeaderStyle>
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <DockPanel VerticalAlignment="Center">
                                                     <TextBlock Text="⭐" FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center"
                                                                Foreground="#F59E0B"
                                                                Visibility="{Binding IsRepeatClient, Converter={StaticResource BoolToVis}}"
                                                                ToolTip="Repeat client (more than one project)"/>
-                                                    <TextBlock Text="{Binding ClientName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                                    <Border Background="#FEE2E2" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
+                                                    <Border DockPanel.Dock="Right" Background="#FEE2E2" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
                                                             Visibility="{Binding HasArRisk, Converter={StaticResource BoolToVis}}"
                                                             ToolTip="Has more than $5K in AR aged 90+ days">
                                                         <TextBlock Text="AR RISK" FontSize="8" FontWeight="Bold" Foreground="#991B1B"/>
                                                     </Border>
-                                                    <Border Background="#F3F4F6" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
+                                                    <Border DockPanel.Dock="Right" Background="#F3F4F6" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
                                                             Visibility="{Binding IsCold, Converter={StaticResource BoolToVis}}"
                                                             ToolTip="No active projects and no activity in the last 12 months">
                                                         <TextBlock Text="COLD" FontSize="8" FontWeight="Bold" Foreground="#6B7280"/>
                                                     </Border>
-                                                </StackPanel>
+                                                    <TextBlock Text="{Binding ClientName}" ToolTip="{Binding ClientName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </DockPanel>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -2165,7 +2169,7 @@
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project #" Binding="{Binding Wbs1}" Width="100"
                                                             ToolTipService.ToolTip="Deltek WBS1. Bold = active project."/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"
+                                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" MinWidth="240"
                                                             ToolTipService.ToolTip="Project name"/>
                                         <DataGridTextColumn Header="Opened" Binding="{Binding OpenDate, StringFormat=MMM yyyy}" Width="80"
                                                             ToolTipService.ToolTip="Project open date"/>
@@ -2392,7 +2396,7 @@
                             <StackPanel>
                                 <TextBlock Text="{Binding ForecastBacklogTitle}" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ForecastBacklog, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#7C3AED" Margin="0,2,0,0"/>
-                                <TextBlock Text="{Binding ForecastBacklogNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
+                                <TextBlock Text="{Binding ForecastBacklogNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 
@@ -2631,7 +2635,7 @@
                                                     ToolTipService.ToolTip="Calendar month — short month name + 2-digit year"/>
                                 <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat={}{0:C0}}" Width="160"
                                                     ToolTipService.ToolTip="Actual fee billed (historical months) or projected fee billed (forecast months)"/>
-                                <DataGridTextColumn Header="Source" Binding="{Binding Converter={StaticResource BoolToActualLabel}, Mode=OneWay}" Width="*"
+                                <DataGridTextColumn Header="Source" Binding="{Binding Converter={StaticResource BoolToActualLabel}, Mode=OneWay}" Width="*" MinWidth="120"
                                                     ToolTipService.ToolTip="Actual = sourced from PRSummaryMain. Actual (partial) = a recent month still being posted (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
                             </DataGrid.Columns>
                         </DataGrid>

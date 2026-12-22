@@ -577,14 +577,13 @@
                     </Grid.RowDefinitions>
                       <Grid Grid.Row="0" Margin="0,0,0,8">
                           <Grid.ColumnDefinitions>
-                              <ColumnDefinition Width="Auto"/>
-                              <ColumnDefinition Width="Auto"/>
-                              <ColumnDefinition Width="Auto"/>
                               <ColumnDefinition Width="*"/>
                               <ColumnDefinition Width="Auto"/>
                               <ColumnDefinition Width="Auto"/>
                           </Grid.ColumnDefinitions>
-                      <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                      <!-- The filters wrap to a second line when short of room; in fixed columns they pushed Export off the edge at 1650. -->
+                      <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,16,2">
                             <TextBlock Text="Phase:" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <Button Content="All" Click="PhaseAll_Click">
                                 <Button.Style><Style TargetType="Button" BasedOn="{StaticResource PhaseFilterButton}"><Style.Triggers><DataTrigger Binding="{Binding IsPhaseAll}" Value="True"><Setter Property="Background" Value="#FFFFE0B2"/><Setter Property="BorderBrush" Value="#FFCC8400"/><Setter Property="Foreground" Value="#FF8A4B00"/></DataTrigger></Style.Triggers></Style></Button.Style>
@@ -602,7 +601,7 @@
                                   <Button.Style><Style TargetType="Button" BasedOn="{StaticResource PhaseFilterButton}"><Style.Triggers><DataTrigger Binding="{Binding IsPhaseCA}" Value="True"><Setter Property="Background" Value="#FFFFE0B2"/><Setter Property="BorderBrush" Value="#FFCC8400"/><Setter Property="Foreground" Value="#FF8A4B00"/></DataTrigger></Style.Triggers></Style></Button.Style>
                               </Button>
                           </StackPanel>
-                          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,16,2">
                               <TextBlock Text="Sort:" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                               <!-- Spec R10: by unbilled fee of prioritised jobs (default); click again to re-sort -->
                               <Button Content="Priority $" Click="SortByPrioritisedUnbilled_Click"
@@ -622,7 +621,7 @@
                                   <Button.Style><Style TargetType="Button" BasedOn="{StaticResource PhaseFilterButton}"><Style.Triggers><DataTrigger Binding="{Binding IsSortAtRisk}" Value="True"><Setter Property="Background" Value="#FFFFE0B2"/><Setter Property="BorderBrush" Value="#FFCC8400"/><Setter Property="Foreground" Value="#FF8A4B00"/></DataTrigger></Style.Triggers></Style></Button.Style>
                               </Button>
                           </StackPanel>
-                          <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,16,2">
                               <TextBlock Text="Scope:" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                               <Button Content="Watchlist" Click="ScopeWatchlist_Click"
                                       ToolTip="Show only projects flagged on the Deltek watchlist (default view).">
@@ -639,7 +638,8 @@
                               <Border Width="1" Background="{StaticResource Panel.Border}" Margin="12,2" VerticalAlignment="Stretch"/>
                               <CheckBox Content="My Projects only" IsChecked="{Binding ShowMyProjectsOnly}" VerticalAlignment="Center"/>
                           </StackPanel>
-                          <Border Grid.Column="4" Background="#F8FAFC" BorderBrush="{StaticResource Panel.Border}" BorderThickness="1" CornerRadius="6" Padding="10,6" VerticalAlignment="Center"
+                      </WrapPanel>
+                          <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="{StaticResource Panel.Border}" BorderThickness="1" CornerRadius="6" Padding="10,6" VerticalAlignment="Center"
                                   ToolTip="Budget estimation uses peer-based matching: median hours from similar completed projects.&#x0a;&#x0a;How peers are found:&#x0a;1. Projects within ±15% of the total fee (tight match)&#x0a;2. Widens to ±30% if fewer than 3 tight peers exist&#x0a;3. Further filtered by construction type, category, and phase&#x0a;&#x0a;Falls back to formula when &lt;3 peers found:&#x0a;Budget = Total Fee ÷ Target $/hr, split by Eng/Draft rates&#x0a;&#x0a;To compare peer vs target-rate budgets, use the Financials window toggle.">
                               <StackPanel>
                                   <TextBlock Text="BUDGET ESTIMATION RATES" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}" Margin="0,0,0,4"/>
@@ -663,7 +663,7 @@
                                   </StackPanel>
                               </StackPanel>
                           </Border>
-                          <StackPanel Grid.Column="5" VerticalAlignment="Center" Margin="12,0,0,0">
+                          <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,0,0">
                               <Button Content="Export to Excel"
                                       Height="32"
                                       MinWidth="140"
@@ -920,14 +920,14 @@
                                                             </DataTemplate>
                                                         </DataGridTemplateColumn.CellTemplate>
                                                     </DataGridTemplateColumn>
-                                                    <DataGridTemplateColumn Header="Priority" Width="76" SortMemberPath="MeetingPrioritySortKey">
+                                                    <DataGridTemplateColumn Header="Priority" Width="88" SortMemberPath="MeetingPrioritySortKey">
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
                                                                 <!-- D07 (row 2451): the items are PriorityPalette.Choices (index 0 = no priority), the
                                                                      one priority descriptor, not a hardcoded copy of its labels and colours. -->
                                                                 <ComboBox ItemsSource="{x:Static pmt:PriorityPalette.Choices}"
                                                                           SelectedIndex="{Binding MeetingPriority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                                          Height="24" Margin="2,0"
+                                                                          Height="24" Margin="2,0" Padding="4,0,0,0" MinHeight="24"
                                                                           SelectionChanged="PriorityComboBox_SelectionChanged"
                                                                           IsEnabled="{Binding MeetingPanel.IsCurrentMeeting, RelativeSource={RelativeSource AncestorType=Window}}">
                                                                     <ComboBox.ItemTemplate>

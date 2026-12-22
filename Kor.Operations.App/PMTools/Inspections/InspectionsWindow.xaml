@@ -168,7 +168,7 @@
                           HeadersVisibility="Column" CanUserAddRows="False" CanUserSortColumns="False"
                           Style="{StaticResource KorDataGridBase}" BorderThickness="0" RowHeaderWidth="0">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Month" Binding="{Binding MonthLabel}" Width="*"/>
+                        <DataGridTextColumn Header="Month" Binding="{Binding MonthLabel}" Width="*" MinWidth="90"/>
                         <DataGridTextColumn Header="Bookings" Binding="{Binding Bookings, TargetNullValue='n/a'}" Width="80" ElementStyle="{StaticResource NumCell}"/>
                         <DataGridTextColumn Header="Days charged" Binding="{Binding DaysCharged, TargetNullValue='n/a'}" Width="95" ElementStyle="{StaticResource NumCell}"/>
                         <DataGridTextColumn Header="Reports" Binding="{Binding ReportsText}" Width="80" ElementStyle="{StaticResource NumCell}"/>
@@ -184,7 +184,7 @@
                       BorderThickness="0" RowHeaderWidth="0" EnableRowVirtualization="True">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Project" Binding="{Binding Project}" Width="80"/>
-                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                    <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" MinWidth="220"/>
                     <DataGridTextColumn Header="Bookings" Binding="{Binding Bookings, TargetNullValue='n/a'}" Width="85" ElementStyle="{StaticResource NumCell}"/>
                     <DataGridTextColumn Header="Days charged" Binding="{Binding DaysCharged, TargetNullValue='n/a'}" Width="100" ElementStyle="{StaticResource NumCell}"/>
                     <DataGridTextColumn Header="Reports" Binding="{Binding Reports, TargetNullValue='n/a'}" Width="80" ElementStyle="{StaticResource NumCell}"/>

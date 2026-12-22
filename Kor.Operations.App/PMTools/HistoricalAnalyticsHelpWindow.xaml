@@ -154,7 +154,7 @@
                     <Run FontWeight="SemiBold" Text="Above / Below typical"/> only when the person's whole likely range is on that side; otherwise Typical. Partners are graded the same way. Hours, billed fee, $/hr and average job fee are in each person's details, for reference; the grade does not use $/hr.
                 </TextBlock>
                 <!-- Why you can trust this grade, in full (Ian 20 Dec, #157092; GradeTrust) -->
-                <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}" Margin="16,4,0,2">
+                <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}" Margin="16,4,0,2" TextWrapping="Wrap">
                     <Run Text="{Binding GradeTrustHeading, Mode=OneWay}"/><Run Text=" - "/><Run Text="{Binding GradeTrustMeasuredOn, Mode=OneWay}" FontWeight="Normal"/>
                 </TextBlock>
                 <ItemsControl ItemsSource="{Binding GradeTrustPoints, Mode=OneWay}" Margin="16,0,0,4">

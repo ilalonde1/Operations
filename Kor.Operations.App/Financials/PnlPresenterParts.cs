@@ -107,6 +107,11 @@ namespace Kor.Operations.Financials
             grid.Columns.Add(MakeNumericTemplateColumn(header("% Rev", "GlPnL_PctOfRevenue"), "[PctOfRevenue]", "{0:P1}", 90));
         }
 
+        /// <summary>Room for the longest account names (about 50 characters). These columns are made after the grid is on
+        /// screen, when <see cref="GridColumnFloor"/> has already run, so each sets its own floor: without one the months
+        /// squeezed the names to 20 px and their own headers were cut (row 10464). The grid scrolls sideways instead.</summary>
+        internal const double LineItemMinWidth = 320;
+
         private static DataGridTemplateColumn MakeLineItemColumn(object header)
         {
             var root = new FrameworkElementFactory(typeof(StackPanel));
@@ -116,6 +121,7 @@ namespace Kor.Operations.Financials
             var text = new FrameworkElementFactory(typeof(TextBlock));
             text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
             text.SetBinding(TextBlock.TextProperty, new Binding("[LineItem]"));
+            text.SetBinding(FrameworkElement.ToolTipProperty, new Binding("[LineItem]"));
             text.SetBinding(TextBlock.MarginProperty, new Binding("[RowKind]") { Converter = LineIndent });
             root.AppendChild(text);
 
@@ -123,7 +129,8 @@ namespace Kor.Operations.Financials
             {
                 Header = header,
                 CellTemplate = new DataTemplate { VisualTree = root },
-                Width = new DataGridLength(1, DataGridLengthUnitType.Star)
+                Width = new DataGridLength(1, DataGridLengthUnitType.Star),
+                MinWidth = LineItemMinWidth
             };
         }
 
@@ -139,7 +146,8 @@ namespace Kor.Operations.Financials
             {
                 Header = header,
                 CellTemplate = new DataTemplate { VisualTree = text },
-                Width = width
+                Width = width,
+                MinWidth = width
             };
         }
 

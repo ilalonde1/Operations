@@ -816,7 +816,7 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   ItemsSource="{Binding Disciplines}">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Discipline" Binding="{Binding Discipline}" Width="*"/>
+                                <DataGridTextColumn Header="Discipline" Binding="{Binding Discipline}" Width="*" MinWidth="120"/>
                                 <DataGridTextColumn Header="Hours" Binding="{Binding Hours, StringFormat={}{0:N1}}" Width="140"/>
                                 <DataGridTextColumn Header="% of Total" Binding="{Binding PercentOfTotal, StringFormat={}{0:P0}}" Width="140"/>
                             </DataGrid.Columns>
@@ -845,7 +845,7 @@
                                       GridLinesVisibility="None"
                                       HorizontalScrollBarVisibility="Disabled">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Employee" Binding="{Binding EmployeeName}" Width="*"/>
+                                    <DataGridTextColumn Header="Employee" Binding="{Binding EmployeeName}" Width="*" MinWidth="160"/>
                                     <DataGridTextColumn Header="Hours" Binding="{Binding TotalHours, StringFormat={}{0:N1}}" Width="140"/>
                                     <DataGridTextColumn Header="% of Project Total" Binding="{Binding PercentOfProject, StringFormat={}{0:P0}}" Width="160"/>
                                 </DataGrid.Columns>

@@ -353,7 +353,7 @@
                                                                FontWeight="SemiBold"/>
                                                 </Border>
                                             </DockPanel>
-                                            <TextBlock Text="{Binding ValueText}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                                            <TextBlock Text="{Binding ValueText}" FontSize="16" FontWeight="SemiBold" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                             <TextBlock Text="{Binding StatusMessage}"
                                                        Foreground="{StaticResource Text.Secondary}"
                                                        FontSize="11"

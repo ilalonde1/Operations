@@ -90,6 +90,76 @@ public sealed class FinancialsWindowRenderTests
         Assert.Equal(8, written);
     }
 
+    /// <summary>Row 10464: the REAL windows, laid out at the sizes people use. COVERS the drawn width of the client and
+    /// employee name columns, and that Staff Utilization's last column can be reached at 1200. NOT the text in a cell.</summary>
+    [Fact]
+    public void TheNameColumns_OfClientsAndStaffUtilization_AreReadable() => WithTheApp(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("kor-name-columns-").FullName;
+        var vm = FinancialsR3OverviewTests.NewVm(out var odbc);
+        Fill(vm);
+        vm.SectionIndex = 4;
+        foreach (var width in new[] { 1400, 1650 })
+        {
+            var financials = new FinancialsWindow(vm);
+            InspectionsWindowRenderTests.Render(financials, new Size(width, 900), Path.Combine(dir, $"clients-{width}.png"));
+            var client = ((System.Windows.Controls.DataGrid)financials.FindName("ClientsGrid")).Columns[0].ActualWidth;
+            Assert.True(client >= 220, $"EXPECTED Client >= 220 px at {width}; ACTUAL {client}");
+        }
+        foreach (var width in new[] { 1200, 1650 })
+        {
+            var staff = new StaffUtilizationWindow(odbc, new Kor.Operations.App.Options.FinancialsOptions());
+            var grid = (System.Windows.Controls.DataGrid)staff.FindName("UtilGrid");
+            InspectionsWindowRenderTests.Render(staff, new Size(width, 700), Path.Combine(dir, $"staff-{width}.png"));
+            Assert.True(grid.Columns[0].ActualWidth >= 160, $"EXPECTED Employee >= 160 px at {width}; ACTUAL {grid.Columns[0].ActualWidth}");
+            var total = grid.Columns.Sum(c => c.ActualWidth);
+            Assert.True(total <= grid.ActualWidth || grid.HorizontalScrollBarVisibility != System.Windows.Controls.ScrollBarVisibility.Disabled,
+                $"at {width} the columns need {total:0} px, the grid has {grid.ActualWidth:0} and cannot scroll");
+        }
+    });
+
+    /// <summary>Row 10464: each P&amp;L chart is as wide as the month labels under it, so a month's bar is over its own label
+    /// (January's revenue bar was over "Apr"). COVERS the left edge and width of both charts; NOT the bars inside them.</summary>
+    [Fact]
+    public void ThePnlCharts_LineUpWithTheirMonthLabels() => WithTheApp(() =>
+    {
+        var view = new GlProfitLossView();
+        view.Measure(new Size(1590, 900));
+        view.Arrange(new Rect(0, 0, 1590, 900));
+        view.UpdateLayout();
+        foreach (var (chart, labels) in new[] { ("NetTrendCanvas", "NetTrendLabelGrid"), ("RevExpCanvas", "RevExpLabelGrid") })
+        {
+            var (c, l) = ((FrameworkElement)view.FindName(chart), (FrameworkElement)view.FindName(labels));
+            Assert.True(c.ActualWidth > 100, $"{chart} is {c.ActualWidth} px wide");
+            Assert.Equal((l.TranslatePoint(new Point(), view).X, l.ActualWidth), (c.TranslatePoint(new Point(), view).X, c.ActualWidth));
+        }
+    });
+
+    private static void WithTheApp(Action body)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var provider = typeof(AppServices).GetField("_provider", Any)!;
+            var before = provider.GetValue(null);
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                if (!Application.Current!.Resources.Contains("UnpostedBillingCellStyle"))
+                    Application.Current.Resources.MergedDictionaries.Add(ProjectFinancialDetailWindowRenderTests.AppXamlResources());
+                AppServices.Initialize(new OnlyAiContext());
+                GridColumnFloor.Register();
+                body();
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { provider.SetValue(null, before); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(2)), "Laying out the windows did not finish in time.");
+        Assert.True(failure is null, $"{failure}");
+    }
+
     private static List<FinancialsProjectRow> Jobs()
     {
         var jobs = new List<FinancialsProjectRow>

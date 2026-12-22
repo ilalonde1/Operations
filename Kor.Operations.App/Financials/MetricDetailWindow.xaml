@@ -28,6 +28,7 @@
                     <TextBlock Text="{Binding ValueText}"
                                FontSize="30"
                                FontWeight="SemiBold"
+                               TextWrapping="Wrap"
                                Margin="0,8,0,0"
                                Visibility="{Binding ValueVisibility}"/>
                     <TextBlock Text="{Binding StatusMessage}"
@@ -215,7 +216,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="105"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="145"/>
                                         <DataGridTextColumn Header="Over By" Binding="{Binding OverByHoursText}" Width="110">
                                             <DataGridTextColumn.ElementStyle>
@@ -487,7 +488,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Total" Binding="{Binding TotalText}" Width="105">
                                             <DataGridTextColumn.ElementStyle>
@@ -595,7 +596,7 @@
                                         </DataGrid.Resources>
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                            <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                            <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                             <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                             <DataGridTextColumn Header="Invoice #" Binding="{Binding Invoice}" Width="100"/>
                                             <DataGridTextColumn Header="Client" Binding="{Binding ClientDisplay}" Width="180"/>
@@ -700,7 +701,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Earned" Binding="{Binding EarnedText}" Width="110">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
@@ -804,7 +805,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Fee" Binding="{Binding FeeText}" Width="105">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
@@ -915,7 +916,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Fee Billed" Binding="{Binding FeeBilledWithUnpostedText}" Width="105">
                                             <DataGridTextColumn.ElementStyle>
@@ -1026,7 +1027,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Eng + Draft&#10;Hrs" Binding="{Binding EngHoursText}" Width="90">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
@@ -1129,7 +1130,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Billable Hrs" Binding="{Binding BillableHoursText}" Width="95">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>
@@ -1232,7 +1233,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Delivery Risk" Binding="{Binding DeliveryRiskText}" Width="110"/>
                                         <DataGridTextColumn Header="Budget Status" Binding="{Binding BudgetStatusText}" Width="105"/>
@@ -1332,7 +1333,7 @@
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project (Deltek name)" Binding="{Binding PayerName}" Width="220"/>
                                         <DataGridTextColumn Header="Project" Binding="{Binding Wbs1}" Width="100"/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*"/>
+                                        <DataGridTextColumn Header="Name" Binding="{Binding ProjectName}" Width="*" MinWidth="240"/>
                                         <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="140"/>
                                         <DataGridTextColumn Header="Trend Amount" Binding="{Binding AmountText}" Width="120">
                                             <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style></DataGridTextColumn.ElementStyle>

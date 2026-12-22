@@ -275,11 +275,13 @@
                                 </Canvas>
                                 <UniformGrid x:Name="NetTrendLabelGrid" Grid.Row="2" Columns="12" Margin="0,0,0,8"/>
                                 <Grid Grid.Row="3" Margin="0,0,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=GlPnL_RevVsExpTrend}" Cursor="Hand" Margin="0,0,10,0">
+                                    <!-- The heading sits above the bars, not beside them: the month labels span the full width, so the
+                                         bars must too (beside it, January's bar was drawn over April's label). -->
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Grid.Row="0" Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=GlPnL_RevVsExpTrend}" Cursor="Hand" Margin="0,0,0,4">
                                         <TextBlock Text="Rev vs Exp (up to last 12, sizes only)" Foreground="{StaticResource Text.Secondary}" FontSize="12" VerticalAlignment="Top"/>
                                         <Border Style="{StaticResource InfoIconBorder}" Margin="6,0,0,0">
                                             <TextBlock Style="{StaticResource InfoIconText}"/>
@@ -291,7 +293,7 @@
                                             <TextBlock Text="Exp" Foreground="{StaticResource Text.Secondary}" FontSize="11"/>
                                         </StackPanel>
                                     </StackPanel>
-                                    <Canvas x:Name="RevExpCanvas" Grid.Column="1" Height="56" Background="Transparent" SizeChanged="RevExpCanvas_SizeChanged"/>
+                                    <Canvas x:Name="RevExpCanvas" Grid.Row="1" Height="56" Background="Transparent" SizeChanged="RevExpCanvas_SizeChanged"/>
                                 </Grid>
                                 <UniformGrid x:Name="RevExpLabelGrid" Grid.Row="4" Columns="12" Margin="0,2,0,0"/>
                             </Grid>
