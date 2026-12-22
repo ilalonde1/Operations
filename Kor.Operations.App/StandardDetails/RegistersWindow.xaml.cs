@@ -394,7 +394,7 @@ public partial class RegistersWindow : Window
             : "Read-only view of both registers the engineer governs: the KOR-D details and the canonical components.";
 
     /// <summary>The window's title and heading: the registers, or (the Proposals tab alone) whose proposals it lists.</summary>
-    internal static string Heading(bool proposalsOnly, bool canDecide) => !proposalsOnly ? "Standards Registers" : canDecide ? "Proposals" : "My proposals";
+    internal static string Heading(bool proposalsOnly, bool canDecide) => !proposalsOnly ? "Standards Registers" : "My proposals"; // the window carries the name of the menu line that opened it (review 6434)
 
     /// <summary>Catalogue history headers in words, not the query's field names (walk 9 Dec, row 9677: DetailNumber,
     /// FromValue, ChangedAtUtc). A name not listed here keeps its own name.</summary>

@@ -1562,7 +1562,7 @@ public partial class StandardDetailsWindow
         // so `throw` always rethrows the original failure, never a cleanup error (DeleteFiles on a locked file: A_failed_cleanup_is_logged_and_never_hides_the_original).
         catch { if (dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); throw; }
         if (!ok && dlg.HasAttachment) _fileStore.DeleteFiles(new[] { drawingAt }); // nothing was proposed, so its copied drawing goes too
-        SetActivityMessage(ok ? $"{message} You see the outcome under Tools > Registers > Proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
+        SetActivityMessage(ok ? $"{message} You see the outcome under Tools > My proposals." : message, ok ? BannerTone.Success : BannerTone.Warning);
         if (!ok) MessageBox.Show(this, message, caption, MessageBoxButton.OK, MessageBoxImage.Warning);
         await ShowProposalCountAsync();
     }

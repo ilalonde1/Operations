@@ -59,7 +59,7 @@ public partial class EditDetailWindow : Window
         {
             window.Title = "Propose a detail";
             window.WindowTitleText.Text = "Propose a standard detail";
-            window.PromptText.Text = "A drawing you keep redrawing that is not in the catalogue? Attach it and say why; the gatekeeper decides, and you see the outcome under Registers > Proposals.";
+            window.PromptText.Text = "A drawing you keep redrawing that is not in the catalogue? Attach it and say why; the gatekeeper decides, and you see the outcome under Tools > My proposals.";
             window.DisciplineLabel.Text = "Set (discipline)";
             window.AttachLabel.Text = "Attach the drawing (required)";
         }
@@ -67,7 +67,7 @@ public partial class EditDetailWindow : Window
         {
             window.Title = "Suggest a change";
             window.WindowTitleText.Text = $"Suggest a change to {detailNumber}";
-            window.PromptText.Text = "The gatekeeper decides, and you see the outcome under Registers > Proposals.";
+            window.PromptText.Text = "The gatekeeper decides, and you see the outcome under Tools > My proposals.";
             window.TitlePanel.Visibility = Visibility.Collapsed;
             window.DetailPanel.Visibility = Visibility.Visible;
             window.DetailNumberText.Text = detailNumber;
