@@ -10,9 +10,8 @@ using ModelContextProtocol.Server;
 namespace Kor.Operations.Mcp.Tools;
 
 /// <summary>
-/// Firmwide over-budget watchlist. Wraps ProjectAnalyticsService rows and
-/// applies the canonical OverBudgetFactor threshold (same definition that
-/// drives DeliveryHealthScore in get_pm_performance / get_dm_performance).
+/// The Overview's At Risk and Critical jobs: the same jobs (active) and the same rule (DeliveryGapRule). Round 2,
+/// accountant, A7: it listed 262 jobs over 1.35 x their engineering budget, 201 of them not active.
 /// </summary>
 [McpServerToolType]
 public sealed class AtRiskProjectsTool
@@ -30,12 +29,14 @@ public sealed class AtRiskProjectsTool
 
     [McpServerTool(Name = "get_at_risk_projects")]
     [Description(
-        "Get the firmwide list of over-budget projects (engineering hours have exceeded " +
-        "EstEngBudget * OverBudgetFactor). Wraps ProjectAnalyticsService rows. OverBudgetFactor lives in " +
-        "Kor.Operations.Business.AnalyticsThresholds (1.35 today). Use this for at-risk / over-budget / " +
-        "watchlist questions, and for the per-PM drilldown when a PM's DeliveryHealthScore looks low.")]
+        "Get the ACTIVE projects the Financials Overview rates Critical or At Risk, by its rule: on an active job " +
+        "with an hours budget, gap = hours used % (engineering + drafting hours / budget hours) minus fee billed % " +
+        "(invoices / total fee); Critical above 0.50, At Risk above 0.15. A job with no hours budget is not rated. " +
+        "Closed jobs are not listed. overBudgetCount is a different figure, the active jobs whose engineering hours " +
+        "are over 1.35 x their engineering budget (the rule inside DeliveryHealthScore); never call it the at-risk count. " +
+        "Use this for at-risk / critical / watchlist questions.")]
     public async Task<string> GetAtRiskProjectsAsync(
-        [Description("How many rows to return, ordered by overage ratio descending. Default 25, max 100.")] int? topN,
+        [Description("How many rows to return, widest gap first. Default 25, max 100.")] int? topN,
         CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
@@ -45,41 +46,49 @@ public sealed class AtRiskProjectsTool
         {
             var rows = await Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken).ConfigureAwait(false);
             var threshold = AnalyticsThresholds.OverBudgetFactor;
-
-            var atRisk = rows
-                .Where(r => r.EstEngBudget > 0 && r.EngHrs > r.EstEngBudget * threshold)
-                .OrderByDescending(r => r.EngHrs / r.EstEngBudget)
-                .ToList();
+            var active = rows.Where(r => ProjectStatus.IsActive(r.Status)).ToList();
+            var rated = DeliveryGapRule.AtRiskOrCritical(rows);
 
             var payload = new
             {
-                atRiskCount = atRisk.Count,
-                threshold,
-                rows = atRisk.Take(n).Select(r => new
+                scope = "active jobs in Deltek, the Overview's All active",
+                activeProjects = active.Count,
+                criticalCount = rated.Count(x => x.Level == DeliveryGapRule.Critical),
+                atRiskCount = rated.Count(x => x.Level == DeliveryGapRule.AtRisk),
+                notRatedNoBudget = active.Count(r => r.EstEngBudget + r.EstDraftBudget <= 0),
+                criticalGapAbove = AnalyticsThresholds.DeliveryCriticalGapThreshold,
+                atRiskGapAbove = AnalyticsThresholds.DeliveryGapThreshold,
+                overBudgetCount = active.Count(r => r.EstEngBudget > 0 && r.EngHrs > r.EstEngBudget * threshold),
+                overBudgetFactor = threshold,
+                rows = rated.Take(n).Select(x => new
                 {
-                    wbs1 = r.Wbs1,
-                    name = r.Name,
-                    pm = r.Pm,
-                    draftingManager = r.DraftingManager,
-                    clientId = r.ClientId,
-                    phase = r.Phase,
-                    status = r.Status,
-                    totalFee = r.TotalFee,
-                    feeBilled = r.FeeBilledWithUnposted,
-                    percentBilled = r.PercentBilledWithUnposted,
-                    engHrs = r.EngHrs,
-                    estEngBudget = r.EstEngBudget,
-                    overageRatio = r.EstEngBudget > 0 ? r.EngHrs / r.EstEngBudget : 0,
-                    overageHours = r.EngHrs - r.EstEngBudget,
-                    ar90Plus = r.Ar90Plus,
-                    marginPct = r.MarginPct,
+                    wbs1 = x.Row.Wbs1,
+                    name = x.Row.Name,
+                    level = x.Level,
+                    gap = x.Gap,
+                    hoursUsedPct = x.HoursUsedPct,
+                    feeBilledPct = x.FeeBilledPct,
+                    pm = x.Row.Pm,
+                    draftingManager = x.Row.DraftingManager,
+                    clientId = x.Row.ClientId,
+                    phase = x.Row.Phase,
+                    status = x.Row.Status,
+                    totalFee = x.Row.TotalFee,
+                    feeBilled = x.Row.FeeBilledWithUnposted,
+                    engHrs = x.Row.EngHrs,
+                    draftHrs = x.Row.DraftHrs,
+                    estEngBudget = x.Row.EstEngBudget,
+                    estDraftBudget = x.Row.EstDraftBudget,
+                    ar90Plus = x.Row.Ar90Plus,
+                    marginPct = x.Row.MarginPct,
                 }),
                 methodology =
-                    "Canonical KOR at-risk filter per AnalyticsThresholds.OverBudgetFactor. A project is at risk " +
-                    "when EngHrs > EstEngBudget * OverBudgetFactor (1.35 today). EstEngBudget comes from the " +
-                    "target-rate estimator unless a peer-budget estimator (>=3 peers) overrides it. Same threshold " +
-                    "drives DeliveryHealthScore in get_pm_performance / get_dm_performance, and the WPF Historical " +
-                    "Analytics OVER-BUDGET PROJECTS panel.",
+                    "The Financials Overview's rule on the Overview's jobs. Jobs: active in Deltek (closed jobs are left out). " +
+                    "Rule: gap = (engineering + drafting hours) / (engineering + drafting budget hours) minus invoices / total fee; " +
+                    "Critical when the gap is above 0.50, At Risk when above 0.15; a job with no hours budget is not rated " +
+                    "(notRatedNoBudget). criticalCount and atRiskCount are the Overview's two counts on All active. " +
+                    "overBudgetCount is another measure (active jobs with engineering hours over 1.35 x the engineering budget, " +
+                    "the rule inside DeliveryHealthScore of get_pm_performance / get_dm_performance); it is not the at-risk count.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();
