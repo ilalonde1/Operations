@@ -71,6 +71,13 @@ public partial class SheetComposerWindow : Window
         _choose = (question, choices) => ChooseOne(question, choices);
         _projectSetWriter = projectSetWriter;
         _retireProjectSet = (id, reason, by) => _projectSetWriter!.RetireProjectSetAsync(id, reason, by);
+        _renameProjectSet = async (set, by) =>
+        {
+            var (ok, message, _) = await _projectSetWriter!.SaveProjectSetAsync(set, by);
+            return (ok, message);
+        };
+        _askText = (question, start) => AskText(question, start);
+        _removeProjectSheet = (id, by) => _projectSetWriter!.RemoveProjectSheetAsync(id, by);
         _canContribute = canContribute;
         _actorIdentity = string.IsNullOrWhiteSpace(actorIdentity) ? Environment.UserName : actorIdentity.Trim();
         _catalogRepository = catalogRepository ?? throw new ArgumentNullException(nameof(catalogRepository));
@@ -111,9 +118,20 @@ public partial class SheetComposerWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         UpdateSheetCanvas();
-        await LoadDetailsAsync();
+        try
+        {
+            await LoadDetailsAsync();
+        }
+        finally
+        {
+            _firstLoad.TrySetResult();
+        }
+
         UpdatePlacementSummary();
     }
+
+    // The catalogue's first read, done: Use on this job, asked of a composer just opened, waits for it rather than share the busy state.
+    private readonly TaskCompletionSource _firstLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private async void Search_Click(object sender, RoutedEventArgs e)
     {
@@ -383,15 +401,28 @@ public partial class SheetComposerWindow : Window
 
     /// <summary>The one layout: even cells in the drawing area, each detail as big as its cell allows. False, and nothing is
     /// touched, when a detail would be narrower than can be read.</summary>
+    private const double FitGapMm = 20;
+
+    /// <summary>The fitted width of each detail, or null when one would be narrower than can be read (TryFitLayout's rule, untouched).</summary>
+    private double[]? FitWidths(System.Collections.Generic.IReadOnlyList<ComposerPlacementDisplayRow> details)
+    {
+        var (columns, cellWidth, cellHeight) = FitCells(details.Count);
+        var widths = details.Select(row => Math.Min(cellWidth, cellHeight * row.ImageAspect)).ToArray();
+        return widths.Any(width => width < MinPlacementWidthMm) ? null : widths;
+    }
+
+    private (int Columns, double CellWidth, double CellHeight) FitCells(int count)
+    {
+        var columns = count == 1 ? 1 : count <= 6 ? 2 : 3;
+        var rows = (int)Math.Ceiling((double)count / columns);
+        return (columns, (SheetWidthMm - TitleBlockWidthMm - FitGapMm * (columns + 1)) / columns, (SheetHeightMm - FitGapMm * (rows + 1)) / rows);
+    }
+
     private bool TryFitLayout(System.Collections.Generic.IReadOnlyList<ComposerPlacementDisplayRow> details)
     {
-        var columns = details.Count == 1 ? 1 : details.Count <= 6 ? 2 : 3;
-        var rows = (int)Math.Ceiling((double)details.Count / columns);
-        const double gap = 20;
-        var cellWidth = (SheetWidthMm - TitleBlockWidthMm - gap * (columns + 1)) / columns;
-        var cellHeight = (SheetHeightMm - gap * (rows + 1)) / rows;
-        var widths = details.Select(row => Math.Min(cellWidth, cellHeight * row.ImageAspect)).ToArray();
-        if (widths.Any(width => width < MinPlacementWidthMm)) return false;
+        if (FitWidths(details) is not { } widths) return false;
+        var (columns, cellWidth, cellHeight) = FitCells(details.Count);
+        const double gap = FitGapMm;
         _fitting = true; // its sizes are not typed ones
         try
         {
@@ -412,14 +443,91 @@ public partial class SheetComposerWindow : Window
         return true;
     }
 
+    private static readonly Brush RoomBrush = Frozen(Color.FromRgb(0x1E, 0x6B, 0x3A));
+    private static readonly Brush NoRoomBrush = Frozen(Color.FromRgb(0xA3, 0x3B, 0x12));
+
+    private static Brush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
-        if (PlacementsGrid.SelectedItem is ComposerPlacementDisplayRow row)
+        if (PlacementsGrid.SelectedItem is ComposerPlacementDisplayRow row) RemovePlacement(row);
+    }
+
+    /// <summary>The x on a row (Griffin 1.2 / 3.3): that row, whichever is selected.</summary>
+    private void RemovePlacementRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || sender is not FrameworkElement { DataContext: ComposerPlacementDisplayRow row }) return;
+        PlacementsGrid.CommitEdit(DataGridEditingUnit.Row, true);
+        RemovePlacement(row);
+    }
+
+    private void RemovePlacement(ComposerPlacementDisplayRow row)
+    {
+        if (!_placements.Remove(row)) return;
+        if (_placements.Count == 0) _placedByHand = false; // nothing placed by hand is left
+        SummaryText.Text = $"Took {row.DetailNumber} off this sheet.";
+    }
+
+    // ------------------------------------------------------------------------------ order of the details (Griffin 3.3, row 10472)
+    // Dragging a row moves it in the list; the list's order is the order Add to set stores (db 208 SaveProjectSheet numbers the placements
+    // by their place in the array). Nothing on the canvas moves. A drag starting in a cell being edited, or on the x, is not a move.
+
+    private Point? _dragFrom;
+    private ComposerPlacementDisplayRow? _dragRow;
+
+    private void PlacementsGrid_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragFrom = null;
+        _dragRow = null;
+        if (_busy || e.OriginalSource is not DependencyObject source || FindParent<ButtonBase>(source) is not null || FindParent<TextBox>(source) is not null) return;
+        if (FindParent<DataGridRow>(source) is { Item: ComposerPlacementDisplayRow row })
         {
-            _placements.Remove(row);
-            if (_placements.Count == 0) _placedByHand = false; // nothing placed by hand is left
-            SummaryText.Text = $"Took {row.DetailNumber} off this sheet.";
+            _dragFrom = e.GetPosition(PlacementsGrid);
+            _dragRow = row;
         }
+    }
+
+    private void PlacementsGrid_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _dragFrom is not { } from || _dragRow is not { } row) return;
+        var at = e.GetPosition(PlacementsGrid);
+        if (Math.Abs(at.Y - from.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragFrom = null;
+        DragDrop.DoDragDrop(PlacementsGrid, new DataObject(typeof(ComposerPlacementDisplayRow), row), DragDropEffects.Move);
+        _dragRow = null;
+    }
+
+    private void PlacementsGrid_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(typeof(ComposerPlacementDisplayRow)) ? DragDropEffects.Move : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void PlacementsGrid_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(ComposerPlacementDisplayRow)) is not ComposerPlacementDisplayRow row) return;
+        var target = e.OriginalSource is DependencyObject source && FindParent<DataGridRow>(source) is { Item: ComposerPlacementDisplayRow over }
+            ? _placements.IndexOf(over)
+            : _placements.Count - 1; // below the last row: to the end
+        MovePlacement(_placements.IndexOf(row), target);
+        e.Handled = true;
+    }
+
+    /// <summary>Moves the detail at <paramref name="from"/> to <paramref name="to"/> in the list (and so in the stored order). Internal for
+    /// the tests, which cannot run a real drag.</summary>
+    internal void MovePlacement(int from, int to)
+    {
+        if (_busy || from < 0 || from >= _placements.Count || to < 0 || to >= _placements.Count || from == to) return;
+        var row = _placements[from];
+        _placements.Move(from, to);
+        PlacementsGrid.SelectedItem = row;
+        SummaryText.Text = $"Moved {row.DetailNumber} to place {to + 1} of {_placements.Count}.";
+        RefreshActionStates(); // the order is part of the sheet: a saved sheet has something to save again
     }
 
     private async void CreatePdfSheet_Click(object sender, RoutedEventArgs e)
@@ -464,7 +572,8 @@ public partial class SheetComposerWindow : Window
                     size.Height,
                     drawing.Title,
                     row.Instructions,
-                    CaptureSource(drawing.CapturedAtUtc)));
+                    CaptureSource(drawing.CapturedAtUtc),
+                    KeptAsSaved: KeptAsStored(row.StoredBox, ToProjectPayload(row))));
             }
 
             var generatedUtc = DateTime.UtcNow;
@@ -834,6 +943,14 @@ public partial class SheetComposerWindow : Window
 
     private (double X, double Y) FindFreeSpot(double widthMm, double heightMm)
     {
+        if (TryFindFreeSpot(widthMm, heightMm, out var spot)) return spot;
+        throw new InvalidOperationException(_frame.Office || FitsItself // Fit layout is not the answer: it would move the master's viewports, or it has just refused
+            ? "This sheet has no free space for that drawing. Resize or remove a drawing, or prepare another sheet."
+            : "This sheet has no free space for that drawing. Click Fit layout to make room, then add it again, or start a new sheet.");
+    }
+
+    private bool TryFindFreeSpot(double widthMm, double heightMm, out (double X, double Y) spot)
+    {
         var margin = 20;
         var step = 25;
         for (var y = margin + (heightMm / 2); y <= SheetHeightMm - (heightMm / 2); y += step)
@@ -842,15 +959,36 @@ public partial class SheetComposerWindow : Window
             {
                 if (!_placements.Any(p => Overlaps(x, y, widthMm, heightMm, p)))
                 {
-                    return (x, y);
+                    spot = (x, y);
+                    return true;
                 }
             }
         }
 
-        throw new InvalidOperationException(_frame.Office || FitsItself // Fit layout is not the answer: it would move the master's viewports, or it has just refused
-            ? "This sheet has no free space for that drawing. Resize or remove a drawing, or prepare another sheet."
-            : "This sheet has no free space for that drawing. Click Fit layout to make room, then add it again, or start a new sheet.");
+        spot = default;
+        return false;
     }
+
+    /// <summary>Griffin 1.2 (row 10472): whether Add would find room for one more detail of the usual size (155 mm wide, 4:3, the
+    /// size Add gives a detail with no drawing) - the same rule Add follows: the whole sheet refitted while it fits itself, else a
+    /// free spot (FindFreeSpot). A real drawing of another shape may still not fit; Add then says so and adds nothing.</summary>
+    private bool HasRoomForAnother()
+    {
+        if (_placements.Count == 0) return true;
+        var probe = new ComposerPlacementDisplayRow();
+        if (FitsItself && FitWidths(_placements.Append(probe).ToList()) is not null) return true;
+        var size = ComputePlacementSizeMm(probe);
+        return TryFindFreeSpot(size.Width, size.Height, out _);
+    }
+
+    /// <summary>The words beside "Details on this sheet": nothing while the sheet is empty, otherwise whether another detail fits.</summary>
+    internal static string RoomSign(bool room, int placements) => placements == 0 ? string.Empty
+        : room ? "✓ Room for another" : "✕ Sheet full";
+
+    /// <summary>The sign's whole sentence, when pointed at.</summary>
+    internal static string RoomSignTip(bool room) => room
+        ? "Add will find room for another detail of the usual size on this sheet."
+        : "No room for another detail of the usual size: Fit layout may make room, or start a new sheet for more.";
 
     private bool Overlaps(double xMm, double yMm, double widthMm, double heightMm, ComposerPlacementDisplayRow row)
     {
@@ -924,6 +1062,11 @@ public partial class SheetComposerWindow : Window
     private readonly string _actorIdentity;
     // detail.RetireProjectSet through the promoter writer; a field so a UI test can stand in for the database (row 9672).
     private readonly Func<int, string, string, Task<(bool ok, string message)>> _retireProjectSet;
+    // Rename set (detail.SaveProjectSet with the set's id) and the box that asks for the name: fields so a test stands in for both.
+    private readonly Func<ProjectSetSave, string, Task<(bool ok, string message)>> _renameProjectSet;
+    private readonly Func<string, string, string?> _askText;
+    // detail.RemoveProjectSheet (Remove sheet and a sheet row's x); a field for the same reason.
+    private readonly Func<int, string, Task<(bool ok, string message)>> _removeProjectSheet;
     private readonly ObservableCollection<ProjectSheetRow> _setSheets = new();
     private string _loadedSetInstructions = string.Empty;
     private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
@@ -1085,7 +1228,7 @@ public partial class SheetComposerWindow : Window
             _setsFoundFor = job;
             ApplySetChoices(sets, selectId);
             SummaryText.Text = sets.Count == 0
-                ? $"No sets saved for {job} yet. Name a new set to start one."
+                ? OfficeMode ? $"No sets saved for {job} yet. Name a new set to start one." : $"No sets saved for {job} yet. Add to set starts one called \"{ProjectSetUiState.DefaultJobSetName}\"."
                 : $"{sets.Count} set(s) saved for {job}. Picked \"{ChosenSet?.Name}\": choose another in the Set list, or New set to name one.";
         }
         catch (Exception ex)
@@ -1132,6 +1275,7 @@ public partial class SheetComposerWindow : Window
         var isNew = chosen is null;
         NewSetNameLabel.Visibility = isNew ? Visibility.Visible : Visibility.Collapsed;
         NewSetNameBox.Visibility = NewSetNameLabel.Visibility;
+        NewSetDefaultText.Visibility = isNew && !OfficeMode ? Visibility.Visible : Visibility.Collapsed;
         // A long set name is trimmed in the box (the sheet count stays); the whole name is in the tooltip.
         SetCombo.ToolTip = chosen is null ? "The sets of this project. Pick one, or New set to name another." : $"{chosen.Name} ({chosen.SheetCountText})";
         _setSheets.Clear();
@@ -1193,10 +1337,29 @@ public partial class SheetComposerWindow : Window
         ProjectSetSave? setSave;
         ProjectSheetSave sheetSave;
         var chosen = ChosenSet;
+        var reused = false;
+        if (chosen is null && !OfficeMode && !string.IsNullOrWhiteSpace(CurrentJobNumber))
+        {
+            // Griffin 3.1 (row 10472): "New set…" with no name typed is the job's "Details" set. A live set of that name (or of the name
+            // typed) is the job's already - one live name per job (UX_ProjectSet_LiveName, db 197) - so the sheet goes into it.
+            try
+            {
+                var name = NewSetName();
+                chosen = (await _loadSets(CurrentJobNumber, ProjectSetAccess.JobOwner))
+                    .FirstOrDefault(s => string.Equals(s.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+                reused = chosen is not null;
+            }
+            catch (Exception ex)
+            {
+                _tell(ex.Message, ProjectSetCaption + " - not saved", MessageBoxImage.Warning);
+                return;
+            }
+        }
+
         var sent = _placements.ToList(); // in the order BuildProjectSave writes them
         try
         {
-            (setSave, sheetSave) = BuildProjectSave(chosen);
+            (setSave, sheetSave) = BuildProjectSave(chosen, reused);
         }
         catch (InvalidOperationException ex)
         {
@@ -1247,7 +1410,9 @@ public partial class SheetComposerWindow : Window
 
     /// <summary>What Add to set / Update in set sends: the set (only when new or its instructions changed) and this sheet, every
     /// placement in the stored frame. Refuses here, before the database, what the database would refuse less clearly.</summary>
-    private (ProjectSetSave? Set, ProjectSheetSave Sheet) BuildProjectSave(ProjectSetRow? chosen)
+    /// <param name="reused">The job's live set of the new set's name, found by Add to set: its own instructions stay unless some were typed
+    /// here, and then they replace them only when the person says so.</param>
+    private (ProjectSetSave? Set, ProjectSheetSave Sheet) BuildProjectSave(ProjectSetRow? chosen, bool reused)
     {
         var job = CurrentJobNumber;
         if (string.IsNullOrWhiteSpace(job)) throw new InvalidOperationException("Enter the project number first.");
@@ -1265,10 +1430,18 @@ public partial class SheetComposerWindow : Window
         ProjectSetSave? set = null;
         if (chosen is null)
         {
-            var name = NewSetNameBox.Text.Trim();
+            var name = NewSetName();
             if (name.Length == 0) throw new InvalidOperationException("Name the new set, or pick one of this project's sets.");
             if (name.Length > ProjectSetPayload.MaxName) throw new InvalidOperationException($"The set name is longer than {ProjectSetPayload.MaxName} characters.");
             set = new ProjectSetSave(null, job, name, instructions, CurrentOwner);
+        }
+        else if (reused)
+        {
+            if (instructions.Length > 0 && !string.Equals(instructions, chosen.Instructions.Trim(), StringComparison.Ordinal)
+                && _ask(string.IsNullOrWhiteSpace(chosen.Instructions)
+                    ? $"This job already has a set called \"{chosen.Name}\": the sheet goes into it. Save your general project instructions with it?"
+                    : $"This job already has a set called \"{chosen.Name}\", with its own general project instructions: the sheet goes into it. Replace its instructions with yours?"))
+                set = new ProjectSetSave(chosen.Id, chosen.JobNumber, chosen.Name, instructions, chosen.Owner);
         }
         else if (!string.Equals(instructions, _loadedSetInstructions.Trim(), StringComparison.Ordinal))
         {
@@ -1305,6 +1478,13 @@ public partial class SheetComposerWindow : Window
         var sheetId = chosen is not null && chosen.Id == _openSheetSetId ? _openSheetId : null;
         var expected = sheetId is { } open && _openedAtVersion.TryGetValue(open, out var version) ? version : null;
         return (set, new ProjectSheetSave(sheetId, sheetName, shellNumber, _frame.ShellWidthMm, _frame.ShellHeightMm, payload, expected));
+    }
+
+    /// <summary>The name a new set is saved under: what was typed, else for a job "Details" (Griffin 3.1); an office set is always named.</summary>
+    private string NewSetName()
+    {
+        var typed = NewSetNameBox.Text.Trim();
+        return typed.Length > 0 || OfficeMode ? typed : ProjectSetUiState.DefaultJobSetName;
     }
 
     /// <summary>F22 (audit 18 Dec): Edit sheet asks before it replaces the canvas whenever work would be lost - another sheet over details
@@ -1394,33 +1574,7 @@ public partial class SheetComposerWindow : Window
         System.Collections.Generic.IReadOnlyDictionary<string, BitmapSource?> thumbnails)
     {
         {
-            var rows = new System.Collections.Generic.List<ComposerPlacementDisplayRow>();
-            foreach (var p in stored)
-            {
-                var (cx, cy) = ProjectSheetFrame.FromStored(p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm);
-                rows.Add(new ComposerPlacementDisplayRow
-                {
-                    DetailNumber = p.DetailNumber,
-                    Title = p.Title,
-                    CanonicalViewName = p.OccurrenceViewName ?? string.Empty,
-                    Thumbnail = thumbnails.TryGetValue(p.DetailNumber, out var art) ? art : null,
-                    ImageAspect = p.WidthMm / p.HeightMm,
-                    FixedSizeMm = (p.WidthMm, p.HeightMm),
-                    OccurrenceId = p.OccurrenceId,
-                    LoadedScale = p.Scale,
-                    LoadedWidthMm = p.WidthMm,
-                    LabelOffsetXmm = p.LabelOffsetXmm,
-                    LabelOffsetYmm = p.LabelOffsetYmm,
-                    LabelLineMm = p.LabelLineMm,
-                    ViewportType = p.ViewportType,
-                    StoredBox = (p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm),
-                    Instructions = p.Instructions,
-                    XmmText = cx.ToString("0.###", CultureInfo.InvariantCulture),
-                    YmmText = cy.ToString("0.###", CultureInfo.InvariantCulture),
-                    ScaleText = ((int)Math.Max(1, Math.Round(DefaultPlacementWidthMm * 100 / p.WidthMm))).ToString(CultureInfo.InvariantCulture),
-                });
-            }
-
+            var rows = RowsAsStored(stored, thumbnails);
             _placements.Clear();
             SetFrame(new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice));
             foreach (var row in rows) _placements.Add(row);
@@ -1434,6 +1588,130 @@ public partial class SheetComposerWindow : Window
             SummaryText.Text = $"Opened \"{sheet.SheetName}\" of {set.Name}: {rows.Count} detail(s). Update in set replaces this sheet.";
             RefreshActionStates();
         }
+    }
+
+    /// <summary>A stored sheet's placements as canvas rows, each held at its stored box (Edit sheet, and a job's copy of an office sheet).</summary>
+    private static System.Collections.Generic.List<ComposerPlacementDisplayRow> RowsAsStored(System.Collections.Generic.IReadOnlyList<ProjectPlacementRow> stored,
+        System.Collections.Generic.IReadOnlyDictionary<string, BitmapSource?> thumbnails)
+    {
+        var rows = new System.Collections.Generic.List<ComposerPlacementDisplayRow>();
+        foreach (var p in stored)
+        {
+            var (cx, cy) = ProjectSheetFrame.FromStored(p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm);
+            rows.Add(new ComposerPlacementDisplayRow
+            {
+                DetailNumber = p.DetailNumber,
+                Title = p.Title,
+                CanonicalViewName = p.OccurrenceViewName ?? string.Empty,
+                Thumbnail = thumbnails.TryGetValue(p.DetailNumber, out var art) ? art : null,
+                ImageAspect = p.WidthMm / p.HeightMm,
+                FixedSizeMm = (p.WidthMm, p.HeightMm),
+                OccurrenceId = p.OccurrenceId,
+                LoadedScale = p.Scale,
+                LoadedWidthMm = p.WidthMm,
+                LabelOffsetXmm = p.LabelOffsetXmm,
+                LabelOffsetYmm = p.LabelOffsetYmm,
+                LabelLineMm = p.LabelLineMm,
+                ViewportType = p.ViewportType,
+                StoredBox = (p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm),
+                Instructions = p.Instructions,
+                XmmText = cx.ToString("0.###", CultureInfo.InvariantCulture),
+                YmmText = cy.ToString("0.###", CultureInfo.InvariantCulture),
+                ScaleText = ((int)Math.Max(1, Math.Round(DefaultPlacementWidthMm * 100 / p.WidthMm))).ToString(CultureInfo.InvariantCulture),
+            });
+        }
+
+        return rows;
+    }
+
+    // ------------------------------------------------------------------------------ Use on this job (Griffin 1.2, row 10472)
+    // What existed before (read 21 Dec at cbe8f104): an office sheet opened only in the gatekeeper's office mode, where Update in set
+    // changes the OFFICE set; switching back to the job put the job's own canvas back. Nothing copied an office sheet into a job set.
+    // This puts a COPY on the canvas as a new, unsaved sheet of the job: Add to set adds it to the job's set (never the office set - no
+    // office sheet id is kept), and nothing here can write the office sheet or the MASTER.
+
+    internal const string CopyNeedsJobMode = "A job's copy is made outside the office standard sheets. Untick \"Edit the office standard sheets\" first, then click Use on this job again.";
+
+    /// <summary>Puts a copy of the office standard sheet <paramref name="sheetNumber"/> (of the collection <paramref name="collection"/>,
+    /// the office set of that name; any office set holding the number when it is not there) on the canvas for the job. False, with the
+    /// reason told, when there is no such office sheet or the person keeps what is on the canvas.</summary>
+    internal async Task<bool> UseOfficeSheetAsync(string collection, string sheetNumber)
+    {
+        if (IsVisible && !_firstLoad.Task.IsCompleted) await _firstLoad.Task; // a window just shown: its catalogue read goes first
+        if (_busy) return false;
+        if (OfficeMode)
+        {
+            _tell(CopyNeedsJobMode, ProjectSetCaption, MessageBoxImage.Information);
+            return false;
+        }
+
+        if (AsksBeforeOpening(_placements.Count, sameSheet: false, _savedSheet, SheetSnapshot())
+            && !_ask($"Replace the {_placements.Count} detail(s) on the canvas with a copy of {sheetNumber}? Unsaved changes are lost."))
+        {
+            return false;
+        }
+
+        ToggleBusy(true);
+        try
+        {
+            var offices = await _loadSets(ProjectSetAccess.OfficeJobNumber, ProjectSetAccess.OfficeOwner);
+            foreach (var office in offices.OrderBy(s => string.Equals(s.Name.Trim(), collection.Trim(), StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+            {
+                var content = await _loadSetContent(office.Id);
+                if (content.Sheets.FirstOrDefault(s => string.Equals(s.SheetNumber?.Trim(), sheetNumber.Trim(), StringComparison.OrdinalIgnoreCase)) is not { } sheet)
+                    continue;
+                var stored = content.PlacementsOf(sheet.Id);
+                var thumbnails = new System.Collections.Generic.Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in stored)
+                {
+                    if (!thumbnails.ContainsKey(p.DetailNumber)) thumbnails[p.DetailNumber] = await LoadDetailThumbnailAsync(p.DetailNumber);
+                }
+
+                CopyOntoCanvas(office, sheet, stored, thumbnails);
+                return true;
+            }
+
+            _tell($"{sheetNumber} ({collection}) is not among the office standard sheets kept in KorStandards, so there is no layout to copy. "
+                + "Compose the job's sheet with Add instead.", ProjectSetCaption, MessageBoxImage.Information);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _tell(ex.Message, ProjectSetCaption, MessageBoxImage.Error);
+            return false;
+        }
+        finally
+        {
+            ToggleBusy(false);
+        }
+    }
+
+    /// <summary>The copy itself: the office sheet's details at their stored boxes on a job sheet whose drawing area is the office shell
+    /// (the paper is the shell plus the job's 185 mm panel, as the office sheet is drawn here), a new sheet of the job (no sheet id: Add to
+    /// set adds it). Each box is taken as saved, so the master's overlapping boxes are kept (CustomSheetPlacementSpec.KeptAsSaved); a
+    /// detail moved or added is checked as on any job sheet. Internal so a test drives it without a database.</summary>
+    internal void CopyOntoCanvas(ProjectSetRow office, ProjectSheetRow sheet, System.Collections.Generic.IReadOnlyList<ProjectPlacementRow> stored,
+        System.Collections.Generic.IReadOnlyDictionary<string, BitmapSource?> thumbnails)
+    {
+        var rows = RowsAsStored(stored, thumbnails);
+        foreach (var row in rows) row.Instructions = string.Empty; // an office sheet carries no job's notes
+        _placements.Clear();
+        ForgetOpenSheet(); // nothing on the canvas is a saved sheet of any set now
+        SetFrame(new ProjectSheetFrame(sheet.WidthMm + ProjectSheetFrame.PanelMm, sheet.HeightMm, false));
+        foreach (var row in rows) _placements.Add(row);
+        // A box the job's drawing area moved inside (7 of 61 live office sheets reach past the shell's edge, 21 Dec) is kept where it landed.
+        foreach (var row in rows)
+        {
+            var at = ToProjectPayload(row);
+            row.StoredBox = ((double)at.LeftMm, (double)at.TopMm, (double)at.WidthMm, (double)at.HeightMm);
+        }
+
+        SheetNameBox.Text = sheet.SheetName;
+        ShellSheetNumberBox.Text = string.Empty; // a job's sheet number is given later, if at all (Griffin 3.1)
+        (_newSheetStarted, _notesSkipped, _placedByHand, _savedSheet) = (false, false, true, null);
+        SummaryText.Text = $"A copy of {sheet.SheetNumber} {sheet.SheetName} ({office.Name}): {rows.Count} detail(s). Take off what the job does not need (x) "
+            + "and add what it does; Add to set keeps it in the job's set. The office sheet and the MASTER are not changed.";
+        RefreshActionStates();
     }
 
     private void NewSetSheet_Click(object sender, RoutedEventArgs e)
@@ -1456,22 +1734,32 @@ public partial class SheetComposerWindow : Window
 
     private async void RemoveSetSheet_Click(object sender, RoutedEventArgs e)
     {
+        if (SetSheetsList.SelectedItem is ProjectSheetRow sheet) await RemoveSetSheetAsync(sheet);
+    }
+
+    /// <summary>The x at the end of a sheet's row (Griffin 1.2): that sheet, as Remove sheet takes the selected one.</summary>
+    private async void RemoveSheetRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_busy && sender is FrameworkElement { DataContext: ProjectSheetRow sheet }) await RemoveSetSheetAsync(sheet);
+    }
+
+    private async Task RemoveSetSheetAsync(ProjectSheetRow sheet)
+    {
         if (RefuseProjectSetAction()) return;
-        if (SetSheetsList.SelectedItem is not ProjectSheetRow sheet || ChosenSet is not { } set) return;
-        if (MessageBox.Show(this, $"Take \"{sheet.SheetName}\" out of {set.Name}? It stays in the record but is no longer printed.",
-                ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (ChosenSet is not { } set) return;
+        if (!_ask($"Take \"{sheet.SheetName}\" out of {set.Name}? It stays in the record but is no longer printed."))
         {
             return;
         }
 
         ToggleBusy(true);
         (bool ok, string message) result;
-        try { result = await _projectSetWriter!.RemoveProjectSheetAsync(sheet.Id, _actorIdentity); }
+        try { result = await _removeProjectSheet(sheet.Id, _actorIdentity); }
         catch (Exception ex) { result = (false, ex.Message); } // async void: anything not caught here would escape to the app
         finally { ToggleBusy(false); }
         if (!result.ok)
         {
-            MessageBox.Show(this, result.message, ProjectSetCaption, MessageBoxButton.OK, MessageBoxImage.Warning);
+            _tell(result.message, ProjectSetCaption, MessageBoxImage.Warning);
             return;
         }
 
@@ -1501,6 +1789,65 @@ public partial class SheetComposerWindow : Window
 
         // Another set of the job is now chosen: list its sheets, as choosing it in the box would.
         if (ChosenSet is { } next) await LoadSetSheetsAsync(next.Id);
+    }
+
+    /// <summary>Griffin 3.1 (row 10472): a set (a job's "Details", say) gets another name. detail.SaveProjectSet with the set's id writes the
+    /// name (db 200: UPDATE ... Name = @Name, refusing a name another live set of the job has); its instructions are sent unchanged. Who may:
+    /// the same as Retire set.</summary>
+    private async void RenameSet_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChosenSet is not { } set) return;
+        if (RetireSetRefusal(set) is { } refusal)
+        {
+            _tell(refusal, ProjectSetCaption, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_askText($"A new name for the set \"{set.Name}\":", set.Name) is not { } typed) return;
+        var name = typed.Trim();
+        if (name.Length == 0 || string.Equals(name, set.Name, StringComparison.Ordinal)) return;
+        if (name.Length > ProjectSetPayload.MaxName)
+        {
+            _tell($"The set name is longer than {ProjectSetPayload.MaxName} characters.", ProjectSetCaption, MessageBoxImage.Information);
+            return;
+        }
+
+        ToggleBusy(true);
+        (bool ok, string message) result;
+        try { result = await _renameProjectSet(new ProjectSetSave(set.Id, set.JobNumber, name, set.Instructions, set.Owner), _actorIdentity); }
+        catch (Exception ex) { result = (false, ex.Message); } // reached from async void: report, never escape
+        finally { ToggleBusy(false); }
+        if (!result.ok)
+        {
+            _tell(result.message, ProjectSetCaption + " - not renamed", MessageBoxImage.Warning);
+            return;
+        }
+
+        await LoadSetsAsync(set.Id);
+        SummaryText.Text = $"Renamed the set \"{set.Name}\" to \"{name}\". Its sheets are unchanged.";
+    }
+
+    /// <summary>One line of text from the person, or null when they cancel. A small box over this window.</summary>
+    private string? AskText(string question, string start)
+    {
+        var box = new TextBox { Text = start, Margin = new Thickness(0, 8, 0, 12), Height = 30, VerticalContentAlignment = VerticalAlignment.Center, MaxLength = ProjectSetPayload.MaxName };
+        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90 };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(box);
+        panel.Children.Add(buttons);
+        var window = new Window
+        {
+            Owner = this, Title = ProjectSetCaption, Content = panel, Width = 460, SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize,
+        };
+        ok.Click += (_, _) => window.DialogResult = true;
+        window.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return window.ShowDialog() == true ? box.Text : null;
     }
 
     /// <summary>Null when this user may retire the set; the writer must exist and the role must fit the SET's owner.</summary>
@@ -1598,7 +1945,8 @@ public partial class SheetComposerWindow : Window
                     placements.Add(new CustomSheetPlacementSpec(p.DetailNumber, drawing?.Pdf is { Length: > 0 } pdf ? pdf : null,
                         p.LeftMm, p.TopMm, p.WidthMm, p.HeightMm, drawing?.Title ?? p.Title, p.Instructions,
                         drawing is null ? "No longer an approved catalogue detail - check before drafting"
-                            : CaptureSource(drawing.CapturedAtUtc)));
+                            : CaptureSource(drawing.CapturedAtUtc),
+                        KeptAsSaved: true)); // as saved: Add to set checked each one moved or added (a job's copy of an office sheet keeps its overlaps)
                 }
 
                 var frame = new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice);
@@ -1722,6 +2070,7 @@ public partial class SheetComposerWindow : Window
         OpenSetSheetButton.IsEnabled = state.CanOpen;
         RemoveSetSheetButton.IsEnabled = state.CanRemove;
         RetireSetButton.IsEnabled = state.CanRetire && ChosenSet is { } chosen && RetireSetRefusal(chosen) is null;
+        RenameSetButton.IsEnabled = RetireSetButton.IsEnabled;
         SheetUpButton.IsEnabled = state.CanMoveUp;
         SheetDownButton.IsEnabled = state.CanMoveDown;
         FindSetsButton.IsEnabled = !_busy;
@@ -1868,7 +2217,7 @@ public partial class SheetComposerWindow : Window
             if (target != GuideTarget.Notes || _placements.Count == 0) return;
             var row = PlacementsGrid.SelectedItem ?? _placements[0];
             PlacementsGrid.SelectedItem = row;
-            PlacementsGrid.CurrentCell = new DataGridCellInfo(row, PlacementsGrid.Columns[2]);
+            PlacementsGrid.CurrentCell = new DataGridCellInfo(row, ProjectChangesColumn);
             PlacementsGrid.BeginEdit();
             return;
         }
@@ -1880,7 +2229,7 @@ public partial class SheetComposerWindow : Window
     {
         var more = MoreCheckBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         MorePanel.Visibility = more; // the master check inside keeps its own rule: the gatekeeper only
-        foreach (var column in PlacementsGrid.Columns.Skip(3)) column.Visibility = more; // X mm, Y mm, Size
+        foreach (var column in new[] { XmmColumn, YmmColumn, SizeColumn }) column.Visibility = more;
     }
 
     private bool _busy;
@@ -1914,8 +2263,11 @@ public partial class SheetComposerWindow : Window
         ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count);
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
         // Office sheets carry no job instructions: no "Project changes" column for them.
-        if (PlacementsGrid.Columns.Count > 2)
-            PlacementsGrid.Columns[2].Visibility = officeOpen || _frame.Office ? Visibility.Collapsed : Visibility.Visible;
+        ProjectChangesColumn.Visibility = officeOpen || _frame.Office ? Visibility.Collapsed : Visibility.Visible;
+        var room = HasRoomForAnother();
+        RoomText.Text = RoomSign(room, _placements.Count);
+        RoomText.Foreground = room ? RoomBrush : NoRoomBrush;
+        RoomText.ToolTip = _placements.Count == 0 ? null : RoomSignTip(room);
         RefreshProjectSetActions();
         DrawGuide(); // outside RefreshProjectSetActions, which stops when the set controls are hidden
     }
@@ -1952,10 +2304,9 @@ public partial class SheetComposerWindow : Window
         RefreshActionStates();
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e)
-    {
-        DialogResult = false;
-    }
+    /// <summary>The window is not a dialog any more (Ian 21 Dec, row 10472: the main window stays usable while composing), so Cancel
+    /// closes it; setting DialogResult would throw on a window opened with Show.</summary>
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
 
     private sealed class ComposerDetailDisplayRow
     {

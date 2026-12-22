@@ -295,7 +295,13 @@
                             </StackPanel>
                             <!-- a sheet: the details printed on it; a click opens that detail (board row 103) -->
                             <StackPanel x:Name="SheetDetailsPanel" Margin="0,10,0,0" Visibility="Collapsed">
-                                <TextBlock x:Name="SheetDetailsHeader" FontSize="12.5" FontWeight="SemiBold" Foreground="#FF5D6670" Margin="0,0,0,6"/>
+                                <!-- Griffin 1.2 (row 10472, W3): a copy of this office sheet in the composer, for the job; the sheet stays as it is. -->
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button x:Name="UseOnJobButton" DockPanel.Dock="Right" Content="Use on this job" Padding="12,3" Click="UseOnJob_Click"
+                                            Style="{StaticResource Button.ActionBar}" Margin="8,0,0,0" MinHeight="0"
+                                            ToolTip="Open a copy of this sheet in Compose Sheet for a job: take off what the job does not need, add what it does. The standard sheet and the MASTER are not changed."/>
+                                    <TextBlock x:Name="SheetDetailsHeader" FontSize="12.5" FontWeight="SemiBold" Foreground="#FF5D6670" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </DockPanel>
                                 <ScrollViewer x:Name="SheetDetailsScroll" MaxHeight="120" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <WrapPanel x:Name="SheetDetailsWrap"/>
                                 </ScrollViewer>

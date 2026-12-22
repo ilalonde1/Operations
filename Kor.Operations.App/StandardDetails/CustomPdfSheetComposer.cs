@@ -17,7 +17,11 @@ internal sealed record CustomSheetPlacementSpec(
     double HeightMm,
     string Title = "",
     string Instructions = "",
-    string Source = "");
+    string Source = "",
+    // Griffin 1.2 (row 10472): a job's copy of an office sheet keeps the master's viewport boxes, and 43 of the 61 live office sheets
+    // have boxes that overlap where the sheet is blank (21 Dec). Two placements both still where they were saved (or copied) are not
+    // refused for overlapping each other; one moved or added is checked against every other as before. Edges are always checked.
+    bool KeptAsSaved = false);
 
 internal sealed record CustomSheetSpec(
     double SheetWidthMm,
@@ -90,7 +94,7 @@ internal static class CustomPdfSheetComposer
     internal static void CheckProjectLayout(CustomSheetSpec spec, bool office = false, Func<int, bool>? keptAsStored = null)
     {
         if (office) ValidateOfficeLayout(spec, keptAsStored ?? (_ => false));
-        else ValidateProjectLayout(spec);
+        else ValidateProjectLayout(spec, keptAsStored);
     }
 
     /// <summary>How far past the sheet's edge a moved office box may reach: the bridge's own position tolerance (KOR.Drafter
@@ -152,8 +156,9 @@ internal static class CustomPdfSheetComposer
         gfx.DrawRectangle(borderPen, 0.5, 0.5, Math.Max(0, widthPt - 1), Math.Max(0, heightPt - 1));
     }
 
-    private static void ValidateProjectLayout(CustomSheetSpec spec)
+    private static void ValidateProjectLayout(CustomSheetSpec spec, Func<int, bool>? keptAsStored = null)
     {
+        var kept = keptAsStored ?? (i => spec.Placements[i].KeptAsSaved);
         for (var i = 0; i < spec.Placements.Count; i++)
         {
             var p = spec.Placements[i];
@@ -162,8 +167,9 @@ internal static class CustomPdfSheetComposer
                 || p.LeftMm + p.WidthMm > spec.SheetWidthMm - 185 + 0.000001
                 || p.TopMm + p.HeightMm > spec.SheetHeightMm + 0.000001)
                 throw new InvalidOperationException($"{p.DetailNumber} extends outside the drawing area. Move or resize it before creating the project PDF.");
-            foreach (var q in spec.Placements.Take(i))
-                if (p.LeftMm < q.LeftMm + q.WidthMm && p.LeftMm + p.WidthMm > q.LeftMm
+            for (var j = 0; j < i; j++)
+                if (spec.Placements[j] is var q && !(kept(i) && kept(j))
+                    && p.LeftMm < q.LeftMm + q.WidthMm && p.LeftMm + p.WidthMm > q.LeftMm
                     && p.TopMm < q.TopMm + q.HeightMm && p.TopMm + p.HeightMm > q.TopMm)
                     throw new InvalidOperationException($"{p.DetailNumber} overlaps {q.DetailNumber}. Separate the drawings before creating the project PDF.");
         }

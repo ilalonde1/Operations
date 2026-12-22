@@ -175,8 +175,13 @@ public sealed class ProjectSetTests
         // Both greyed: both say why, one line each (the 7 Dec render had Combine PDF greyed with no reason).
         var newSet = ready with { HasChosenSet = false, SheetCount = 0, SelectedSheetIndex = -1 };
         Assert.False(newSet.CanCombine);
-        Assert.Equal("To add to a set: pick a set, or name a new one." + Environment.NewLine + "To combine: pick a set that has saved sheets.", newSet.Describe());
-        Assert.True((newSet with { HasNewSetName = true }).CanSave);
+        // Griffin 3.1 (row 10472): a job's new set needs no name (it is "Details"); an office set still does.
+        Assert.Equal("To combine: pick a set that has saved sheets.", newSet.Describe());
+        Assert.True(newSet.CanSave);
+        var officeNew = newSet with { Office = true, HasShellNumber = true };
+        Assert.False(officeNew.CanSave);
+        Assert.Equal("To add to a set: pick a set, or name a new one." + Environment.NewLine + "To combine: pick a set that has saved sheets.", officeNew.Describe());
+        Assert.True((officeNew with { HasNewSetName = true }).CanSave);
         Assert.Equal("To combine: add a sheet to this set first.", (ready with { SheetCount = 0, SelectedSheetIndex = -1 }).Describe());
 
         // A missing detail or name is said once, by the guide; the panel only points to it.

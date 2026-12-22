@@ -791,13 +791,34 @@ public partial class StandardDetailsWindow
         await PublishToMasterAsync();
     }
 
-    private void ComposeSheet_Click(object sender, RoutedEventArgs e)
+    // The one open composer (row 10472, Ian 21 Dec: Compose Sheet must not lock the main window). It is owned by this window, so it closes
+    // with it; a second Compose Sheet brings this one forward instead of opening another.
+    private SheetComposerWindow? _composerWindow;
+
+    private void ComposeSheet_Click(object sender, RoutedEventArgs e) => OpenComposer();
+
+    /// <summary>Griffin 1.2 (row 10472): the selected office standard sheet, copied into the composer for the job (the office sheet and the
+    /// MASTER stay as they are).</summary>
+    private async void UseOnJob_Click(object sender, RoutedEventArgs e)
     {
+        if (DocumentsGrid.SelectedItem is not DocumentRow { IsSheet: true } sheet) return;
+        if (OpenComposer() is { } composer) await composer.UseOfficeSheetAsync(sheet.ViewGroup, sheet.ListId);
+    }
+
+    private SheetComposerWindow? OpenComposer()
+    {
+        if (_composerWindow is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return open;
+        }
+
         if (_korStandardsRepo == null)
         {
             SetActivityMessage("Standard Details sheet composer is not configured.", BannerTone.Warning);
             MessageBox.Show(this, "The Standard Details catalog must be configured.", "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return null;
         }
 
         StandardDetailsSheetComposer? composer = null;
@@ -812,7 +833,10 @@ public partial class StandardDetailsWindow
         var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
             projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity,
             officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath)) { Owner = this }; // F01
-        dlg.ShowDialog();
+        dlg.Closed += (_, _) => _composerWindow = null;
+        _composerWindow = dlg;
+        dlg.Show();
+        return dlg;
     }
 
     // ------------------------------------------------------------------------------------ intake

@@ -55,10 +55,7 @@ public sealed class ComposeGuideWindowTests
             log.Add(world.Guide());
             world.Click(w.FindSetsButton);
             log.Add(world.Guide() + " " + w.SummaryText.Text);
-            world.Type(w.NewSetNameBox, "Foundations package");
-            log.Add("typing " + world.Guide());
-            world.Enter(w.NewSetNameBox);
-            log.Add(world.Guide());
+            // Griffin 3.1 (row 10472): no set name is typed; the set is "Details".
             world.Type(w.SheetNameBox, "Foundations");
             log.Add("typing " + world.Guide());
             world.Enter(w.SheetNameBox);
@@ -115,9 +112,7 @@ public sealed class ComposeGuideWindowTests
             "Job>ProjectNumberBox",
             "typing Job>ProjectNumberBox",
             "Set>FindSetsButton",
-            "Set>NewSetNameBox No sets saved for 31180-01 yet. Name a new set to start one.",
-            "typing Set>NewSetNameBox",
-            "Name>SheetNameBox",
+            "Name>SheetNameBox No sets saved for 31180-01 yet. Add to set starts one called \"Details\".",
             "typing Name>SheetNameBox",
             "Details>SearchBox",
             "picked Details>AddButton",
@@ -283,7 +278,7 @@ public sealed class ComposeGuideWindowTests
         }, seen);
 
         static string More(SheetComposerWindow w) => $"panel {w.MorePanel.Visibility}, master {w.MasterAssignmentsCheckBox.Visibility}, snap {w.SnapCheckBox.IsChecked}, "
-            + string.Join(", ", w.PlacementsGrid.Columns.Skip(3).Select(c => $"{c.Header} {c.Visibility}"));
+            + string.Join(", ", new[] { w.XmmColumn, w.YmmColumn, w.SizeColumn }.Select(c => $"{c.Header} {c.Visibility}"));
     }
 
     /// <summary>The automatic test finds controls by these names and the printed quick start says these words. The names are every
@@ -315,7 +310,7 @@ public sealed class ComposeGuideWindowTests
                 $"{((Button)((DataTemplate)w.Resources["GuideStepTemplate"]).LoadContent()).Focusable}",
             };
         });
-        Assert.Equal(new[] { "", "", "Detail #,Title,Project changes,X mm,Y mm,Size", "False" }, result);
+        Assert.Equal(new[] { "", "", "Detail #,Title,Project changes,X mm,Y mm,Size,", "False" }, result); // the last, headless: each row's x (row 10472)
     }
 
     /// <summary>Every step at both screen sizes: one highlight, nothing cut off, nothing covered; and a picture of each. With the
@@ -948,6 +943,185 @@ public sealed class ComposeGuideWindowTests
         Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
     }
 
+    /// <summary>Griffin 3.1 (row 10472): a job's first sheet needs no set name - the set is "Details"; a later "New set…" with no name puts
+    /// the sheet into the job's live "Details" set rather than make a second (the database allows one live name per job); a typed name
+    /// still makes that set; Rename set renames it, with the set's instructions sent unchanged.</summary>
+    [Fact]
+    public void A_jobs_new_set_needs_no_name_reuses_Details_and_can_be_renamed()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            void Sheet(string name, int row)
+            {
+                world.Type(w.SheetNameBox, name);
+                world.Leave(w.SheetNameBox);
+                world.Add(row);
+                world.Click(w.SkipNotesButton);
+                world.Click(w.SaveToProjectButton);
+            }
+
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            var log = new List<string> { $"hint {w.NewSetDefaultText.Visibility}: {w.NewSetDefaultText.Text}" };
+            Sheet("Foundations", 0);
+            log.Add(world.SetsOf("31180-01"));
+
+            world.Click(w.NewSetSheetButton);
+            w.SetCombo.SelectedItem = w.SetCombo.Items.Cast<object>().Last(); // "New set…", no name typed
+            Sheet("Walls", 1);
+            log.Add(world.SetsOf("31180-01"));
+
+            world.Click(w.NewSetSheetButton);
+            w.SetCombo.SelectedItem = w.SetCombo.Items.Cast<object>().Last();
+            world.Type(w.NewSetNameBox, "Tower B");
+            world.Leave(w.NewSetNameBox);
+            Sheet("Roof", 2);
+            log.Add(world.SetsOf("31180-01"));
+
+            w.SetCombo.SelectedItem = w.SetCombo.Items.OfType<ProjectSetRow>().Single(s => s.Name == "Details");
+            world.Settle();
+            world.TextAnswer = "Podium";
+            world.Click(w.RenameSetButton);
+            log.Add($"{string.Join("|", world.Renames)} -> {world.SetsOf("31180-01")} chosen {w.SetCombo.SelectedItem}");
+            world.TextAnswer = "Tower B";
+            world.Click(w.RenameSetButton);
+            log.Add(string.Join("|", world.Told));
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "hint Visible: Optional: empty saves as \"Details\"",
+            "Details: Foundations (KOR-D-01001)",
+            "Details: Foundations (KOR-D-01001), Walls (KOR-D-01002)",
+            "Details: Foundations (KOR-D-01001), Walls (KOR-D-01002) | Tower B: Roof (KOR-D-01003)",
+            "102 Podium [] job -> Podium: Foundations (KOR-D-01001), Walls (KOR-D-01002) | Tower B: Roof (KOR-D-01003) chosen Podium  (2 sheets)",
+            "SaveProjectSet: this job already has a live set with that name.",
+        }, seen);
+    }
+
+    /// <summary>Griffin 1.2 / 3.3 (row 10472): the x on a row takes THAT detail off (not the selected one) and moves nothing else; dragging a row
+    /// changes the order, which is the order Add to set stores; the room sign says whether Add will find room, before Add is clicked.</summary>
+    [Fact]
+    public void A_rows_x_removes_it_the_order_is_stored_and_the_room_sign_tells_the_truth()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            var log = new List<string> { $"empty [{w.RoomText.Text}]" };
+            for (var i = 0; i < 4; i++) world.Add(i);
+            log.Add($"four [{w.RoomText.Text}]");
+            var before = world.Layout().Split(';');
+            w.PlacementsGrid.SelectedIndex = 0;
+            world.ClickRowButton("RemovePlacementRow_Click", w.PlacementsGrid.Items[2]!);
+            log.Add($"x on the third: others unmoved {world.Layout() == string.Join(";", before.Where((_, i) => i != 2))}, {w.SummaryText.Text}");
+
+            w.MovePlacement(0, 2);
+            log.Add($"moved: {string.Join(" ", w.CanvasPlacements().Select(p => p.DetailNumber))} {w.SummaryText.Text} layout kept {world.Layout().Split(';').OrderBy(x => x).SequenceEqual(before.Where((_, i) => i != 2).OrderBy(x => x))}");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Type(w.SheetNameBox, "Order");
+            world.Leave(w.SheetNameBox);
+            world.Click(w.SkipNotesButton);
+            world.Click(w.SaveToProjectButton);
+            log.Add($"stored {string.Join(" ", world.Saves.Last().Placements.Select(p => p.DetailNumber))}");
+            w.MovePlacement(2, 0);
+            log.Add($"moved after save: {world.Guide()}");
+
+            // One detail placed by hand fills the sheet: the sign says there is no room, and Add agrees.
+            var full = new World(canPublish: false, canContribute: true);
+            full.Add(0);
+            log.Add($"one [{full.Window.RoomText.Text}]");
+            full.ByHand("drag");
+            full.DragEnds();
+            log.Add($"by hand [{full.Window.RoomText.Text}]");
+            full.TryAdd(1);
+            log.Add($"Add says: {string.Join("|", full.Told)}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "empty []",
+            "four [✓ Room for another]",
+            "x on the third: others unmoved True, Took KOR-D-01003 off this sheet.",
+            "moved: KOR-D-01002 KOR-D-01004 KOR-D-01001 Moved KOR-D-01001 to place 3 of 3. layout kept True",
+            "stored KOR-D-01002 KOR-D-01004 KOR-D-01001",
+            "moved after save: Save>SaveToProjectButton",
+            "one [✓ Room for another]",
+            "by hand [✕ Sheet full]",
+            "Add says: This sheet has no free space for that drawing. Click Fit layout to make room, then add it again, or start a new sheet.",
+        }, seen);
+    }
+
+    /// <summary>Griffin 1.2 (row 10472), his key workflow: an office standard sheet copied for a job. The copy keeps the office layout (overlaps
+    /// included: they are the master's), a detail can be taken off and another added, and Add to set adds a NEW sheet to the job's set. The
+    /// office set's rows - every sheet, box and version - are byte for byte as before, and no save names an office set or sheet. The x on a
+    /// sheet's row then takes it out of the job's set. Not covered: the real database's procedures (the saves are stood in for here).</summary>
+    [Fact]
+    public void Use_on_this_job_copies_an_office_sheet_into_the_jobs_set_and_leaves_the_office_sheet_alone()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            world.SeedOfficeOverlapSheet();
+            var w = world.Window;
+            var office = world.OfficeRecord();
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+
+            var copy = w.UseOfficeSheetAsync("Concrete tower - D", "D1.08");
+            world.Pump(copy);
+            var log = new List<string>
+            {
+                $"copied {copy.Result}: {w.SheetNameBox.Text}, {world.Layout()}, room [{w.RoomText.Text}]",
+                $"overlaps kept: {world.SaveRefusal() ?? "sends"}",
+            };
+            Directory.CreateDirectory(Pictures);
+            log.AddRange(world.Arrange(Laptop, Path.Combine(Pictures, "use-on-job-copy-1366.png")));
+            world.MoveFirstTo("260"); // KOR-D-01315 moved, still over KOR-D-01422: a move is checked
+            log.Add($"moved onto the other: {world.SaveRefusal()}");
+            world.MoveFirstTo("200"); // back where it was copied
+            log.Add($"back: {world.SaveRefusal() ?? "sends"}");
+
+            world.ClickRowButton("RemovePlacementRow_Click", w.PlacementsGrid.Items[1]!); // x on KOR-D-01422
+            world.Add(4);
+            world.Click(w.SkipNotesButton);
+            world.Click(w.SaveToProjectButton);
+            var saved = world.Saves.Last();
+            log.Add($"saved new sheet {saved.ProjectSheetId is null}, {saved.SheetName} {saved.WidthMm}x{saved.HeightMm}: {string.Join(" ", saved.Placements.Select(p => p.DetailNumber))}");
+            log.Add(world.SetsOf("31180-01"));
+            log.Add($"office unchanged {world.OfficeRecord() == office}");
+            log.AddRange(world.Arrange(Laptop, Path.Combine(Pictures, "use-on-job-saved-1366.png")));
+
+            // The x on the job's sheet row: out of the job's set (Remove sheet's path), after a yes.
+            world.ClickRowButton("RemoveSheetRow_Click", w.SetSheetsList.Items[0]!);
+            log.Add($"{string.Join("|", world.Asked.Where(q => q.StartsWith("Take", StringComparison.Ordinal)))} -> removed {world.Removed.Count}, {world.SetsOf("31180-01")}, office unchanged {world.OfficeRecord() == office}");
+
+            // A number the office sets do not hold: said, and nothing on the canvas changes.
+            var before = world.Layout();
+            var missing = w.UseOfficeSheetAsync("Concrete tower - D", "D9.99");
+            world.Pump(missing);
+            log.Add($"missing {missing.Result}: {world.Told.Last()} canvas kept {world.Layout() == before}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "copied True: OVERLAPS, KOR-D-01315 100.0,100.0 300.0x200.0;KOR-D-01422 350.0,150.0 200.0x150.0, room [✓ Room for another]",
+            "overlaps kept: sends",
+            "moved onto the other: KOR-D-01422 overlaps KOR-D-01315. Separate the drawings before creating the project PDF.",
+            "back: sends",
+            "saved new sheet True, OVERLAPS 1099.4x609.6: KOR-D-01315 KOR-D-01005",
+            "Details: OVERLAPS (KOR-D-01315 KOR-D-01005)",
+            "office unchanged True",
+            "Take \"OVERLAPS\" out of Details? It stays in the record but is no longer printed. -> removed 1, Details: , office unchanged True",
+            "missing False: D9.99 (Concrete tower - D) is not among the office standard sheets kept in KorStandards, so there is no layout to copy. Compose the job's sheet with Add instead. canvas kept True",
+        }, seen);
+    }
+
     private static List<string> Run(Func<List<string>> body)
     {
         List<string>? result = null;
@@ -1012,6 +1186,23 @@ public sealed class ComposeGuideWindowTests
                 new ProjectSetContent(_sets[id].Sheets.Select(s => s.Sheet).ToArray(), _sets[id].Sheets.SelectMany(s => s.Rows).ToArray()))));
             Replace("_saveSetAndSheet", (Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>>)(
                 (set, existing, sheet, _) => Task.FromResult(Save(set, existing, sheet))));
+            // Row 10472: Rename set (detail.SaveProjectSet with the id), the name box, and Remove sheet, in memory.
+            Replace("_renameProjectSet", (Func<ProjectSetSave, string, Task<(bool ok, string message)>>)((set, _) =>
+            {
+                Renames.Add($"{set.ProjectSetId} {set.Name} [{set.Instructions}] {set.Owner}");
+                var id = set.ProjectSetId!.Value;
+                if (_sets.Values.Any(s => s.Set.Id != id && s.Set.JobNumber == set.JobNumber && string.Equals(s.Set.Name, set.Name, StringComparison.OrdinalIgnoreCase)))
+                    return Task.FromResult((false, "SaveProjectSet: this job already has a live set with that name."));
+                _sets[id] = (_sets[id].Set with { Name = set.Name }, _sets[id].Sheets);
+                return Task.FromResult((true, $"Saved set \"{set.Name}\"."));
+            }));
+            Replace("_askText", (Func<string, string, string?>)((question, start) => { Asked.Add(question); return TextAnswer; }));
+            Replace("_removeProjectSheet", (Func<int, string, Task<(bool ok, string message)>>)((id, _) =>
+            {
+                Removed.Add(id);
+                foreach (var s in _sets.Values) s.Sheets.RemoveAll(x => x.Sheet.Id == id);
+                return Task.FromResult((true, "Sheet removed."));
+            }));
             Save(new ProjectSetSave(null, "office", "Concrete tower - D", "", "office"), null, new ProjectSheetSave(null, "TYPICAL DETAILS", "D1.05", 914.4, 609.6, new[]
             {
                 Placed("KOR-D-01315", 436.08, 8.41, 189.80, 218.99), Placed("KOR-D-01422", 70.76, 8.65, 177.78, 143.71), Placed("KOR-D-01405", 70.76, 424.51, 204.79, 151.33),
@@ -1020,6 +1211,34 @@ public sealed class ComposeGuideWindowTests
         }
 
         internal SheetComposerWindow Window { get; }
+
+        internal List<string> Renames { get; } = new();
+        internal List<int> Removed { get; } = new();
+        internal string? TextAnswer { get; set; }
+
+        /// <summary>The sets of a job (or "office"), as "name: sheet (n details), ..." in order.</summary>
+        internal string SetsOf(string job) => string.Join(" | ", _sets.Values.Where(s => s.Set.JobNumber == job).Select(s =>
+            $"{s.Set.Name}: {string.Join(", ", s.Sheets.Select(x => $"{x.Sheet.SheetName} ({string.Join(" ", x.Rows.Select(r => r.DetailNumber))})"))}"));
+
+        /// <summary>Every office row as stored: what a job's copy must never change.</summary>
+        internal string OfficeRecord() => string.Join(";", _sets.Values.Where(s => s.Set.Owner == "office").SelectMany(s => s.Sheets).SelectMany(x =>
+            x.Rows.Select(r => FormattableString.Invariant($"{x.Sheet.Id}/{x.Sheet.SheetNumber}/{x.Sheet.RowVersion?[0]}:{r.DetailNumber} {r.LeftMm},{r.TopMm} {r.WidthMm}x{r.HeightMm}"))));
+
+        /// <summary>An office sheet whose two boxes overlap, as 43 of the 61 live ones have (21 Dec).</summary>
+        internal void SeedOfficeOverlapSheet()
+            => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, "OVERLAPS", "D1.08", 914.4, 609.6, new[]
+            {
+                Placed("KOR-D-01315", 100, 100, 300, 200), Placed("KOR-D-01422", 350, 150, 200, 150),
+            }));
+
+        internal void Pump(Task task) => Pump(() => task.IsCompleted);
+
+        /// <summary>A row's own button (its x), as clicking it raises it: the sender is a button whose DataContext is the row.</summary>
+        internal void ClickRowButton(string handler, object row)
+        {
+            Call(handler, new Button { DataContext = row }, new RoutedEventArgs());
+            Settle();
+        }
 
         internal List<string> Told { get; } = new();
 
@@ -1049,7 +1268,7 @@ public sealed class ComposeGuideWindowTests
             try
             {
                 var chosen = typeof(SheetComposerWindow).GetProperty("ChosenSet", Private)!.GetValue(Window);
-                typeof(SheetComposerWindow).GetMethod("BuildProjectSave", Private)!.Invoke(Window, new[] { chosen });
+                typeof(SheetComposerWindow).GetMethod("BuildProjectSave", Private)!.Invoke(Window, new[] { chosen, false });
                 return null;
             }
             catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is InvalidOperationException refused)
@@ -1098,6 +1317,9 @@ public sealed class ComposeGuideWindowTests
             else if (how == "resize") Call("ResizeThumb_DragDelta", thumb, new DragDeltaEventArgs(-60, 0));
             else item.GetType().GetProperty(how)!.SetValue(item, how == "ScaleText" ? "70" : "190");
         }
+
+        /// <summary>The end of a drag, as the thumb raises it when the mouse is let go.</summary>
+        internal void DragEnds() => Call("PlacementThumb_DragCompleted", Window, new DragCompletedEventArgs(0, 0, false));
 
         internal void TryAdd(int row)
         {
@@ -1231,7 +1453,7 @@ public sealed class ComposeGuideWindowTests
 
         private void Call(string handler, params object?[] args) => typeof(SheetComposerWindow).GetMethod(handler, Private)!.Invoke(Window, args);
 
-        private void Settle() => Pump(() => !(bool)typeof(SheetComposerWindow).GetField("_busy", Private)!.GetValue(Window)!);
+        internal void Settle() => Pump(() => !(bool)typeof(SheetComposerWindow).GetField("_busy", Private)!.GetValue(Window)!);
 
         private static void Pump(Func<bool> done)
         {

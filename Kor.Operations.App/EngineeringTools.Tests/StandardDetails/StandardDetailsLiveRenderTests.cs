@@ -236,7 +236,7 @@ public sealed class StandardDetailsLiveRenderTests
         Directory.CreateDirectory(outputDirectory);
         Exception? failure = null;
         int steelRows = 0, offered = 0, everyApproved = 0;
-        string found = "", nothing = "";
+        string found = "", nothing = "", modeless = "", copied = "";
         string[] disciplines = Array.Empty<string>();
 
         var thread = new Thread(() =>
@@ -269,12 +269,16 @@ public sealed class StandardDetailsLiveRenderTests
                 Pump(() => window.DocumentsGrid.Items.Count > 0 && window.DocumentsGrid.Items.Count != unfiltered, TimeSpan.FromSeconds(30));
                 steelRows = window.DocumentsGrid.Items.Count;
 
-                // Compose Sheet opens a dialog: this runs inside it, and closes it whatever happens so the click returns.
+                // Compose Sheet is not a dialog (row 10472, Ian 21 Dec): the click returns with the composer open and the main window
+                // still enabled, and a second click brings the same composer forward rather than opening another.
                 Exception? inside = null;
-                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Pump(() => window.OwnedWindows.OfType<SheetComposerWindow>().Any(), TimeSpan.FromSeconds(10));
+                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                modeless = $"{window.OwnedWindows.OfType<SheetComposerWindow>().Count()} composer, main enabled {window.IsEnabled}";
                 {
-                    Pump(() => window.OwnedWindows.OfType<SheetComposerWindow>().Any(), TimeSpan.FromSeconds(10));
                     var composer = window.OwnedWindows.OfType<SheetComposerWindow>().Single();
+                    composer.Left = -20000; // off the screen, as the main window is
                     try
                     {
                         void Search(string text)
@@ -296,11 +300,17 @@ public sealed class StandardDetailsLiveRenderTests
                         Search("no such detail");
                         nothing = composer.SummaryText.Text;
                         Render(composer, Path.Combine(outputDirectory, "compose-from-steel-nothing.png"));
+
+                        // Griffin 1.2 (row 10472): a copy of a live office sheet on the canvas for a job (read only: nothing is saved).
+                        var copy = composer.UseOfficeSheetAsync("Concrete tower - D", "D1.05");
+                        Pump(() => copy.IsCompleted, TimeSpan.FromSeconds(60));
+                        copied = $"{copy.IsCompleted && copy.Result} {composer.PlacementsGrid.Items.Count} {composer.SheetNameBox.Text}";
+                        Render(composer, Path.Combine(outputDirectory, "compose-use-on-job-D1.05.png"));
                     }
                     catch (Exception ex) { inside = ex; }
                     finally { composer.Close(); }
-                }));
-                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                }
+
                 window.Close();
                 failure = inside;
             }
@@ -312,6 +322,9 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.True(failure is null, $"Compose Sheet from Steel failed: {failure}");
         File.WriteAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"),
             $"Steel list {steelRows}; composer offers {offered} of {everyApproved}; disciplines {string.Join(", ", disciplines)}; 01004 finds {found}; nothing: {nothing}");
+        Assert.Equal("1 composer, main enabled True", modeless);
+        Assert.StartsWith("True ", copied); // the live D1.05's details are copied (their count and the sheet's name follow)
+        File.AppendAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"), Environment.NewLine + "use on job: " + copied);
         Assert.Equal(everyApproved, offered);
         Assert.True(offered > steelRows, $"The composer offers {offered}, the Steel list has {steelRows}.");
         Assert.Contains("Steel", disciplines);
