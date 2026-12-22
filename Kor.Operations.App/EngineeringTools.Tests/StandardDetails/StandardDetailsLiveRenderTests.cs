@@ -570,7 +570,7 @@ public sealed class StandardDetailsLiveRenderTests
         File.WriteAllText(Path.Combine(outputDirectory, "walk9.txt"), summary);
         Assert.Matches(@"^\d+ parts  ·  \d+ approved  ·  \d+ pending", parts);
         Assert.DoesNotContain("Read-only", subtitle);
-        Assert.Matches(@"^engineer: My proposals, lists mine, \d+ of yours · \d+ open, 0 register rows read; gatekeeper: Proposals, lists mine, \d+ of yours · \d+ open, 0 register rows read; $", myProposals);
+        Assert.Matches(@"^engineer: My proposals, lists mine, \d+ of yours · \d+ open, 0 register rows read; gatekeeper: My proposals, lists mine, \d+ of yours · \d+ open, 0 register rows read; $", myProposals);
         Assert.DoesNotContain("Utc", headers);
         Assert.Equal("Catalogue changes", history); // the GovernanceLog view, as on the 9 Dec walk; else artRows proves nothing
         Assert.Equal(0, artRows);

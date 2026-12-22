@@ -540,7 +540,7 @@ public sealed class StandardDetailsWindowUiTests
         {
             $"gatekeeper, registers: Standards Registers / Standards Registers; tabs {Four}; selected none yet (the first, once shown); lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
             $"gatekeeper, proposals: Standards Registers / Standards Registers; tabs {Four}; selected Proposals; lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
-            "gatekeeper, my proposals: Proposals / Proposals; tabs ; selected Proposals; lists mine; Show box Visible; "
+            "gatekeeper, my proposals: My proposals / My proposals; tabs ; selected Proposals; lists mine; Show box Visible; "
                 + "What people proposed for the catalogue. It opens on your own; the box above the list changes it to the open ones to decide, or all of them.",
             "engineer, registers: My proposals / My proposals; tabs ; selected Proposals; lists mine; Show box Collapsed; What you proposed for the catalogue. The gatekeeper decides each one.",
             "engineer, my proposals: My proposals / My proposals; tabs ; selected Proposals; lists mine; Show box Collapsed; What you proposed for the catalogue. The gatekeeper decides each one.",
