@@ -21,7 +21,7 @@ public static class YearTrendService
                 var totalFee = rows.Sum(r => r.TotalFee);
                 var overheadHrs = rows.Sum(r => r.AdminHrs + r.NonBillHrs);
                 var activeFee = rows.Where(r => ProjectStatus.IsActive(r.Status)).Sum(r => r.TotalFee);
-                var rated = RatedJobs.Of(rows);
+                var rated = RatedJobs.From(rows);
                 return new YearTrendRow
                 {
                     Year = g.Key,
@@ -57,7 +57,7 @@ public readonly record struct RatedJobs(double Fee, double Net, double Hours, in
     public double NetFeePerHr => Hours > 0 ? Net / Hours : 0;
     public string Note => HistoricalProjectRow.RateNote(LeftOut, Jobs);
 
-    public static RatedJobs Of(IReadOnlyCollection<HistoricalProjectRow> rows)
+    public static RatedJobs From(IReadOnlyCollection<HistoricalProjectRow> rows)
     {
         var rated = rows.Where(r => !r.HoursIncomplete).ToList();
         return new RatedJobs(rated.Sum(r => r.TotalFee), rated.Sum(r => r.TotalFee - r.SubCost), rated.Sum(r => r.TotalEngDraft), rows.Count - rated.Count, rows.Count);
