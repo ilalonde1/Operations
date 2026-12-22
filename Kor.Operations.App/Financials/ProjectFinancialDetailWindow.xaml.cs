@@ -90,10 +90,9 @@ FROM [{catalog}].dbo.PR
 WHERE WBS1 = ? AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')";
                     cmd2.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
                     using var r2 = await Task.Run(() => cmd2.ExecuteReader());
-                    if (r2.Read())
-                    {
-                        parentFee = Convert.ToDouble(r2.GetValue(0));
-                    }
+                    if (!r2.Read())
+                        throw new InvalidOperationException("Deltek returned no master row for this job");
+                    parentFee = Convert.ToDouble(r2.GetValue(0));
                 }
 
                 // Query 3: the invoices at WBS2+WBS3 granularity (the hourly rule reads a task's billing)
@@ -251,6 +250,15 @@ ORDER BY WBS2, WBS3";
             catch (Exception ex)
             {
                 Serilog.Log.Warning(ex, "Failed to load fee elements for {Wbs1}", _wbs1);
+                // Round 1, 25: said on the page. It was only logged, and a page with no breakdown looks like a job with no extras.
+                FeeBreakdownError.Text = $"The fee breakdown could not be read from Deltek, so any extras and hourly work are not shown here: {ex.Message}. Close and reopen this page to try again.";
+                FeeBreakdownError.Visibility = Visibility.Visible;
+                FeeBreakdownContent.Visibility = Visibility.Collapsed;
+                FeeBreakdownSummary.Visibility = Visibility.Collapsed;
+                FeeBreakdownHeader.IsHitTestVisible = false;   // nothing to open
+                HourlyRevenueSummaryPanel.Visibility = Visibility.Collapsed;
+                TotalValueSummaryPanel.Visibility = Visibility.Collapsed;
+                FeeBreakdownCard.Visibility = Visibility.Visible;
             }
         }
 
