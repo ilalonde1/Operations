@@ -10,7 +10,8 @@
 
       1. Publish Release, self-contained, win-x64 -> a temp staging folder.
       2. Cull .playwright (the WPF app never drives a browser at runtime; ~445 MB of foreign-OS binaries).
-      3. Stop any instance running FROM the target (ours only), mirror the staging folder into C:\KOR-Operations.
+      3. Stop any instance running FROM the target (ours only), copy the staging folder into C:\KOR-Operations (kor
+         app-install: it deletes only files an earlier release installed and this one no longer has).
       4. Create "KOR Operations" shortcuts in the Start Menu and on the Desktop.
 
     The Outlook add-in (EmailFilerv2) is a separate product installed into Outlook, not part of this WPF app,
@@ -20,11 +21,15 @@
     Where the app installs. Default C:\KOR-Operations.
 
 .PARAMETER SkipPublish
-    Reuse the existing staging publish instead of re-publishing.
+    Reuse the existing staging publish instead of re-publishing. Refused when it, or its record, is not there.
+
+.PARAMETER NoShortcuts
+    Leave the Start Menu and Desktop shortcuts alone, for a run against a scratch -Target.
 #>
 param(
     [string]$Target = 'C:\KOR-Operations',
-    [switch]$SkipPublish
+    [switch]$SkipPublish,
+    [switch]$NoShortcuts
 )
 $ErrorActionPreference = 'Stop'
 $repo   = Split-Path $PSScriptRoot -Parent
@@ -56,32 +61,33 @@ if (-not $SkipPublish) {
 }
 if (-not (Test-Path (Join-Path $stage $exe))) { throw "No $exe in $stage -- publish did not produce the app." }
 
-# Stop only an instance running FROM the target, then mirror the fresh publish in.
-Get-Process 'Kor.Operations.App' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path -like "$Target\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+# Stop only an instance running FROM the target, by its id (never by name: check #7400), then install the staged publish.
+Get-CimInstance Win32_Process -Filter "Name='$exe'" |
+    Where-Object { $_.ExecutablePath -and $_.ExecutablePath -like "$Target\*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1
-New-Item -ItemType Directory -Force $Target | Out-Null
 Write-Host "Installing into $Target ..." -ForegroundColor Cyan
-# /MIR mirrors, so it DELETES anything in the target the staged app does not have. The netops CLI lives beside the app in
-# C:\KOR-Operations\cli (installed by tools/install-netops.ps1), so a bare /MIR wiped it every release -- a documented bug.
-# Exclude that folder (and any other non-app sibling) so the release replaces only the app.
-$rc = robocopy $stage $Target /MIR /XD (Join-Path $Target 'cli') /NFL /NDL /NJH /NJS /NP /R:2 /W:1
-if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)." }
+# The target holds more than the app (kor\ with every hook, cli\, files placed by hand). A mirror deleted all of it that the publish
+# did not hold. kor app-install deletes only what an earlier release installed, from the list it keeps in the target.
+& dotnet run --project $korCli -c Release -- app-install --stage $stage --target $Target
+if ($LASTEXITCODE -ne 0) { throw "kor app-install failed (exit $LASTEXITCODE); its reason is above." }
 $exePath = Join-Path $Target $exe
 if (-not (Test-Path $exePath)) { throw "Install failed: no $exePath." }
 
-# Shortcuts: Start Menu + Desktop.
-$ws = New-Object -ComObject WScript.Shell
-foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
-    $lnk = $ws.CreateShortcut((Join-Path $dir 'KOR Operations.lnk'))
-    $lnk.TargetPath       = $exePath
-    $lnk.WorkingDirectory = $Target
-    $lnk.IconLocation     = $exePath
-    $lnk.Description       = 'KOR Operations'
-    $lnk.Save()
+if ($NoShortcuts) {
+    $shortcuts = 'Shortcuts left alone (-NoShortcuts).'
+} else {
+    # Shortcuts: Start Menu + Desktop.
+    $ws = New-Object -ComObject WScript.Shell
+    foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
+        $lnk = $ws.CreateShortcut((Join-Path $dir 'KOR Operations.lnk'))
+        $lnk.TargetPath       = $exePath
+        $lnk.WorkingDirectory = $Target
+        $lnk.IconLocation     = $exePath
+        $lnk.Description       = 'KOR Operations'
+        $lnk.Save()
+    }
+    $shortcuts = "Shortcuts: Start Menu + Desktop ('KOR Operations')."
 }
-$sizeMB = [math]::Round((Get-ChildItem $Target -Recurse -File | Measure-Object Length -Sum).Sum/1MB, 0)
-Write-Host "RELEASED KOR Operations ($sizeMB MB) to $Target. Shortcuts: Start Menu + Desktop ('KOR Operations')." -ForegroundColor Green
-# Success is already proven above (exe present, robocopy < 8). Don't let robocopy's non-zero success code (1 = files
-# copied) leak out as the script's exit status -- it reads as a failure to any caller.
+Write-Host "RELEASED KOR Operations to $Target. $shortcuts" -ForegroundColor Green
 exit 0

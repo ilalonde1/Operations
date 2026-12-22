@@ -105,6 +105,7 @@ public static partial class Program
                 "statusline" => StatusLineVerb(o, stdin, output, db, hookErrorLog),
                 "release-gate" => ReleaseGateVerb(args, output, error),
                 "mcp-deploy" => McpDeployVerb(args, output, error),
+                "app-install" => AppInstallVerb(args, output, error),
                 _ => hook ? UnknownInHook(o, output) : Usage(error),
             };
         }
