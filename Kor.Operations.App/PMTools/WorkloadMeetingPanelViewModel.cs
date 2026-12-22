@@ -423,6 +423,9 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         }
     }
 
+    /// <summary>True while names and PMs of jobs outside the grid are on their way: no report without them.</summary>
+    internal bool JobNamesReading { get; set; }
+
     public bool HasJobNamesError => !string.IsNullOrEmpty(_jobNamesError);
 
     /// <summary>Why the report email cannot be drafted now, or null when everything it says was read (round 1, 20).</summary>
@@ -430,6 +433,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         _meetingUnread ? "The report was not drafted: this meeting's priorities could not be read."
         : HasDeadlinesError ? "The report was not drafted: the deadlines could not be read from Deltek, and the report would tell the PMs that their jobs have none. Press Refresh, then try again."
         : !_deadlinesRead ? "The report was not drafted: the deadlines are still being read from Deltek. Try again in a moment."
+        : JobNamesReading ? "The report was not drafted: the names and PMs of some jobs are still being read from Deltek. Try again in a moment."
         : HasJobNamesError ? "The report was not drafted. " + _jobNamesError
         : null;
 

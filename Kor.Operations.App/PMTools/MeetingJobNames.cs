@@ -28,6 +28,10 @@ namespace Kor.Operations.PMTools
         /// <summary>Set while names are missing because the read failed; null otherwise.</summary>
         internal string? Error { get; private set; }
 
+        /// <summary>True while a read is on its way.</summary>
+        internal bool Reading => _reads > 0;
+        private int _reads;
+
         internal (string? Name, string? Pm, string? DraftingManager) For(string wbs1)
             => _known.TryGetValue(wbs1, out var n) && n is not null ? (n.Name, n.Pm, n.DraftingManager) : (null, null, null);
 
@@ -39,6 +43,7 @@ namespace Kor.Operations.PMTools
         {
             var missing = wbs1s.Where(w => !string.IsNullOrWhiteSpace(w) && _asked.Add(w)).ToList();
             if (missing.Count == 0) return false;
+            _reads++;
             try
             {
                 var read = await _read(missing, ct).ConfigureAwait(true);
@@ -56,6 +61,10 @@ namespace Kor.Operations.PMTools
                 Serilog.Log.Warning(ex, "Workload Meeting: names of {Count} jobs outside the grid could not be read.", missing.Count);
                 Error = $"The names and PMs of {missing.Count} job{(missing.Count == 1 ? "" : "s")} outside the project list could not be read from Deltek ({ex.Message}). Press Refresh to try again.";
                 return true;
+            }
+            finally
+            {
+                _reads--;
             }
         }
     }

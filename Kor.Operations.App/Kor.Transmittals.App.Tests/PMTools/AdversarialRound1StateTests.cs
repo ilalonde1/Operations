@@ -82,6 +82,9 @@ public sealed class AdversarialRound1StateTests
         panel.JobNamesError = "The names and PMs of 2 jobs could not be read.";
         Assert.False(await Click());                                    // nor with PMs it could not read
         panel.JobNamesError = null;
+        panel.JobNamesReading = true;
+        Assert.False(await Click());                                    // nor with PMs still on their way
+        panel.JobNamesReading = false;
         Assert.True(await Click());
         Assert.Equal(1, drafted);
         panel.Dispose();

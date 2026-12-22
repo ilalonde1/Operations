@@ -15,7 +15,7 @@ public static class PmPerformanceService
     internal static List<PmPerformanceSummaryRow> BuildBy(IReadOnlyList<HistoricalProjectRow> visible, Func<HistoricalProjectRow, string?> manager, bool scoreOnDrafting)
     {
         var groups = visible
-            // Round 1, 24: a job with no manager was dropped without a word (432 of 2,239 jobs for drafting managers).
+            // Round 1, 24: a job with no manager was dropped without a word (the drafting managers' view held 432 of 2,239 jobs).
             .GroupBy(r => string.IsNullOrWhiteSpace(manager(r)) ? "" : manager(r)!, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
