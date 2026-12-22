@@ -21,10 +21,12 @@ public class ReleaseGateTests
     private static readonly string Paused = ReleaseGate.PausedCollectionsCases[0];
 
     private static string Result(string source = "live", string? commit = null, bool dirty = false, string? startedAt = null, string stability = ReleaseGate.Unchanged,
-        string[]? parts = null, (string Group, string Result)[]? cases = null, (string Key, string Status)[]? metrics = null, int? saysDiffers = null)
+        string[]? parts = null, (string Group, string Result)[]? cases = null, (string Key, string Status)[]? metrics = null, int? saysDiffers = null,
+        (string Group, int App, int Deltek, string Why)[]? none = null, int? saysNone = null)
     {
         cases ??= new[] { ("1 Overview / revenue [$]", "matched"), ("7 Collections / cases / all cases, not in Deltek [n]", "cannot be proved") };
         metrics ??= new[] { ("Rev_Net", "proved"), ("Comp_Bonus", "has a reason"), ("Exec_WipFirmwide", "being removed") };
+        none ??= Array.Empty<(string, int, int, string)>();
         int C(string r) => cases.Count(c => c.Result == r);
         int M(string s) => metrics.Count(m => m.Status == s);
         return JsonSerializer.Serialize(new
@@ -32,9 +34,10 @@ public class ReleaseGateTests
             schema = 1, source, commit = commit ?? Head, dirty,
             startedAt = startedAt ?? DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
             deltekDuringTheRead = stability, partsNotReached = parts ?? Array.Empty<string>(),
-            caseCounts = new { all = cases.Length, matched = C("matched"), differs = C("differs"), cannotBeProved = C("cannot be proved"), notReached = C("not reached") },
+            caseCounts = new { all = cases.Length + none.Length, matched = C("matched"), differs = C("differs"), cannotBeProved = C("cannot be proved"), notReached = C("not reached"), noneOnEitherSide = saysNone ?? none.Length },
             metricCounts = new { all = metrics.Length, proved = M("proved"), matchedInReplayOnly = 0, differs = saysDiffers ?? M("differs"), notReached = M("not reached"), cannotBeProved = M("cannot be proved"), withReason = M("has a reason"), beingRemoved = M("being removed") },
-            cases = cases.Select(c => new { group = c.Group, result = c.Result, why = "" }),
+            cases = cases.Select(c => new { group = c.Group, result = c.Result, appRows = 1, deltekRows = 1, why = "" })
+                .Concat(none.Select(c => new { group = c.Group, result = "none on either side", appRows = c.App, deltekRows = c.Deltek, why = c.Why })),
             metrics = metrics.Select(m => new { key = m.Key, status = m.Status, why = "" }),
         });
     }
@@ -127,6 +130,31 @@ public class ReleaseGateTests
     {
         foreach (var result in new[] { "differs", "not reached" })
             Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), ("9 Analytics / nobody's [n]", result) }))), $"case 9 Analytics / nobody's [n]: {result}");
+    }
+
+    /// <summary>
+    /// 22 Dec: a group the proof compared and found empty on both sides ("none on either side", 0 = 0, with the compared group its
+    /// rows are drawn from) is not a comparison that never ran. COVERS: it passes and is printed with 0 = 0 and its why; it refuses
+    /// when it has a row on a side, no rows stated, no why, or a count the file disagrees with; "not reached" with the same words
+    /// still refuses. DOES NOT COVER: whether the proof was right to say so (ProofRegistryTests, the proof's side). A same-class
+    /// fault it would NOT catch: a proof that says it of a group both of whose sides are wrong in the same way.
+    /// </summary>
+    [Fact]
+    public void ACaseComparedAndEmptyOnBothSidesPasses_ShownAsZeroEqualsZero_AndOneNeverComparedStillRefuses()
+    {
+        const string G = "9 Analytics / Performance Summary / working, time corrections [h]", Why = "0 = 0: drawn from the 900 rows of 'working, hours on the job [h]', which matched";
+        var v = Judge(Ran(Result(none: new[] { (G, 0, 0, Why) })));
+        Assert.True(v.Pass, string.Join("; ", v.Reasons));
+        Assert.Contains("cases, 3: matched 1, differs 0, not reached 0, cannot be proved 1, none on either side 1", v.Lines);
+        Assert.Contains($"  none on either side, app 0 = Deltek 0 | {G} | {Why}", v.Lines);
+
+        Refuses(Judge(Ran(Result(none: new[] { (G, 0, 3, Why) }))), $"case {G}: says none on either side, with rows app 0, Deltek 3");
+        Refuses(Judge(Ran(Result(none: new[] { (G, 2, 0, Why) }))), $"case {G}: says none on either side, with rows app 2, Deltek 0");
+        Refuses(Judge(Ran(Result(none: new[] { (G, 0, 0, "") }))), $"case {G}: says none on either side and not what was compared");
+        Refuses(Judge(Ran(Result(none: new[] { (G, 0, 0, Why) }, saysNone: 0))), "caseCounts.noneOnEitherSide (0) is not its cases counted (1)");
+        Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), (G, "not reached") }))), $"case {G}: not reached");
+        // every case empty proves nothing
+        Refuses(Judge(Ran(Result(cases: Array.Empty<(string, string)>(), none: new[] { (G, 0, 0, Why) }))), "no case matched");
     }
 
     [Fact]

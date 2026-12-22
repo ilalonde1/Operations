@@ -85,3 +85,45 @@ internal static class TextPrompt
         return dialog.ShowDialog() == true ? box.Text.Trim() : null;
     }
 }
+
+/// <summary>A question with two answers, each on a button that says what it does (not Yes and No). The first answer is the one that loses
+/// nothing: Enter, Esc and the window's own x all give it. Used by Compose Sheet before a set's instructions replace what was typed
+/// (board row 10595).</summary>
+internal static class EitherPrompt
+{
+    /// <summary>What the box shows, apart from its frame: built on its own so a test can picture it.</summary>
+    internal static (FrameworkElement Content, Button First, Button Second) Build(string question, string first, string second)
+    {
+        var keep = new Button { Content = first, IsDefault = true, IsCancel = true, MinWidth = 130, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 8, 0) };
+        var other = new Button { Content = second, MinWidth = 130, Padding = new Thickness(10, 4, 10, 4) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        buttons.Children.Add(keep);
+        buttons.Children.Add(other);
+        var panel = new DockPanel { Margin = new Thickness(16) };
+        var text = new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap };
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        panel.Children.Add(buttons);
+        panel.Children.Add(text);
+        return (panel, keep, other);
+    }
+
+    /// <returns>True for the first answer (also when the box is closed any other way); false only when the second button is clicked.</returns>
+    internal static bool AskFirst(Window owner, string caption, string question, string first, string second)
+    {
+        var (content, _, other) = Build(question, first, second);
+        var dialog = new Window
+        {
+            Title = caption, Content = content, Width = 480, SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+        };
+        if (owner.IsLoaded) dialog.Owner = owner; // a window never shown cannot own one
+        var tookSecond = false;
+        other.Click += (_, _) =>
+        {
+            tookSecond = true;
+            dialog.Close();
+        };
+        dialog.ShowDialog();
+        return !tookSecond;
+    }
+}

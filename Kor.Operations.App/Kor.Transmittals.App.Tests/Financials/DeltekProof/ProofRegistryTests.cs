@@ -97,6 +97,65 @@ public sealed class ProofRegistryTests
         Assert.Equal(DeltekProofResult.NotReached, Status(false, (G, double.NaN, double.NaN), (H, double.NaN, double.NaN)));   // blank = blank proves no figure
     }
 
+    /// <summary>
+    /// 22 Dec, the gate refused "no row on either side" as not run. A group listed in <see cref="ProofRegistry.MayBeEmpty"/> that
+    /// both sides declared and neither filled is "none on either side" (0 = 0), and only when the group its rows are drawn from was
+    /// compared in the same run, on both sides, with rows, and matched. COVERS: that rule, each way it does not hold, the file's count,
+    /// and that every listed group and the group it is drawn from are groups the live run compares. DOES NOT COVER: whether Deltek
+    /// has such rows today (the live run's CHECK lines count them raw). A same-class fault it would NOT catch: both sides leaving
+    /// the same rows out for the same wrong reason.
+    /// </summary>
+    [Fact]
+    public void AnEmptyGroup_IsNoneOnEitherSide_OnlyWhenListed_AndTheRowsItIsDrawnFromMatched()
+    {
+        const string e = "9 Analytics / Performance Summary / ", G = e + "working, time corrections [h]", From = e + "working, hours on the job [h]";
+        Assert.Equal(From, ProofRegistry.MayBeEmpty[G]);
+        Assert.Equal(e + "Name [n]", ProofRegistry.MayBeEmpty[e + "Possible earlier ID [n]"]);
+        Assert.All(ProofRegistry.MayBeEmpty, p => { Assert.Contains(p.Key, ProofRegistry.GroupList().Keys); Assert.Contains(p.Value, ProofRegistry.GroupList().Keys); });
+
+        Figures Side(double? from, bool declared = true, double? own = null)
+        {
+            var f = new Figures();
+            if (declared) f.Declare(G);
+            if (own is double v) f.Put(G, "E1/J2", v);
+            if (from is double h) { f.Put(From, "E1/J1", h); f.Put(From, "E2/J1", 3.0); }
+            return f;
+        }
+        var none = DeltekProofResult.Judge(G, Side(8), Side(8));
+        Assert.Equal(DeltekProofResult.NoneOnEitherSide, none.Result);
+        Assert.Equal((0, 0), (none.AppRows, none.DeltekRows));
+        Assert.Contains($"0 = 0", none.Why);
+        Assert.Contains($"2 rows of '{From}'", none.Why);
+
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side(null), Side(null)).Result);          // the rows it is drawn from were not compared
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side(8), Side(9)).Result);                // they differ
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side(8, declared: false), Side(8)).Result);   // one side never named the group
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side(8), Side(8, declared: false)).Result);
+        Assert.Equal(DeltekProofResult.Differs, DeltekProofResult.Judge(G, Side(8), Side(8, own: -2)).Result);          // a row on one side only
+        Assert.Equal(DeltekProofResult.Matched, DeltekProofResult.Judge(G, Side(8, own: -2), Side(8, own: -2)).Result);
+        var other = new Figures();
+        other.Declare(From);                                                                                           // a group not listed stays not reached
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(From, other, other).Result);
+
+        // The file counts it apart from matched, and a metric resting on it is not proved.
+        var r = new DeltekProofResult(new Dictionary<string, int>());
+        r.Add(none);
+        r.Add(DeltekProofResult.Judge(From, Side(8), Side(8)));
+        Assert.Equal(DeltekProofResult.NotReached, r.Metrics(new Dictionary<string, string[]> { ["M"] = new[] { G, From } }, new Dictionary<string, string>(), Array.Empty<string>()).Single().Status);
+        Assert.Equal(DeltekProofResult.Proved, r.Metrics(new Dictionary<string, string[]> { ["M"] = new[] { From } }, new Dictionary<string, string>(), Array.Empty<string>()).Single().Status);
+        var path = Path.Combine(Path.GetTempPath(), "kor-proof-result-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            r.Write(path);
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var counts = doc.RootElement.GetProperty("caseCounts");
+            Assert.Equal((1, 1, 0), (counts.GetProperty("noneOnEitherSide").GetInt32(), counts.GetProperty("matched").GetInt32(), counts.GetProperty("notReached").GetInt32()));
+            var row = doc.RootElement.GetProperty("cases").EnumerateArray().Single(c => c.GetProperty("group").GetString() == G);
+            Assert.Equal(("none on either side", 0, 0), (row.GetProperty("result").GetString(), row.GetProperty("appRows").GetInt32(), row.GetProperty("deltekRows").GetInt32()));
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void TheResultFile_IsReadBack_WithEverythingNotReached_BeforeAnyComparison()
     {

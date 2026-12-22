@@ -208,7 +208,7 @@
                                         <TextBox x:Name="ProjectNumberBox" Width="130" Style="{StaticResource GuideField}" MaxLength="60"
                                                  TextChanged="ProjectSetInput_Changed" KeyDown="ProjectNumberBox_KeyDown"
                                                  GotKeyboardFocus="GuideField_GotFocus" LostKeyboardFocus="GuideField_LostFocus"
-                                                 ToolTip="The job number: printed on the PDF, and the number its sets are kept under (Enter finds its sets)."/>
+                                                 ToolTip="The Project #: printed on the PDF, and the number its sets are kept under (Enter finds its sets)."/>
                                     </Border>
                                 </DockPanel>
                                 <Border Style="{StaticResource GuideRing}" Margin="3,0,0,0" MinHeight="44">

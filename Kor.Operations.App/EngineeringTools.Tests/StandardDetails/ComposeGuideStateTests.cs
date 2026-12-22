@@ -29,7 +29,7 @@ public sealed class ComposeGuideStateTests
         var named = chosen with { HasSheetName = true };
         var added = named with { PlacementCount = 3 };
         var saved = added with { IsUpdate = true, SheetCount = 1 };
-        yield return Case("empty", Empty, "Job", "JobNumber", "Type the job number.");
+        yield return Case("empty", Empty, "Job", "JobNumber", "Type the Project #.");
         yield return Case("job only", job, "Set", "FindSets", "Click Find sets to see the job's sets.");
         // Griffin 3.1 (row 10472): sets looked for and none picked is a new set needing no name ("Details"), so naming the sheet is next.
         yield return Case("job with no sets found", found, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
@@ -46,11 +46,11 @@ public sealed class ComposeGuideStateTests
         yield return Case("saved set reopened", chosen with { SheetCount = 2 }, "Pdf", "Combine", "Click Combine PDF, or New sheet for another page.");
         yield return Case("new sheet after a save", chosen with { SheetCount = 2, NewSheetStarted = true }, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
         yield return Case("last detail removed from a saved sheet", saved with { PlacementCount = 0, ChangedSinceSave = true }, "Details", "Search", "Find a detail, then click Add.");
-        yield return Case("details first, no job", Empty with { PlacementCount = 2, HasSheetName = true }, "Job", "JobNumber", "Type the job number.");
+        yield return Case("details first, no job", Empty with { PlacementCount = 2, HasSheetName = true }, "Job", "JobNumber", "Type the Project #.");
 
         // Ian 22 Dec (Griffin 3.1): every sheet names its job, so the job is the first step also for someone who may only make a PDF.
-        yield return Case("no right: empty", NoRight, "Job", "JobNumber", "Type the job number.");
-        yield return Case("no right: details first, no job", NoRight with { HasSheetName = true, PlacementCount = 1, NotesSkipped = true }, "Job", "JobNumber", "Type the job number.");
+        yield return Case("no right: empty", NoRight, "Job", "JobNumber", "Type the Project #.");
+        yield return Case("no right: details first, no job", NoRight with { HasSheetName = true, PlacementCount = 1, NotesSkipped = true }, "Job", "JobNumber", "Type the Project #.");
         yield return Case("no right: job typed", NoRightJob, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
         yield return Case("no right: named", NoRightJob with { HasSheetName = true }, "Details", "Search", "Find a detail, then click Add.");
         yield return Case("no right: added", NoRightJob with { HasSheetName = true, PlacementCount = 1 }, "Notes", "Notes", "Add a note beside any detail, or skip this.");

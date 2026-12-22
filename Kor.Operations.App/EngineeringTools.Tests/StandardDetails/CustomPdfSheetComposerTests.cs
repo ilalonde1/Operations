@@ -232,7 +232,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
         public void Words_for_the_drafter_on_a_sheet_with_no_project_number_are_refused_not_dropped(string general, string note)
         {
             var refused = Assert.Throws<InvalidOperationException>(() => CustomPdfSheetComposer.Build(RulingsSheet(null, general, note)));
-            Assert.Equal("Enter the project number first.", refused.Message);
+            Assert.Equal("Enter the Project # first.", refused.Message);
             Assert.Equal(CustomPdfSheetComposer.ProjectNumberFirst, refused.Message);
             Assert.False(CustomPdfSheetComposer.PrintsInstructionPages(RulingsSheet(null)));
             Assert.True(CustomPdfSheetComposer.PrintsInstructionPages(RulingsSheet("31180-01")));

@@ -44,6 +44,8 @@ public partial class SheetComposerWindow : Window
     // The yes/no question before the canvas is replaced, the other reads and the one write of a set: fields for the same reason.
     private readonly Func<string, bool> _ask;
     private readonly Action<string, string, MessageBoxImage> _tell;
+    // A question with two named answers (question, first, second): true for the first, the one that loses nothing (board row 10595).
+    private readonly Func<string, string, string, bool> _askEither;
     private readonly Func<string, Task<byte[]?>> _loadArt;
     private readonly Func<string, string, Task<System.Collections.Generic.IReadOnlyList<ProjectSetRow>>> _loadSets;
     private readonly Func<int, Task<ProjectSetContent>> _loadSetContent;
@@ -91,6 +93,7 @@ public partial class SheetComposerWindow : Window
         _loadArt = number => _catalogRepository.LoadRenderedImageAsync("detail", number);
         _ask = question => MessageBox.Show(this, question, ProjectSetCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
         _tell = (message, title, image) => MessageBox.Show(this, message, title, MessageBoxButton.OK, image);
+        _askEither = (question, first, second) => EitherPrompt.AskFirst(this, ProjectSetCaption, question, first, second);
         _loadSets = _catalogRepository.LoadProjectSetsAsync;
         _loadSetContent = _catalogRepository.LoadProjectSetContentAsync;
         _loadProjectDrawing = _catalogRepository.LoadProjectDrawingAsync;
@@ -227,6 +230,8 @@ public partial class SheetComposerWindow : Window
     }
 
     /// <summary>A person ticked or unticked a row in a browser of the session (here or the main window).</summary>
+    // async-void OK: the handler of the pick session's Ticked event (its own delegate, not an EventHandler), on the UI thread with
+    // nothing to await it; AddDetailAsync catches its own failures and says them.
     private async void Picks_Ticked(DocumentRow row, bool on)
     {
         if (_syncingTicks || row.IsSheet || row.IsPart) return;
@@ -1337,6 +1342,11 @@ public partial class SheetComposerWindow : Window
     private readonly ObservableCollection<ProjectSheetRow> _setSheets = new();
     private string _loadedSetInstructions = string.Empty;
     private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
+    private string _loadedSetName = string.Empty; // the set _loadedSetInstructions was read from, for the question that names it
+    // Row 10595: the two reloads that never ask about typed instructions. After a save the set's own are shown (the save decided what
+    // the set holds); after Rename set what was typed stays (review 6078).
+    private bool _reloadTakesTheSets;
+    private bool _reloadKeepsTyped;
     private int? _openSheetId;
     private int? _openSheetSetId;
     // F23 (db 208): the version each sheet was opened (or last saved) at, by sheet id - what its next save names as @ExpectedRowVersion.
@@ -1344,6 +1354,7 @@ public partial class SheetComposerWindow : Window
     private string _jobNumberBeforeOffice = string.Empty;
     private string _jobInstructionsBeforeOffice = string.Empty;
     private bool _jobInstructionsFromSetBeforeOffice;
+    private (string Instructions, string Name) _jobLoadedSetBeforeOffice = (string.Empty, string.Empty); // row 10595: what "edited" is judged against
     private string _jobSheetNameBeforeOffice = string.Empty;
     private (System.Collections.Generic.List<ComposerPlacementDisplayRow> Rows, ProjectSheetFrame Frame, int? OpenSheetId, int? OpenSetId)? _jobCanvasBeforeOffice;
     private (string? SavedSheet, bool NotesSkipped, bool NewSheetStarted, bool PlacedByHand) _jobGuideBeforeOffice;
@@ -1425,6 +1436,7 @@ public partial class SheetComposerWindow : Window
             _jobNumberBeforeOffice = ProjectNumberBox.Text;
             _jobInstructionsBeforeOffice = ProjectInstructionsBox.Text;
             _jobInstructionsFromSetBeforeOffice = _instructionsFromSet;
+            _jobLoadedSetBeforeOffice = (_loadedSetInstructions, _loadedSetName);
             _instructionsFromSet = false; // the box is emptied for the office sets just below
             _jobSheetNameBeforeOffice = SheetNameBox.Text;
             // Review 6085: whether the sheet put aside has unsaved changes, judged now (its snapshot needs it on the canvas), for closing.
@@ -1444,6 +1456,9 @@ public partial class SheetComposerWindow : Window
             // Back with whatever it held: a set's instructions stay marked as the set's, so the emptied choices below
             // ("New set…" until Find sets) clear them rather than let Add to set give them to a new set (review 4935).
             _instructionsFromSet = _jobInstructionsFromSetBeforeOffice;
+            // Row 10595: with the text of the job's set they were read from, not the office set's shown meanwhile - the choices emptied
+            // below clear the set's own text and ask about an edited one.
+            (_loadedSetInstructions, _loadedSetName) = _jobLoadedSetBeforeOffice;
             SheetNameBox.Text = _jobSheetNameBeforeOffice;
             _placements.Clear();
             if (_jobCanvasBeforeOffice is { } kept)
@@ -1538,6 +1553,24 @@ public partial class SheetComposerWindow : Window
         if (ChosenSet is { } chosen) await LoadSetSheetsAsync(chosen.Id);
     }
 
+    // Board row 10595 (Ian: nothing a person typed is dropped silently): the words of the question asked before a set's instructions,
+    // or an empty box, replace general project instructions the person typed. One source for the window and its pictures.
+    internal const string KeepWhatITyped = "Keep what I typed";
+    internal const string UseTheSets = "Use the set's instructions";
+    internal const string ClearTheBox = "Clear the box";
+
+    /// <summary>A set is chosen and the box holds the person's own words, not that set's.</summary>
+    internal static string KeepTypedQuestion(string setName, bool setHasInstructions)
+        => (setHasInstructions
+                ? $"You typed general project instructions, and the set \"{setName}\" has its own. Keep what you typed, or use the set's? "
+                : $"You typed general project instructions, and the set \"{setName}\" has none. Keep what you typed, or clear the box? ")
+            + "What you keep is saved as the set's instructions the next time you save a sheet to it.";
+
+    /// <summary>No set is chosen any more ("New set…", another Project #) and the box holds the left set's instructions, edited.</summary>
+    internal static string KeepEditedQuestion(string leftSetName)
+        => $"You changed the general project instructions of the set \"{leftSetName}\", and that set is no longer the one chosen. "
+            + "Keep what you typed for a new set, or clear the box?";
+
     private void ApplyChosenSet()
     {
         var chosen = ChosenSet;
@@ -1548,18 +1581,40 @@ public partial class SheetComposerWindow : Window
         // A long set name is trimmed in the box (the sheet count stays); the whole name is in the tooltip.
         SetCombo.ToolTip = chosen is null ? "The sets of this project. Pick one, or New set to name another." : $"{chosen.Name} ({chosen.SheetCountText})";
         _setSheets.Clear();
+        // Board row 10595: what the box holds is the PERSON'S when it is not empty and not the text of the set being left - typed before
+        // any set was shown, or that set's text edited. Nothing of theirs is replaced without a question. An office set's instructions
+        // are never typed here (the box is hidden while the office sets are open), so nothing is asked there.
+        var typed = ProjectInstructionsBox.Text.Trim();
+        var leftText = _instructionsFromSet ? _loadedSetInstructions.Trim() : string.Empty;
+        var theirs = !OfficeMode && typed.Length > 0 && !string.Equals(typed, leftText, StringComparison.Ordinal);
         if (chosen is not null)
         {
-            ProjectInstructionsBox.Text = chosen.Instructions;
-            _loadedSetInstructions = chosen.Instructions;
-            _instructionsFromSet = true;
+            var incoming = chosen.Instructions ?? string.Empty;
+            // Asked only when the set's text differs from theirs (the sets are listed again after every save: equal text is not asked
+            // about). Not asked after a save (the save, or its own question, already decided what the set holds) or a rename (kept).
+            var keep = theirs && !string.Equals(typed, incoming.Trim(), StringComparison.Ordinal) && !_reloadTakesTheSets
+                && (_reloadKeepsTyped || _askEither(KeepTypedQuestion(chosen.Name, incoming.Trim().Length > 0), KeepWhatITyped,
+                    incoming.Trim().Length > 0 ? UseTheSets : ClearTheBox));
+            _loadedSetInstructions = incoming; // what the set holds: the next save sends the box's text when it differs
+            _loadedSetName = chosen.Name;
+            if (keep)
+            {
+                // Theirs, with this set chosen: "New set…" afterwards leaves it, and another set asks again. Kept without a question
+                // (a rename, a sheet removed) it stays what it was: the set's text edited is still asked about when the set is left.
+                if (!_reloadKeepsTyped) _instructionsFromSet = false;
+            }
+            else
+            {
+                ProjectInstructionsBox.Text = incoming;
+                _instructionsFromSet = true;
+            }
         }
         else if (_instructionsFromSet)
         {
             // "New set…" after a set was shown (walk 2, 8 Dec): the box held THAT set's instructions, and Add to set would have
-            // saved them with the new set. Cleared - edits made to that text in the box go too, as edits of that set's text;
-            // instructions typed before any set was shown are the user's and stay.
-            ProjectInstructionsBox.Text = string.Empty;
+            // saved them with the new set. Cleared when they are as the set has them; edited, the person is asked (row 10595) and
+            // what they keep is their own. Instructions typed before any set was shown are the user's and stay.
+            if (!(theirs && _askEither(KeepEditedQuestion(_loadedSetName), KeepWhatITyped, ClearTheBox))) ProjectInstructionsBox.Text = string.Empty;
             _loadedSetInstructions = string.Empty;
             _instructionsFromSet = false;
         }
@@ -1695,7 +1750,16 @@ public partial class SheetComposerWindow : Window
         _openSheetSetId = result.ProjectSetId;
         NewSetNameBox.Text = string.Empty;
         SummaryText.Text = result.Message;
-        await LoadSetsAsync(result.ProjectSetId);
+        _reloadTakesTheSets = true; // row 10595: the box shows what the set now holds, with no second question
+        try
+        {
+            await LoadSetsAsync(result.ProjectSetId);
+        }
+        finally
+        {
+            _reloadTakesTheSets = false;
+        }
+
         if (result.ProjectSetId is { } setId) await LoadSetSheetsAsync(setId, result.ProjectSheetId);
         _openSheetId = result.ProjectSheetId;
         _openSheetSetId = result.ProjectSetId;
@@ -1721,7 +1785,7 @@ public partial class SheetComposerWindow : Window
     {
         var job = CurrentJobNumber;
         if (string.IsNullOrWhiteSpace(job)) throw new InvalidOperationException(CustomPdfSheetComposer.ProjectNumberFirst);
-        if (job.Length > ProjectSetPayload.MaxJobNumber) throw new InvalidOperationException($"The project number is longer than {ProjectSetPayload.MaxJobNumber} characters.");
+        if (job.Length > ProjectSetPayload.MaxJobNumber) throw new InvalidOperationException($"The Project # is longer than {ProjectSetPayload.MaxJobNumber} characters.");
         var sheetName = SheetNameBox.Text.Trim();
         if (sheetName.Length == 0) throw new InvalidOperationException("Give the sheet a name first.");
         if (sheetName.Length > ProjectSetPayload.MaxName) throw new InvalidOperationException($"The sheet name is longer than {ProjectSetPayload.MaxName} characters.");
@@ -2096,7 +2160,22 @@ public partial class SheetComposerWindow : Window
 
         if (_openSheetId == sheet.Id) ForgetOpenSheet();
         SummaryText.Text = $"Removed \"{sheet.SheetName}\" from {set.Name}.";
-        await LoadSetsAsync(set.Id);
+        await ReloadSetsKeepingTypedAsync(set.Id); // row 10595: removing a sheet changes no instructions, so what was typed stays, unasked
+    }
+
+    /// <summary>The job's sets read again after something that changes no instructions (Rename set, Remove sheet): general project
+    /// instructions the person typed and has not saved stay in the box, and nothing is asked.</summary>
+    private async Task ReloadSetsKeepingTypedAsync(int setId)
+    {
+        _reloadKeepsTyped = true;
+        try
+        {
+            await LoadSetsAsync(setId);
+        }
+        finally
+        {
+            _reloadKeepsTyped = false;
+        }
     }
 
     private async void RetireSet_Click(object sender, RoutedEventArgs e)
@@ -2161,10 +2240,11 @@ public partial class SheetComposerWindow : Window
             return;
         }
 
-        // Reloading the sets puts the set's stored instructions in the box: instructions typed and not yet saved stay (review 6078).
+        // Reloading the sets puts the set's stored instructions in the box: instructions typed and not yet saved stay (review 6078),
+        // and are not asked about (row 10595: a rename changes no instructions).
         var typedInstructions = ProjectInstructionsBox.Text;
         var instructionsEdited = !string.Equals(typedInstructions.Trim(), _loadedSetInstructions.Trim(), StringComparison.Ordinal);
-        await LoadSetsAsync(set.Id);
+        await ReloadSetsKeepingTypedAsync(set.Id);
         if (instructionsEdited) ProjectInstructionsBox.Text = typedInstructions;
         SummaryText.Text = $"Renamed the set \"{set.Name}\" to \"{name}\". Its sheets are unchanged.";
     }
@@ -2710,7 +2790,7 @@ public partial class SheetComposerWindow : Window
         if (placementCount == 0 && !hasSheetName) return "Create PDF sheet needs a sheet name and a detail.";
         if (placementCount == 0) return "Create PDF sheet needs a detail on the sheet.";
         if (!hasSheetName) return "Create PDF sheet needs a sheet name.";
-        if (needsProjectNumber) return "Create PDF sheet needs the project number.";
+        if (needsProjectNumber) return "Create PDF sheet needs the Project #.";
         return "Create PDF sheet: this page only, no set needed.";
     }
 
