@@ -186,7 +186,7 @@ public sealed class IntakeScreensRenderTests
                 shellBoxInOffice = window.ShellSheetNumberBox.Visibility;
                 newSetBoxInOffice = window.NewSetNameBox.Visibility;
                 officeJob = window.ProjectNumberBox.Text + "|" + window.ProjectInstructionsBox.Text + "|" + window.SheetNameBox.Text; // put aside
-                officeHidden = $"{window.ProjectHandoffRow.Visibility}|{window.ProjectInstructionsBox.Visibility}|{window.ProjectSetTitleText.Text}|{window.PlacementsGrid.Items.Count}|{window.PlacementsGrid.Columns[2].Visibility}|{window.GuideText.Text}";
+                officeHidden = $"{window.ProjectHandoffRow.Visibility}|{window.ProjectInstructionsBox.Visibility}|{window.ProjectSetTitleText.Text}|{window.PlacementsGrid.Items.Count}|{window.ProjectChangesColumn.Visibility}|{window.GuideText.Text}";
                 Render(window, Path.Combine(outputDirectory, "sheet-composer-project-set-office.png"), new Size(window.Width, window.Height));
                 window.OfficeSetsCheckBox.IsChecked = false;
                 backToJob = window.ProjectNumberBox.Text + "|" + window.SheetNameBox.Text + "|" + window.ProjectHandoffRow.Visibility + "|" + window.PlacementsGrid.Items.Count;

@@ -772,25 +772,39 @@ ORDER BY sh.SortOrder, sh.Id;";
             }
         }
 
-        try { await ReadPlacementsAsync(cn, placementsSql, projectSetId, placements); }
-        catch (SqlException ex) when (ex.Number == InvalidColumnName) // no ProjectPlacement.JobTitle: migration 213 not applied here
+        jobTitles = await WithJobTitlesElseWithoutAsync(with =>
         {
             placements.Clear();
-            jobTitles = false;
-            await ReadPlacementsAsync(cn, placementsSqlBefore213, projectSetId, placements);
-        }
+            return ReadPlacementsAsync(cn, with ? placementsSql : placementsSqlBefore213, projectSetId, placements);
+        });
 
         return new ProjectSetContent(sheets, placements, jobTitles);
+    }
+
+    /// <summary>Runs a read that names JobTitle; where the database has no such column (207: migration 213 not applied there) runs it
+    /// again without, and says which it was. Any other error is the caller's. Internal so a test drives it with a real missing column.</summary>
+    internal static async Task<bool> WithJobTitlesElseWithoutAsync(Func<bool, Task> read)
+    {
+        try
+        {
+            await read(true);
+            return true;
+        }
+        catch (SqlException ex) when (ex.Number == InvalidColumnName)
+        {
+            await read(false);
+            return false;
+        }
     }
 
     /// <summary>SQL Server's "Invalid column name" (207).</summary>
     internal const int InvalidColumnName = 207;
 
-    private const string PlacementsSqlHead = @"
+    internal const string PlacementsSqlHead = @"
 SELECT ProjectSheetId, PlacementOrder, DetailNumber, Title, Instructions, LeftMm, TopMm, WidthMm, HeightMm,
        OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewName";
 
-    private const string PlacementsSqlTail = @"
+    internal const string PlacementsSqlTail = @"
 FROM detail.vw_ProjectSetDetails
 WHERE ProjectSetId = @set
 ORDER BY SheetOrder, PlacementOrder;";

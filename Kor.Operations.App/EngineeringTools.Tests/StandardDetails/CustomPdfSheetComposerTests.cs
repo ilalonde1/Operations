@@ -259,6 +259,31 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.Equal(200 - CustomPdfSheetComposer.ReferenceStripPt - CustomPdfSheetComposer.MarkerStripPt, CustomPdfSheetComposer.ArtBox(box, numbered: true).Height);
         }
 
+        /// <summary>Cold look 22 Dec: an office standard sheet printed by itself (no project, not numbered) is as it was before row 10472 -
+        /// no KOR number strip over a viewport, the drawing in its whole box; and a marker never leaves a small detail's own box.</summary>
+        [Fact]
+        public void An_office_sheets_own_print_is_unchanged_and_a_marker_stays_in_a_small_box()
+        {
+            using (var office = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(RulingsSheet(null, numbered: false))))
+            {
+                Assert.Equal(1, office.NumberOfPages);
+                Assert.DoesNotContain("KOR-D-01004", office.GetPage(1).GetWords().Select(w => w.Text));
+                Assert.Contains("ARTONE", office.GetPage(1).GetWords().Select(w => w.Text));
+            }
+
+            var whole = new XRect(0, 0, 300, 200);
+            Assert.Equal(whole, CustomPdfSheetComposer.ArtBox(whole, numbered: false, referenced: false));
+
+            var small = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Small", "Ian", DateTime.UtcNow, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ARTONE"), 20, 20, 60, 20, "TYPICAL FOOTING", SheetDetailNumber: 1),
+            });
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(small));
+            var title = Word(pdf.GetPage(1), "FOOTING").BoundingBox;
+            var boxBottom = (SheetHeightMm - 40) * PtPerMm; // PDF y grows upward: the box is 20 mm down and 20 mm high
+            Assert.True(title.Bottom >= boxBottom - 1, $"the marker's title is {boxBottom - title.Bottom:0.#} pt under its detail's box");
+        }
+
         /// <summary>The title rule the list, the save and the PDF share: empty or the master's own words = no job title.</summary>
         [Theory]
         [InlineData("", "TYPICAL FOOTING", null)]

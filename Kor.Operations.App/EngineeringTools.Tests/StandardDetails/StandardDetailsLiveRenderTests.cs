@@ -78,6 +78,8 @@ public sealed class StandardDetailsLiveRenderTests
 
                 AppServices.Initialize(BuildServices(XDocument.Load(InstalledConfig)));
 
+                // Row 10472 (Ian 22 Dec): the Parts tab is the gatekeeper's, so this window is a gatekeeper's.
+                var usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
                 var window = new StandardDetailsWindow
                 {
                     Left = -20000, Top = -20000, Width = 1600, Height = 1000,
@@ -203,6 +205,7 @@ public sealed class StandardDetailsLiveRenderTests
                 Assert.Contains("288 approved", window.HeroSummaryText.Text.Replace('\u00A0', ' '));
                 Render(window, Path.Combine(outputDirectory, "5-parts-after-fast-switch.png"));
                 window.Close();
+                StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
 
                 var config = XDocument.Load(InstalledConfig);
                 var connection = config.Descendants("connectionStrings").Elements("add")
@@ -479,6 +482,8 @@ public sealed class StandardDetailsLiveRenderTests
                     .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
                 var read = Conn("KorStandardsDb");
 
+                // Row 10472 (Ian 22 Dec): the Parts tab is the gatekeeper's, so this window is a gatekeeper's.
+                var usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
                 var window = new StandardDetailsWindow
                 {
                     Left = -20000, Top = -20000, Width = 1600, Height = 1000,
@@ -493,6 +498,7 @@ public sealed class StandardDetailsLiveRenderTests
                 parts = window.HeroSummaryText.Text.Replace("\u00A0\u00A0·  ", "  ·  ").Replace('\u00A0', ' '); // as written, without its no-break spaces
                 Render(window, Path.Combine(outputDirectory, "walk9-08-parts.png"));
                 window.Close();
+                StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
 
                 var transactions = Environment.GetEnvironmentVariable("KOR_FILESYNC_KORTRANSMITTALSDB") ?? Conn("KorTransmittalsDb");
                 var registers = new RegistersWindow(new KorStandardsReadRepository(read), new StandardDetailsRepository(transactions),

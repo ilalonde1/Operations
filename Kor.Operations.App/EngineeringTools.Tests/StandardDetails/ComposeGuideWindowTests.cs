@@ -1390,6 +1390,33 @@ public sealed class ComposeGuideWindowTests
         Assert.True(seen.Count == 1 && seen[0] == "list: 1 KOR-D-01014, 2 KOR-D-01287, 3 KOR-D-01300, 4 KOR-D-01004", string.Join(Environment.NewLine, seen));
     }
 
+    /// <summary>Cold look 22 Dec: a title is edited for the job only when asked for - a double-click or F2 - not by a second single click
+    /// on the cell a row is dragged by, nor by a key typed on it.</summary>
+    [Fact]
+    public void A_title_is_edited_only_on_a_double_click_or_F2()
+    {
+        var seen = Run(() =>
+        {
+            using var source = new System.Windows.Interop.HwndSource(0, 0, 0, 0, 0, "", IntPtr.Zero);
+            MouseButtonEventArgs Click(int count)
+            {
+                var e = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent };
+                typeof(MouseButtonEventArgs).GetProperty("ClickCount")!.SetValue(e, count);
+                return e;
+            }
+
+            return new List<string>
+            {
+                $"single {SheetComposerWindow.TitleEditAsked(Click(1))}", $"double {SheetComposerWindow.TitleEditAsked(Click(2))}",
+                $"F2 {SheetComposerWindow.TitleEditAsked(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.F2) { RoutedEvent = Keyboard.KeyDownEvent })}",
+                $"a letter {SheetComposerWindow.TitleEditAsked(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.A) { RoutedEvent = Keyboard.KeyDownEvent })}",
+                $"typed text {SheetComposerWindow.TitleEditAsked(new TextCompositionEventArgs(Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, null, "x")) { RoutedEvent = TextCompositionManager.TextInputEvent })}",
+                $"none {SheetComposerWindow.TitleEditAsked(null)}",
+            };
+        });
+        Assert.Equal(new[] { "single False", "double True", "F2 True", "a letter False", "typed text False", "none False" }, seen);
+    }
+
     /// <summary>Griffin 1.2 / 3.3 (row 10472): the x on a row takes THAT detail off (not the selected one) and moves nothing else; dragging a row
     /// changes the order, which is the order Add to set stores; the room sign says whether Add will find room, before Add is clicked.</summary>
     [Fact]

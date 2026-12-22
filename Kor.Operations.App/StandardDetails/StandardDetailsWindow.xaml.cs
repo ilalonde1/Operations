@@ -105,7 +105,7 @@ public partial class StandardDetailsWindow : Window
         // gatekeeper has it. Refused HERE, the one place parts mode is set, so no route to it (a tab, a way back, one added later) gets past.
         _partsMode = parts && MayDecide;
         _sheetsMode = sheets;
-        Browser.ThumbnailsAllowed = !parts && !sheets;
+        Browser.ThumbnailsAllowed = !_partsMode && !sheets;
         Browser.GroupPdfShown = sheets; // a collection's whole set (row 10472 W2 item 1)
         CreateSheetButton.Visibility = sheets ? Visibility.Visible : Visibility.Collapsed;
     }

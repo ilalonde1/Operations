@@ -143,7 +143,7 @@ internal static class CustomPdfSheetComposer
             DrawSheet(gfx, page.Width.Point, page.Height.Point);
             foreach (var placement in spec.Placements)
             {
-                DrawPlacement(gfx, placement, issues, spec.SheetNumber);
+                DrawPlacement(gfx, placement, issues, spec.SheetNumber, spec.ProjectNumber is not null);
             }
 
             if (spec.ProjectNumber is not null)
@@ -184,7 +184,7 @@ internal static class CustomPdfSheetComposer
     }
 
     /// <summary>The strip over a detail's drawing: its KOR number (the master reference the drafter types into KOR Details) and, when it
-    /// has a note, the pointer to the instruction pages. On every composed sheet since row 10472 - a one-off PDF printed none, and the
+    /// has a note, the pointer to the instruction pages. On a job's sheet as before, and since row 10472 on a one-off sheet too (it printed none, and the
     /// number is the one thing the drafter needs from it.</summary>
     internal const double ReferenceStripPt = 30;
 
@@ -193,10 +193,11 @@ internal static class CustomPdfSheetComposer
 
     /// <summary>Where the drawing itself goes in a placement's box (points): under the reference strip, and over the marker when the
     /// detail is numbered. Internal so a test holds the drawing, the number and the marker apart.</summary>
-    internal static XRect ArtBox(XRect box, bool numbered)
+    internal static XRect ArtBox(XRect box, bool numbered, bool referenced = true)
     {
         var bottom = numbered ? MarkerStripPt : 0;
-        return new XRect(box.X, box.Y + ReferenceStripPt, box.Width, Math.Max(1, box.Height - ReferenceStripPt - bottom));
+        var top = referenced ? ReferenceStripPt : 0;
+        return new XRect(box.X, box.Y + top, box.Width, Math.Max(1, box.Height - top - bottom));
     }
 
     /// <summary>Whether a sheet is followed by instruction pages: a job's always; a one-off PDF (no Project #) when something was typed
@@ -206,7 +207,7 @@ internal static class CustomPdfSheetComposer
         => spec.ProjectNumber is not null || !string.IsNullOrWhiteSpace(spec.ProjectInstructions)
            || spec.Placements.Any(p => !string.IsNullOrWhiteSpace(p.Instructions));
 
-    private static void DrawPlacement(XGraphics gfx, CustomSheetPlacementSpec placement, List<PdfArtIssue> issues, string? sheetNumber)
+    private static void DrawPlacement(XGraphics gfx, CustomSheetPlacementSpec placement, List<PdfArtIssue> issues, string? sheetNumber, bool projectHandoff)
     {
         var whole = new XRect(
             ToPoints(placement.LeftMm),
@@ -214,12 +215,19 @@ internal static class CustomPdfSheetComposer
             ToPoints(placement.WidthMm),
             ToPoints(placement.HeightMm));
 
-        gfx.DrawString(placement.DetailNumber, new XFont("Arial", 12, XFontStyleEx.Bold), XBrushes.Black,
-            new XRect(whole.X, whole.Y, whole.Width, 18), XStringFormats.TopLeft);
-        if (!string.IsNullOrWhiteSpace(placement.Instructions))
-            gfx.DrawString("Project changes: see instructions", new XFont("Arial", 8), XBrushes.Black,
-                new XRect(whole.X, whole.Y + 16, whole.Width, 12), XStringFormats.TopLeft);
-        var box = ArtBox(whole, placement.SheetDetailNumber is not null);
+        // The KOR number: on a job's sheet and on a numbered (one-off) sheet. An office standard sheet printed by itself keeps its
+        // viewports whole, as before (cold look 22 Dec): it is neither.
+        var referenced = projectHandoff || placement.SheetDetailNumber is not null;
+        if (referenced)
+        {
+            gfx.DrawString(placement.DetailNumber, new XFont("Arial", 12, XFontStyleEx.Bold), XBrushes.Black,
+                new XRect(whole.X, whole.Y, whole.Width, 18), XStringFormats.TopLeft);
+            if (!string.IsNullOrWhiteSpace(placement.Instructions))
+                gfx.DrawString("Project changes: see instructions", new XFont("Arial", 8), XBrushes.Black,
+                    new XRect(whole.X, whole.Y + 16, whole.Width, 12), XStringFormats.TopLeft);
+        }
+
+        var box = ArtBox(whole, placement.SheetDetailNumber is not null, referenced);
 
         if (placement.DetailPdf is { Length: > 0 })
         {
@@ -256,7 +264,7 @@ internal static class CustomPdfSheetComposer
         const double radius = 13;
         var pen = new XPen(XColors.Black, 0.7);
         // Straight under the drawing as it was fitted (a drawing wider than its box leaves room under it), at the drawing's left.
-        var lineY = art.Bottom + MarkerStripPt - radius - 3;
+        var lineY = Math.Min(art.Bottom + MarkerStripPt, whole.Bottom) - radius - 3; // never under the detail's own box, however small
         var centre = new XPoint(Math.Max(whole.X, art.X) + radius + 1, lineY);
         gfx.DrawEllipse(pen, centre.X - radius, centre.Y - radius, radius * 2, radius * 2);
         var numberFont = new XFont("Arial", 9, XFontStyleEx.Bold);

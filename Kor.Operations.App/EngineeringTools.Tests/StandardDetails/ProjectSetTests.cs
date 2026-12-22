@@ -411,14 +411,46 @@ public sealed class ProjectSetTests
             Assert.Equal(masterBefore, await Scalar(plain, null, masterSql));
         }
 
-        // The composer's own read, on what is live: every job placement comes back with a number 1..N per sheet, and JobTitle is read.
-        foreach (var set in await reader.LoadProjectSetsAsync("office", "office"))
+        // The composer's own read, on what is live (the office sets: the one data every database has): each sheet's placements come back
+        // numbered 1..N, JobTitle is read (no fallback), and an office sheet has none.
+        var officeSets = await reader.LoadProjectSetsAsync("office", "office");
+        Assert.NotEmpty(officeSets);
+        foreach (var set in officeSets)
         {
             var content = await reader.LoadProjectSetContentAsync(set.Id);
             Assert.True(content.JobTitlesStored, "db 213 is applied: the read must not have fallen back");
             Assert.All(content.Sheets, sh => Assert.Equal(Enumerable.Range(1, content.PlacementsOf(sh.Id).Count), content.PlacementsOf(sh.Id).Select(p => p.PlacementOrder)));
             Assert.All(content.Placements, p => Assert.Null(p.JobTitle)); // an office sheet has none
         }
+    }
+
+    /// <summary>Cold look 22 Dec: the read's fallback for a database WITHOUT db 213, driven with a real missing column on the live view (a
+    /// name that does not exist stands in for JobTitle): SQL Server's error is the 207 the fallback catches, the read is run again without
+    /// it, and the exact query the app uses before 213 (PlacementsSqlHead + PlacementsSqlTail) runs on the live view. Any other error is
+    /// not swallowed. DOES NOT: run against a database that really lacks 213 (none exists since 22 Dec 09:42).</summary>
+    [SkippableLiveFact]
+    public async Task A_database_without_the_job_title_column_is_read_as_before_it()
+    {
+        await using var cn = new SqlConnection(Conn("KorStandardsDb"));
+        await cn.OpenAsync();
+        var ran = new List<string>();
+        var with = await KorStandardsReadRepository.WithJobTitlesElseWithoutAsync(async titles =>
+        {
+            ran.Add(titles ? "with" : "without");
+            await using var cmd = new SqlCommand(KorStandardsReadRepository.PlacementsSqlHead + (titles ? ", NoSuchColumnBefore213" : "") + KorStandardsReadRepository.PlacementsSqlTail, cn);
+            cmd.Parameters.Add("@set", System.Data.SqlDbType.Int).Value = 0;
+            await using var r = await cmd.ExecuteReaderAsync();
+            Assert.Equal(titles ? 17 : 16, r.FieldCount);
+        });
+        Assert.False(with);
+        Assert.Equal(new[] { "with", "without" }, ran);
+
+        var other = await Assert.ThrowsAsync<SqlException>(() => KorStandardsReadRepository.WithJobTitlesElseWithoutAsync(async _ =>
+        {
+            await using var cmd = new SqlCommand("SELECT 1 FROM detail.NoSuchObjectAtAll", cn);
+            await cmd.ExecuteScalarAsync();
+        }));
+        Assert.NotEqual(KorStandardsReadRepository.InvalidColumnName, other.Number);
     }
 
     private static string Conn(string name)

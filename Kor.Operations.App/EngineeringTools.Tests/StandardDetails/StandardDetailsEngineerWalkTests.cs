@@ -491,7 +491,7 @@ public sealed class StandardDetailsEngineerWalkTests
     public void Parts_is_the_gatekeepers_and_nobody_else_reaches_it() => Walk("parts", window =>
     {
         Assert.False(window.PartsTab.IsVisible);
-        Assert.False(window.ApproveButton.IsVisible);
+        Assert.Equal(Visibility.Collapsed, window.ApproveButton.Visibility);
         window.PartsTab.IsChecked = true; // as a remembered tab or a shortcut would
         StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(600));
         Assert.True(window.DetailsTab.IsChecked);
@@ -511,7 +511,7 @@ public sealed class StandardDetailsEngineerWalkTests
         try
         {
             Assert.True(theirs.PartsTab.IsVisible);
-            Assert.True(theirs.ApproveButton.IsVisible);
+            Assert.Equal(Visibility.Visible, theirs.ApproveButton.Visibility); // its own setting: the pane it sits in shows with a row chosen
             theirs.PartsTab.IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => theirs.Browser.Rows.Count > 0 && theirs.Browser.Rows.Cast<object>().All(x => (bool)Value(x, "IsPart")!), TimeSpan.FromSeconds(30));
             Assert.All(theirs.Browser.Rows.Cast<object>(), x => Assert.True((bool)Value(x, "IsPart")!));
@@ -843,7 +843,7 @@ public sealed class StandardDetailsEngineerWalkTests
     }
 
     // As StandardDetailsUiHostTests does it: the roles are read from the process's own settings, which are read-only.
-    private static string?[] SetRoles(string?[] members)
+    internal static string?[] SetRoles(string?[] members)
     {
         var keys = new[] { "Approvers", "Publishers", "Admins", "Contributors" }.Select(x => $"SecurityGroup.StandardDetails{x}.Members").ToArray();
         var settings = System.Configuration.ConfigurationManager.AppSettings;

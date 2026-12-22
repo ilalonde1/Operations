@@ -746,7 +746,9 @@ public partial class SheetComposerWindow : Window
     internal async Task<CustomSheetSpec> BuildCanvasPdfSpecAsync(DateTime generatedUtc)
     {
         var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
-        foreach (var row in _placements.ToList()) // a copy: a tick in the main window may change the sheet while this awaits (review 6090)
+        // A copy, with each detail's number taken now: a tick in the main window may change the sheet while this awaits (review 6090),
+        // and the numbers printed are those of the list as it stood when the PDF was asked for (cold look 22 Dec).
+        foreach (var (row, sheetNumber) in _placements.Select(r => (r, r.SheetNumber)).ToList())
         {
             var center = ReadPlacementCenter(row);
             var size = ComputePlacementSizeMm(row);
@@ -769,7 +771,7 @@ public partial class SheetComposerWindow : Window
                 row.Instructions,
                 CaptureSource(drawing.CapturedAtUtc),
                 KeptAsSaved: KeptAsStored(row.StoredBox, ToProjectPayload(row)),
-                SheetDetailNumber: row.SheetNumber, // as the list and the tag show it now (null on an office sheet)
+                SheetDetailNumber: sheetNumber, // as the list and the tag showed it (null on an office sheet)
                 JobTitle: row.JobTitle));
         }
 
@@ -2230,6 +2232,7 @@ public partial class SheetComposerWindow : Window
             foreach (var sheet in content.Sheets)
             {
                 var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
+                var place = 0; // the detail's number: its place among the sheet's stored placements, as the list numbers them on reopening
                 foreach (var p in content.PlacementsOf(sheet.Id))
                 {
                     if (!drawings.TryGetValue(p.DetailNumber, out var drawing))
@@ -2243,7 +2246,7 @@ public partial class SheetComposerWindow : Window
                         drawing is null ? "No longer an approved catalogue detail - check before drafting"
                             : CaptureSource(drawing.CapturedAtUtc),
                         KeptAsSaved: true, // as saved: Add to set checked each one moved or added (a job's copy of an office sheet keeps its overlaps)
-                        SheetDetailNumber: set.IsOffice ? null : p.PlacementOrder, JobTitle: set.IsOffice ? string.Empty : p.JobTitle ?? string.Empty));
+                        SheetDetailNumber: set.IsOffice ? null : ++place, JobTitle: set.IsOffice ? string.Empty : p.JobTitle ?? string.Empty));
                 }
 
                 var frame = new ProjectSheetFrame(sheet.WidthMm, sheet.HeightMm, set.IsOffice);
@@ -2528,7 +2531,16 @@ public partial class SheetComposerWindow : Window
         RefreshActionStates();
     }
 
-    private void PlacementsGrid_BeginningEdit(object? sender, DataGridBeginningEditEventArgs e) => _typing = true;
+    private void PlacementsGrid_BeginningEdit(object? sender, DataGridBeginningEditEventArgs e)
+    {
+        // Row 10472: a title is changed for the job by a double-click (or F2), as its tooltip says - never by a second single click on the
+        // cell a row is dragged by, nor by a stray key on it, which would become a job title and print (cold look 22 Dec).
+        if (e?.Column is { } column && ReferenceEquals(column, TitleColumn) && !TitleEditAsked(e.EditingEventArgs)) { e.Cancel = true; return; }
+        _typing = true;
+    }
+
+    internal static bool TitleEditAsked(RoutedEventArgs? how)
+        => how is MouseButtonEventArgs { ClickCount: >= 2 } or KeyEventArgs { Key: Key.F2 };
 
     private void PlacementsGrid_CellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
     {
