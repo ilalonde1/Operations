@@ -1279,6 +1279,9 @@ namespace Kor.Operations.PMTools
             }
         }
 
+        internal static string GradesNotSavedText(string why)
+            => $"This quarter's grades were not saved ({why})" + (PausedFeatures.Compensation ? "." : "; Compensation still shows the ones saved before.");
+
         /// <summary>Saves this quarter's grades off the UI thread; a failure is shown (GradeSaveStatus), not only logged.</summary>
         private async Task SaveGradesAsync(List<EmployeeSummaryRow> groups)
         {
@@ -1302,7 +1305,7 @@ namespace Kor.Operations.PMTools
             catch (Exception ex)
             {
                 Serilog.Log.Warning(ex, "Failed to save employee score snapshots.");
-                GradeSaveStatus = $"This quarter's grades were not saved ({ex.Message}); Compensation still shows the ones saved before.";
+                GradeSaveStatus = GradesNotSavedText(ex.Message);
             }
         }
 

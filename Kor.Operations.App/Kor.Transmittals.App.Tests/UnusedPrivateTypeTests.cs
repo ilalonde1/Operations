@@ -208,6 +208,12 @@ public sealed class UnusedPrivateTypeTests
     private static void AddXamlIdentifier(HashSet<string> identifiers, string rawValue)
     {
         var value = rawValue.Trim();
+        // {x:Static fin:ArWording.ColumnHeader} uses the type ArWording.
+        foreach (Match m in Regex.Matches(value, @"\{x:Static\s+(?:\w+:)?(\w+)\."))
+        {
+            identifiers.Add(m.Groups[1].Value);
+        }
+
         if (XamlIdentifierRegex.IsMatch(value))
         {
             identifiers.Add(value);

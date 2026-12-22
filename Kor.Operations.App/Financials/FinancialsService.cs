@@ -279,7 +279,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             {
                 // D12 (row 10464, round 2): the one lookup rule the Executive Summary uses too (missing / null /
                 // failed provider -> unknown with its reason; an empty set is a known zero).
-                var (activeSet, unknownReason) = await ExecutiveSummaryService.ActiveCaseInvoicesAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
+                var (activeSet, unknownReason) = await ExecutiveSummaryService.CollectionsSplitAsync(_activeCollectionsProvider, ct).ConfigureAwait(false);
                 if (activeSet is null)
                 {
                     return (null, unknownReason);
@@ -1944,7 +1944,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public string OutstandingInCollectionsDisplay => CollectionsSplitKnown ? OutstandingInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
         public string Outstanding90PlusRegularDisplay => CollectionsSplitKnown ? Outstanding90PlusRegular.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
         public string Outstanding90PlusInCollectionsDisplay => CollectionsSplitKnown ? Outstanding90PlusInCollections.ToString("C0", CultureInfo.CurrentCulture) : "unknown";
-        public bool   ShowCollectionsLine => HasCollectionsExposure || !CollectionsSplitKnown;
+        public bool   ShowCollectionsLine => !PausedFeatures.Collections && (HasCollectionsExposure || !CollectionsSplitKnown);
         // Step 3: lifetime profitability — sums of project-level direct labor
         // and subconsultant costs across every project we ever did with this
         // client. Multiplier reconciles with the firm-wide Net Multiplier on
