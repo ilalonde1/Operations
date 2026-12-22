@@ -199,6 +199,10 @@ public sealed class MetricDetailVm : ObservableObject
     public bool CanGoToPreviousDeliveryRiskPage => _deliveryRiskGrid.CanGoPrev;
     public bool CanGoToNextDeliveryRiskPage => _deliveryRiskGrid.CanGoNext;
     public string DeliveryRiskPageText => _deliveryRiskGrid.PageText;
+    /// <summary>The name of the drill's third count (row 10574, 22 Dec 2026). It read "Over budget 80" beside the Projects Over
+    /// Budget tile's 87: this one counts only the Critical and At Risk jobs listed here that are over on engineering hours.</summary>
+    internal const string DeliveryRiskOverLabel = "Of these, " + OverBudgetNames.Engineering;
+
     public string DeliveryRiskSummaryText
     {
         get
@@ -209,7 +213,7 @@ public sealed class MetricDetailVm : ObservableObject
             var overBudget = _deliveryRiskGrid.AllRows.Count(r => r.RemainingHours < 0.0);
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Critical {0:N0} | At Risk {1:N0} | Over budget {2:N0}",
+                "Critical {0:N0} | At Risk {1:N0} | " + DeliveryRiskOverLabel + " {2:N0}",
                 critical, atRisk, overBudget);
         }
     }
