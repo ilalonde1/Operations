@@ -32,6 +32,10 @@ public sealed class ProofRun
     private Task? _ready;
     private readonly object _gate = new();
 
+    /// <summary>GLSummary balance of one cash account (its first four digits) at the end of a period, in the account's own currency.</summary>
+    internal decimal CashMonthEnd(int period, string account) => _independent!.CashMonthEnd(period, account);
+    private Independent? _independent;
+
     internal Task ReadyAsync() { lock (_gate) return _ready ??= Task.Run(LoadAsync); }
 
     private async Task LoadAsync()
@@ -72,7 +76,7 @@ public sealed class ProofRun
                     File.WriteAllLines(meta, new[] { Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Stability }.Concat(NotReached));
                 }
             }
-            var own = new Independent(raw, Today);
+            var own = _independent = new Independent(raw, Today);
             Own = own.Calculate();
             DataQuality = own.DataQuality();
             Log.Add(Stability);
@@ -84,6 +88,10 @@ public sealed class ProofRun
     }
 }
 
+/// <summary>One read shared by the proof and the deck comparison.</summary>
+[CollectionDefinition("DeltekProof")]
+public sealed class DeltekProofCollection : ICollectionFixture<ProofRun> { }
+
 /// <summary>
 /// Ian, 21 Dec: "I want this to be unimpeachable data. It HAS to be." Every figure of the Financials and Analytics screens,
 /// calculated again from raw Deltek tables (<see cref="Independent"/>) and compared with what the app gives
@@ -94,7 +102,8 @@ public sealed class ProofRun
 /// definition both sides share that is not what the partners mean. Run: KOR_FINANCIALS_RENDER_LIVE=1, own process.
 /// </summary>
 [Trait("Speed", "Slow")]
-public sealed class DeltekProofLiveTests : IClassFixture<ProofRun>
+[Collection("DeltekProof")]
+public sealed class DeltekProofLiveTests
 {
     private readonly ProofRun _run;
     private readonly ITestOutputHelper _out;
@@ -125,7 +134,8 @@ public sealed class DeltekProofLiveTests : IClassFixture<ProofRun>
     {
         await _run.ReadyAsync();
         foreach (var l in _run.Log) _out.WriteLine(l);
-        var groups = _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal)).OrderBy(g => g, StringComparer.Ordinal).ToList();
+        foreach (var g in _run.App.Groups.Where(g => g.Key.StartsWith(screen, StringComparison.Ordinal) && g.Key.Contains("not in Deltek", StringComparison.Ordinal))) _out.WriteLine($"CANNOT BE PROVED|{g.Key}|{string.Join(",", g.Value.Values)}");
+        var groups = _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal) && !g.Contains("not in Deltek", StringComparison.Ordinal)).OrderBy(g => g, StringComparer.Ordinal).ToList();
         var results = groups.Select(g => Figures.Compare(g, _run.App, _run.Own)).ToList();
         foreach (var r in results)
         {

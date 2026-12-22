@@ -59,6 +59,7 @@ internal static class AppFigures
         await Part("GL P&L", () => GlAsync(f, odbc, fin, ct));
         await Part("Partner Financials", () => PartnerAsync(f, odbc, fin, ct));
         await Part("Collections picker (this branch's query)", () => { Collections(f, sp, odbc); return Task.CompletedTask; });
+        await Part("Collections, the installed server", () => CollectionsServerAsync(f, ct));
         await Part("Staff Utilization", () => { StaffUtilization(f, sp, odbc, fin); return Task.CompletedTask; });
         await Part("Analytics", () => AnalyticsAsync(f, odbc, fin, ct));
         return f;
@@ -319,6 +320,17 @@ internal static class AppFigures
             f.One(p + "card Expenses [$]", T("Total Expenses"));
             f.One(p + "card Net Income [$]", T("Net Income"));
             f.One(p + "card Net Margin [r]", Math.Abs(T("Total Revenue")) > 0.01m ? T("Net Income") / T("Total Revenue") : (decimal?)null);
+            // The seven columns right of the months, from the tab's own table builder (it reads only the options and this result).
+            var presenter = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(BilledFinancialsPresenter));
+            typeof(BilledFinancialsPresenter).GetField("_financialsOptions", Any)!.SetValue(presenter, fin);
+            var table = (DataTable)Call(presenter, "BuildDataTable", r)!;
+            foreach (DataRow row in table.Rows)
+            {
+                if ((string)row["RowKind"] == "SectionTotal") continue;
+                var key = (string)row["RowKind"] == "Detail" ? $"{row["Section"]}/{row["Account"]}" : (string)row["LineItem"];
+                foreach (var c in new[] { "Current", "Prior", "MoM", "MoMPct", "YTD", "TTM", "PctOfRevenue" })
+                    f.Put(p + $"column {c} [{(c is "MoMPct" or "PctOfRevenue" ? "r" : "$")}]", key, row[c] is decimal d ? d : null);
+            }
             f.One(p + "reconciliation, posted [$]", r.Reconciliation.PostedRangeCad);
             f.One(p + "reconciliation, difference [$]", r.Reconciliation.DeltaCad);
         }
@@ -405,6 +417,7 @@ internal static class AppFigures
         foreach (var c in new[] { "Outstanding [$]", "Original [$]", "Paid [$]", "Days outstanding [n]" }) f.Declare(p + c);
         foreach (var client in clients)
         {
+            f.Put(p + "clients asked [n]", client, 1.0);
             var sql = Kor.Operations.Mcp.Collections.CollectionsRepository.BuildOpenArSql(client);
             var start = sql.IndexOf("OPENQUERY([DELTEK_VP], '", StringComparison.Ordinal) + "OPENQUERY([DELTEK_VP], '".Length;
             var inner = sql[start..sql.IndexOf("') AS t", start, StringComparison.Ordinal)].Replace("''", "'");
@@ -422,6 +435,23 @@ internal static class AppFigures
                 f.Put(p + "Days outstanding [n]", key, D(7));
             }
         }
+    }
+
+    /// <summary>The same picker as the Collections window really gets it today: from the installed MCP server (reads only).</summary>
+    private static async Task CollectionsServerAsync(Figures f, CancellationToken ct)
+    {
+        const string p = "7 Collections / installed server / ";
+        var client = new Kor.Operations.Services.CollectionsClient(CompositionHelpers.GetMcpServerOptions());
+        f.One("7 Collections / cases / all cases, not in Deltek [n]", (double)(await client.GetAllAsync(ct)).Count);
+        f.One("7 Collections / cases / active cases, not in Deltek [n]", (double)(await client.GetActiveAsync(ct)).Count);
+        var clients = f.Groups["7 Collections / invoice picker / clients asked [n]"].Keys.ToList();
+        foreach (var c in clients)
+            foreach (var i in await client.GetArByClientAsync(c, ct))
+            {
+                var key = $"{i.wbS1.Trim()}/{i.invoiceNumber.Trim()}";
+                f.Put(p + "Outstanding [$]", key, i.outstandingBalance);
+                f.Put(p + "Original [$]", key, i.originalAmount);
+            }
     }
 
     private static void StaffUtilization(Figures f, ServiceProvider sp, DeltekOdbcOptions odbc, FinancialsOptions fin)

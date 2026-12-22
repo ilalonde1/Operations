@@ -172,6 +172,8 @@ internal sealed partial class Independent
 
     private readonly List<string> _notes = new();
 
+    internal decimal CashMonthEnd(int period, string account) => _gl.Where(g => g.Period <= period && g.Account.StartsWith(account, StringComparison.Ordinal)).Sum(g => g.Amount);
+
     private void BilledPnl()
     {
         var (from, to) = AppFigures.BilledDefault(_today);
@@ -212,6 +214,26 @@ internal sealed partial class Independent
             _f.One(p + "card Expenses [$]", totals["Expenses"].Sum());
             _f.One(p + "card Net Income [$]", net.Sum());
             _f.One(p + "card Net Margin [r]", Math.Abs(rev) > 0.01m ? net.Sum() / rev : (decimal?)null);
+            // Current is the latest month in the range with billing; the range starts in January, so year to date is every month to it.
+            var billedTo = Invoices.Where(e => InOrg(e.Org)).Select(e => e.Period).DefaultIfEmpty(0).Max();
+            var at = billedTo == 0 || months.All(m => m > billedTo) ? months.Count - 1 : months.FindLastIndex(m => m <= billedTo);
+            void Columns(string key, decimal[] v)
+            {
+                var prior = at > 0 ? v[at - 1] : (decimal?)null;
+                _f.Put(p + "column Current [$]", key, v[at]);
+                _f.Put(p + "column Prior [$]", key, prior);
+                _f.Put(p + "column MoM [$]", key, v[at] - prior);
+                _f.Put(p + "column MoMPct [r]", key, prior is decimal q && q != 0 ? (v[at] - q) / q : null);
+                _f.Put(p + "column YTD [$]", key, v.Take(at + 1).Sum());
+                _f.Put(p + "column TTM [$]", key, at >= 11 ? v.Skip(at - 11).Take(12).Sum() : null);
+                _f.Put(p + "column PctOfRevenue [r]", key, totals["Revenue"][at] != 0 ? v[at] / totals["Revenue"][at] : null);
+            }
+            foreach (var (section, rows, sign) in parts)
+            {
+                Columns("Total " + section, totals[section]);
+                foreach (var g in rows.GroupBy(e => e.Account, Ic)) Columns(section + "/" + g.Key, months.Select(m => g.Where(e => e.Period == m).Sum(e => sign * e.Amount * Rate(e.Org))).ToArray());
+            }
+            Columns("Net Income", net);
             var posted = _gl.Where(g => g.Period >= P(from) && g.Period <= P(to) && InOrg(g.Org) && g.Account.Length >= 4 && RevenueAccounts.Contains(g.Account[..4])).Sum(g => -g.Amount * Rate(g.Org));
             _f.One(p + "reconciliation, posted [$]", posted);
             _f.One(p + "reconciliation, difference [$]", rev - posted);
@@ -423,6 +445,7 @@ internal sealed partial class Independent
     private void CollectionsPicker()
     {
         const string p = "7 Collections / invoice picker / ";
+        foreach (var c in _ar.Where(a => a.Balance != 0 && a.Client.Length > 0).Select(a => a.Client).Distinct(Ic)) _f.Put(p + "clients asked [n]", c, 1.0);
         var issued = _ledger.Where(e => e.Ledger == "LedgerAR" && e.Type == "IN").GroupBy(e => (e.W1 + "/" + e.Doc).ToUpperInvariant()).ToDictionary(g => g.Key, g => Math.Abs(g.Sum(e => e.Amount)));
         foreach (var g in _ar.Where(a => a.Client.Length > 0).GroupBy(a => (a.Client.ToUpperInvariant(), (a.W1 + "/" + a.Invoice).ToUpperInvariant())))
         {
@@ -431,6 +454,8 @@ internal sealed partial class Independent
             var key = g.Key.Item2;
             decimal? original = issued.TryGetValue(key, out var o) ? o : null;
             _f.Put(p + "Outstanding [$]", key, owed);
+            _f.Put("7 Collections / installed server / Outstanding [$]", key, owed);
+            _f.Put("7 Collections / installed server / Original [$]", key, original);
             _f.Put(p + "Original [$]", key, original);
             _f.Put(p + "Paid [$]", key, original - owed);
             _f.Put(p + "Days outstanding [n]", key, g.Max(a => a.Issued) is DateTime d ? (_today - d.Date).TotalDays : (double?)null);
