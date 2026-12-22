@@ -120,7 +120,7 @@ namespace Kor.Operations.Financials
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
             foreach (var p in periodColumns)
-                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 120));
+                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 120, NoFigure));   // B9: a month with no figure is a dash
 
             grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120));
             grid.Columns.Add(MakeNumericTemplateColumn(header("Prior", "GlPnL_Prior"), "[Prior]", "{0:C0}", 120));
@@ -158,12 +158,17 @@ namespace Kor.Operations.Financials
             };
         }
 
-        private static DataGridTemplateColumn MakeNumericTemplateColumn(object header, string bindingPath, string format, double width)
+        /// <summary>B9 (row 10464): what a month cell with no figure shows, on screen and in the workbook (a month that has not begun).</summary>
+        internal const string NoFigure = "—";
+
+        private static DataGridTemplateColumn MakeNumericTemplateColumn(object header, string bindingPath, string format, double width, string? nullText = null)
         {
             var text = new FrameworkElementFactory(typeof(TextBlock));
             text.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
             text.SetValue(TextBlock.MarginProperty, new Thickness(0, 0, 6, 0));
-            text.SetBinding(TextBlock.TextProperty, new Binding(bindingPath) { StringFormat = format });
+            var value = new Binding(bindingPath) { StringFormat = format };
+            if (nullText != null) value.TargetNullValue = nullText;
+            text.SetBinding(TextBlock.TextProperty, value);
             text.SetBinding(TextBlock.ForegroundProperty, new Binding(bindingPath) { Converter = SignToBrush });
 
             return new DataGridTemplateColumn
@@ -244,6 +249,8 @@ namespace Kor.Operations.Financials
             public string LineItem { get; init; } = "";
             public string RowKind { get; init; } = "";
             public decimal[] PeriodValues { get; init; } = Array.Empty<decimal>();
+            /// <summary>B9: true where the month has no figure (it has not begun); the workbook shows a dash there.</summary>
+            public bool[] PeriodBlank { get; init; } = Array.Empty<bool>();
             public decimal Current { get; init; }
             public decimal? Prior { get; init; }
             public decimal? MoM { get; init; }
@@ -272,6 +279,7 @@ namespace Kor.Operations.Financials
                     LineItem = Convert.ToString(r["LineItem"], CultureInfo.InvariantCulture) ?? "",
                     RowKind = Convert.ToString(r["RowKind"], CultureInfo.InvariantCulture) ?? "",
                     PeriodValues = periodValues,
+                    PeriodBlank = periodHeaders.Select(h => r[h] is not decimal).ToArray(),
                     Current = r["Current"] is decimal cur ? cur : 0m,
                     Prior = r["Prior"] is decimal prior ? prior : (decimal?)null,
                     MoM = r["MoM"] is decimal mom ? mom : (decimal?)null,
@@ -333,7 +341,8 @@ namespace Kor.Operations.Financials
 
                 var colIndex = 3;
                 for (var i = 0; i < r.PeriodValues.Length; i++)
-                    ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
+                    if (i < r.PeriodBlank.Length && r.PeriodBlank[i]) ws.Cell(row, colIndex++).Value = NoFigure;
+                    else ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
 
                 ws.Cell(row, colIndex++).Value = r.Current;
                 BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.Prior);

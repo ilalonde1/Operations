@@ -295,6 +295,9 @@ namespace Kor.Operations.Financials
             dt.Columns.Add("TTM", typeof(decimal));
             dt.Columns.Add("PctOfRevenue", typeof(decimal));
 
+            // B9 (row 10464, 21 Dec): a month that has not begun and holds no amount on any line is blank (a dash on screen and in
+            // the workbook), not $0; the label beside the totals says the months have not begun.
+            var notBegun = NotBegunMonths(result, DateTime.Today);
             foreach (var line in result.Lines)
             {
                 var row = dt.NewRow();
@@ -307,7 +310,7 @@ namespace Kor.Operations.Financials
                 for (var i = 0; i < result.Periods.Length; i++)
                 {
                     var period = result.Periods[i];
-                    row[result.PeriodColumnNames[i]] = line.AmountsByPeriod.TryGetValue(period, out var amount) ? amount : 0m;
+                    row[result.PeriodColumnNames[i]] = notBegun[i] ? DBNull.Value : line.AmountsByPeriod.TryGetValue(period, out var amount) ? amount : 0m;
                 }
 
                 dt.Rows.Add(row);
@@ -315,6 +318,13 @@ namespace Kor.Operations.Financials
 
             ComputeExecutiveColumns(dt, result);
             return dt;
+        }
+
+        /// <summary>B9: true for each month of the result after <paramref name="today"/>'s month in which no line has an amount.</summary>
+        internal static bool[] NotBegunMonths(BilledFinancialsResult result, DateTime today)
+        {
+            var now = (today.Year * 100) + today.Month;
+            return result.Periods.Select(p => p > now && result.Lines.All(l => !l.AmountsByPeriod.TryGetValue(p, out var a) || a == 0m)).ToArray();
         }
 
         private void ComputeExecutiveColumns(DataTable dt, BilledFinancialsResult result)
@@ -344,7 +354,8 @@ namespace Kor.Operations.Financials
                     var mom = cur - prior;
                     row["Prior"] = prior;
                     row["MoM"] = mom;
-                    if (prior != 0m)
+                    // B9: no percent on a prior month of zero or less (a loss of 100 after a loss of 50 read as +100%).
+                    if (prior > 0m)
                         row["MoMPct"] = mom / prior;
                 }
                 if (window.YtdIndexes != null) row["YTD"] = Sum(row, window.YtdIndexes.ToList(), result.PeriodColumnNames);
