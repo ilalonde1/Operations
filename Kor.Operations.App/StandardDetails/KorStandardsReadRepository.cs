@@ -119,6 +119,33 @@ FROM detail.vw_PaletteCatalog;";
         return System.Convert.ToInt32(await cmd.ExecuteScalarAsync() ?? 0);
     }
 
+    /// <summary>Row 10472 W4 (Griffin 2.1): the subject groups of the live details (db 212 detail.vw_DetailGroup), a detail once per group it
+    /// is in. Empty where the view does not exist yet (before 212): the list is then not grouped.</summary>
+    internal async Task<IReadOnlyList<DetailGroupMembership>> LoadDetailGroupsAsync()
+    {
+        const string sql = @"
+SELECT DetailNumber, GroupName, GroupSortOrder
+FROM detail.vw_DetailGroup
+ORDER BY GroupSortOrder, DetailNumber;";
+
+        var rows = new List<DetailGroupMembership>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        try
+        {
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync()) rows.Add(new DetailGroupMembership(r.GetString(0), r.GetString(1), r.GetInt32(2)));
+        }
+        catch (SqlException ex) when (ex.Number == 208) // no detail.vw_DetailGroup: migration 212 not applied here
+        {
+            return Array.Empty<DetailGroupMembership>();
+        }
+
+        return rows;
+    }
+
     public async Task<IReadOnlySet<string>> LoadApprovedDetailNumbersAsync()
     {
         const string sql = @"

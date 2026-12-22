@@ -335,10 +335,10 @@ public sealed class StandardDetailsLiveRenderTests
                 };
                 window.Show();
                 Pump(() => window.DocumentsGrid.Items.Count > 0, TimeSpan.FromSeconds(60));
-                var unfiltered = window.DocumentsGrid.Items.Count;
+                var unfiltered = window.Browser.Rows.Count;
                 ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == "Steel").IsChecked = true;
-                Pump(() => window.DocumentsGrid.Items.Count > 0 && window.DocumentsGrid.Items.Count != unfiltered, TimeSpan.FromSeconds(30));
-                steelRows = window.DocumentsGrid.Items.Count;
+                Pump(() => window.Browser.Rows.Count > 0 && window.Browser.Rows.Count != unfiltered, TimeSpan.FromSeconds(30));
+                steelRows = window.Browser.Rows.Count;
 
                 // Compose Sheet is not a dialog (row 10472, Ian 21 Dec): the click returns with the composer open and the main window
                 // still enabled, and a second click brings the same composer forward rather than opening another.
@@ -366,12 +366,12 @@ public sealed class StandardDetailsLiveRenderTests
                         }
 
                         Search("");
-                        offered = composer.DetailsGrid.Items.Count;
-                        disciplines = composer.DetailsGrid.Items.Cast<object>()
+                        offered = composer.FindBrowser.Rows.Count;
+                        disciplines = composer.FindBrowser.Rows.Cast<object>()
                             .Select(x => (string?)x.GetType().GetProperty("Discipline")?.GetValue(x) ?? "").Distinct().OrderBy(x => x).ToArray();
                         Render(composer, Path.Combine(outputDirectory, "compose-from-steel.png"));
                         Search("01004"); // a concrete detail
-                        found = string.Join(",", composer.DetailsGrid.Items.Cast<object>().Select(x => (string?)x.GetType().GetProperty("DetailNumber")?.GetValue(x)));
+                        found = string.Join(",", composer.FindBrowser.Rows.Cast<object>().Select(x => (string?)x.GetType().GetProperty("DetailNumber")?.GetValue(x)));
                         Render(composer, Path.Combine(outputDirectory, "compose-from-steel-search-01004.png"));
                         Search("no such detail");
                         nothing = composer.SummaryText.Text;
@@ -379,7 +379,7 @@ public sealed class StandardDetailsLiveRenderTests
 
                         // Griffin 3.2 (row 10472): a tick in Find details is a tick in the main window, and the detail is on the sheet.
                         Search("01004");
-                        ((DocumentRow)composer.DetailsGrid.Items[0]!).IsPicked = true;
+                        ((DocumentRow)composer.FindBrowser.Rows[0]!).IsPicked = true;
                         Pump(() => composer.PlacementsGrid.Items.Count == 1, TimeSpan.FromSeconds(30));
                         sharedTick = $"{composer.PlacementsGrid.Items.Count} on the sheet, main window ticked {window.Browser.Session.Picks.Contains("KOR-D-01004")}";
                         Render(composer, Path.Combine(outputDirectory, "compose-ticked-01004.png"));

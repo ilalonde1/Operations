@@ -310,6 +310,8 @@ public partial class SheetComposerWindow : Window
         try
         {
             var rows = await _loadDetails(search);
+            // Row 10472 W4: the subject groups the main window reads, shared through the session (none read: the list is plain).
+            var groups = await FindBrowser.Session.GroupsAsync();
 
             if (generation != _loadGeneration) return;
             if (search.Length == 0) _allApproved = rows.GroupBy(r => r.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -329,8 +331,8 @@ public partial class SheetComposerWindow : Window
             }
 
             FindBrowser.Rows = listed;
-            DetailsGrid.ItemsSource = listed;
-            FindBrowser.ApplyView();
+            // Griffin 3.2: the same list as the Details tab - in its groups under each discipline, a search or a type opening what it found.
+            FindBrowser.ShowSections(groups, search.Length > 0 || kind is not null ? $"{search}|{kind}" : "");
             var filtered = search.Length > 0 || discipline is not null || kind is not null;
             _listedSummary = ListedSummary(listed.Count, _allApproved?.Count, filtered);
             SummaryText.Text = (listed.Count == 0 && filtered
@@ -383,7 +385,7 @@ public partial class SheetComposerWindow : Window
     {
         if (!_canPublish || _composer is null) return;
 
-        var rows = FindBrowser.Rows;
+        var rows = FindBrowser.ListedRows; // a detail listed in several groups shows its sheet in each (row 10472 W4)
         SummaryText.Text = $"{_listedSummary} Checking which are already on a sheet…";
         try
         {

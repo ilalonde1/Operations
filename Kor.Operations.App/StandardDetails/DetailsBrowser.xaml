@@ -205,6 +205,7 @@
                               AutoGenerateColumns="False"
                               IsReadOnly="True"
                               SelectionMode="Single"
+                              IsSynchronizedWithCurrentItem="False"
                               HeadersVisibility="Column"
                               GridLinesVisibility="None"
                               EnableRowVirtualization="True"
@@ -231,6 +232,21 @@
                                             <Setter.Value>
                                                 <ControlTemplate TargetType="GroupItem">
                                                     <StackPanel>
+                                                        <!-- Row 10472 W4 (Griffin 2.1): on Details, the discipline's heading over its first subject group (a heading,
+                                                             it does not close; the groups under it do). Nothing on any other group, nor on Sheets. -->
+                                                        <Border Background="#FFECEFF3" BorderBrush="#FFD9DEE4" BorderThickness="0,0,0,1" MinHeight="32" Padding="12,6,10,6">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Name.SectionHeading, FallbackValue={x:Null}}" Value="{x:Null}">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock VerticalAlignment="Center" FontSize="11.5" FontWeight="Bold" Foreground="#FF39424C" TextTrimming="CharacterEllipsis"
+                                                                       Text="{Binding Name.SectionHeading, FallbackValue=''}"/>
+                                                        </Border>
                                                         <!-- The header in the rows' own columns (cold look 21 Dec): its box over the rows' boxes, Open PDF
                                                              at the right edge of every header alike. -->
                                                         <Border Background="#FFF6F7F9" BorderBrush="#FFE2E5E9" BorderThickness="0,0,0,1" MinHeight="38">

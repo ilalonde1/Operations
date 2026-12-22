@@ -133,6 +133,7 @@ public partial class DetailsBrowser : UserControl
         // The title has the room the discipline had: wrapped onto a second line a row is half as tall again. The chips say the discipline.
         ListGroupColumn.Visibility = Visibility.Collapsed;
         ListIdColumn.Width = 98; // KOR-D-01234 and its margins, no wider
+        ListIdColumn.MinWidth = 98; // and no narrower: with every group closed the grid squeezes each column to its least (row 10472 W4 cold look)
     }
 
     // ---- state ----
@@ -153,8 +154,19 @@ public partial class DetailsBrowser : UserControl
 
     internal StandardDetailsView View => _session.View;
 
-    /// <summary>The rows shown, as the host read them.</summary>
-    internal List<DocumentRow> Rows { get; set; } = new();
+    /// <summary>The rows shown, as the host read them: each detail once.</summary>
+    internal List<DocumentRow> Rows
+    {
+        get => _rows;
+        set { _rows = value; _listed = null; }
+    }
+
+    private List<DocumentRow> _rows = new();
+    private List<DocumentRow>? _listed;
+
+    /// <summary>Every line of the list: <see cref="Rows"/>, and where the list is in subgroups (<see cref="ShowSections"/>) a detail once in
+    /// each group it is in (row 10472 W4).</summary>
+    internal IReadOnlyList<DocumentRow> ListedRows => _listed ?? _rows;
 
     /// <summary>The chip chosen; null = All.</summary>
     internal string? Discipline { get; set; }
@@ -251,7 +263,7 @@ public partial class DetailsBrowser : UserControl
 
     private void PicksChanged(string? number)
     {
-        foreach (var row in Rows.Where(x => number is null || string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) row.PickChanged();
+        foreach (var row in ListedRows.Where(x => number is null || string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) row.PickChanged();
         foreach (var box in _groupTicks) ShowGroupTick(box);
     }
 
@@ -321,6 +333,7 @@ public partial class DetailsBrowser : UserControl
     private void Thumbnail_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ThumbnailTile tile }) return;
+        if (IsSelected(tile)) return; // that detail is selected already (in whichever group the person chose it)
         DocumentsGrid.SelectedItem = tile.Row;
         DocumentsGrid.ScrollIntoView(tile.Row); // the list beside shows where it is
     }
@@ -339,8 +352,7 @@ public partial class DetailsBrowser : UserControl
     {
         if (DocumentsGrid.SelectedItem is DocumentRow row && !_selectingQuietly)
         {
-            OpenGroupOf(row); // a row chosen (here, or by a jump or Back) is shown: its group open, and in view (nothing moves for a row clicked)
-            DocumentsGrid.ScrollIntoView(row);
+            ScrollToRow(row); // a row chosen (here, a tile, a jump or Back) is shown: its group open, and in view (nothing moves for a row clicked)
             _selectedWasInView = true;
         }
         else if (DocumentsGrid.SelectedItem is null) _selectedWasInView = false;
@@ -382,9 +394,8 @@ public partial class DetailsBrowser : UserControl
     /// <summary>Whether the selected row is wholly within the list's box now.</summary>
     internal bool SelectedRowInView()
     {
-        if (DocumentsGrid.SelectedItem is not { } item || DocumentsGrid.ItemContainerGenerator.ContainerFromItem(item) is not DataGridRow { IsVisible: true } row) return false;
-        var top = row.TranslatePoint(new Point(0, 0), DocumentsGrid).Y;
-        return top >= 0 && top + row.ActualHeight <= DocumentsGrid.ActualHeight + 0.5;
+        // The row as built, wherever it is: a grouped grid's own generator holds its groups, not their rows (row 10472 W4: it found none there).
+        return DocumentsGrid.SelectedItem is DocumentRow item && RowInView(item);
     }
 
     /// <summary>One detail in the right pane (the host's pane), as the Individual switch shows it, without saving it as the person's choice:
@@ -472,19 +483,85 @@ public partial class DetailsBrowser : UserControl
 
     private void ShowSelectedTile(bool scroll)
     {
-        foreach (var tile in _tiles.Where(x => x.IsSelected != ReferenceEquals(x.Row, DocumentsGrid.SelectedItem))) tile.IsSelected = !tile.IsSelected;
+        foreach (var tile in _tiles.Where(x => x.IsSelected != IsSelected(x))) tile.IsSelected = !tile.IsSelected;
         if (scroll && ThumbnailList.ItemsSource is List<ThumbnailTile[]> rows && rows.FirstOrDefault(x => x.Any(t => t.IsSelected)) is { } row)
             ThumbnailList.ScrollIntoView(row);
     }
 
-    /// <summary>Brings a row into view in the list, and in the thumbnails when they are shown.</summary>
+    // A tile is the detail, once; it is selected when that detail is, in whichever group of the list it was chosen.
+    private bool IsSelected(ThumbnailTile tile)
+        => ReferenceEquals(tile.Row, DocumentsGrid.SelectedItem)
+           || (DocumentsGrid.SelectedItem is DocumentRow { Subgroup: not null } chosen && string.Equals(chosen.DetailNumber, tile.Number, StringComparison.Ordinal));
+
+    /// <summary>Brings a row into view in the list, and in the thumbnails when they are shown. Nothing moves when the list shows it already.</summary>
     internal void ScrollToRow(DocumentRow row)
     {
         OpenGroupOf(row); // a row in a closed group is not shown
         DocumentsGrid.UpdateLayout();
-        DocumentsGrid.ScrollIntoView(row);
+        if (!RowInView(row))
+        {
+            DocumentsGrid.ScrollIntoView(row);
+            // Row 10472 W4: in a list of groups the grid's ScrollIntoView reaches a row in a group just opened only over a few layout passes
+            // (seen in the walks: a detail opened from a sheet was not shown); it is asked again until the row is built, then shown whole.
+            if (BuiltRow(row) is { } built) built.BringIntoView(); else _ = BringIntoViewSoonAsync(row);
+        }
+
         ShowSelectedTile(scroll: true);
     }
+
+    private int _scrollGeneration;
+
+    private async System.Threading.Tasks.Task BringIntoViewSoonAsync(DocumentRow row)
+    {
+        var mine = ++_scrollGeneration; // a later ScrollToRow takes over
+        for (var i = 0; i < 40 && mine == _scrollGeneration; i++)
+        {
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            if (mine != _scrollGeneration) return;
+            DocumentsGrid.ScrollIntoView(row);
+            if (BuiltRow(row) is { } built)
+            {
+                built.BringIntoView();
+                return;
+            }
+        }
+    }
+
+    /// <summary>Whether a row is built and wholly within the list's box now.</summary>
+    private bool RowInView(DocumentRow row)
+    {
+        if (BuiltRow(row) is not { } line) return false;
+        var top = line.TranslatePoint(new Point(0, 0), DocumentsGrid).Y;
+        return top >= 0 && top + line.ActualHeight <= DocumentsGrid.ActualHeight + 0.5;
+    }
+
+    // The row's line where the grid has built it (a grouped grid's own generator holds the groups, not their rows).
+    private DataGridRow? BuiltRow(DocumentRow row)
+    {
+        var pending = new Stack<System.Windows.DependencyObject>();
+        pending.Push(DocumentsGrid);
+        while (pending.Count > 0)
+        {
+            var at = pending.Pop();
+            if (at is DataGridRow line && ReferenceEquals(line.Item, row)) return line.IsVisible ? line : null;
+            for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++) pending.Push(System.Windows.Media.VisualTreeHelper.GetChild(at, i));
+        }
+
+        return null;
+    }
+
+    private static T? Descendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T found) return found;
+            if (Descendant<T>(child) is { } deeper) return deeper;
+        }
+
+        return null;
+    }
+
 }
 
 /// <summary>A group's header: its name and count, a click opens or closes it.</summary>
@@ -512,9 +589,18 @@ public partial class DetailsBrowser
     /// <summary>The groups open now, by name.</summary>
     internal IReadOnlyCollection<string> OpenGroups => _openGroups;
 
-    private static string GroupName(object? group) => (group as CollectionViewGroup)?.Name?.ToString() ?? "";
+    // A subgroup is kept open or closed by its discipline and name (Slabs under Concrete is not Slabs under General).
+    private static string GroupName(object? group) => (group as CollectionViewGroup)?.Name switch
+    {
+        ListSubgroup subgroup => subgroup.Key,
+        var name => name?.ToString() ?? "",
+    };
 
     private static IEnumerable<DocumentRow> GroupRows(object? group) => (group as CollectionViewGroup)?.Items.OfType<DocumentRow>() ?? Enumerable.Empty<DocumentRow>();
+
+    /// <summary>The groups that hold rows: the collections on Sheets, the subgroups under each discipline on Details (row 10472 W4).</summary>
+    private static IEnumerable<CollectionViewGroup> Leaves(IEnumerable<object> groups)
+        => groups.OfType<CollectionViewGroup>().SelectMany(g => g.IsBottomLevel ? new[] { g } : Leaves(g.Items));
 
     // Groups the person opened or closed by hand during a search (or opened by selecting a row in them): kept when the search is cleared
     // (polish item 6, the person's latest choice wins). Null when no search is on.
@@ -552,6 +638,7 @@ public partial class DetailsBrowser
         var name = GroupName(toggle.DataContext);
         if (toggle.IsChecked == true) _openGroups.Add(name); else _openGroups.Remove(name);
         if (!_showingOpen && _chosenDuringSearch is not null) _chosenDuringSearch[name] = toggle.IsChecked == true;
+        if (toggle.IsChecked == true) RefitColumns(); // its rows may be the first the grid can measure; a no-op unless squeezed (row 10472 W4)
     }
 
     private void ShowOpenGroups()
@@ -567,7 +654,7 @@ public partial class DetailsBrowser
         if (DocumentsGrid.ItemsSource is not System.ComponentModel.ICollectionView { Groups: { } groups }) return;
         _openBeforeSearch ??= new HashSet<string>(_openGroups, StringComparer.OrdinalIgnoreCase);
         _chosenDuringSearch ??= new(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in groups) _openGroups.Add(GroupName(group));
+        foreach (var group in Leaves(groups)) _openGroups.Add(GroupName(group));
         ShowOpenGroups();
     }
 
@@ -595,7 +682,7 @@ public partial class DetailsBrowser
     internal void OpenGroupOf(DocumentRow row)
     {
         if (DocumentsGrid.ItemsSource is not System.ComponentModel.ICollectionView { Groups: { } groups }) return;
-        var group = groups.FirstOrDefault(g => GroupRows(g).Contains(row));
+        var group = Leaves(groups).FirstOrDefault(g => GroupRows(g).Contains(row));
         if (group is null) return;
         _openGroups.Add(GroupName(group));
         if (_chosenDuringSearch is not null) _chosenDuringSearch[GroupName(group)] = true; // the row the person chose stays shown after the search
@@ -649,4 +736,117 @@ public partial class DetailsBrowser
     {
         if (sender is Button { DataContext: var group } button) GroupPdf?.Invoke(GroupName(group), button);
     }
+}
+
+/// <summary>Row 10472 W4 (Griffin 2.1): the Details list in subject groups under each discipline. A discipline is a heading; under it each
+/// group (db 212) opens and closes, closed at first, kept open or closed as the person left it while the list is read again; a detail is
+/// listed once in every group it is in, and one in no group under "Other details" last, so every detail of the read is in the list.
+/// Both hosts (the window's Details tab, the composer's Find details) call <see cref="ShowSections"/> with the rows they read.</summary>
+public partial class DetailsBrowser
+{
+    private readonly Dictionary<string, string> _filtersOpened = new(StringComparer.Ordinal);
+
+    /// <summary>The order of the discipline headings: the chips' order, then any other.</summary>
+    private static readonly string[] DisciplineOrder = { "Concrete", "Steel", "General", "Wood Frame" };
+
+    /// <summary>Every line of the list in sections: by discipline (the chips' order), then each group in its order (db 212's SortOrder) and
+    /// "Other details" last, each detail in the order read. A detail's first group lists the row read, each further group a copy of it
+    /// (<see cref="DocumentRow.ListedIn"/>). Pure: the tests call it with rows and memberships of their own.</summary>
+    internal static List<DocumentRow> Sectioned(IReadOnlyList<DocumentRow> rows, IReadOnlyList<DetailGroupMembership> groups)
+    {
+        var byNumber = groups.GroupBy(g => g.DetailNumber, StringComparer.OrdinalIgnoreCase)
+                             .ToDictionary(g => g.Key, g => g.OrderBy(x => x.SortOrder).ThenBy(x => x.GroupName, StringComparer.Ordinal).ToList(), StringComparer.OrdinalIgnoreCase);
+        List<DetailGroupMembership> GroupsOf(DocumentRow row) => byNumber.TryGetValue(row.DetailNumber, out var m) && m.Count > 0
+            ? m : new List<DetailGroupMembership> { new(row.DetailNumber, ListSubgroup.Other, int.MaxValue) };
+        var lines = new List<(int Discipline, string DisciplineName, int Group, string GroupName, int Read, DocumentRow Row)>();
+        foreach (var discipline in rows.Select((row, i) => (row, i)).GroupBy(x => DisciplineOf(x.row), StringComparer.OrdinalIgnoreCase))
+        {
+            var order = Array.FindIndex(DisciplineOrder, d => string.Equals(d, discipline.Key, StringComparison.OrdinalIgnoreCase));
+            var section = new ListSection(discipline.Key, discipline.Count());
+            // The discipline's heading is drawn over its first group (one level of groups: the list's columns stay as wide as the list).
+            var firstGroup = discipline.SelectMany(x => GroupsOf(x.row)).OrderBy(x => x.SortOrder).ThenBy(x => x.GroupName, StringComparer.Ordinal).First();
+            foreach (var (row, i) in discipline)
+            {
+                var first = true;
+                foreach (var group in GroupsOf(row))
+                {
+                    var heads = group.SortOrder == firstGroup.SortOrder && string.Equals(group.GroupName, firstGroup.GroupName, StringComparison.Ordinal);
+                    var subgroup = new ListSubgroup(discipline.Key, group.GroupName, group.SortOrder) { SectionHeading = heads ? section.ToString() : null };
+                    DocumentRow line;
+                    if (first)
+                    {
+                        line = row;
+                        line.Section = section;
+                        line.Subgroup = subgroup;
+                        first = false;
+                    }
+                    else line = row.ListedIn(section, subgroup);
+                    lines.Add((order < 0 ? DisciplineOrder.Length : order, discipline.Key, group.SortOrder, group.GroupName, i, line));
+                }
+            }
+        }
+
+        return lines.OrderBy(x => x.Discipline).ThenBy(x => x.DisciplineName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.Group).ThenBy(x => x.GroupName, StringComparer.Ordinal).ThenBy(x => x.Read)
+                    .Select(x => x.Row).ToList();
+    }
+
+    private static string DisciplineOf(DocumentRow row) => string.IsNullOrWhiteSpace(row.Discipline) ? "Ungrouped" : row.Discipline;
+
+    /// <summary>Lists <see cref="Rows"/> in sections when the groups could be read (else as one plain list, as before 212), and opens every
+    /// group once for a new search or type (what it found is shown, not counted under closed headings); with them cleared, the groups are
+    /// as the person had them. <paramref name="filters"/> is the search and the type, "" for none.</summary>
+    internal void ShowSections(IReadOnlyList<DetailGroupMembership>? groups, string filters)
+    {
+        if (groups is null || groups.Count == 0)
+        {
+            foreach (var row in _rows) { row.Section = null; row.Subgroup = null; }
+            DocumentsGrid.ItemsSource = _rows;
+            ApplyView();
+            return;
+        }
+
+        _listed = Sectioned(_rows, groups);
+        var view = new ListCollectionView(_listed);
+        view.MoveCurrentToPosition(-1); // nothing chosen at first (the grid does not follow the current line either: DetailsBrowser.xaml)
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DocumentRow.Subgroup)));
+        DocumentsGrid.ItemsSource = view;
+        OpenForFilters("details", filters);
+        RefitColumns();
+        ApplyView();
+    }
+
+    /// <summary>The list's columns fitted to its width again (row 10472 W4). A grid whose groups are all closed has no row to measure when it is
+    /// first laid out and leaves every column at its least (the title squeezed, the right of the list empty) - and kept that after a group was
+    /// opened (walk-groups-slabs-open.png): once a row is built, a star column set again makes the grid share the width out anew. A no-op
+    /// where the columns already fill the header row. Not covered: the list with every group closed stays squeezed until a row is built
+    /// (a width given in pixels then made the grid draw no headers at all).</summary>
+    internal void RefitColumns() => Dispatcher.BeginInvoke(() =>
+    {
+        var used = DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible).Sum(x => x.ActualWidth);
+        var room = Descendant<System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter>(DocumentsGrid)?.ActualWidth ?? 0;
+        if (room <= 0 || used >= room - 1 || !DocumentsGrid.Columns.Any(x => x.Width.IsStar && x.Visibility == Visibility.Visible)) return;
+        foreach (var column in DocumentsGrid.Columns.Where(x => x.Width.IsStar))
+        {
+            var width = column.Width;
+            column.Width = new DataGridLength(column.MinWidth);
+            column.Width = width;
+        }
+    }, System.Windows.Threading.DispatcherPriority.Loaded);
+
+    /// <summary>A new search (or type) opens every group it found, once; the same one read again leaves the person's closing alone; cleared,
+    /// the groups are as before it. Kept per tab (<paramref name="tab"/>): a search on one tab says nothing of the other's (the Sheets tab's
+    /// rule before row 10472 W4). <paramref name="filters"/> is "" for none.</summary>
+    internal void OpenForFilters(string tab, string filters)
+    {
+        if (_filtersOpened.TryGetValue(tab, out var was) ? was == filters : filters.Length == 0) return;
+        if (filters.Length > 0) OpenAllGroups(); else EndSearchGroups();
+        _filtersOpened[tab] = filters;
+    }
+
+
+    /// <summary>The line to select again after the list was read again: the same detail in the same group, else the same detail.</summary>
+    internal DocumentRow? SameLine(DocumentRow was)
+        => ListedRows.FirstOrDefault(x => string.Equals(x.DetailNumber, was.DetailNumber, StringComparison.OrdinalIgnoreCase) && Equals(x.Subgroup, was.Subgroup))
+           ?? ListedRows.FirstOrDefault(x => string.Equals(x.DetailNumber, was.DetailNumber, StringComparison.OrdinalIgnoreCase));
 }

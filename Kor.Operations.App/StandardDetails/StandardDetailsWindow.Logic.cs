@@ -190,7 +190,6 @@ public partial class StandardDetailsWindow
     }
 
     private int _catalogLoadGeneration;
-    private string _searchOpened = ""; // the search the Sheets collections were last opened for
     private DocumentRow? _chosenAtSwap;  // the selected row just before the last read's rows replaced the list's
     private double? _scrolledAtSwap;    // and where the list was scrolled then
 
@@ -270,7 +269,20 @@ public partial class StandardDetailsWindow
                 _scrolledAtSwap = ListScroller()?.VerticalOffset;
                 // What was just read is where the next move is measured from (no second read after the person's own write); if the catalogue
                 // moved meanwhile, the drawings may have too: they are read again when shown.
-                if (_catalogueWatch.Moved(mark)) Browser.ForgetPictures();
+                if (_catalogueWatch.Moved(mark))
+                {
+                    Browser.ForgetPictures();
+                    Browser.Session.ForgetGroups(); // the groups may have changed with it (row 10472 W4)
+                }
+
+                // The details' subject groups (db 212), read once and again when the catalogue moves; a failed read lists them ungrouped.
+                if (!partsMode && !sheetsMode && !showPicked)
+                {
+                    await Browser.Session.GroupsAsync();
+                    if (generation != _catalogLoadGeneration) return;
+                    _chosenAtSwap = DocumentsGrid.SelectedItem as DocumentRow; // as the person has it now, after that wait
+                    _scrolledAtSwap = ListScroller()?.VerticalOffset;
+                }
                 _versionSnapshot = new List<VersionRow>();
                 ShowPickBar();
                 UpdateHeroMetrics();
@@ -680,12 +692,17 @@ public partial class StandardDetailsWindow
             // A new search opens what it found, once (review 6097); the same search read again leaves the person's closing alone; cleared,
             // the collections are as before it.
             var searched = (SearchBox.Text ?? "").Trim();
-            if (searched != _searchOpened)
-            {
-                if (searched.Length > 0) Browser.OpenAllGroups(); else Browser.EndSearchGroups();
-                _searchOpened = searched;
-            }
+            Browser.OpenForFilters("sheets", searched);
+            Browser.RefitColumns(); // a no-op unless the columns fall short of the list (row 10472 W4)
             Browser.ApplyView();
+            return;
+        }
+
+        if (!_sheetsMode && !_partsMode && !_showPicked && _korStandardsRepo is not null)
+        {
+            // Row 10472 W4 (Griffin 2.1): the details in their subject groups under each discipline; a search or a type opens what it found.
+            var searched = (SearchBox.Text ?? "").Trim();
+            Browser.ShowSections(Browser.Session.Groups, searched.Length > 0 || SelectedKind is not null ? $"{searched}|{SelectedKind}" : "");
             return;
         }
 

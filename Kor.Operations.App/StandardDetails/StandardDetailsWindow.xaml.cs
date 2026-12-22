@@ -121,6 +121,7 @@ public partial class StandardDetailsWindow : Window
         {
             var catalogue = _korStandardsRepo = new KorStandardsReadRepository(databaseOptions.KorStandardsDb);
             Browser.LoadArt = number => catalogue.LoadRenderedImageAsync("detail", number);
+            Browser.Session.LoadGroups = catalogue.LoadDetailGroupsAsync; // row 10472 W4: shared with the composer through the session
         }
         if (!string.IsNullOrWhiteSpace(databaseOptions.KorStandardsPromoterDb))
             _promoterRepo = new KorStandardsPromoterRepository(databaseOptions.KorStandardsPromoterDb);
@@ -311,9 +312,10 @@ public partial class StandardDetailsWindow : Window
         var selected = _chosenAtSwap;
         var scrolled = _scrolledAtSwap;
         // A part by its family and type (its label may repeat); a detail or sheet by its number.
-        if (selected is not null && CatalogRows.FirstOrDefault(x => selected.IsPart
-                ? x.IsPart && x.FamilyName == selected.FamilyName && x.TypeName == selected.TypeName
-                : string.Equals(x.DetailNumber, selected.DetailNumber, StringComparison.OrdinalIgnoreCase)) is { } row)
+        // A detail listed in several groups (row 10472 W4): the same detail in the same group the person had chosen it in.
+        if (selected is not null && (selected.IsPart
+                ? CatalogRows.FirstOrDefault(x => x.IsPart && x.FamilyName == selected.FamilyName && x.TypeName == selected.TypeName)
+                : Browser.SameLine(selected)) is { } row)
             Browser.SelectKeepingGroups(row); // a collection the person closed is not opened again for it
         // The collections open again as their headers load (as Back to the sheet waits): only then is the list as tall as it was.
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
