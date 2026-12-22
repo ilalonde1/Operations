@@ -331,6 +331,11 @@ namespace Kor.Operations.PMTools
         /// <summary>D25 (Codex 20 Dec): how many shown jobs (50+ production hours, a fee) the fee-per-hour figures are
         /// the median and percentiles of, so "Every job" says what it left out.</summary>
         public int FeePerHrSample { get => _feePerHrSample; private set => SetField(ref _feePerHrSample, value); }
+        private int _unratedCount;
+        /// <summary>How many of the jobs shown have no dollars per hour (HistoricalProjectRow.RateRule).</summary>
+        public int UnratedCount { get => _unratedCount; private set { if (SetField(ref _unratedCount, value)) { OnPropertyChanged(nameof(UnratedText)); OnPropertyChanged(nameof(RateNote)); } } }
+        public string UnratedText => $" · {UnratedCount:N0} left out (labour before 2019)";
+        public string RateNote => HistoricalProjectRow.RateNote(UnratedCount, VisibleCount);
         public double AvgSubPct { get => _avgSubPct; private set => SetField(ref _avgSubPct, value); }
         public double AvgBillablePct { get => _avgBillablePct; private set => SetField(ref _avgBillablePct, value); }
         public double FeePerHrComparisonRate => MedianFeePerHr;
@@ -619,9 +624,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Total Fee", row.TotalFee.ToString("$#,##0"), "Sum of all project fees in this band"),
 
                 DetailMetric.Header("RATES", "#16A34A"),
-                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour"),
-                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus supplier costs per hour — the real rate"),
-                new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr — less affected by outliers. " + MedianSampleNote),
+                new DetailMetric("Fee Per Hour", RateText(row.AvgFeePerHr), "Fee per production hour. " + row.RateNote),
+                new DetailMetric("Net Fee Per Hour", RateText(row.AvgNetFeePerHr), "Fee minus supplier costs per hour — the real rate. " + row.RateNote),
+                new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr — less affected by outliers. " + MedianSampleNote + " " + row.RateNote),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Production time split"),
                 new DetailMetric("Supplier %", row.AvgSubPct.ToString("P0"), "Supplier costs as a share of the fee"),
 
@@ -634,6 +639,8 @@ namespace Kor.Operations.PMTools
 
         /// <summary>The median is over jobs with a rate above 0, so 0 means there were none: a dash.</summary>
         private static string MedianText(double median) => median > 0 ? median.ToString("$#,##0") : "—";
+        /// <summary>A dollars-per-hour figure; a dash when there is none (no hours, or every job left out by HistoricalProjectRow.RateRule).</summary>
+        internal static string RateText(double rate) => rate != 0 ? rate.ToString("$#,##0") : "—";
         private const string MedianSampleNote = "Over projects with 50+ production hours; a dash: none.";
 
         /// <summary>D24 (Codex 20 Dec): what the accuracy measures, in the order it is computed (actual against the estimate).</summary>
@@ -651,9 +658,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Total Fee", row.TotalFee.ToString("$#,##0"), "Sum of all project fees"),
 
                 DetailMetric.Header("RATES", "#16A34A"),
-                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Fee per production hour — varies by construction type"),
-                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus supplier costs per hour"),
-                new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr for this type. " + MedianSampleNote),
+                new DetailMetric("Fee Per Hour", RateText(row.AvgFeePerHr), "Fee per production hour — varies by construction type. " + row.RateNote),
+                new DetailMetric("Net Fee Per Hour", RateText(row.AvgNetFeePerHr), "Fee minus supplier costs per hour. " + row.RateNote),
+                new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr for this type. " + MedianSampleNote + " " + row.RateNote),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Concrete vs wood frame can differ significantly"),
                 new DetailMetric("Supplier %", row.AvgSubPct.ToString("P0"), "Supplier costs as a share of the fee"),
 
@@ -677,9 +684,9 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Average Project Fee", row.AvgFee.ToString("$#,##0"), "Typical project size this year"),
 
                 DetailMetric.Header("RATES & EFFICIENCY", "#16A34A"),
-                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0") + (row.IsInProgress ? " (in progress)" : ""), "Fee per production hour — is the firm getting more efficient?"),
+                new DetailMetric("Fee Per Hour", RateText(row.AvgFeePerHr) + (row.IsInProgress ? " (in progress)" : ""), "Total fee of the jobs opened this year ÷ their engineering and drafting hours logged so far, finished or not: a year with jobs still open reads high until their hours are in. " + row.RateNote),
                 new DetailMetric("Fee On Active Jobs", row.ActiveFeePct.ToString("P0"), "Share of this year's fee on jobs still active in Deltek"),
-                new DetailMetric("Net Fee Per Hour", row.AvgNetFeePerHr.ToString("$#,##0"), "Fee minus supplier costs per hour"),
+                new DetailMetric("Net Fee Per Hour", RateText(row.AvgNetFeePerHr), "Fee minus supplier costs per hour. " + row.RateNote),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Engineering and drafting hours over the whole life of the projects opened this year, not the hours worked in it"),
                 new DetailMetric("Supplier %", row.AvgSubPct.ToString("P0"), "Supplier costs as a share of the fee"),
                 new DetailMetric("Firm Billable %", row.FirmBillablePct?.ToString("P0") ?? "— (no time records)", "What % of the firm's hours went to real projects (not overhead/vacation)"),
@@ -917,7 +924,7 @@ namespace Kor.Operations.PMTools
                 arOutstanding += r.ArTotal;
                 if (r.FeePerHr > 0 && r.TotalEngDraft >= MinProdHrs) feePerHrs.Add(r.FeePerHr);
                 // D25 (Codex 20 Dec): signed, so a job that lost money (subs above fee) stays in the net median.
-                if (r.TotalFee > 0 && r.TotalEngDraft >= MinProdHrs) netFeePerHrs.Add(r.NetFeePerHr);
+                if (r.TotalFee > 0 && r.TotalEngDraft >= MinProdHrs && !r.HoursIncomplete) netFeePerHrs.Add(r.NetFeePerHr);
                 if (r.TotalEngDraft >= MinProdHrs) engPcts.Add(r.EngPct);
                 if (r.TotalFee > 0 && r.TotalEngDraft >= MinProdHrs) subPcts.Add(r.SubPctOfFee);
                 if (r.TotalAllHrs >= MinProdHrs) billPcts.Add(r.BillablePct);
@@ -938,6 +945,7 @@ namespace Kor.Operations.PMTools
             WeightedOverheadRatio = allHrs > 0 ? overheadHrs / allHrs : 0;
 
             FeePerHrSample = feePerHrs.Count;   // D25
+            UnratedCount = visible.Count(r => r.HoursIncomplete);
             MedianFeePerHr = PerformanceScoring.Median(feePerHrs);
             MeanFeePerHr = feePerHrs.Count == 0 ? 0 : feePerHrs.Sum() / feePerHrs.Count;
             static double Percentile(List<double> values, double p)
@@ -1050,8 +1058,9 @@ namespace Kor.Operations.PMTools
                     Band = label,
                     ProjectCount = rows.Count,
                     TotalFee = totalFee,
-                    AvgFeePerHr = totalProd > 0 ? totalFee / totalProd : 0,
-                    AvgNetFeePerHr = totalProd > 0 ? (totalFee - rows.Sum(r => r.SubCost)) / totalProd : 0,
+                    AvgFeePerHr = RatedJobs.Of(rows).FeePerHr,
+                    UnratedJobs = RatedJobs.Of(rows).LeftOut,
+                    AvgNetFeePerHr = RatedJobs.Of(rows).NetFeePerHr,
                     WeightedEngPct = totalProd > 0 ? totalEng / totalProd : 0,
                     WeightedDraftPct = totalProd > 0 ? totalDraft / totalProd : 0,
                     WeightedBillablePct = totalAll > 0 ? rows.Sum(r => r.BillableHrs) / totalAll : 0,
@@ -1092,8 +1101,9 @@ namespace Kor.Operations.PMTools
                         ConstructionType = g.Key,
                         ProjectCount = rows.Count,
                         TotalFee = totalFee,
-                        AvgFeePerHr = totalProd > 0 ? totalFee / totalProd : 0,
-                        AvgNetFeePerHr = totalProd > 0 ? (totalFee - rows.Sum(r => r.SubCost)) / totalProd : 0,
+                        AvgFeePerHr = RatedJobs.Of(rows).FeePerHr,
+                    UnratedJobs = RatedJobs.Of(rows).LeftOut,
+                        AvgNetFeePerHr = RatedJobs.Of(rows).NetFeePerHr,
                         WeightedEngPct = totalProd > 0 ? totalEng / totalProd : 0,
                         WeightedDraftPct = totalProd > 0 ? totalDraft / totalProd : 0,
                         AvgSubPct = totalFee > 0 ? rows.Sum(r => r.SubCost) / totalFee : 0,

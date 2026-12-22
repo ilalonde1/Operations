@@ -130,6 +130,9 @@ namespace Kor.Operations.PMTools
         public double FeePerHours { get; private set; }
         public double BilledPerHours { get; private set; }
         public double BilledPerHoursWithUnposted { get; private set; }
+        /// <summary>Item 1: labour before 2019, so no dollars per hour (HistoricalProjectRow.RateRule); the reason is the cell's tooltip.</summary>
+        public bool HoursIncomplete { get; private set; }
+        public string? RateReason => HoursIncomplete ? HistoricalProjectRow.RateRule : null;
 
         public string DeliveryRisk { get; private set; } = "High Confidence";
         public string DeliveryRiskTooltip { get; private set; } = "";
@@ -282,6 +285,7 @@ namespace Kor.Operations.PMTools
                 FeePerHours = p.FeePerHours * fx,
                 BilledPerHours = p.BilledPerHours * fx,
                 BilledPerHoursWithUnposted = p.BilledPerHoursWithUnposted * fx,
+                HoursIncomplete = p.HoursIncomplete,
                 DeliveryRisk = dc.Status,
                 DeliveryRiskTooltip = dc.Tooltip,
                 ConfidenceLevel = level,

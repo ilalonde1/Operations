@@ -107,8 +107,9 @@ internal sealed partial class Independent
             _f.Put(p + "every job, Eng hours [h]", k, x.Eng);
             _f.Put(p + "every job, Draft hours [h]", k, x.Draft);
             _f.Put(p + "every job, All hours [h]", k, x.All);
-            _f.Put(p + "every job, Fee per hour [$]", k, Ratio(x.Fee, x.Production));
-            _f.Put(p + "every job, Net fee per hour [$]", k, Ratio(x.Fee - x.Sub, x.Production));
+            // Item 1: no rate on a job with a posting before 2019 that holds labour (x.Early, from the raw postings).
+            _f.Put(p + "every job, Fee per hour [$]", k, x.Early ? 0 : Ratio(x.Fee, x.Production));
+            _f.Put(p + "every job, Net fee per hour [$]", k, x.Early ? 0 : Ratio(x.Fee - x.Sub, x.Production));
             _f.Put(p + "every job, Sub cost [$]", k, x.Sub);
             _f.Put(p + "every job, AR [$]", k, x.Ar);
             _f.Put(p + "every job, AR 90+ [$]", k, x.Old);
@@ -118,12 +119,13 @@ internal sealed partial class Independent
             if (g.Sum(e => e.Amount) != 0) _f.Put(p + "every job, invoices by month [$]", g.Key.W + "/" + g.Key.Period, -(double)g.Sum(e => e.Amount * JobFx(e.W1)));
         var shown = past.Values.Where(x => x.Production > 0 && x.Fee > 0).ToList();
         var sample = shown.Where(x => x.Production >= 50).ToList();
+        var rated = sample.Where(x => !x.Early).ToList();   // item 1: the median and its count leave out the jobs with labour before 2019
         var closed = sample.Where(x => !x.J.M.Active && x.EngBudget + x.DraftBudget > 0).Select(x => x.Production / (x.EngBudget + x.DraftBudget)).ToList();
         _f.One(p + "Projects shown [n]", (double)shown.Count);
         _f.One(p + "Total Fee [$]", shown.Sum(x => x.Fee));
         _f.One(p + "Eng share [r]", shown.Sum(x => x.Eng) / shown.Sum(x => x.Production));
-        _f.One(p + "Median fee per hour [$]", Median(sample.Select(x => x.Fee / x.Production)));
-        _f.One(p + "Median fee per hour, jobs in the sample [n]", (double)sample.Count);
+        _f.One(p + "Median fee per hour [$]", Median(rated.Select(x => x.Fee / x.Production)));
+        _f.One(p + "Median fee per hour, jobs in the sample [n]", (double)rated.Count);
         _f.One(p + "Budget accuracy, KOR method [r]", (double)closed.Count(r => r is >= 0.5 and <= 1.5) / closed.Count);
         _f.One(p + "Typical error, KOR method [r]", Median(closed.Select(r => Math.Abs(r - 1))));
         // "Firm billable %": every hour ever booked, every employee, as its definition says (no date limit is stated).
@@ -133,6 +135,7 @@ internal sealed partial class Independent
         _f.One(p + "Total AR outstanding [$]", shown.Sum(x => x.Ar));
 
         AnalyticsTables(shown);       // item 2: Fee Bands, Construction Type, YoY Trend
+        AnalyticsTableRates(shown);   // their dollars-per-hour columns, with the rule of item 1
         Managers("PM Summary", shown, x => PersonName(x.J.M.Pm), x => (x.EngBudget, x.Eng));
         Managers("DM Summary", shown, x => PersonName(x.J.Dm), x => (x.DraftBudget, x.Draft));
         People(past, time);

@@ -609,6 +609,7 @@ internal static partial class AppFigures
             AnalyticsDetails(f, p, r);
         }
         AnalyticsTables(f, vm);       // item 2: Fee Bands, Construction Type, YoY Trend
+        AnalyticsTableRates(f, vm);   // their dollars-per-hour columns, with the rule of item 1
         // P7 (round 2): every named manager's score three ways, on the live rows: ranked on the error in hours (as before), on
         // the error as a percent of the hours estimated (the rule now), and on the mean of each job's own percent. The last
         // call is the rule, so the rows end as the service left them.

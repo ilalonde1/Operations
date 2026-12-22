@@ -209,9 +209,16 @@ public sealed class HistoricalProjectRow
     /// <summary>D23: the part of <see cref="ArOpenDebit"/> on invoices more than 90 days past due.</summary>
     public double ArAgedDebit { get; init; }
 
-    public double FeePerHr => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? TotalFee / TotalEngDraft : 0;
+    /// <summary>The words of the rule wherever a dollars-per-hour figure leaves such a job out (item 1, 21 Dec; waits for Ian's yes).</summary>
+    public const string RateRule = "A job with labour before 1 January 2019 is left out of dollars per hour, because its hours from before that date are not in Deltek.";
+    /// <summary>The rule and the count, for a table or a total: how many of its jobs its dollars per hour leaves out.</summary>
+    public static string RateNote(int leftOut, int jobs) => RateRule + (leftOut > 0 ? $" Left out here: {leftOut:N0} of {jobs:N0} jobs." : " None of these jobs is left out.");
+    /// <summary>Why this job shows a dash for dollars per hour; null (no tooltip) when it has a rate.</summary>
+    public string? RateReason => HoursIncomplete ? RateRule : null;
+    /// <summary>Total fee per production hour. 0 (a dash) for a job with labour before 2019 (<see cref="RateRule"/>) or no hours.</summary>
+    public double FeePerHr => !HoursIncomplete && Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? TotalFee / TotalEngDraft : 0;
     public double NetFee => TotalFee - SubCost;
-    public double NetFeePerHr => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? NetFee / TotalEngDraft : 0;
+    public double NetFeePerHr => !HoursIncomplete && Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? NetFee / TotalEngDraft : 0;
 
     /// <summary>P1 (round 2): the job's first and last day of work on record, the earliest and latest of its timesheet
     /// dates (tkDetail) and invoice dates (LedgerAR, the BillingSql invoice rule). Null when it has neither.</summary>

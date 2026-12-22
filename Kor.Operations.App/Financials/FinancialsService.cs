@@ -535,16 +535,18 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     GenLaborCost     = genCost,
                     AdminLaborCost   = adminCost,
                     NonBillLaborCost = nonBillCost,
-                    EarlierLaborCost = earlierLabor.TryGetValue(p.Wbs1, out var el) ? el : 0.0,
+                    EarlierLaborCost = earlierLabor.TryGetValue(p.Wbs1, out var el) ? el.Cost : 0.0,
+                    EarlierLaborRows = el.Rows,
 
                     DraftBudget      = draftBudget,
                     EngBudget        = engBudget,
                     DraftPercent     = SafeDiv(draft, draftBudget),
                     EngPercent       = SafeDiv(eng,   engBudget),
 
-                    FeePerHours    = feeHoursDen > 0 ? (totalFee / feeHoursDen) : 0.0,
-                    BilledPerHours = SafeDiv(feeBilled, billedHoursDen),
-                    BilledPerHoursWithUnposted = SafeDiv(feeBilled + unpostedFeeBilled, billedHoursDen),
+                    // Item 1 (21 Dec, waits for Ian's yes): no dollars per hour on a job with labour before 2019 (HistoricalProjectRow.RateRule).
+                    FeePerHours    = el.Rows == 0 && feeHoursDen > 0 ? (totalFee / feeHoursDen) : 0.0,
+                    BilledPerHours = el.Rows > 0 ? 0.0 : SafeDiv(feeBilled, billedHoursDen),
+                    BilledPerHoursWithUnposted = el.Rows > 0 ? 0.0 : SafeDiv(feeBilled + unpostedFeeBilled, billedHoursDen),
                     OverheadRate = overheadRate,
                     UsdToCadRate = UsdToCadRate,
                 };
@@ -881,10 +883,10 @@ GROUP BY WBS1, LaborCode;";
         }
 
         /// <summary>Finding 12: the labour Deltek posted before its timesheets begin, per job (JobCostSql).</summary>
-        private static Dictionary<string, double> LoadEarlierLaborSync(
+        private static Dictionary<string, (double Cost, int Rows)> LoadEarlierLaborSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
-            var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var result = new Dictionary<string, (double Cost, int Rows)>(StringComparer.OrdinalIgnoreCase);
             using var cn = factory.Create();
             try { cn.Open(); }
             catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (labour before 2019).", ex); }
@@ -899,7 +901,7 @@ GROUP BY WBS1, LaborCode;";
                 while (r.Read())
                 {
                     ct.ThrowIfCancellationRequested();
-                    result[GetTrimmed(r, 0)] = GetDouble(r, 1);
+                    result[GetTrimmed(r, 0)] = (GetDouble(r, 1), (int)GetDouble(r, 2));
                 }
             }
             return result;
@@ -2161,6 +2163,11 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
 
         /// <summary>Labour Deltek posted before its timesheets begin in January 2019; a single total, with no labor codes.</summary>
         public double EarlierLaborCost { get; set; }
+        /// <summary>How many of the job's Deltek postings before 2019 hold labour (the same read, JobCostSql.LaborBeforeTimesheetsPerWbs1).</summary>
+        public int EarlierLaborRows { get; set; }
+        /// <summary>The job had labour before 1 January 2019, so its hours are short: no dollars per hour (HistoricalProjectRow.RateRule).</summary>
+        public bool HoursIncomplete => EarlierLaborRows > 0;
+        public string? RateReason => HoursIncomplete ? Kor.Operations.PMTools.HistoricalProjectRow.RateRule : null;
 
         /// <summary>
         /// Firm overhead multiplier on direct labor (e.g. 1.65 means $1.65

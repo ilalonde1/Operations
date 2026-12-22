@@ -57,8 +57,9 @@ public sealed class ProjectYoYTrendTool
                     projectCount = r.ProjectCount,
                     totalFee = r.TotalFee,
                     avgFee = r.AvgFee,
-                    avgFeePerHr = r.AvgFeePerHr,
-                    avgNetFeePerHr = r.AvgNetFeePerHr,
+                    avgFeePerHr = r.UnratedJobs == r.ProjectCount ? (double?)null : r.AvgFeePerHr,
+                    avgNetFeePerHr = r.UnratedJobs == r.ProjectCount ? (double?)null : r.AvgNetFeePerHr,
+                    unratedJobs = r.UnratedJobs,
                     weightedEngPct = r.WeightedEngPct,
                     weightedBillablePct = r.WeightedBillablePct,
                     avgSubPct = r.AvgSubPct,
@@ -69,7 +70,7 @@ public sealed class ProjectYoYTrendTool
                 }),
                 methodology =
                     "Canonical KOR YoY aggregation per YearTrendService. Groups projects by OpenYear. " +
-                    "TotalFee = sum over jobs of Fee + HourlyRevenue, or billed to date when higher, per year. AvgFeePerHr = TotalFee / (EngHrs + DraftHrs). " +
+                    "TotalFee = sum over jobs of Fee + HourlyRevenue, or billed to date when higher, per year. AvgFeePerHr = TotalFee / (EngHrs + DraftHrs) over the year's rated jobs: " + HistoricalProjectRow.RateRule + " unratedJobs counts them per year; null = every job of the year is left out. " +
                     "AvgNetFeePerHr deducts SubCost before dividing. WeightedEngPct, WeightedBillablePct, " +
                     "AvgSubPct, and WeightedOverheadRatio are hours- or fee-weighted not row-averaged. " +
                     "ActiveFeePct = share of the year's fee on jobs still active (status A); inProgress = ActiveFeePct > 0.5: " +
