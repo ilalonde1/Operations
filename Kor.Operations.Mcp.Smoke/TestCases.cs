@@ -82,8 +82,8 @@ internal static class TestCases
             ["get_collection_exposure"],
             sp => new CollectionExposureCalibrator((SmokeServices)sp)),
         new(
-            "Earned-vs-invoiced latest gap",
-            "What is the earned-vs-invoiced gap for the latest closed period?",
+            "Invoiced, latest closed period",
+            "How much was invoiced in the latest closed period, and does KOR have an earned figure to compare it with?",
             null,
             ["get_earned_vs_invoiced"],
             sp => new EarnedVsInvoicedCalibrator((SmokeServices)sp)),

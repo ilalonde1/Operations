@@ -96,6 +96,8 @@ public sealed class ProjectDetailTool
                     overheadRatio = row.OverheadRatio,
                     subCost = row.SubCost,
                     subPctOfFee = row.SubPctOfFee,
+                    laborCost = row.LaborCost,
+                    overhead = row.AllocatedOverhead,
                     totalCost = row.TotalCost,
                     margin = row.Margin,
                     marginPct = row.MarginPct,
@@ -120,7 +122,6 @@ public sealed class ProjectDetailTool
                     revenueTimeline = row.RevenueTimeline?.Select(p => new
                     {
                         period = p.Period,
-                        revenue = p.Revenue,
                         billed = p.Billed,
                     }),
                 },
@@ -128,10 +129,9 @@ public sealed class ProjectDetailTool
                     "Canonical KOR Historical Analytics row for one WBS1 from ProjectAnalyticsService. Includes " +
                     "Pm/DraftingManager, Fee and billing (currency-normalized via OrgFx, USA->CAD applied): feeBilled + " +
                     "unpostedFeeBilled = every invoice of the job (LedgerAR), the second being the part in months Deltek has " +
-                    "not posted; margin = those invoices less totalCost, " +
+                    "not posted; totalCost = direct labour at cost + subCost (supplier costs from the ledgers) + overhead at the firm's rate on that labour; margin = those invoices less totalCost, the Overview's Profit, " +
                     "hours by LaborCode bucket, AR aging from the AR table, EstEngBudget from the target-rate " +
-                    "formula, and per-period EARNED timeline from PRSummaryMain (BilledFee falls " +
-                    "back to Revenue when zero, matching the canonical Historical Analytics revenue accounting).",
+                    "formula, and the job's invoices per period (LedgerAR), which add up to feeBilled + unpostedFeeBilled.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

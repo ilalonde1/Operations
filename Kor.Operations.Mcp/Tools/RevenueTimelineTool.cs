@@ -32,11 +32,10 @@ public sealed class RevenueTimelineTool
     [McpServerTool(Name = "get_revenue_timeline")]
     [Description(
         "Get KOR-canonical firmwide revenue timeline by period (yyyymm). Aggregates the per-WBS1 timeline " +
-        "from ProjectAnalyticsService.LoadRevenueTimelineSync into a single firmwide series. Revenue uses " +
-        "the same predicate as the WPF row detail: SUM(BilledFee else Revenue) from PRSummaryMain per " +
-        "period — BilledFee wins when non-zero, falling back to Revenue (legacy projects). Also returns " +
-        "Billed (raw PRSummaryMain.Billed). Use this for month-by-month revenue trend, posting-lag analysis, " +
-        "or recent-vs-historical comparisons. Per-project timeline is on get_project_detail.")]
+        "from ProjectAnalyticsService.LoadRevenueTimelineSync into a single firmwide series. " +
+        "Each period is the invoices of client jobs (LedgerAR, the five billing accounts), CAD-equivalent. There is no earned " +
+        "revenue at KOR. The current month is marked complete = false: leave it out of comparisons. Use this for month-by-month " +
+        "billing trend or recent-vs-historical comparisons. Per-project timeline is on get_project_detail.")]
     public async Task<string> GetRevenueTimelineAsync(
         [Description("Maximum number of periods to return, most recent first. Default 24, max 60.")] int? maxPeriods,
         CancellationToken cancellationToken)
@@ -46,17 +45,22 @@ public sealed class RevenueTimelineTool
         var n = Math.Clamp(maxPeriods ?? 24, 1, 60);
         try
         {
-            var byWbs = await Task.Run(() => _projects.LoadRevenueTimelineSync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            // The project rows carry each job's org, so a USA job's months are in CAD like every other firmwide figure.
+            var rowsTask = Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken);
+            var timeline = await Task.Run(() => _projects.LoadRevenueTimelineSync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            var projectRows = await rowsTask.ConfigureAwait(false);
+            _projects.AttachRevenueTimelines(projectRows, timeline);
+            var lastComplete = PrSummaryPeriod.LastComplete(DateTime.Today).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-            var firmwide = byWbs
-                .SelectMany(kvp => kvp.Value)
+            var firmwide = projectRows
+                .SelectMany(r => r.RevenueTimeline ?? new List<PeriodRevenue>())
                 .GroupBy(p => p.Period, StringComparer.Ordinal)
                 .Select(g => new
                 {
                     period = g.Key,
-                    revenue = g.Sum(p => p.Revenue),
                     billed = g.Sum(p => p.Billed),
                     projectCount = g.Count(),
+                    complete = string.CompareOrdinal(g.Key, lastComplete) <= 0,
                 })
                 .OrderByDescending(p => p.period, StringComparer.Ordinal)
                 .ToList();
@@ -67,12 +71,9 @@ public sealed class RevenueTimelineTool
                 rows = firmwide.Take(n),
                 methodology =
                     "Canonical KOR firmwide revenue timeline aggregated from " +
-                    "ProjectAnalyticsService.LoadRevenueTimelineSync. Source: PRSummaryMain grouped by " +
-                    "WBS1 + Period; revenue uses " + BillingSql.Earned() + " " +
-                    "(EARNED: Revenue Generation is OFF, so BilledFee is primary; it is not billing to date - never sum it as " +
-                    "billed, get_project_detail and get_backlog give the invoices). Billed is " +
-                    "raw PRSummaryMain.Billed. Periods are yyyymm strings; sort descending = most recent first. " +
-                    "Same revenue accounting as the per-project timeline returned by get_project_detail.",
+                    "ProjectAnalyticsService.LoadRevenueTimelineSync. Source: LedgerAR invoices (accounts 4001, 4003, 4210, 4220 and 4240) of " +
+                    "client jobs by WBS1 + Period, USA jobs converted to CAD. It is billing, not earned revenue: KOR has no earned figure. Periods are yyyymm strings; sort descending = most recent first. " +
+                    "The same rule as the per-project timeline returned by get_project_detail.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

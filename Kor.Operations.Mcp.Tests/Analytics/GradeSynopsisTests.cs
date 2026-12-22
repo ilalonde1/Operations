@@ -25,33 +25,33 @@ public sealed class GradeSynopsisTests
 
     [Fact]
     public void BothAbove_SaysMoreAndMore()
-        => Assert.Equal("Above typical (87): more time on projects than the typical engineer, and jobs that earn more per hour than typical.",
+        => Assert.Equal("Above typical (87): more time on projects than the typical engineer, and an estimated effect on what their jobs bill per hour that is above typical.",
             GradeSynopsis(Row(105, 112, "Above typical", 87)));
 
     [Fact]
     public void BusyButLowEarning_SaysBut()
-        => Assert.Equal("Typical (74): more time on projects than the typical engineer, but jobs that earn less per hour than typical.",
+        => Assert.Equal("Typical (74): more time on projects than the typical engineer, but an estimated effect on what their jobs bill per hour that is below typical.",
             GradeSynopsis(Row(109, 92, "Typical", 74)));
 
     [Fact]
     public void WithinThreeOfTypical_SaysAbout()
-        => Assert.Equal("Below typical (56): about as much project time as the typical engineer, and jobs that earn less per hour than typical.",
+        => Assert.Equal("Below typical (56): about as much project time as the typical engineer, and an estimated effect on what their jobs bill per hour that is below typical.",
             GradeSynopsis(Row(98, 70, "Below typical", 56)));
 
     /// <summary>Review 5735: "about" is not a direction, so a mixed about + more/less line joins with "and".</summary>
     [Fact]
     public void AboutAndMore_JoinsWithAnd()
-        => Assert.Equal("Typical (77): more time on projects than the typical engineer, and jobs that earn about the typical rate per hour.",
+        => Assert.Equal("Typical (77): more time on projects than the typical engineer, and an estimated effect on what their jobs bill per hour that is about typical.",
             GradeSynopsis(Row(106, 101, "Typical", 77)));
 
     [Fact]
     public void AboveBandWithBothAbout_StillReadsPlainly()
-        => Assert.Equal("Above typical (78): about as much project time as the typical engineer, and jobs that earn about the typical rate per hour.",
+        => Assert.Equal("Above typical (78): about as much project time as the typical engineer, and an estimated effect on what their jobs bill per hour that is about typical.",
             GradeSynopsis(Row(102, 102, "Above typical", 78)));
 
     [Fact]
     public void AboutTypicalOnBoth_SaysTheTypicalRate()
-        => Assert.Equal("Typical (75): about as much project time as the typical engineer, and jobs that earn about the typical rate per hour.",
+        => Assert.Equal("Typical (75): about as much project time as the typical engineer, and an estimated effect on what their jobs bill per hour that is about typical.",
             GradeSynopsis(Row(101, 99, "Typical", 75)));
 
     /// <summary>Seen live 19 Dec: "Typical (87)" read as a contradiction. A Typical band 5+ points off 75 says why.</summary>

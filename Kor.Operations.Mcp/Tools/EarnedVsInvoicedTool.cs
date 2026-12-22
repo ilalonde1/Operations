@@ -9,12 +9,8 @@ using ModelContextProtocol.Server;
 namespace Kor.Operations.Mcp.Tools;
 
 /// <summary>
-/// Structured KOR-canonical Earned vs Invoiced comparison across the latest
-/// 1 and last 3 closed PRSummaryMain periods. Earned = SUM(BilledFee else
-/// Revenue) per period; Invoiced = SUM(PRSummaryMain.Billed) per period.
-/// UnbilledGap = Earned - Invoiced. Wraps RecentBilledService so numbers
-/// match the WPF Executive Summary tile by construction. Period-anchored
-/// (NOT a literal 30/90-day calendar window - Deltek's ~3-month posting
+/// What was invoiced in the latest and the last 3 closed PRSummaryMain periods, and the answer to "earned vs invoiced":
+/// KOR has no earned figure (finding 3, row 10464). Period-anchored (Deltek's posting
 /// lag would otherwise collapse a strict calendar window to ~$0).
 /// </summary>
 [McpServerToolType]
@@ -33,14 +29,11 @@ public sealed class EarnedVsInvoicedTool
 
     [McpServerTool(Name = "get_earned_vs_invoiced")]
     [Description(
-        "Get KOR-canonical Earned vs Invoiced comparison firmwide across the latest 1 and last 3 " +
-        "closed PRSummaryMain periods. Earned = SUM(BilledFee else Revenue); Invoiced = " +
-        "SUM(PRSummaryMain.Billed); UnbilledGap = Earned - Invoiced. Wraps RecentBilledService so " +
-        "numbers match the WPF Executive Summary tile by construction. NOTE: '30' / '90' suffixes " +
-        "mean 'latest 1 period' / 'latest 3 periods' (period-anchored), NOT literal calendar " +
-        "windows - Deltek's ~3-month posting lag would otherwise collapse a strict calendar " +
-        "window to ~$0. Positive UnbilledGap = earned-but-not-yet-invoiced (billing runway). " +
-        "Negative UnbilledGap = invoiced ahead of recognition (could be retainer/milestone billing).")]
+        "Answers 'earned vs billed', 'unbilled gap' and 'recent invoicing' questions. KOR HAS NO EARNED FIGURE: " +
+        "Revenue Generation is off in Deltek, so PRSummaryMain.Revenue is only a copy of Billed (equal on 46,017 of 46,025 " +
+        "client rows) and an 'unbilled gap' made from the two means nothing. Say so. The tool returns what is real: the amount " +
+        "invoiced (PRSummaryMain.Billed), firmwide, in the latest closed period and the last 3. For work still to bill use " +
+        "get_backlog. Period-anchored, not a literal 30 or 90 days.")]
     public async Task<string> GetEarnedVsInvoicedAsync(CancellationToken cancellationToken)
     {
         var sw = Stopwatch.StartNew();
@@ -57,24 +50,19 @@ public sealed class EarnedVsInvoicedTool
                 usdToCadRate = result.UsdToCadRate,
                 latest1Period = new
                 {
-                    earned = result.Earned30,
                     invoiced = result.Billed30,
-                    unbilledGap = result.Earned30 - result.Billed30,
                 },
                 last3Periods = new
                 {
-                    earned = result.Earned90,
                     invoiced = result.Billed90,
-                    unbilledGap = result.Earned90 - result.Billed90,
                 },
                 methodology =
                     "Client jobs only: the intercompany, staff, partner and overhead jobs (WBS1 starting with a letter, 9 + a letter, or 99) are left out. " +
-                    "Canonical KOR Earned vs Invoiced per RecentBilledService. Earned = SUM(" + BillingSql.Earned("sm") + ") " +
-                    "per period (legacy Revenue fallback for pre-2024 projects). Invoiced = " +
-                    "SUM(COALESCE(sm.Billed, 0)) per period. Both Org-bucketed via joined PR " +
+                    "No earned figure exists at KOR (Deltek Revenue = Billed), so none is returned. Invoiced = " +
+                    "SUM(COALESCE(sm.Billed, 0)) per period, Org-bucketed via joined PR " +
                     "(USA -> CAD at Financials.Billed.UsdToCadRate). 'latest1Period' = the latest " +
                     "closed PRSummaryMain period; 'last3Periods' = sum across the latest 3 closed " +
-                    "periods. UnbilledGap = Earned - Invoiced. Period-anchored framing absorbs " +
+                    "periods. Period-anchored framing absorbs " +
                     "Deltek's ~3-month posting lag; a literal calendar window would collapse to ~$0.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

@@ -15,10 +15,13 @@ internal sealed class RevenueTimelineCalibrator : CalibratorBase
         var svc = new ProjectAnalyticsService(Odbc, Financials);
         var byWbs = await Task.Run(() => svc.LoadRevenueTimelineSync(ct), ct).ConfigureAwait(false);
 
-        var firmwide = byWbs
-            .SelectMany(kvp => kvp.Value)
+        // As the tool: client jobs, USA jobs in CAD.
+        var rows = await Task.Run(() => svc.LoadProjectRowsSync(ct), ct).ConfigureAwait(false);
+        svc.AttachRevenueTimelines(rows, byWbs);
+        var firmwide = rows
+            .SelectMany(r => r.RevenueTimeline ?? new List<PeriodRevenue>())
             .GroupBy(p => p.Period, StringComparer.Ordinal)
-            .Select(g => new { Period = g.Key, Revenue = g.Sum(p => p.Revenue) })
+            .Select(g => new { Period = g.Key, Billed = g.Sum(p => p.Billed) })
             .OrderByDescending(p => p.Period, StringComparer.Ordinal)
             .ToList();
 
@@ -32,8 +35,8 @@ internal sealed class RevenueTimelineCalibrator : CalibratorBase
         }
 
         return new CalibratedExpectation(
-            $"Most-recent-period firmwide revenue ({mostRecent.Period})",
+            $"Most-recent-period firmwide billing ({mostRecent.Period})",
             [new ExpectedToolCall("get_revenue_timeline", [])],
-            [new ExpectedAnswerValue($"{mostRecent.Period} firmwide revenue", (decimal)mostRecent.Revenue)]);
+            [new ExpectedAnswerValue($"{mostRecent.Period} firmwide billing", (decimal)mostRecent.Billed)]);
     }
 }

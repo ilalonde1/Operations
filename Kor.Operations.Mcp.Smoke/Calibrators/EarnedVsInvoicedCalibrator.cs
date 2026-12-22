@@ -15,8 +15,8 @@ internal sealed class EarnedVsInvoicedCalibrator : CalibratorBase
         var svc = new RecentBilledService(Odbc, Financials);
         var result = await svc.LoadAsync(ct).ConfigureAwait(false);
         return new CalibratedExpectation(
-            "Earned-vs-invoiced gap latest closed period",
+            "Invoiced in the latest closed period (KOR has no earned figure)",
             [new ExpectedToolCall("get_earned_vs_invoiced", [])],
-            [new ExpectedAnswerValue("latest gap", (decimal)(result.Earned30 - result.Billed30))]);
+            [new ExpectedAnswerValue("latest invoiced", (decimal)result.Billed30)]);
     }
 }
