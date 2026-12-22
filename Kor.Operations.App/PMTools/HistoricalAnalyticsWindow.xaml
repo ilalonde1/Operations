@@ -1044,8 +1044,11 @@
                     <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource YoYHeader}"/>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Year" Binding="{Binding Year}" Width="55"
-                                        ToolTipService.ToolTip="Year the project was opened"/>
+                    <!-- C6 (round 3): the first year Deltek holds opening dates for is marked as part of a year. -->
+                    <DataGridTextColumn Header="Year" Binding="{Binding YearText}" SortMemberPath="Year" Width="95"
+                                        ToolTipService.ToolTip="Year the project was opened. Deltek holds opening dates only from a first month, so the first row is part of a year (marked with its months).">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding YearNote}"/></Style></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="Projects" Binding="{Binding ProjectCount}" Width="65"
                                         ToolTipService.ToolTip="Number of projects in this group">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>

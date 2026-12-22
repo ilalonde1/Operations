@@ -6,7 +6,8 @@ public static class YearTrendService
 {
     public static List<YearTrendRow> Build(
         IReadOnlyList<HistoricalProjectRow> visible,
-        FirmUtilizationStats? firmUtilization = null)
+        FirmUtilizationStats? firmUtilization = null,
+        DateTime? openDatesBegin = null)
     {
         return visible
             .Where(r => r.OpenYear.HasValue)
@@ -24,6 +25,8 @@ public static class YearTrendService
                 return new YearTrendRow
                 {
                     Year = g.Key,
+                    // C6 (round 3): the first year Deltek holds opening dates for is part of a year.
+                    MonthsCovered = MonthsCovered(g.Key, openDatesBegin),
                     ProjectCount = rows.Count,
                     TotalFee = totalFee,
                     AvgFee = rows.Count > 0 ? totalFee / rows.Count : 0,
@@ -42,5 +45,44 @@ public static class YearTrendService
             })
             .OrderByDescending(r => r.Year)
             .ToList();
+    }
+
+    /// <summary>A month counts as the start of Deltek's opening dates when at least this many jobs were opened in it. Live
+    /// 21 Dec 2026, of 10,019 client jobs: 1 job dated July 2014, 1 November 2015, 1 January 2017, then 37 in November 2021
+    /// and every month after; 7,862 have no date.</summary>
+    public const int JobsOfAKeptMonth = 5;
+
+    /// <summary>C6 (round 3, row 10464): Deltek holds an opening date only from a first month, so that year's row is part
+    /// of a year, and a row before it is a stray dated job or two, not that year's jobs. Begin is the first month with
+    /// <see cref="JobsOfAKeptMonth"/> dated jobs; Earlier counts the dated jobs before it. Read from ALL the loaded jobs,
+    /// never from the filtered ones.</summary>
+    public static (DateTime? Begin, int Undated, int Total, int Earlier) OpenDateCoverage(IReadOnlyList<HistoricalProjectRow> all)
+    {
+        var begin = all.Where(r => r.OpenDate.HasValue)
+            .GroupBy(r => new DateTime(r.OpenDate!.Value.Year, r.OpenDate.Value.Month, 1))
+            .Where(g => g.Count() >= JobsOfAKeptMonth)
+            .Select(g => (DateTime?)g.Key)
+            .Min();
+        return (begin, all.Count(r => !r.OpenDate.HasValue), all.Count, begin is { } b ? all.Count(r => r.OpenDate < b) : 0);
+    }
+
+    /// <summary>The months of a year that Deltek holds opening dates for: 12, the months left in the first year, or 0
+    /// for a year before it.</summary>
+    public static int MonthsCovered(int year, DateTime? openDatesBegin)
+        => openDatesBegin is not { } b || year > b.Year ? 12 : year == b.Year ? 13 - b.Month : 0;
+
+    /// <summary>The words of that fact, for the screen and for get_project_yoy_trend alike. Empty when no month has
+    /// <see cref="JobsOfAKeptMonth"/> dated jobs.</summary>
+    public static string OpenDateCoverageNote(IReadOnlyList<HistoricalProjectRow> all)
+    {
+        var (begin, undated, total, earlier) = OpenDateCoverage(all);
+        if (begin is not { } b) return "";
+        var months = 13 - b.Month;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return string.Create(inv, $"Deltek holds an opening date only from {b:MMMM yyyy}: it is empty on {undated:N0} of {total:N0} client jobs, which are in no year row. ")
+            + (months < 12 ? string.Create(inv, $"So the {b.Year} row is {months} {(months == 1 ? "month" : "months")} of jobs, not a year: do not compare it with the years after it. ") : "")
+            + (earlier > 0
+                ? string.Create(inv, $"A row before {b.Year} is not that year's jobs: {earlier:N0} {(earlier == 1 ? "job carries" : "jobs carry")} an earlier date.")
+                : string.Create(inv, $"No year before {b.Year} has a row."));
     }
 }

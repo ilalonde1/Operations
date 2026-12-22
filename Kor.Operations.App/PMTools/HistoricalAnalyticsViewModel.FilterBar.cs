@@ -60,6 +60,10 @@ namespace Kor.Operations.PMTools
             // D25 (Codex 20 Dec): in the year view, jobs with no open date are in no year row; say how many.
             + (IsYoYTrendView && _noOpenYearCount > 0
                 ? $" ({_noOpenYearCount.ToString("N0", CultureInfo.InvariantCulture)} with no open date are in no year row)"
+                : "")
+            // C6 (round 3): and why, with what it does to the first year row.
+            + (IsYoYTrendView && YearTrendService.OpenDateCoverageNote(_allRows) is { Length: > 0 } coverage
+                ? " " + coverage
                 : "");
 
         /// <summary>D26 (Codex 20 Dec): the default Data filter is not a tag, so this line says it is on.</summary>
