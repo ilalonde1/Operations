@@ -1370,8 +1370,8 @@
                                                     ToolTipService.ToolTip="Engineering hours spent to date (includes checking)"/>
                                 <DataGridTextColumn Header="Remaining Engineering Hours" Binding="{Binding RemainingEngHours, StringFormat={}{0:N1}}" Width="185"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_EngRemaining}"/>
-                                <DataGridTextColumn Header="Engineering Budget Used (%)" Binding="{Binding PercentEngUsed, StringFormat={}{0:P1}}" Width="180"
-                                                    ToolTipService.ToolTip="Eng Hours ÷ Eng Budget. Over 100% = over budget."/>
+                                <DataGridTextColumn Header="Engineering Budget Used (%)" Binding="{Binding PercentEngUsedText}" SortMemberPath="PercentEngUsed" Width="180"
+                                                    ToolTipService.ToolTip="Eng Hours ÷ Eng Budget. Over 100% = over budget. A dash = the job has no engineering budget."/>
                                 <DataGridTemplateColumn Header="Delivery Risk" Width="150" SortMemberPath="ConfidenceLevel">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -1501,8 +1501,8 @@
                                                     ToolTipService.ToolTip="Drafting hours spent to date"/>
                                 <DataGridTextColumn Header="Remaining Drafting Hours" Binding="{Binding RemainingDraftHours, StringFormat={}{0:N1}}" Width="170"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_DraftRemaining}"/>
-                                <DataGridTextColumn Header="Drafting Budget Used (%)" Binding="{Binding PercentDraftUsed, StringFormat={}{0:P1}}" Width="180"
-                                                    ToolTipService.ToolTip="Draft Hours ÷ Draft Budget. Over 100% = over budget."/>
+                                <DataGridTextColumn Header="Drafting Budget Used (%)" Binding="{Binding PercentDraftUsedText}" SortMemberPath="PercentDraftUsed" Width="180"
+                                                    ToolTipService.ToolTip="Draft Hours ÷ Draft Budget. Over 100% = over budget. A dash = the job has no drafting budget."/>
                                 <DataGridTemplateColumn Header="Delivery Risk" Width="150" SortMemberPath="ConfidenceLevel">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>

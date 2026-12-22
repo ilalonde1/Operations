@@ -418,7 +418,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 7).Value = r.RemainingEngHours;
                     ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
 
-                    ws.Cell(rowIndex, 8).Value = r.PercentEngUsed;
+                    if (r.HasBudget) ws.Cell(rowIndex, 8).Value = r.PercentEngUsed; else ws.Cell(rowIndex, 8).Value = r.PercentEngUsedText;   // P2: a dash with no budget
                     ws.Cell(rowIndex, 8).Style.NumberFormat.Format = "0.0%";
 
                     ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);
@@ -452,7 +452,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 7).Value = r.RemainingDraftHours;
                     ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
 
-                    ws.Cell(rowIndex, 8).Value = r.PercentDraftUsed;
+                    if (r.HasBudget) ws.Cell(rowIndex, 8).Value = r.PercentDraftUsed; else ws.Cell(rowIndex, 8).Value = r.PercentDraftUsedText;   // P2: a dash with no budget
                     ws.Cell(rowIndex, 8).Style.NumberFormat.Format = "0.0%";
 
                     ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);

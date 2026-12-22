@@ -65,7 +65,9 @@ namespace Kor.Operations.PMTools
             WriteBudgetCell(ws.Cell(ri, 8), budget, true);
             WriteNumber(ws.Cell(ri, 9), hours, Hours);
             WriteNumber(ws.Cell(ri, 10), remaining, Hours, redWhenNegative: true);
-            WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
+            // P2 (round 2): with no budget there is no "% used": a dash, not 0%.
+            if (System.Math.Abs(budget) > AnalyticsThresholds.RoundingDollarFloor) WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
+            else ws.Cell(ri, 11).Value = UtilizationRow.NoBudgetDash;
             WriteNumber(ws.Cell(ri, 12), project.FeePerHours * fx, Money);
             WriteNumber(ws.Cell(ri, 13), project.BilledPerHoursWithUnposted * fx, Money);
             WriteRiskCell(ws.Cell(ri, 14), risk);
