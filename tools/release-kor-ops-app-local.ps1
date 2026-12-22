@@ -32,6 +32,15 @@ $csproj = Join-Path $repo 'Kor.Operations.App\Kor.Operations.App.csproj'
 $stage  = Join-Path $env:TEMP 'kor-ops-app-publish'
 $exe    = 'Kor.Operations.App.exe'
 
+# --- The release gate, before anything is written (row 10473; Ian, 21 Dec: "unimpeachable data") ---
+# kor release-gate, run from THIS worktree's source (never the installed kor.exe), runs the live Deltek proof for this commit
+# and decides. This script holds no rule: it calls the verb and stops on any exit code but 0. There is no switch to skip it.
+$korCli   = Join-Path $repo 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+$gateArgs = @('release-gate', '--repo', $repo, '--package', $stage)
+if ($SkipPublish) { $gateArgs += '--skip-publish' }
+& dotnet run --project $korCli -c Release -- @gateArgs
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published or installed." }
+
 if (-not $SkipPublish) {
     if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
     Write-Host "Publishing Release self-contained win-x64 -> $stage" -ForegroundColor Cyan
@@ -41,6 +50,9 @@ if (-not $SkipPublish) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
     $pw = Join-Path $stage '.playwright'
     if (Test-Path $pw) { Remove-Item $pw -Recurse -Force; Write-Host "Culled .playwright." -ForegroundColor Green }
+    # The package's record of the commit the gate proved, written by the verb beside the staging folder; -SkipPublish is checked against it.
+    & dotnet run --project $korCli -c Release -- release-gate stamp --repo $repo --package $stage
+    if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). The staged publish has no record and may not be installed." }
 }
 if (-not (Test-Path (Join-Path $stage $exe))) { throw "No $exe in $stage -- publish did not produce the app." }
 

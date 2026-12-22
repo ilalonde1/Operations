@@ -70,6 +70,15 @@ $stageDir   = Join-Path $PublishRoot $tag
 $localZip   = Join-Path $PublishRoot "$tag.zip"
 $destZip    = Join-Path $ShareNewDir "$tag.zip"
 
+# --- The release gate, before anything else is read or written (row 10473; Ian, 21 Dec: "unimpeachable data") ---
+# kor release-gate, run from THIS worktree's source (never the installed kor.exe), runs the live Deltek proof for this commit
+# and decides. This script holds no rule: it calls the verb and stops on any exit code but 0. There is no switch to skip it.
+$korCli   = Join-Path $repoRoot 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+$gateArgs = @('release-gate', '--repo', $repoRoot, '--package', $stageDir, '--package-zip', $localZip)
+if ($SkipPublish) { $gateArgs += '--skip-publish' }
+& dotnet run --project $korCli -c Release -- @gateArgs
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published, zipped or copied." }
+
 function Folder-SizeMB($p) { [math]::Round((Get-ChildItem $p -Recurse -File -EA SilentlyContinue | Measure-Object Length -Sum).Sum/1MB,1) }
 # Files an exe writes beside itself at runtime; never grafted forward, never allowed in the zip, ignored by parity.
 $leavingsPattern = '^Kor\.Operations\.App\.exe\.WebView2/|^logs/|\.log$'
@@ -95,6 +104,9 @@ if ($SkipPublish -and (Test-Path (Join-Path $stageDir 'Kor.Operations.App.exe'))
         -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:PublishTrimmed=false `
         -o $stageDir --nologo
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
+    # The package's record of the commit the gate proved, written by the verb beside the staged folder; -SkipPublish is checked against it.
+    & dotnet run --project $korCli -c Release -- release-gate stamp --repo $repoRoot --package $stageDir
+    if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). The staged folder has no record and may not be shipped." }
 }
 Write-Host ("  staged: " + (Folder-SizeMB $stageDir) + " MB") -ForegroundColor Gray
 # The published config's hash, recorded before anything runs: the app REWRITES its own .dll.config on first start
