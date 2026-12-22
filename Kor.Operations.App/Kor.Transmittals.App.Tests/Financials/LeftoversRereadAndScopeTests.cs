@@ -79,4 +79,14 @@ public sealed class LeftoversRereadAndScopeTests
         var vm = new MetricDetailVm(MetricKind.Alert, "Backlog", "", "msg", "", "", null) { ScopeLine = "Scope of this figure: all active jobs (12 projects)." };
         Assert.Contains("Scope of this figure: all active jobs (12 projects).", vm.ToClipboardText());
     }
+
+    /// <summary>Item 7: the rule for a leaver is stated where availability is defined, with what the live read of 21 Dec found.</summary>
+    [Fact]
+    public void TheAvailabilityDefinition_StatesTheLeavingDateRule_AndThatNobodyOnTheListHasOne()
+    {
+        var d = FinancialMetricDefinitions.Definitions["StaffUtil_UtilizationPct"].Description;
+        Assert.Contains("availability ends at the leaving date (EMCompany.TerminationDate)", d);
+        Assert.Contains("none of the 25 people on it had a leaving date in Deltek", d);
+        Assert.DoesNotContain("A leaving date is not read;", d);
+    }
 }
