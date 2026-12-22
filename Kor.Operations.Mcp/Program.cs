@@ -77,7 +77,6 @@ public static class Program
         builder.Services.AddSingleton<Kor.Operations.Financials.ArFinancialsService>();
         builder.Services.AddSingleton<Kor.Operations.Financials.FirmHealthService>();
         builder.Services.AddSingleton<Kor.Operations.Financials.UtilizationService>();
-        builder.Services.AddSingleton<Kor.Operations.Financials.WipFinancialsService>();
         builder.Services.AddSingleton<Kor.Operations.Financials.BacklogService>();
         builder.Services.AddSingleton<Kor.Operations.Financials.RecentBilledService>();
         builder.Services.AddSingleton(sp => new Kor.Operations.PMTools.ProjectAnalyticsService(

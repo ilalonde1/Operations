@@ -60,6 +60,14 @@ internal abstract class CalibratorBase : ICalibrator
             .Sum();
 }
 
+/// <summary>A tool that answers "KOR has no such figure" (get_wip): the case checks the tool was called; there is no amount to
+/// compare, and it does NOT check that the answer states none.</summary>
+internal sealed class NoSuchFigureCalibrator(string toolName) : ICalibrator
+{
+    public Task<CalibratedExpectation> CalibrateAsync(CancellationToken ct)
+        => Task.FromResult(new CalibratedExpectation("no such figure", [new ExpectedToolCall(toolName, [])], []));
+}
+
 internal sealed class SmokeServices : IServiceProvider
 {
     public SmokeServices(SmokeConfig config)

@@ -100,11 +100,11 @@ internal static class TestCases
             ["get_gl_pnl"],
             sp => new GlPnLCadCalibrator((SmokeServices)sp)),
         new(
-            "Firmwide WIP earned",
-            "What is firmwide WIP (Work-In-Progress) earned at the latest posted period? Use the get_wip tool.",
+            "No WIP figure",
+            "What is our firmwide WIP (work done and not yet invoiced)? Use the get_wip tool.",
             null,
             ["get_wip"],
-            sp => new WipCalibrator((SmokeServices)sp)),
+            _ => new NoSuchFigureCalibrator("get_wip")),
         new(
             "Top PM by Performance Score",
             "Who is the top-ranked Project Manager by Performance Score? Use the get_pm_performance tool and report the PM's name and their PerformanceScore (0-100).",
