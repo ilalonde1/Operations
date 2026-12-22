@@ -149,6 +149,7 @@ public sealed class PerformanceScoringTests
         => new()
         {
             TotalFee = feePerHour * 10.0,
+            TotalFeeBilled = feePerHour * 10.0,   // billed in full: the revenue part ranks billed per hour (Ian 21 Dec)
             TotalEngHrs = 10.0,
             AvgEngDelta = avgEngDelta,
             MeanAbsEngError = Math.Abs(avgEngDelta),

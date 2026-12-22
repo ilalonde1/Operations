@@ -20,9 +20,11 @@ public static class PmPerformanceService
             .Select(g =>
             {
                 var rows = g.ToList();
-                var comparable = rows.Where(r => r.EstEngBudget > 0 && r.EngHrs > 0).ToList();
+                // Ian 21 Dec (row 10464, finding 10): closed jobs only. A running job's unspent hours are not an estimating error.
+                var closed = rows.Where(r => !ProjectStatus.IsActive(r.Status)).ToList();
+                var comparable = closed.Where(r => r.EstEngBudget > 0 && r.EngHrs > 0).ToList();
                 // D22 (Codex 20 Dec): a draft-only job was dropped from the drafting delta (its cohort needed eng hours).
-                var draftComparable = rows.Where(r => r.EstDraftBudget > 0 && r.DraftHrs > 0).ToList();
+                var draftComparable = closed.Where(r => r.EstDraftBudget > 0 && r.DraftHrs > 0).ToList();
                 var totalAr = rows.Sum(r => r.ArTotal);
                 var ar90 = rows.Sum(r => r.Ar90Plus);
                 // D23 (Codex 20 Dec): a credit never offsets an aged debt. Both sums are over invoices, each netted first

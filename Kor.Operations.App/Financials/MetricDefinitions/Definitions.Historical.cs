@@ -163,7 +163,7 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_PM_FeePerHr", Category = "Analytics & Insights",
             DisplayName = "Fee/Hr (PM)",
-            Description = "Total fee ÷ total production hours (eng + draft) across all this PM's projects. Higher = more efficient use of production hours relative to fee.",
+            Description = "Total fee ÷ total production hours (eng + draft) across all this manager's projects. It is shown, not scored: it credits fees not billed yet. The score's revenue part ranks Billed Per Hour, the invoices to date ÷ the same hours. Its estimation part counts closed jobs only; a manager with no closed job that has an estimate gets the neutral 50. Both hold for drafting managers too, on drafting hours for the estimate.",
             Formula = "SUM(Fee) / SUM(EngHrs + DraftHrs)"
         };
 

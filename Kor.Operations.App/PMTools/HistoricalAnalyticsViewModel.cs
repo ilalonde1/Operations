@@ -352,13 +352,13 @@ namespace Kor.Operations.PMTools
             // detail shows that figure and its job count beside the signed delta it ranks against, so +50 / -50 on two
             // jobs no longer reads as 0.
             const string noEstimate = "— (no estimated job)";
-            var engDelta = new DetailMetric("Avg Eng Delta", row.EstimatedEngJobs > 0 ? row.AvgEngDelta.ToString("N0") + " hrs" : noEstimate, "Avg estimated − actual eng hours. Positive = overestimate.");
-            var draftDelta = new DetailMetric("Avg Draft Delta", row.EstimatedDraftJobs > 0 ? row.AvgDraftDelta.ToString("N0") + " hrs" : noEstimate, "Avg estimated − actual draft hours, over the jobs with a drafting estimate and drafting hours");
+            var engDelta = new DetailMetric("Avg Eng Delta", row.EstimatedEngJobs > 0 ? row.AvgEngDelta.ToString("N0") + " hrs" : noEstimate, "Avg estimated − actual eng hours. Closed jobs only. Positive = overestimate.");
+            var draftDelta = new DetailMetric("Avg Draft Delta", row.EstimatedDraftJobs > 0 ? row.AvgDraftDelta.ToString("N0") + " hrs" : noEstimate, "Avg estimated − actual draft hours, over the closed jobs with a drafting estimate and drafting hours");
             var (rankedError, rankedJobs) = row.RankedEstimationError;
             var error = new DetailMetric(
                 isDrafting ? "Draft Estimate Error" : "Eng Estimate Error",
                 rankedJobs > 0 ? $"{rankedError:N0} hrs over {rankedJobs} job{(rankedJobs == 1 ? "" : "s")}" : noEstimate,
-                $"Mean of |estimated − actual| {measureHours} hours per job, over the jobs with a {measureHours} estimate: what Estimation Accuracy ranks (lower is better). An over- and an under-estimate add up here; in the signed delta they cancel.");
+                $"Mean of |estimated − actual| {measureHours} hours per job, over the CLOSED jobs with a {measureHours} estimate: what Estimation Accuracy ranks (lower is better). An over- and an under-estimate add up here; in the signed delta they cancel.");
             var budgetAccuracy = isDrafting ? new[] { engDelta, draftDelta, error } : new[] { engDelta, error, draftDelta };
             DetailMetrics.ReplaceAll(new[]
             {
@@ -372,7 +372,8 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Engineering Hours", row.TotalEngHrs.ToString("N0"), "Total engineering + checking hours"),
                 new DetailMetric("Drafting Hours", row.TotalDraftHrs.ToString("N0"), "Total drafting hours"),
                 new DetailMetric("Eng / Draft Split", SplitText(row.EngPct, row.DraftPct), "Production time split"),
-                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Full project fee ÷ production hours. Not split by who did the work."),
+                new DetailMetric("Fee Per Hour", row.AvgFeePerHr.ToString("$#,##0"), "Full project fee ÷ production hours. Not split by who did the work. Shown, not scored."),
+                new DetailMetric("Billed Per Hour", row.BilledPerHr.ToString("$#,##0"), "Invoices to date ÷ production hours: what Revenue Efficiency ranks."),
 
                 DetailMetric.Header("BILLING VELOCITY", "#0891B2"),
                 new DetailMetric("Avg Months to First Bill", row.AvgMonthsToFirstBill is double months ? $"{months:N1} mo" : "—", "Average months from project open to the first bill posted in Deltek; invoices issued but not yet posted are not counted"),
@@ -401,8 +402,8 @@ namespace Kor.Operations.PMTools
                 DetailMetric.Header($"PERFORMANCE GRADE: {row.PerformanceGrade}", row.PerformanceColor),
                 // D22 (Ian 21 Dec, #157839): drafting managers are scored on drafting hours, project managers on engineering.
                 new DetailMetric("Delivery Health", $"{row.DeliveryHealthScore:N0}/100", $"% of BUDGETED projects not over budget ({measureHours} hrs ≤ estimated × {AnalyticsThresholds.OverBudgetFactor}); a job with no {measureHours} estimate is left out, and 50 means none had one. Weight: 30%."),
-                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (the mean absolute per-job error) — lower error = higher score, 0 the best; equal values share the middle rank; no estimated job is not ranked (50). Weight: 30%."),
-                new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Fee/Hr percentile rank vs peers; equal values share the middle rank. Weight: 20%."),
+                new DetailMetric("Estimation Accuracy", $"{row.EstimationAccuracyScore:N0}/100", $"Percentile rank on the {error.Label} (the mean absolute per-job error) — lower error = higher score, 0 the best; equal values share the middle rank; closed jobs only; no closed job with an estimate is not ranked (50). Weight: 30%."),
+                new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Billed Per Hour (invoices ÷ production hours) percentile rank vs peers; equal values share the middle rank. Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
                 new DetailMetric("AR Management", row.HasArExposure ? $"{row.ArManagementScore:N0}/100" : "100/100 (no open AR)",
                     "% of open AR (money owed) NOT more than 90 days old, counted from the invoice date; a credit does not offset an old debt. With no open AR there is nothing to collect and the part scores 100. Weight: 20%."),

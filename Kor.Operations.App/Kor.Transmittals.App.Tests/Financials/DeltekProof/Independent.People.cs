@@ -143,8 +143,9 @@ internal sealed partial class Independent
         var groups = shown.Where(x => who(x).Length > 0).GroupBy(who, Ic).Select(g =>
         {
             var rated = g.Select(scored).Where(b => b.Budget > 0).ToList();
-            var estimated = rated.Where(b => b.Hours > 0).ToList();
-            return (Name: g.Key, Rows: g.ToList(), PerHour: g.Sum(x => x.Fee) / g.Sum(x => x.Production),
+            var estimated = g.Where(x => !x.J.M.Active).Select(scored).Where(b => b.Budget > 0 && b.Hours > 0).ToList();   // closed jobs only (Ian 21 Dec, 10)
+            return (Name: g.Key, Rows: g.ToList(), PerHour: g.Sum(x => x.Fee) / g.Sum(x => x.Production), Rated: g.Sum(x => x.Billed) / g.Sum(x => x.Production),   // billed, not fee (Ian 21 Dec, 11)
+               
                 Delivery: rated.Count == 0 ? 50 : 100.0 * rated.Count(b => b.Hours <= b.Budget * 1.35) / rated.Count,
                 Error: estimated.Count == 0 ? (double?)null : estimated.Average(b => Math.Abs(b.Budget - b.Hours)),
                 Ar: g.Sum(x => x.Owed) > 0 ? 100 * (1 - g.Sum(x => x.OwedOld) / g.Sum(x => x.Owed)) : 100);
@@ -153,11 +154,11 @@ internal sealed partial class Independent
         static double Rank(double mine, List<double> all, bool lowIsGood)
             => all.Count < 2 ? 50 : 100 * (all.Count(v => lowIsGood ? v > mine : v < mine) + 0.5 * (all.Count(v => v == mine) - 1)) / (all.Count - 1);
         var errors = groups.Where(g => g.Error.HasValue).Select(g => g.Error!.Value).ToList();
-        var rates = groups.Where(g => g.PerHour > 0).Select(g => g.PerHour).ToList();
+        var rates = groups.Where(g => g.Rated > 0).Select(g => g.Rated).ToList();
         foreach (var g in groups)
         {
             var estimation = g.Error is double e ? Rank(e, errors, true) : 50;
-            var revenue = g.PerHour > 0 ? Rank(g.PerHour, rates, false) : 50;
+            var revenue = g.Rated > 0 ? Rank(g.Rated, rates, false) : 50;
             Totals(g.Name, g.Rows, g.PerHour);
             _f.Put(p + "Score part Delivery, KOR method [r]", g.Name, g.Delivery);
             _f.Put(p + "Score part Estimation, KOR method [r]", g.Name, estimation);

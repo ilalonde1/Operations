@@ -649,8 +649,8 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="55"
-                                        ToolTipService.ToolTip="FULL project fee ÷ total production hours. Uses the entire fee of each project — not split by who did the work. Different from Performance Summary $/Hr which attributes fee proportionally.">
+                    <DataGridTextColumn Header="Fee/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="60"
+                                        ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_FeePerHr}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"
@@ -719,8 +719,8 @@
                                         ToolTipService.ToolTip="Engineering as % of production hours">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="$/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="55"
-                                        ToolTipService.ToolTip="FULL project fee ÷ total production hours. Uses entire fee — not split by who did the work.">
+                    <DataGridTextColumn Header="Fee/Hr" Binding="{Binding AvgFeePerHr, StringFormat='$\{0:N0\}'}" Width="60"
+                                        ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_PM_FeePerHr}">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Supp%" Binding="{Binding SubPctOfFee, StringFormat='\{0:P0\}'}" Width="50"

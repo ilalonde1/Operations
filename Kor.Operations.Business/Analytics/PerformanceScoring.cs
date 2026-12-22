@@ -19,9 +19,9 @@ public static class PerformanceScoring
         var absDeltas = groups.Where(Ranked).Select(r => Math.Abs(error(r).MeanAbsError)).OrderBy(v => v).ToList();
         var nDelta = absDeltas.Count;
 
-        // Revenue Efficiency: percentile rank of AvgFeePerHr — HIGHER = better
-        var feePerHrs = groups.Where(r => r.AvgFeePerHr > 0).Select(r => r.AvgFeePerHr).OrderBy(v => v).ToList();
-        var nFee = feePerHrs.Count;
+        // Revenue Efficiency: percentile rank of BilledPerHr — HIGHER = better
+        var billedPerHrs = groups.Where(r => r.BilledPerHr > 0).Select(r => r.BilledPerHr).OrderBy(v => v).ToList();
+        var nFee = billedPerHrs.Count;
 
         foreach (var row in groups)
         {
@@ -36,10 +36,10 @@ public static class PerformanceScoring
             }
 
             // Revenue Efficiency — standard percentile, ties at their midpoint (D22)
-            if (nFee > 1 && row.AvgFeePerHr > 0)
+            if (nFee > 1 && row.BilledPerHr > 0)
             {
-                var below = feePerHrs.Count(v => v < row.AvgFeePerHr);
-                var tiedOthers = feePerHrs.Count(v => v == row.AvgFeePerHr) - 1;
+                var below = billedPerHrs.Count(v => v < row.BilledPerHr);
+                var tiedOthers = billedPerHrs.Count(v => v == row.BilledPerHr) - 1;
                 row.RevenueEfficiencyScore = Math.Min(100, ((below + 0.5 * tiedOthers) / (nFee - 1)) * 100);
             }
 

@@ -344,7 +344,7 @@ public sealed class OneDefinitionPerMetricTests
         ["Eng"] = ("Engineering Hours", false),
         ["Draft"] = ("Drafting Hours", false),
         ["E%"] = ("Eng / Draft Split", true),
-        ["$/Hr"] = ("Fee Per Hour", false),
+        ["Fee/Hr"] = ("Fee Per Hour", false),
         ["Supp%"] = ("Supplier %", false),
         ["AR 90+"] = ("AR 90+ Days", false),
     };

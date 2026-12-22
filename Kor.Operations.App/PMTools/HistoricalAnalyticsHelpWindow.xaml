@@ -135,7 +135,7 @@
                     <Run FontWeight="SemiBold">Projects</Run> — every project, one row each. Click to see details. This is where you dig into individual projects.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
-                    <Run FontWeight="SemiBold">PM Summary</Run> — groups all projects by project manager. Shows each PM's total fee managed, avg $/hr, eng/draft split, AR outstanding. Jobs with no manager in Deltek are the last row, "No manager named": counted in the totals, not graded.
+                    <Run FontWeight="SemiBold">PM Summary</Run> — groups all projects by project manager. The score ranks estimating on closed jobs only (a running job's unspent hours are not an error; no closed job with an estimate scores the neutral 50) and revenue on what is billed per production hour. Shows each PM's total fee managed, total fee per hour (not scored), eng/draft split, AR outstanding. Jobs with no manager in Deltek are the last row, "No manager named": counted in the totals, not graded.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">DM Summary</Run> — the same columns grouped by drafting manager. Drafting managers are scored on drafting hours against the drafting budget; project managers on engineering hours.

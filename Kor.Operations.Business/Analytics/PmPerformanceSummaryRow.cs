@@ -33,6 +33,10 @@ namespace Kor.Operations.PMTools
         /// <summary>Total fee ÷ total production hours (eng + draft).</summary>
         public double AvgFeePerHr => (TotalEngHrs + TotalDraftHrs) > 0 ? TotalFee / (TotalEngHrs + TotalDraftHrs) : 0;
 
+        /// <summary>Invoices to date ÷ production hours: what the revenue part ranks (Ian 21 Dec, finding 11). The fee per hour above
+        /// credits fees never billed; it is shown, not ranked.</summary>
+        public double BilledPerHr => (TotalEngHrs + TotalDraftHrs) > 0 ? TotalFeeBilledWithUnposted / (TotalEngHrs + TotalDraftHrs) : 0;
+
         public double TotalSubCost { get; init; }
         public double SubPctOfFee => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? TotalSubCost / TotalFee : 0;
 

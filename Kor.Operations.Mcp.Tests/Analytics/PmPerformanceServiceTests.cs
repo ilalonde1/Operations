@@ -89,6 +89,7 @@ public sealed class PmPerformanceServiceTests
             Wbs1 = Guid.NewGuid().ToString("N"),
             Pm = pm,
             Fee = fee,
+            FeeBilled = fee,   // billed in full: the revenue part ranks billed per hour (Ian 21 Dec)
             EngHrs = engHrs,
             DraftHrs = draftHrs,
             EstEngBudget = estEngBudget,
