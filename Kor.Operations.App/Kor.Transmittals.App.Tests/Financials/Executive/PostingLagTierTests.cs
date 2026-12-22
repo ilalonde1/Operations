@@ -28,7 +28,10 @@ public sealed class PostingLagTierTests
 
         Assert.Equal(Visibility.Visible, vm.PostingLagVisibility);
         Assert.Equal("Info", vm.PostingLagSeverity);
-        Assert.Contains("normal close lag", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
+        // C9 (round 3): two months back is not called a normal close lag; the banner says what the live read found.
+        Assert.Contains("2 months back", vm.PostingLagBanner, StringComparison.Ordinal);
+        Assert.Contains("runs behind its ledgers only inside the running month", vm.PostingLagBanner, StringComparison.Ordinal);
+        Assert.DoesNotContain("normal close lag", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -40,7 +43,8 @@ public sealed class PostingLagTierTests
 
         Assert.Equal(Visibility.Visible, vm.PostingLagVisibility);
         Assert.Equal("Warning", vm.PostingLagSeverity);
-        Assert.Contains($"{lagMonths}-month", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains($"{lagMonths} months back", vm.PostingLagBanner, StringComparison.Ordinal);
+        Assert.DoesNotContain("posting lag", vm.PostingLagBanner, StringComparison.OrdinalIgnoreCase);
     }
 
     private static AppFin.ExecutiveSummaryViewModel VmWithLag(int lagMonths)

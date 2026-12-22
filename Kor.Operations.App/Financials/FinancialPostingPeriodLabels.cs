@@ -16,10 +16,17 @@ internal static class FinancialPostingPeriodLabels
         if (lag <= 1) return string.Empty;
 
         var postedLabel = postedMonth.Value.ToString("MMM yyyy", CultureInfo.CurrentCulture);
-        return normalCloseLagAtTwoMonths && lag == 2
-            ? $"Deltek posted through {postedLabel} — normal close lag."
-            : $"Deltek posted through {postedLabel} — figures may reflect a {lag}-month posting lag.";
+        // C9 (round 3): two months back used to read "normal close lag" and more "a N-month posting lag"; neither is what
+        // Deltek does. The source is PRSummaryMain's last posted month (PrSummaryPeriod.MaxPostedPeriodSql).
+        _ = normalCloseLagAtTwoMonths;
+        return $"Deltek's project summary (PRSummaryMain) holds no month after {postedLabel}, {lag} months back. {NotAUsualLag}";
     }
+
+    /// <summary>C9 (round 3, row 10464): what the live read of 21 Dec 2026 found, in one place for every screen that says it.</summary>
+    public const string PostedSummaryRunsBehind =
+        "Deltek's posted GL summary runs behind its ledgers only inside the running month: on 21 Dec 2026 it equalled them for every month through November 2026.";
+
+    public const string NotAUsualLag = "That is not a usual posting delay: check the posting in Deltek. " + PostedSummaryRunsBehind;
 
     public static string GlPostedThrough(int? maxPostedPeriod)
     {

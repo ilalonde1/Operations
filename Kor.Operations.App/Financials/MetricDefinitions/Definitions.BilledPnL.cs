@@ -48,7 +48,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Net income (revenue plus other income minus expenses) for the date range, on a billed/invoiced basis.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Shows real margin earned on the work invoiced in the period. Often diverges from the Posted GL net because invoices land in AR immediately while GL posting lags.\n\n" +
+                "Shows real margin earned on the work invoiced in the period. It differs from the Posted GL net because the two hold different accounts (the GL P&L also counts income that is not billing, such as the dividend from KOR's own US company, account 4500, which this figure leaves out and names under the card), not because of a posting delay: Deltek's posted GL summary runs behind its ledgers only inside the running month.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Billed Revenue + Other Income − Billed Expenses (revenue and expenses as defined above). Other Income is accounts " +
                 "8xxx (less 8200 and 8300, which count as expenses) plus 7970, counted credit-positive: a gain (a credit) raises " +

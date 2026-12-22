@@ -2457,7 +2457,7 @@
                                     <TextBlock Text="Forecast — Next 3 Months" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). Posting runs behind, so some of them may already be over."/>
+                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). When that month is before the current one, some of the 3 are already over. (Deltek's posted GL summary runs behind its ledgers only inside the running month.)"/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
