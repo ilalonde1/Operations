@@ -1,6 +1,7 @@
 # Every figure group the live proof compares (row 10473), as a pattern, and how many groups it stands for.
 # {scope} hot list or all active; {org} company; {year}; {grid} currency grid; {period} the staff period.
-# Taken from the groups of a run's result file (groupsSeen); EveryMetric_IsProvedInThisRun_OrHasAReason is red when a live run differs.
+# Equal to groupsSeen in the result file of the live run of 21 Dec 2026 20:32, commit 253ae6b2: 359 patterns, 719 groups.
+# EveryMetric_IsProvedInThisRun_OrHasAReason is red when a live run compares anything else; take the change from its message.
 2 | 1 Overview / {scope} / % Fee Unbilled [r]
 2 | 1 Overview / {scope} / % Hours Spent [r]
 2 | 1 Overview / {scope} / At Risk count [n]
