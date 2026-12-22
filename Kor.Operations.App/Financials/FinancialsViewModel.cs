@@ -904,6 +904,8 @@ namespace Kor.Operations.Financials
                 {
                     _isLoading = false;
                     NotifyLoadState();
+                    // B1/B5: the rates are settled (applied, or put back); PM Tools and the Workload Meeting reread on this.
+                    _odbcOptions?.RaiseBudgetRatesSettled();
                 }
             }
         }

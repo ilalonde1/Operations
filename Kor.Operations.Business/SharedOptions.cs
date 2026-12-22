@@ -37,6 +37,13 @@ public sealed class DeltekOdbcOptions
     // producing garbage-low budgets and false "Critical" delivery flags. The fee/Target formula
     // is calibrated and fee-proportionate. Toggle still available in the Financials window.
     public bool UseTargetRateBudget { get; set; } = true;
+
+    /// <summary>B1/B5 (row 10464, 21 Dec 2026): raised by the Financials window when a Recalculate has ended and the rates above
+    /// are the ones in use (the new ones after a success, the earlier ones put back after a failure). PM Tools and the
+    /// Workload Meeting reread on it, so an open view never keeps budgets at other rates.</summary>
+    public event System.Action? BudgetRatesSettled;
+
+    public void RaiseBudgetRatesSettled() => BudgetRatesSettled?.Invoke();
 }
 
 public sealed class FinancialsOptions

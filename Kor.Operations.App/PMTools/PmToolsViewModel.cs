@@ -482,6 +482,8 @@ namespace Kor.Operations.PMTools
         {
             _svc = svc ?? throw new ArgumentNullException(nameof(svc));
             _loadSnapshot = loadSnapshot ?? ((force, watchlistOnly, ct) => _svc.GetSnapshotAsync(force, ct, watchlistOnly: watchlistOnly));
+            // B1/B5 (row 10464): when the Financials window's Recalculate has settled the rates, the rows here are reread.
+            _svc.RateOptions.BudgetRatesSettled += () => { if (HasData && RatesChanged) _ = ReloadAsync(forceRefresh: false); };
             ProjectView = CollectionViewSource.GetDefaultView(ProjectRows);
             ProjectView.Filter = ProjectFilter;
 
@@ -514,6 +516,10 @@ namespace Kor.Operations.PMTools
         private readonly LatestWinsRunner _reloads = new();
         private readonly List<IPmToolsReloadParticipant> _reloadParticipants = new();
         private bool _forceOwed;
+        // B1/B5: the rates the rows on screen were budgeted with. Recalculate in the Financials window changes the shared rates;
+        // rows at other rates are reread on the next reload (an open or reopened window), not kept for 90 minutes.
+        private (double Eng, double Draft, double Target, bool TargetMode)? _rowsRates;
+        internal bool RatesChanged => _rowsRates is { } r && r != _svc.BudgetRates;
 
         /// <summary>A window that must re-apply its own state to the rows after every reload, whichever
         /// window asked for it (the Workload Meeting's priorities and deadlines; PM Capacity's Refresh
@@ -542,7 +548,7 @@ namespace Kor.Operations.PMTools
             return _reloads.RunAsync(async ct =>
             {
                 var force = _forceOwed;
-                if (force || !HasData || IsDataStale)
+                if (force || !HasData || IsDataStale || RatesChanged)
                 {
                     if (await LoadSnapshotAsync(force, ct).ConfigureAwait(true))
                         _forceOwed = false;
@@ -570,6 +576,7 @@ namespace Kor.Operations.PMTools
             _isLoading = true;
             ErrorMessage = "";
             var watchlistOnly = _showWatchlistOnly;
+            var rates = _svc.BudgetRates;
             NotifyDataState();
             OnPropertyChanged(nameof(CanRefresh));
             OnPropertyChanged(nameof(StatusHint));
@@ -590,6 +597,9 @@ namespace Kor.Operations.PMTools
                 UtilizationRows.ReplaceAll(snap.Rows.Select(UtilizationRow.FromProject));
                 DraftUtilizationRows.ReplaceAll(snap.Rows.Select(DraftUtilizationRow.FromProject));
                 _shownWatchlistOnly = watchlistOnly;
+                // The box shows the rates these rows were built with (it was filled once, at start-up: B1).
+                _rowsRates = rates;
+                (EngRate, DraftRate, TargetBilling) = (rates.Eng, rates.Draft, rates.Target);
 
                 _lastRefreshed = snap.RefreshedAt;
                 RecalcKpis();
