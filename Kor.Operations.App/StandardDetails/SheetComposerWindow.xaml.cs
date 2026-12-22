@@ -192,23 +192,30 @@ public partial class SheetComposerWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
             _reticking = false;
-            if (_saving) return; // the held ticks are applied after the save, and they resync
-            _syncingTicks = true;
-            try
-            {
-                foreach (var detail in _placements.Select(p => p.DetailNumber).Where(n => !Picks.Contains(n)).ToList()) Picks.Tick(RowFor(detail), true);
-            }
-            finally
-            {
-                _syncingTicks = false;
-            }
+            if (!_saving) RetickSheet(); // during a save: done when the save has finished (SaveToProject_Click)
         }));
+    }
+
+    /// <summary>Every detail on the sheet ticked again (after a Clear elsewhere).</summary>
+    private void RetickSheet()
+    {
+        _syncingTicks = true;
+        try
+        {
+            foreach (var detail in _placements.Select(p => p.DetailNumber).Where(n => !Picks.Contains(n)).ToList()) Picks.Tick(RowFor(detail), true);
+        }
+        finally
+        {
+            _syncingTicks = false;
+        }
     }
 
     /// <summary>A double-click on a thumbnail places it, as on a row of the list (its first click selected it).</summary>
     private void Thumbnails_DoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount != 2 || _busy || e.OriginalSource is not DependencyObject source || FindParent<CheckBox>(source) is not null) return;
+        // On a tile (a Button) only: not its tick box, the scroll bar or the space between tiles (review 6090).
+        if (e.ClickCount != 2 || _busy || e.OriginalSource is not DependencyObject source || FindParent<CheckBox>(source) is not null
+            || FindParent<Button>(source) is null) return;
         if (DetailsGrid.SelectedItem is DocumentRow) Add_Click(sender, new RoutedEventArgs());
     }
 
@@ -266,10 +273,15 @@ public partial class SheetComposerWindow : Window
     /// before this window opened.</summary>
     private async Task AddTickedAsync()
     {
+        // Review 6090: these ticks may have been made for Make PDF; one that does not fit is not a box each, and stays ticked.
+        var failed = new System.Collections.Generic.List<string>();
         foreach (var number in Picks.InOrder.Where(r => !r.IsSheet && !r.IsPart).Select(r => r.DetailNumber).ToList())
         {
-            if (!_placements.Any(p => string.Equals(p.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) await AddDetailAsync(number, fromTick: true);
+            if (!_placements.Any(p => string.Equals(p.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) await AddDetailAsync(number, fromTick: true, failed);
         }
+
+        if (failed.Count > 0)
+            SummaryText.Text = $"{failed.Count} ticked detail(s) did not go on the sheet and stay ticked: {string.Join("; ", failed.Take(3))}{(failed.Count > 3 ? "; …" : "")}";
     }
 
     /// <summary>The composer's own Refresh, kept (row 10472, lead's (c)): the shared browser reads the list again only on a search, a chip or
@@ -424,7 +436,7 @@ public partial class SheetComposerWindow : Window
     /// <summary>Puts an approved detail on the sheet: fitted, else into free space (Add, a double-click, or a tick). A tick that cannot be
     /// placed (no room, no view chosen, refused) is taken back, so the ticks stay what is on the sheet; one that is not an approved detail
     /// with a view stays ticked, and the line says so.</summary>
-    private async Task AddDetailAsync(string number, bool fromTick)
+    private async Task AddDetailAsync(string number, bool fromTick, System.Collections.Generic.List<string>? quietly = null)
     {
         await _adding.WaitAsync();
         var added = false;
@@ -508,11 +520,12 @@ public partial class SheetComposerWindow : Window
         }
         catch (Exception ex)
         {
-            _tell(ex.Message, "Standard Details - Add Detail", MessageBoxImage.Error);
+            if (quietly is not null) quietly.Add($"{number}: {ex.Message}"); // the ticks made before opening: one line, after (review 6090)
+            else _tell(ex.Message, "Standard Details - Add Detail", MessageBoxImage.Error);
         }
         finally
         {
-            if (!added && fromTick && Picks.Contains(number))
+            if (!added && fromTick && quietly is null && Picks.Contains(number))
             {
                 _syncingTicks = true;
                 try { Picks.Tick(RowFor(number), false); }
@@ -729,7 +742,7 @@ public partial class SheetComposerWindow : Window
             PlacementsGrid.CommitEdit(DataGridEditingUnit.Row, true);
             SummaryText.Text = "Building project PDF and drafting instructions...";
             var placements = new System.Collections.Generic.List<CustomSheetPlacementSpec>();
-            foreach (var row in _placements)
+            foreach (var row in _placements.ToList()) // a copy: a tick in the main window may change the sheet while this awaits (review 6090)
             {
                 var center = ReadPlacementCenter(row);
                 var size = ComputePlacementSizeMm(row);
@@ -1188,6 +1201,10 @@ public partial class SheetComposerWindow : Window
 
     private double PixelsToMm(double pixels) => pixels / Math.Max(0.0001, _sheetPxPerMm);
 
+    /// <summary>A centre kept inside [min, max] once written to 0.1 mm (FormatMm): rounded up from below min, down from above max.</summary>
+    private static double Inside(double value, double min, double max)
+        => value < min + 0.05 ? Math.Ceiling(min * 10) / 10 : value > max - 0.05 ? Math.Floor(max * 10) / 10 : value;
+
     private static double Snap(double value) => Math.Round(value / SnapGridMm) * SnapGridMm;
 
     private static double Clamp(double value, double min, double max) => Math.Min(Math.Max(value, min), max);
@@ -1529,6 +1546,7 @@ public partial class SheetComposerWindow : Window
             var held = _heldTicks.ToList();
             _heldTicks.Clear();
             foreach (var (row, on) in held) Picks_Ticked(row, on);
+            RetickSheet(); // a Clear made elsewhere during the save (review 6090)
         }
     }
 
@@ -1543,7 +1561,6 @@ public partial class SheetComposerWindow : Window
         var chosen = ChosenSet;
         var reused = false;
         System.Collections.Generic.List<ComposerPlacementDisplayRow> sent;
-        string sentSnapshot;
         ProjectSheetSaveResult result;
         // Busy from the first read (review 6078): a second click while the set is looked up must not save the sheet twice.
         ToggleBusy(true);
@@ -1578,7 +1595,6 @@ public partial class SheetComposerWindow : Window
                 return;
             }
 
-            sentSnapshot = SheetSnapshot(); // what is sent is what is recorded as saved (review 6085)
             try
             {
                 result = await _saveSetAndSheet(setSave, chosen?.Id, sheetSave, _actorIdentity);
@@ -1614,7 +1630,9 @@ public partial class SheetComposerWindow : Window
         _openSheetId = result.ProjectSheetId;
         _openSheetSetId = result.ProjectSetId;
         MarkSheetOnCanvas();
-        (_newSheetStarted, _savedSheet) = (false, sentSnapshot); // saved as it was sent: the next step is the PDF
+        // Saved as it was sent (review 6085: a tick held during the save comes after), with the instructions the set now holds (review 6090:
+        // a reused set keeps its own unless replaced): the next step is the PDF.
+        (_newSheetStarted, _savedSheet) = (false, SheetSnapshot(OfficeMode, sent));
         SummaryText.Text = result.Message; // not the set count the reload left there
         RefreshActionStates();
     }
@@ -1920,6 +1938,16 @@ public partial class SheetComposerWindow : Window
         ForgetOpenSheet(); // nothing on the canvas is a saved sheet of any set now
         SetFrame(new ProjectSheetFrame(sheet.WidthMm + ProjectSheetFrame.PanelMm, sheet.HeightMm, false));
         foreach (var row in rows) _placements.Add(row);
+        // A box clamped to the edge is held at a centre written to 0.1 mm, which can put it up to 0.05 mm past the edge the PDF check
+        // allows (review 6090): such a centre is moved inward to the next 0.1 mm.
+        foreach (var row in rows)
+        {
+            var (x, y) = ReadPlacementCenter(row);
+            var size = ComputePlacementSizeMm(row);
+            var (nx, ny) = (Inside(x, size.Width / 2, SheetWidthMm - TitleBlockWidthMm - (size.Width / 2)), Inside(y, size.Height / 2, SheetHeightMm - (size.Height / 2)));
+            if (nx != x || ny != y) SetPlacementCenter(row, nx, ny, updateText: true);
+        }
+
         // A box the job's drawing area moved inside (7 of 61 live office sheets reach past the shell's edge, 21 Dec) is kept where it landed.
         foreach (var row in rows)
         {
@@ -2035,7 +2063,14 @@ public partial class SheetComposerWindow : Window
 
         ToggleBusy(true);
         (bool ok, string message) result;
-        try { result = await _renameProjectSet(new ProjectSetSave(set.Id, set.JobNumber, name, set.Instructions, set.Owner), _actorIdentity); }
+        try
+        {
+            // The set's instructions as they are now (review 6090: someone may have changed them since the list was read), sent unchanged.
+            var now = (await _loadSets(set.JobNumber, set.Owner)).FirstOrDefault(s => s.Id == set.Id);
+            result = now is null
+                ? (false, $"The set \"{set.Name}\" is no longer listed (retired, or renamed by someone else). Find sets again.")
+                : await _renameProjectSet(new ProjectSetSave(now.Id, now.JobNumber, name, now.Instructions, now.Owner), _actorIdentity);
+        }
         catch (Exception ex) { result = (false, ex.Message); } // reached from async void: report, never escape
         finally { ToggleBusy(false); }
         if (!result.ok)
@@ -2306,9 +2341,12 @@ public partial class SheetComposerWindow : Window
     private string SheetSnapshot() => SheetSnapshot(OfficeMode);
 
     /// <param name="office">Whether the sheet on the canvas is an office sheet: the office switch has already moved when it asks.</param>
-    private string SheetSnapshot(bool office)
+    private string SheetSnapshot(bool office) => SheetSnapshot(office, _placements);
+
+    /// <param name="rows">The details to take: those on the canvas, or (after Add to set) those that were sent.</param>
+    private string SheetSnapshot(bool office, System.Collections.Generic.IEnumerable<ComposerPlacementDisplayRow> rows)
         => string.Join("\u001f", new[] { SheetNameBox.Text.Trim(), office ? ShellSheetNumberBox.Text.Trim() : string.Empty, ProjectInstructionsBox.Text.Trim() }
-            .Concat(_placements.SelectMany(row =>
+            .Concat(rows.SelectMany(row =>
             {
                 var size = ComputePlacementSizeMm(row);
                 return new[] { row.DetailNumber, row.XmmText.Trim(), row.YmmText.Trim(), FormattableString.Invariant($"{size.Width:0.##}x{size.Height:0.##}"), row.Instructions.Trim() };

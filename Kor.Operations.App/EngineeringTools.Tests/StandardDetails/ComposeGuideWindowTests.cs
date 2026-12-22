@@ -1075,6 +1075,25 @@ public sealed class ComposeGuideWindowTests
         }, seen);
     }
 
+    /// <summary>Review 6090: an office box past the shell's top edge, copied for a job, is moved inside, and the centre written to 0.1 mm does
+    /// not put it back past the edge (a box 143.68 mm high has its centre at 71.84 mm, written 71.8: top -0.04 mm, refused before).</summary>
+    [Fact]
+    public void A_copied_box_past_the_edge_lands_inside_and_saves()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            world.SeedOfficeSheet("EDGE", "D1.09", ("KOR-D-01422", 70.76, -10, 177.78, 143.68), ("KOR-D-01405", 400, 300, 204.79, 151.33));
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            var copy = w.UseOfficeSheetAsync("Concrete tower - D", "D1.09");
+            world.Pump(copy);
+            return new List<string> { $"{copy.Result} {world.Layout()}: {world.SaveRefusal() ?? "sends"}" };
+        });
+        Assert.Equal(new[] { "True KOR-D-01422 70.7,0.1 177.8x143.7;KOR-D-01405 400.0,300.0 204.8x151.3: sends" }, seen);
+    }
+
     /// <summary>Review 6085: a tick made in the main window while Add to set is reading and saving waits for it: the sheet saved is the one
     /// sent, the detail goes on after, and the sheet then reads as changed since the save.</summary>
     [Fact]
@@ -1144,15 +1163,15 @@ public sealed class ComposeGuideWindowTests
                 world.SetReadGate.SetResult();
                 world.Settle();
                 log.Add($"answer {answer}: saves {world.Saves.Count - saves}, {world.SetsOf("31180-01")}, asked {world.Asked.Count(q => q.Contains("Save your general project instructions"))}, "
-                    + $"instructions [{w.SetCombo.Items.OfType<ProjectSetRow>().Single().Instructions}]");
+                    + $"instructions [{w.SetCombo.Items.OfType<ProjectSetRow>().Single().Instructions}], then {world.Guide()}");
             }
 
             return log;
         });
         Assert.Equal(new[]
         {
-            "answer False: saves 1, Details: Foundations (KOR-D-01001), Walls (KOR-D-01002), asked 1, instructions []",
-            "answer True: saves 1, Details: Foundations (KOR-D-01001), Walls (KOR-D-01002), asked 1, instructions [Use 25 MPa]",
+            "answer False: saves 1, Details: Foundations (KOR-D-01001), Walls (KOR-D-01002), asked 1, instructions [], then Pdf>CombinePdfButton",
+            "answer True: saves 1, Details: Foundations (KOR-D-01001), Walls (KOR-D-01002), asked 1, instructions [Use 25 MPa], then Pdf>CombinePdfButton",
         }, seen);
     }
 
@@ -1388,6 +1407,11 @@ public sealed class ComposeGuideWindowTests
             x.Rows.Select(r => FormattableString.Invariant($"{x.Sheet.Id}/{x.Sheet.SheetNumber}/{x.Sheet.RowVersion?[0]}:{r.DetailNumber} {r.LeftMm},{r.TopMm} {r.WidthMm}x{r.HeightMm}"))));
 
         /// <summary>An office sheet whose two boxes overlap, as 43 of the 61 live ones have (21 Dec).</summary>
+        /// <summary>Another sheet in the office set, its boxes as given (left, top, width, height in mm).</summary>
+        internal void SeedOfficeSheet(string name, string number, params (string Detail, double Left, double Top, double Width, double Height)[] boxes)
+            => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, name, number, 914.4, 609.6,
+                boxes.Select(b => Placed(b.Detail, b.Left, b.Top, b.Width, b.Height)).ToArray()));
+
         internal void SeedOfficeOverlapSheet()
             => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, "OVERLAPS", "D1.08", 914.4, 609.6, new[]
             {
