@@ -365,7 +365,7 @@ internal sealed partial class Independent
             var owed = debts.GetValueOrDefault(id) ?? new();
             double fee = jobs.Sum(j => j.Fee * j.Fx), billed = jobs.Sum(j => j.Billed * j.Fx), ar = owed.Sum(o => o.Total), old = owed.Sum(o => o.Old);
             if (new[] { fee, billed, ar, old }.All(v => Math.Abs(v) <= 0.004)) continue;
-            var cost = jobs.Sum(j => j.LabourPosted * j.Fx);
+            var cost = jobs.Sum(j => j.DirectCost * j.Fx);   // one labour rule for a job's profit (code review 21 Dec)
             var profit = billed - cost - jobs.Sum(j => j.Sub * j.Fx) - cost * Overhead;
             var activity = jobs.Select(j => j.M.Active ? _today : j.M.Close ?? j.M.Open).Max();
             var active = jobs.Count(j => j.M.Active);

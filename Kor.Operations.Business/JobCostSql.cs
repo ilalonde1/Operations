@@ -38,6 +38,24 @@ public static class JobCostSql
 FROM [{catalog}].dbo.PRSummaryMain
 WHERE Period < 201901{(wbs1InList is null ? "" : $" AND WBS1 IN ({wbs1InList})")}
 GROUP BY WBS1";
+
+    /// <summary>A timesheet line up to today: a line dated later is not a cost yet.</summary>
+    public const string NotAfterToday = "TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))";
+
+    /// <summary>(WBS1, LaborCost): the direct labour of a job's profit, every job. The timesheet cost of labor codes 10 to 60, less
+    /// rejected lines and lines dated after today, plus the labour before 2019. No trailing semicolon: usable as a subquery.</summary>
+    public static string DirectLaborPerWbs1(string catalog) => $@"SELECT d.WBS1, SUM(d.LaborCost) AS LaborCost
+FROM (
+    SELECT WBS1, SUM(COALESCE(RegAmt,0) + COALESCE(OvtAmt,0) + COALESCE(SpecialOvtAmt,0)) AS LaborCost
+    FROM [{catalog}].dbo.tkDetail
+    WHERE LaborCode IN ({LaborCodes.Engineering}, {LaborCodes.Drafting}, {LaborCodes.Checking}, {LaborCodes.Inspection}, {LaborCodes.DocPrep}, {LaborCodes.General})
+      AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+      AND {NotAfterToday}
+    GROUP BY WBS1
+    UNION ALL
+    {LaborBeforeTimesheetsPerWbs1(catalog)}
+) d
+GROUP BY d.WBS1";
 }
 
 /// <summary>

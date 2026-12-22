@@ -157,7 +157,7 @@ internal sealed partial class Independent
         public Element M = null!;
         public bool Hot;
         public string Dm = "";
-        public double Fx, Fee, PublishedFee, Billed, AppBilled, Posted, Sub, Eng, Draft, Insp, AllCodes, DirectCost, AllCost, EngBudget, DraftBudget, ExtraFee, Earned, Ar, LabourPosted;
+        public double Fx, Fee, PublishedFee, Billed, AppBilled, Posted, Sub, Eng, Draft, Insp, AllCodes, DirectCost, AllCost, EngBudget, DraftBudget, ExtraFee, Earned, Ar;
         public int InspDays, InspLastMonth, Level;
         public string W1 => M.W1;
         public double Spent => Eng + Draft;
@@ -189,7 +189,6 @@ internal sealed partial class Independent
     private Dictionary<string, Job> BuildJobs()
     {
         var thisMonth = new DateTime(_today.Year, _today.Month, 1);
-        var labour = _postings.GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Labour), Ic);
         var earlier = _postings.Where(p => string.CompareOrdinal(p.Period, "201901") < 0).GroupBy(p => p.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(p => p.Labour), Ic);
         var inPosted = _invoicedByMonth.Where(x => x.HasPosting).GroupBy(x => x.W, Ic).ToDictionary(g => g.Key, g => g.Sum(x => x.Inv), Ic);
         var ar = _ar.Where(a => Math.Abs(a.Balance) > 0.004m).GroupBy(a => a.W1, Ic).ToDictionary(g => g.Key, g => g.Sum(a => a.Balance), Ic);
@@ -207,17 +206,17 @@ internal sealed partial class Independent
             // hourly tasks is added, so a job with no fee is worth what it has billed.
             j.Fee = j.PublishedFee + (j.Billed > j.PublishedFee ? j.Billed - j.PublishedFee : 0);
             j.Sub = (double)Of(_suppliers, m.W1);
-            j.LabourPosted = (double)Of(labour, m.W1);
             j.Ar = (double)Of(ar, m.W1);
             j.ExtraFee = (double)(Of(xFee, m.W1) + Of(xHourly, m.W1));
             var days = new HashSet<DateTime>();
             foreach (var t in _timeByJob[m.W1].Where(t => !t.Rejected))
             {
+                var worked = t.Date is DateTime day && day.Date <= _today;   // a line dated after today is no cost yet
                 if (t.Code is 10 or 30) j.Eng += t.Hours;
                 if (t.Code == 20) j.Draft += t.Hours;
                 if (t.Code == 40) j.Insp += t.Hours;
-                if (t.Code is >= 10 and <= 80) { j.AllCodes += t.Hours; j.AllCost += (double)t.Amount; }
-                if (t.Code is >= 10 and <= 60) j.DirectCost += (double)t.Amount;
+                if (t.Code is >= 10 and <= 80) { j.AllCodes += t.Hours; if (worked) j.AllCost += (double)t.Amount; }
+                if (worked && t.Code is >= 10 and <= 60) j.DirectCost += (double)t.Amount;
                 j.Earned += (double)t.BillExt;
                 if (t.Code == 40 && t.Hours > 0 && t.Date is DateTime d && d.Date <= _today) days.Add(d.Date);
             }

@@ -52,17 +52,14 @@ public sealed class RevenueTimelineTool
             _projects.AttachRevenueTimelines(projectRows, timeline);
             var lastComplete = PrSummaryPeriod.LastComplete(DateTime.Today).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-            var firmwide = projectRows
-                .SelectMany(r => r.RevenueTimeline ?? new List<PeriodRevenue>())
-                .GroupBy(p => p.Period, StringComparer.Ordinal)
-                .Select(g => new
+            var firmwide = ProjectAnalyticsService.ClientBillingByPeriod(projectRows)
+                .Select(p => new
                 {
-                    period = g.Key,
-                    billed = g.Sum(p => p.Billed),
-                    projectCount = g.Count(),
-                    complete = string.CompareOrdinal(g.Key, lastComplete) <= 0,
+                    period = p.Period,
+                    billed = p.Billed,
+                    projectCount = p.Projects,
+                    complete = string.CompareOrdinal(p.Period, lastComplete) <= 0,
                 })
-                .OrderByDescending(p => p.period, StringComparer.Ordinal)
                 .ToList();
 
             var payload = new
@@ -72,7 +69,7 @@ public sealed class RevenueTimelineTool
                 methodology =
                     "Canonical KOR firmwide revenue timeline aggregated from " +
                     "ProjectAnalyticsService.LoadRevenueTimelineSync. Source: LedgerAR invoices (accounts 4001, 4003, 4210, 4220 and 4240) of " +
-                    "client jobs by WBS1 + Period, USA jobs converted to CAD. It is billing, not earned revenue: KOR has no earned figure. Periods are yyyymm strings; sort descending = most recent first. " +
+                    "client jobs by WBS1 + Period (intercompany, staff, partner and overhead jobs are left out), USA jobs converted to CAD. It is billing, not earned revenue: KOR has no earned figure. Periods are yyyymm strings; sort descending = most recent first. " +
                     "The same rule as the per-project timeline returned by get_project_detail.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

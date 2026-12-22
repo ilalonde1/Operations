@@ -839,6 +839,7 @@ SELECT WBS1, LaborCode,
 FROM [{catalog}].dbo.tkDetail
 WHERE WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+  AND {JobCostSql.NotAfterToday}
 GROUP BY WBS1, LaborCode;";
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -1134,15 +1135,13 @@ SELECT
     ISNULL(hourly.HourlyRevenue, 0) AS HourlyRevenue,
     pr.Org,
     -- Lifetime direct labor + supplier costs, rebuilt in Batch 63
-    -- against the verified Deltek schema (commit pending). Labor comes
-    -- from PRSummaryMain.LaborCost (verified column 19, decimal 19,4;
-    -- one row per WBS1+Period — sum gives lifetime). Supplier costs come
-    -- from the ledgers, the Active grid's rule (JobCostSql).
+    -- against the verified Deltek schema. Labor and supplier costs are
+    -- the Active grid's rules (JobCostSql).
     -- Both stay in pr.Org currency so the existing FX factor in the C#
     -- read loop (USA→CAD at UsdToCadRate) applies cleanly. Previously
     -- (Batch 59) these were CAST(0 AS float) after the SpentLab/SpentCons
     -- hallucination broke the window load — see git history fc3f770.
-    ISNULL(lifelab.LifetimeDirectLaborCost, 0)   AS LifetimeDirectLaborCost,
+    ISNULL(lifelab.LaborCost, 0)   AS LifetimeDirectLaborCost,
     ISNULL(lifesub.SupplierCost, 0) AS LifetimeSubconsultantCost
 FROM [{catalog}].dbo.PR pr
 LEFT JOIN [{catalog}].dbo.ProjectCustomTabFields pctf
@@ -1156,15 +1155,9 @@ LEFT JOIN (
 {BillingSql.HourlyPerWbs1(catalog)}
 ) hourly ON hourly.WBS1 = pr.WBS1
 LEFT JOIN (
-    -- Lifetime labor at cost per WBS1. PRSummaryMain.LaborCost (verified
-    -- column 19) is Deltek's own per-period rollup of project labor cost;
-    -- summing across all Period rows gives the project's lifetime labor
-    -- cost in pr.Org currency (same convention as BilledFee/Revenue, so
-    -- the existing C# FX factor applies). Replaces the SpentLab/SpentCons
-    -- hallucination removed in Batch 59.
-    SELECT WBS1, SUM(COALESCE(LaborCost, 0)) AS LifetimeDirectLaborCost
-    FROM [{catalog}].dbo.PRSummaryMain
-    GROUP BY WBS1
+    -- The Overview's and Analytics' labour, so a job has one profit (JobCostSql; code review 21 Dec 2026).
+    -- It was PRSummaryMain.LaborCost: every labor code, and only the months Deltek had posted.
+{JobCostSql.DirectLaborPerWbs1(catalog)}
 ) lifelab ON lifelab.WBS1 = pr.WBS1
 LEFT JOIN (
 {JobCostSql.SuppliersPerWbs1(catalog)}
