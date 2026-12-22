@@ -99,7 +99,7 @@ in all, against 2,226,564.90) and leaves out one invoice of 1,500.00. This branc
 | CAD equivalent | 1.36, but 1.378457 in Partner Financials: 2026 billings are 4,506,726 on one screen and 4,513,281 on the other (Partner includes December) |
 | AR Outstanding | Executive 2,209,022.09, all numbers. Clients 2,190,012.52, client jobs only. Analytics 2,005,940.04, jobs with hours and a fee. Executive trend: end of November, jobs in scope |
 | Billable % / Utilization | Executive 81.6%: active staff, 30 days. Analytics 78.7%: everyone, all years. Performance Summary: BD at half, leave out. Staff Utilization %: all hours worked over 37.5 a week |
-| Margin | Overview: billed less timesheet cost, suppliers and overhead. Analytics: billed less hours at today's cost rate, no suppliers or overhead. Clients: labour cost posted by Deltek |
+| Margin | Overview: billed less timesheet cost, suppliers and overhead. Analytics: billed less hours at today's cost rate, no suppliers or overhead. Clients: as the Overview; timesheet cost (labor codes 10 to 60, up to today) plus the labour posted before 2019 |
 | Past due | No open invoice has a due date, so every "past due" age is days since the invoice date |
 | Over budget | Overview and Executive: above 100% of the budget. PM and DM scores: above 135% |
 
@@ -282,7 +282,7 @@ sum of the column, used to compare; it is not always a figure that means somethi
 | grid Billed (sum of 1140 rows) | Invoiced on all the client's jobs, CAD | 74678380.80 | 74524110.29 | DIFFERS: 212 of 1140, cause P1 |
 | grid Lifetime Fee (sum of 1140 rows) | Fees of all the client's jobs, CAD | 109689795.51 | 117747735.35 | DIFFERS: 429 of 1140, cause P4 |
 | grid Margin (sum of 1140 rows) | Client profit / billed | -1061.0175 | -1061.9236 | DIFFERS: 212 of 1140, cause P1 |
-| grid Multiplier (sum of 1140 rows) | Billed / labour cost posted by Deltek | 10508.0713 | 10474.7433 | DIFFERS: 211 of 1140, cause P1 |
+| grid Multiplier (sum of 1140 rows) | Billed / timesheet cost of labor codes 10 to 60 up to today, plus the labour posted before 2019 | 10508.0713 | 10474.7433 | DIFFERS: 211 of 1140, cause P1 |
 | grid Outstanding 90+ (sum of 1140 rows) | Open invoices billed to the client, over 90 days old | 1399208.78 | 1399208.78 | DIFFERS: 1 of 1140, cause P1 |
 | grid Outstanding (sum of 1140 rows) | Open invoices billed to the client | 2190012.52 | 2190012.52 | DIFFERS: 1 of 1140, cause P1 |
 | grid Profit (sum of 1140 rows) | Billed less labour, suppliers and overhead at 1.65 x labour | 968958.18 | 814916.00 | DIFFERS: 212 of 1140, cause P1 |
