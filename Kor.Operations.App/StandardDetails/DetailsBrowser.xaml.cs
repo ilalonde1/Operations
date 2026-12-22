@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 
 namespace Kor.Operations.StandardDetails;
@@ -14,7 +15,7 @@ namespace Kor.Operations.StandardDetails;
 /// their size, and the ticks, as one control. The Standard Details window hosts it; the composer's Find details is meant to host the
 /// same control with the window's <see cref="Session"/>, so the ticks are one set in both. The host reads the catalogue
 /// (<see cref="Reload"/>, which puts the rows in <see cref="Rows"/>), fills the slots around the list, and answers what the browser
-/// raises (<see cref="ViewChanged"/>, <see cref="SuggestChange"/>); the browser keeps the filters, the List or Thumbnails choice, and
+/// raises (<see cref="ViewChanged"/>, <see cref="SuggestChange"/>); the browser keeps the filters, the Thumbnails or Individual choice, and
 /// the thumbnails themselves.
 /// The Details tab as large thumbnails (Griffin, 16 Dec: "look at dozens of them at a time") shows the same rows as the list and
 /// selects in the list, so the host's pane follows it unchanged. WPF has no wrapping panel that builds only what is in view, so the
@@ -30,6 +31,7 @@ public partial class DetailsBrowser : UserControl
     private DetailThumbnails? _pictures;
     private List<ThumbnailTile> _tiles = new();
     private int _tilesAcross;
+    private bool _compact; // MakeCompact: the composer's Find details
     private SearchAsYouType? _search;
 
     public DetailsBrowser()
@@ -44,7 +46,7 @@ public partial class DetailsBrowser : UserControl
     /// <summary>Right of the filters (the window: the count of what is listed).</summary>
     public object? ToolbarRight { get => ToolbarRightSlot.Content; set => ToolbarRightSlot.Content = Detached(value); }
 
-    /// <summary>Left above the list, before List / Thumbnails (the window: Sheets, Details, Parts).</summary>
+    /// <summary>Left above the list (the window: Sheets, Details, Parts).</summary>
     public object? Tabs { get => TabsSlot.Content; set => TabsSlot.Content = Detached(value); }
 
     /// <summary>Right above the list (the window: Open list as PDF, Sheet groups).</summary>
@@ -58,6 +60,12 @@ public partial class DetailsBrowser : UserControl
 
     /// <summary>Right of the list (the window: the selected detail's pane).</summary>
     public object? Side { get => SideSlot.Content; set => SideSlot.Content = Detached(value); }
+
+    /// <summary>Right of the Thumbnails / Individual switch, over the right pane (the window: Back to the sheet).</summary>
+    public object? PaneBarRight { get => PaneBarSlot.Content; set => PaneBarSlot.Content = Detached(value); }
+
+    /// <summary>Over the list, inside its box (the window, on Sheets: + Create New Sheet).</summary>
+    public object? ListTop { get => ListTopSlot.Content; set => ListTopSlot.Content = Detached(value); }
 
     // A host writes its parts in its own markup, in a panel of its own (named parts cannot be written inside this control: MC3093),
     // and hands them over: each leaves that panel for its slot.
@@ -99,6 +107,7 @@ public partial class DetailsBrowser : UserControl
         ToolbarGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star); // a WrapPanel in an Auto column never wraps
         ToolbarGrid.ColumnDefinitions[1].Width = GridLength.Auto;
         ListHeaderRow.Visibility = Visibility.Collapsed;
+        _compact = true;
         // Rows as tall as their words (a one-line title 34 px, not the Details tab's 48): more of the list in the room there is.
         var rows = new Style(typeof(DataGridRow), DocumentsGrid.RowStyle);
         rows.Setters.Add(new Setter(MinHeightProperty, 34.0));
@@ -152,10 +161,10 @@ public partial class DetailsBrowser : UserControl
     /// A host also sets it false while it sets the filters itself.</summary>
     internal bool IsReady { get; set; }
 
-    /// <summary>False where the host lists what has no thumbnails (the window's Sheets and Parts): the List / Thumbnails switch goes.</summary>
+    /// <summary>False where the host lists what has no thumbnails (the window's Sheets and Parts): the Thumbnails / Individual switch goes.</summary>
     internal bool ThumbnailsAllowed { get; set; } = true;
 
-    internal bool ShowsThumbnails => View.Thumbnails && ThumbnailsAllowed;
+    internal bool ShowsThumbnails => _showsThumbnails && ThumbnailsAllowed;
 
     /// <summary>Reads the list again with the filters as they are now; the host's own read (a chip, the type, a search).</summary>
     internal Func<Task> Reload { get; set; } = () => Task.CompletedTask;
@@ -163,7 +172,7 @@ public partial class DetailsBrowser : UserControl
     /// <summary>A detail's stored drawing by its number, for the thumbnails; none = no thumbnails.</summary>
     internal Func<string, Task<byte[]?>>? LoadArt { get; set; }
 
-    /// <summary>List or Thumbnails was chosen: the host lays out its columns before the list is shown again.</summary>
+    /// <summary>Thumbnails or Individual was chosen: the host lays out its columns before the list is shown again.</summary>
     internal event Action? ViewChanged;
 
     /// <summary>A detail's right-click, Suggest a change: the row, or null when it was not a detail's.</summary>
@@ -238,6 +247,7 @@ public partial class DetailsBrowser : UserControl
     private void PicksChanged(string? number)
     {
         foreach (var row in Rows.Where(x => number is null || string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase))) row.PickChanged();
+        foreach (var box in _groupTicks) ShowGroupTick(box);
     }
 
     private void SuggestChange_Click(object sender, RoutedEventArgs e)
@@ -248,12 +258,12 @@ public partial class DetailsBrowser : UserControl
             _ => null,
         });
 
-    // ---- List or Thumbnails ----
+    // ---- Thumbnails or Individual ----
 
     // Two decode sizes, so moving the slider does not read every drawing again at each step.
     private int ThumbnailPixels => View.TileWidth <= 240 ? 320 : 640;
 
-    /// <summary>This person's last view (List or Thumbnails, and the size), read from their view file into the session. For the
+    /// <summary>This person's last view (Thumbnails or Individual, and the size), read from their view file into the session. For the
     /// session's owner (the window), once: a second host handed that session calls <see cref="ShowSessionView"/> instead, so the
     /// view and sheet groups the window holds are never swapped for a fresh read.</summary>
     internal void RestoreView()
@@ -266,14 +276,25 @@ public partial class DetailsBrowser : UserControl
     internal void ShowSessionView()
     {
         ThumbnailSizeSlider.Value = View.TileWidth;
-        (View.Thumbnails ? ThumbnailsSwitch : ListSwitch).IsChecked = true;
+        _showsThumbnails = View.Thumbnails;
+        (View.Thumbnails ? ThumbnailsSwitch : IndividualSwitch).IsChecked = true;
     }
+
+    // What the right pane shows now. The person's choice on the switch is also saved (View.Thumbnails); a detail shown on its own by a
+    // double-click or a jump from a sheet is not their choice, and saves nothing.
+    private bool _showsThumbnails = true;
+    private bool _notChosen;
 
     private void ViewSwitch_Checked(object sender, RoutedEventArgs e)
     {
         if (!IsReady) return;
-        View.Thumbnails = ReferenceEquals(sender, ThumbnailsSwitch);
-        View.Save();
+        _showsThumbnails = ReferenceEquals(sender, ThumbnailsSwitch);
+        if (!_notChosen)
+        {
+            View.Thumbnails = _showsThumbnails;
+            View.Save();
+        }
+
         ViewChanged?.Invoke();
         ApplyView();
     }
@@ -294,23 +315,71 @@ public partial class DetailsBrowser : UserControl
 
     private void Thumbnail_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: ThumbnailTile tile }) DocumentsGrid.SelectedItem = tile.Row;
+        if (sender is not FrameworkElement { DataContext: ThumbnailTile tile }) return;
+        DocumentsGrid.SelectedItem = tile.Row;
+        DocumentsGrid.ScrollIntoView(tile.Row); // the list beside shows where it is
     }
 
-    private void DocumentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowSelectedTile(scroll: false);
+    // A double-click on a drawing shows that one detail, with its pane (Open PDF, the zoom, Approve).
+    private void Thumbnail_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || sender is not FrameworkElement { DataContext: ThumbnailTile tile }) return; // not a double right-click (the menu)
+        DocumentsGrid.SelectedItem = tile.Row;
+        ShowIndividual();
+    }
 
-    /// <summary>The list or the thumbnails, whichever is shown now.</summary>
+    // The list and the thumbnails are side by side: a row picked in the list is brought into view among the thumbnails.
+    private void DocumentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DocumentsGrid.SelectedItem is DocumentRow row)
+        {
+            OpenGroupOf(row); // a row chosen (here, or by a jump or Back) is shown: its group open, and in view (nothing moves for a row clicked)
+            DocumentsGrid.ScrollIntoView(row);
+        }
+        ShowSelectedTile(scroll: true);
+    }
+
+    /// <summary>One detail in the right pane (the host's pane), as the Individual switch shows it, without saving it as the person's choice:
+    /// a double-click on a drawing or a detail opened from a sheet. The saved view stays as they chose it.</summary>
+    internal void ShowIndividual()
+    {
+        _notChosen = true;
+        try { IndividualSwitch.IsChecked = true; }
+        finally { _notChosen = false; }
+    }
+
+    /// <summary>The thumbnails or the host's pane on the right, whichever is chosen. The list stays on the left either way (Griffin
+    /// 2.2); where there are no thumbnails (the window's Sheets and Parts) the switch goes and the host's pane takes its place.</summary>
     internal void ApplyView()
     {
-        ViewSwitchPanel.Visibility = ThumbnailsAllowed ? Visibility.Visible : Visibility.Collapsed;
+        PaneBar.Visibility = ThumbnailsAllowed ? Visibility.Visible : Visibility.Collapsed;
         ThumbnailSizeSlider.Visibility = ShowsThumbnails ? Visibility.Visible : Visibility.Collapsed;
-        ThumbnailList.Visibility = ShowsThumbnails ? Visibility.Visible : Visibility.Collapsed;
-        DocumentsGrid.Visibility = ShowsThumbnails ? Visibility.Collapsed : Visibility.Visible;
+        ThumbnailsPane.Visibility = ShowsThumbnails ? Visibility.Visible : Visibility.Collapsed;
+        SideSlot.Visibility = ShowsThumbnails ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetRow(SideSlot, ThumbnailsAllowed ? 1 : 0);
+        Grid.SetRowSpan(SideSlot, ThumbnailsAllowed ? 1 : 2);
+        if (_compact)
+        {
+            // A compact host (the composer) has no pane of its own: the thumbnails take the list's place, as before row 10472 W2 item 3.
+            CatalogListColumn.MinWidth = 0;
+            CatalogListColumn.Width = new GridLength(ShowsThumbnails ? 0 : 1, GridUnitType.Star);
+            DetailPaneColumn.MinWidth = 0;
+            DetailPaneColumn.Width = new GridLength(ShowsThumbnails ? 1 : 0, GridUnitType.Star);
+            PaneDivider.Visibility = Visibility.Collapsed;
+            PaneBar.Visibility = Visibility.Collapsed; // its switch went to the filters' row (MakeCompact)
+            ThumbnailsPane.Margin = new Thickness(0);
+        }
         BuildTiles();
     }
 
     /// <summary>The drawings may have changed (a publish captures them again): read them again when next shown.</summary>
     internal void ForgetPictures() => _pictures?.Clear();
+
+    /// <summary>Only the pictures that could not be read, asked for again when next shown (the window's minute); rebuilds the tiles if any.</summary>
+    internal void ForgetUnreadPictures()
+    {
+        if ((_pictures?.ForgetUnread() ?? 0) > 0) BuildTiles();
+    }
 
     internal void BuildTiles()
     {
@@ -353,7 +422,149 @@ public partial class DetailsBrowser : UserControl
     /// <summary>Brings a row into view in the list, and in the thumbnails when they are shown.</summary>
     internal void ScrollToRow(DocumentRow row)
     {
+        OpenGroupOf(row); // a row in a closed group is not shown
+        DocumentsGrid.UpdateLayout();
         DocumentsGrid.ScrollIntoView(row);
         ShowSelectedTile(scroll: true);
+    }
+}
+
+/// <summary>A group's header: its name and count, a click opens or closes it.</summary>
+public sealed class GroupToggle : System.Windows.Controls.Primitives.ToggleButton
+{
+}
+
+/// <summary>The list's groups (the Sheets tab's collections; row 10472 W2 item 1, Griffin 1.1 and 1.3): each opens and closes, closed
+/// at first, and stays as the person left it while the list is read again (kept by the group's name); a search opens what it found
+/// once, and when it is cleared the groups are as they were before it; its box ticks or unticks every row of it and shows whether
+/// all, some or none are ticked; Open PDF is raised for the host. The header is laid out in the rows' own columns.</summary>
+public partial class DetailsBrowser
+{
+    private HashSet<string> _openGroups = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string>? _openBeforeSearch;
+    private readonly HashSet<GroupToggle> _groupToggles = new();
+    private readonly HashSet<CheckBox> _groupTicks = new();
+
+    /// <summary>Each group shows an Open PDF (the window: on the Sheets tab, a collection's whole set).</summary>
+    internal bool GroupPdfShown { get; set; }
+
+    /// <summary>A group's Open PDF: its name, and the button (the host shows its progress on it).</summary>
+    internal event Action<string, Button>? GroupPdf;
+
+    /// <summary>The groups open now, by name.</summary>
+    internal IReadOnlyCollection<string> OpenGroups => _openGroups;
+
+    private static string GroupName(object? group) => (group as CollectionViewGroup)?.Name?.ToString() ?? "";
+
+    private static IEnumerable<DocumentRow> GroupRows(object? group) => (group as CollectionViewGroup)?.Items.OfType<DocumentRow>() ?? Enumerable.Empty<DocumentRow>();
+
+    private void ShowOpen(GroupToggle toggle) => toggle.IsChecked = _openGroups.Contains(GroupName(toggle.DataContext));
+
+    private void GroupToggle_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not GroupToggle toggle) return;
+        _groupToggles.Add(toggle);
+        ShowOpen(toggle);
+    }
+
+    // A recycled group header may be given another group without being loaded again (review 6092): it shows that group's state.
+    private void GroupToggle_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is GroupToggle toggle && _groupToggles.Contains(toggle)) ShowOpen(toggle);
+    }
+
+    private void GroupToggle_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is GroupToggle toggle) _groupToggles.Remove(toggle);
+    }
+
+    private void GroupToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not GroupToggle toggle) return;
+        var name = GroupName(toggle.DataContext);
+        if (toggle.IsChecked == true) _openGroups.Add(name); else _openGroups.Remove(name);
+    }
+
+    private void ShowOpenGroups()
+    {
+        foreach (var toggle in _groupToggles) ShowOpen(toggle);
+    }
+
+    /// <summary>A search: every group it found is opened, once (what it found is shown, not only counted under closed headers). A group the
+    /// person closes during the search stays closed while the list is read again; the groups open before the search come back with
+    /// <see cref="EndSearchGroups"/>.</summary>
+    internal void OpenAllGroups()
+    {
+        if (DocumentsGrid.ItemsSource is not System.ComponentModel.ICollectionView { Groups: { } groups }) return;
+        _openBeforeSearch ??= new HashSet<string>(_openGroups, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in groups) _openGroups.Add(GroupName(group));
+        ShowOpenGroups();
+    }
+
+    /// <summary>The search was cleared: the groups as they were before it.</summary>
+    internal void EndSearchGroups()
+    {
+        if (_openBeforeSearch is null) return;
+        _openGroups = _openBeforeSearch;
+        _openBeforeSearch = null;
+        ShowOpenGroups();
+    }
+
+    /// <summary>Opens the group a row is in, so selecting or scrolling to it shows it.</summary>
+    internal void OpenGroupOf(DocumentRow row)
+    {
+        if (DocumentsGrid.ItemsSource is not System.ComponentModel.ICollectionView { Groups: { } groups }) return;
+        var group = groups.FirstOrDefault(g => GroupRows(g).Contains(row));
+        if (group is null) return;
+        _openGroups.Add(GroupName(group));
+        ShowOpenGroups();
+    }
+
+    private void GroupTick_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        _groupTicks.Add(box);
+        ShowGroupTick(box);
+    }
+
+    private void GroupTick_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is CheckBox box && _groupTicks.Contains(box)) ShowGroupTick(box);
+    }
+
+    private void GroupTick_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox box) _groupTicks.Remove(box);
+    }
+
+    // All ticked -> untick them all; otherwise tick the rest, in the list's order.
+    private void GroupTick_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox box) return;
+        var rows = GroupRows(box.DataContext).Where(x => x.Picks is not null).ToList();
+        var on = !rows.All(x => x.IsPicked);
+        foreach (var row in rows.Where(x => x.IsPicked != on)) row.IsPicked = on;
+        ShowGroupTick(box);
+    }
+
+    /// <summary>Ticked when every row of the group is, empty when none is, half when some are; gone where rows cannot be ticked.</summary>
+    internal static bool? GroupTickState(IReadOnlyCollection<bool> picked)
+        => picked.Count == 0 || picked.All(x => !x) ? false : picked.All(x => x) ? true : null;
+
+    private static void ShowGroupTick(CheckBox box)
+    {
+        var rows = GroupRows(box.DataContext).Where(x => x.Picks is not null).ToList();
+        box.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        box.IsChecked = GroupTickState(rows.Select(x => x.IsPicked).ToList());
+    }
+
+    private void GroupPdf_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) button.Visibility = GroupPdfShown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void GroupPdf_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: var group } button) GroupPdf?.Invoke(GroupName(group), button);
     }
 }

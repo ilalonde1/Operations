@@ -151,7 +151,7 @@
                     </Button>
                     <Button x:Name="ToolsButton"
                             Style="{StaticResource ToolsButtonStyle}" Click="ToolsButton_Click"
-                            ToolTip="Compose a sheet, add the KOR details to your Bluebeam, see the registers, refresh the list">
+                            ToolTip="Compose a sheet, add the KOR details to your Bluebeam, see the registers">
                         <TextBlock Text="Tools  &#9662;" Foreground="#FFE8ECEF" FontSize="13"/>
                         <Button.ContextMenu>
                             <ContextMenu>
@@ -161,7 +161,7 @@
                                           ToolTip="Puts the four KOR Standard Details tool sets into your own Bluebeam, or brings yours up to date. Bluebeam must be closed."/>
                                 <Separator/>
                                 <MenuItem Header="Registers and catalogue history..." Click="Registers_Click"/>
-                                <MenuItem Header="Refresh" Click="Refresh_Click"/>
+                                <!-- Refresh went (row 10472 W2 item 4): the list, its drawings and the proposals are read again by themselves when the catalogue moves. -->
                                 <Separator/>
                                 <MenuItem x:Name="ProposeMenuItem" Header="Propose a detail..." Click="ProposeDetail_Click"
                                           ToolTip="A drawing you keep redrawing that is not in the catalogue? Propose it to the gatekeeper."/>
@@ -178,7 +178,19 @@
         <!-- This window's parts of the browser's slots. Written here and handed to the browser when the window is built (the constructor):
              a UserControl's own markup names its parts, so markup inside it cannot name anything (MC3093), and these are named. -->
         <Grid x:Name="BrowserParts" Grid.Row="2" Visibility="Collapsed">
-            <TextBlock x:Name="HeroSummaryText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap" TextAlignment="Right" FontSize="13" Foreground="#FF5B646E" Text="Loading..."/>
+            <!-- Griffin 1.1 and 3.1 (row 10472 W2 item 1): composing a sheet, above the first collection on the Sheets tab; the same as Tools >
+                 Compose Sheet. -->
+            <Button x:Name="CreateSheetButton" HorizontalAlignment="Left" Margin="10,10,10,6" Visibility="Collapsed"
+                    Style="{StaticResource ToolsButtonStyle}" Click="ComposeSheet_Click"
+                    ToolTip="Compose a sheet of standard details for a job (the same as Tools > Compose Sheet)">
+                <TextBlock Text="+  Create New Sheet" Foreground="White" FontSize="13" FontWeight="SemiBold"/>
+            </Button>
+                            <Button x:Name="BackToSheetButton" HorizontalAlignment="Right" Style="{StaticResource RejectButtonStyle}"
+                                    Click="BackToSheet_Click" Visibility="Collapsed" ToolTip="Return to that sheet, where you were in the list">
+                                <TextBlock x:Name="BackToSheetText" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
+            <TextBlock x:Name="HeroSummaryText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0" TextWrapping="Wrap" TextAlignment="Right" FontSize="13" Foreground="#FF5B646E" Text="Loading..."
+                       LineStackingStrategy="BlockLineHeight" LineHeight="12.7"/> <!-- three lines (a gatekeeper at 1060) take the chips' 38, no more -->
                     <Border x:Name="CatalogTabs" Background="#FFE7EAEE" CornerRadius="9" Padding="3" HorizontalAlignment="Left">
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="SheetsTab" GroupName="Catalog" Content="Sheets" Style="{StaticResource TabRadio}" Checked="CatalogTab_Checked"/>
@@ -242,7 +254,7 @@
                     </Grid>
                 </Border>
             <!-- RIGHT: selected detail -->
-            <Border x:Name="DetailPane" Margin="9,0,0,0" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">
+            <Border x:Name="DetailPane" Margin="6,0,0,0" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">
                 <Grid Margin="20,16,20,14" SizeChanged="DetailPane_SizeChanged">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -252,10 +264,6 @@
                     <!-- title + status pill -->
                     <Grid Grid.Row="0" Margin="0,0,0,12">
                         <StackPanel>
-                            <Button x:Name="BackToSheetButton" HorizontalAlignment="Left" Margin="0,0,0,10" Style="{StaticResource RejectButtonStyle}"
-                                    Click="BackToSheet_Click" Visibility="Collapsed" ToolTip="Return to that sheet, where you were in the list">
-                                <TextBlock x:Name="BackToSheetText" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
-                            </Button>
                             <!-- The label has its own column: a long title ends before it. -->
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -308,30 +316,20 @@
                             </StackPanel>
                         </StackPanel>
                     </Grid>
-                    <!-- drawing box -->
+                    <!-- drawing box: plain white (Griffin 1.4 and 2.3: no grid lines). The wheel zooms at the pointer, a drag moves the drawing,
+                         Fit shows it whole (PreviewZoomPan; Ian 21 Dec: the Click to zoom window goes). -->
                     <Border Grid.Row="1" BorderBrush="#FFE1E4E8" BorderThickness="1" CornerRadius="8" Background="White" ClipToBounds="True">
-                        <Grid>
-                            <Grid.Background>
-                                <DrawingBrush TileMode="Tile" Viewport="0,0,26,26" ViewportUnits="Absolute">
-                                    <DrawingBrush.Drawing>
-                                        <GeometryDrawing>
-                                            <GeometryDrawing.Geometry><RectangleGeometry Rect="0,0,26,26"/></GeometryDrawing.Geometry>
-                                            <GeometryDrawing.Pen><Pen Brush="#FFF1F3F5" Thickness="1"/></GeometryDrawing.Pen>
-                                        </GeometryDrawing>
-                                    </DrawingBrush.Drawing>
-                                </DrawingBrush>
-                            </Grid.Background>
+                        <Grid x:Name="PreviewSurface" Background="White">
                             <Image x:Name="PreviewImage" Stretch="Uniform" Margin="26" Visibility="Collapsed"
-                                   RenderOptions.BitmapScalingMode="HighQuality"
-                                   Cursor="Hand" MouseLeftButtonUp="PreviewImage_Click"
-                                   ToolTip="Click to zoom"/>
+                                   RenderOptions.BitmapScalingMode="HighQuality" Cursor="SizeAll"
+                                   ToolTip="Turn the wheel to zoom, drag to move it, Fit to see it whole"/>
                             <TextBlock x:Name="PreviewEmpty" Text="Select a detail to see its drawing."
                                        IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        TextAlignment="Center" MaxWidth="360" TextWrapping="Wrap" FontSize="13" Foreground="#FF7B8B9A"/>
-                            <Border x:Name="ZoomHintBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"
-                                    Background="#E6202730" CornerRadius="6" Padding="9,4" Visibility="Collapsed" IsHitTestVisible="False">
-                                <TextBlock Text="Click to zoom" Foreground="White" FontSize="11"/>
-                            </Border>
+                            <Button x:Name="FitPreviewButton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0" Visibility="Collapsed"
+                                    Style="{StaticResource RejectButtonStyle}" Click="FitPreview_Click" ToolTip="Show the whole drawing again">
+                                <TextBlock Text="Fit" Foreground="#FF48515B" FontSize="12.5" FontWeight="SemiBold"/>
+                            </Button>
                             <TextBlock x:Name="DrawingFootnote" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,8"
                                        Text="" FontSize="10.5" FontStyle="Italic" Foreground="#FFAEB4BB" Visibility="Collapsed"/>
                         </Grid>

@@ -190,6 +190,15 @@ public partial class StandardDetailsWindow
     }
 
     private int _catalogLoadGeneration;
+    private string _searchOpened = ""; // the search the Sheets collections were last opened for
+
+    /// <summary>The catalogue's mark, or null when it cannot be read (no catalogue, or the read failed: logged).</summary>
+    private async Task<string?> ReadCatalogueMarkAsync()
+    {
+        if (_korStandardsRepo is not { } catalogue) return null;
+        try { return await catalogue.LoadCatalogueStampAsync(); }
+        catch (Exception ex) { Log.Warning(ex, "Standard Details: the catalogue's mark was not read."); return null; }
+    }
 
     private async Task LoadDocumentsUiAsync()
     {
@@ -203,6 +212,9 @@ public partial class StandardDetailsWindow
         var showPicked = _showPicked; // it leaves the filters and the search out, and they are as they were after it
         EmptySheetsPanel.Visibility = Visibility.Collapsed;
         Browser.Search.Loaded(q); // a pause in typing with this same text then searches nothing more
+        // The catalogue's mark, read before the list: what the list shows is at least that new (review 6109).
+        var mark = await ReadCatalogueMarkAsync();
+        if (generation != _catalogLoadGeneration) return;
 
         // The main list IS the standard details — the governed content the engineer approves — read
         // live from KorStandards. (Document records were an empty file-wrapper; the details are the point.)
@@ -229,7 +241,7 @@ public partial class StandardDetailsWindow
                         GroupName = p.Palette,
                         StatusLabel = PartStatusLabel(p),
                         ShowsStatus = SeesStatus(MayDecide, isPart: true),
-                        RightSubtitle = $"{p.FamilyName}  ·  {p.Palette}  ·  {StatusWord(PartStatusLabel(p))}"
+                        RightSubtitle = $"{p.FamilyName}  ·  {p.Palette}" // its status is on the pill beside the title (cold look 21 Dec: it said it twice)
                     }).ToList();
                 }
                 else
@@ -249,6 +261,10 @@ public partial class StandardDetailsWindow
                         if (CatalogRows.Count == 0) ShowNonePickedHere();
                     }
                 }
+                _catalogueLoadFailed = false;
+                // What was just read is where the next move is measured from (no second read after the person's own write); if the catalogue
+                // moved meanwhile, the drawings may have too: they are read again when shown.
+                if (_catalogueWatch.Moved(mark)) Browser.ForgetPictures();
                 _versionSnapshot = new List<VersionRow>();
                 ShowPickBar();
                 UpdateHeroMetrics();
@@ -261,6 +277,7 @@ public partial class StandardDetailsWindow
             catch (Exception ex)
             {
                 if (generation != _catalogLoadGeneration) return;
+                _catalogueLoadFailed = true;
                 SetActivityMessage(_partsMode ? "Could not load parts from KorStandards." : "Could not load standard details from KorStandards.", BannerTone.Warning);
                 Log.Warning(ex, "Standard Details: loading {Mode} from KorStandards failed.", partsMode ? "parts" : "details");
                 CatalogRows.Clear();
@@ -315,7 +332,7 @@ public partial class StandardDetailsWindow
     /// (the same <see cref="DetailsBrowser"/>) makes its rows the same way.</summary>
     internal static DocumentRow DetailRow(PaletteDetailRow d, bool mayDecide, bool sheetsMode, DetailPicks? picks)
     {
-        var status = SeesStatus(mayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "";
+        // No status in the subtitle: whoever sees it has it on the pill beside the title (cold look 21 Dec: "Pending review" and "· Pending").
         return new DocumentRow
         {
             DocumentId = 0,
@@ -335,8 +352,8 @@ public partial class StandardDetailsWindow
             NotReadyText = NotReady(mayDecide, isPart: false, d.IsSheet, DetailStatusLabel(d)),
             CapturedDay = Day(d.CapturedAtUtc),
             RightSubtitle = sheetsMode
-                ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}{status}"
-                : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}{status}"
+                ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}"
+                : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}"
         };
     }
 
@@ -471,6 +488,7 @@ public partial class StandardDetailsWindow
             return;
         }
 
+        Browser.ShowIndividual(); // the detail opened, with its pane and the way back, not among the thumbnails
         DocumentsGrid.SelectedItem = row;
         Browser.ScrollToRow(row);
         SetWayBack(wayBack); // only now: Back pressed while the list still loaded would race it
@@ -511,6 +529,8 @@ public partial class StandardDetailsWindow
         await SwitchCatalogModeAsync(false, true);
         if (CatalogRows.FirstOrDefault(x => string.Equals(x.DetailNumber, back.SheetNumber, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
         DocumentsGrid.SelectedItem = row;
+        // The collections open again as their headers load (DetailsBrowser keeps them by name): only then is the list as tall as it was.
+        await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
         DocumentsGrid.UpdateLayout();
         ListScroller()?.ScrollToVerticalOffset(back.Scrolled);
         DocumentsGrid.UpdateLayout();
@@ -538,13 +558,6 @@ public partial class StandardDetailsWindow
         await LoadDocumentsUiAsync();
     }
 
-    private void PreviewImage_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (PreviewImage.Source is null) return;
-        var zoom = new DetailZoomWindow(PreviewImage.Source, DetailTitleText.Text) { Owner = this };
-        zoom.ShowDialog();
-    }
-
     // Parts ride the same confidence ladder as details, so the same status vocabulary applies.
     private static string PartStatusLabel(QuickInsertPartRow p)
     {
@@ -554,15 +567,6 @@ public partial class StandardDetailsWindow
             || string.Equals(p.Confidence, "human-confirmed", StringComparison.OrdinalIgnoreCase)) return "Held";
         return "Pending";
     }
-
-    private static string StatusWord(string label) => label switch
-    {
-        "Approved" => "Approved",
-        "Pending" => "Pending",
-        "Held" => "On hold",
-        "Rejected" => "Rejected",
-        _ => label
-    };
 
     private async void GroupsTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
@@ -631,7 +635,8 @@ public partial class StandardDetailsWindow
             var button = new Button
             {
                 // A WrapPanel measures its children unbounded, so the text needs its own limit to wrap at all.
-                Content = new TextBlock { Text = $"{number}  {title}", TextWrapping = TextWrapping.Wrap, MaxWidth = 500 },
+                // As wide as the strip allows (cold look 21 Dec: at 500 a long title took a second line the strip then cut).
+                Content = new TextBlock { Text = $"{number}  {title}", TextWrapping = TextWrapping.Wrap, MaxWidth = Math.Max(240, DetailTitleText.ActualWidth - 20) },
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Tag = number,
                 ToolTip = $"{number}  {title}",
@@ -665,6 +670,14 @@ public partial class StandardDetailsWindow
             view.GroupDescriptions.Clear();
             view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DocumentRow.GroupName)));
             DocumentsGrid.ItemsSource = view;
+            // A new search opens what it found, once (review 6097); the same search read again leaves the person's closing alone; cleared,
+            // the collections are as before it.
+            var searched = (SearchBox.Text ?? "").Trim();
+            if (searched != _searchOpened)
+            {
+                if (searched.Length > 0) Browser.OpenAllGroups(); else Browser.EndSearchGroups();
+                _searchOpened = searched;
+            }
             Browser.ApplyView();
             return;
         }

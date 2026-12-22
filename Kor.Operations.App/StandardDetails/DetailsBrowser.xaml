@@ -57,6 +57,30 @@
                 </Setter>
             </Style>
 
+            <BooleanToVisibilityConverter x:Key="ShownWhenTrue"/>
+            <!-- A group's name and count, a click opens or closes it: the arrow turns. -->
+            <Style TargetType="local:GroupToggle">
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="local:GroupToggle">
+                            <Border Background="Transparent" Padding="2,8,8,8">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="arrow" Text="&#9656;" Width="14" FontSize="12" Foreground="#FF5D6670" VerticalAlignment="Center"/>
+                                    <TextBlock VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#FF5D6670" TextTrimming="CharacterEllipsis">
+                                        <Run Text="{Binding Name, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding ItemCount, Mode=OneWay, StringFormat=({0})}" FontWeight="Normal"/>
+                                    </TextBlock>
+                                </StackPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True"><Setter TargetName="arrow" Property="Text" Value="&#9662;"/></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- the tick on a row or a thumbnail: a little larger than the usual box -->
             <Style x:Key="TickBox" TargetType="CheckBox">
                 <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Left"/>
@@ -145,14 +169,17 @@
             <ContentPresenter x:Name="ToolbarRightSlot" Grid.Column="1"/>
         </Grid>
 
-        <!-- ============ CONTENT: left list  |  right (the host's pane) ============ -->
+        <!-- ============ CONTENT: the list (left)  |  a divider to drag  |  the thumbnails or the host's pane (right) ============ -->
+        <!-- Griffin 2.2 (row 10472 W2 item 3): the list stays on the left in both views; the thumbnails take the right pane, where
+             the switch between them and one detail now is. -->
         <Grid x:Name="ContentGrid" Grid.Row="1" Margin="18,8,18,10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="CatalogListColumn" Width="2.6*" MinWidth="360"/>
-                <ColumnDefinition x:Name="DetailPaneColumn" Width="3*"/>
+                <ColumnDefinition x:Name="CatalogListColumn" Width="2.6*" MinWidth="470"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition x:Name="DetailPaneColumn" Width="3*" MinWidth="320"/>
             </Grid.ColumnDefinitions>
 
-            <Grid Grid.Column="0" Margin="0,0,9,0">
+            <Grid Grid.Column="0" Margin="0,0,6,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -160,84 +187,15 @@
                 </Grid.RowDefinitions>
                 <local:SplitRowPanel x:Name="ListHeaderRow" Grid.Row="0" Margin="0,0,0,10">
                     <ContentPresenter x:Name="TabsSlot"/>
-                    <StackPanel x:Name="ViewSwitchPanel" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Background="#FFE7EAEE" CornerRadius="9" Padding="3">
-                            <StackPanel Orientation="Horizontal">
-                                <RadioButton x:Name="ListSwitch" GroupName="DetailsView" Content="List" IsChecked="True" Style="{StaticResource TabRadio}" Checked="ViewSwitch_Checked" ToolTip="One line for each detail"/>
-                                <RadioButton x:Name="ThumbnailsSwitch" GroupName="DetailsView" Content="Thumbnails" Style="{StaticResource TabRadio}" Checked="ViewSwitch_Checked" ToolTip="The drawings side by side"/>
-                            </StackPanel>
-                        </Border>
-                        <Slider x:Name="ThumbnailSizeSlider" Width="110" Margin="12,0,0,0" VerticalAlignment="Center" Minimum="140" Maximum="420" Value="220"
-                                SmallChange="20" LargeChange="60" TickFrequency="20" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Visibility="Collapsed"
-                                ValueChanged="ThumbnailSize_Changed" ToolTip="Smaller or larger thumbnails" AutomationProperties.Name="Thumbnail size"/>
-                    </StackPanel>
+                    <Border/> <!-- the middle of the row: the List / Thumbnails switch was here before it moved to the right pane -->
                     <ContentPresenter x:Name="ListActionsSlot"/>
                 </local:SplitRowPanel>
 
                 <Border Grid.Row="1" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10">
                     <Grid>
-                    <!-- Rows of tiles, only those in view built (DetailsBrowser.xaml.cs); a click selects in the list below. -->
-                    <ListBox x:Name="ThumbnailList" Visibility="Collapsed" Margin="10,10,0,6" Background="Transparent" BorderThickness="0"
-                             SizeChanged="ThumbnailList_SizeChanged" Focusable="False"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
-                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Focusable" Value="False"/>
-                                <Setter Property="Template">
-                                    <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <ItemsControl ItemsSource="{Binding}" Focusable="False">
-                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid>
-                                            <Button Click="Thumbnail_Click" Width="{Binding Tag.Width, ElementName=ThumbnailList}" Margin="0,0,10,10" Cursor="Hand"
-                                                    ContextMenu="{StaticResource DetailContextMenu}"
-                                                    ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Number}">
-                                                <Button.Template>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <Border x:Name="b" Background="White" BorderBrush="#FFE1E4E8" BorderThickness="2" CornerRadius="8" Padding="6">
-                                                            <StackPanel>
-                                                                <Grid Height="{Binding Tag.Height, ElementName=ThumbnailList}">
-                                                                    <Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                                    <TextBlock Text="{Binding Note}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#FF7B8B9A"/>
-                                                                </Grid>
-                                                                <TextBlock Text="{Binding Number}" FontSize="12" FontWeight="SemiBold" Foreground="#FF20262D" Margin="0,6,0,0"/>
-                                                                <DockPanel Height="32">
-                                                                    <TextBlock DockPanel.Dock="Top" Text="{Binding Row.NotReadyText}" FontSize="12" FontWeight="SemiBold" Foreground="#FF8A6D1F" ToolTip="No gatekeeper has cleared this detail for drafters to place.">
-                                                                        <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding Row.NotReadyText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                                                                    </TextBlock>
-                                                                    <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#FF48515B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
-                                                                </DockPanel>
-                                                            </StackPanel>
-                                                        </Border>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFF8FAFC"/></Trigger>
-                                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FF5E7185"/></Trigger>
-                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FFDD5A2A"/></DataTrigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Button.Template>
-                                            </Button>
-                                            <!-- Over the button, not in it: ticking does not select, and clicking the drawing does not tick. On the
-                                                 number's line (above the gap, the edge and the title's 32), so it covers none of the drawing. -->
-                                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,43" Padding="10,6,6,6" Background="Transparent" Cursor="Hand"
-                                                    PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="{Binding CompactTickTip, RelativeSource={RelativeSource AncestorType=local:DetailsBrowser}}">
-                                                <CheckBox Style="{StaticResource TickBox}" IsChecked="{Binding Row.IsPicked, Mode=TwoWay}" AutomationProperties.Name="{Binding Number, StringFormat=Pick {0}}"/>
-                                            </Border>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <DataGrid x:Name="DocumentsGrid" HorizontalScrollBarVisibility="Disabled"
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <ContentPresenter x:Name="ListTopSlot" Grid.Row="0"/>
+                    <DataGrid x:Name="DocumentsGrid" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
                               AutoGenerateColumns="False"
                               IsReadOnly="True"
                               SelectionMode="Single"
@@ -257,15 +215,51 @@
                               RowStyle="{StaticResource ListRow}"
                               CellStyle="{StaticResource ListCell}"
                               SelectionChanged="DocumentsGrid_SelectionChanged">
+                        <!-- Griffin 1.1 and 1.3 (row 10472 W2 item 1): each group (the Sheets tab's collections) opens and closes, closed at first;
+                             its box ticks every row of it; Open PDF is the host's (GroupPdfShown). A group's open state is kept by its name while
+                             the list is read again. -->
                         <DataGrid.GroupStyle>
                             <GroupStyle>
-                                <GroupStyle.HeaderTemplate>
-                                    <DataTemplate>
-                                        <Border Background="#FFF6F7F9" BorderBrush="#FFE2E5E9" BorderThickness="0,0,0,1" Padding="10,7">
-                                            <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold" Foreground="#FF5D6670" TextTrimming="CharacterEllipsis"/>
-                                        </Border>
-                                    </DataTemplate>
-                                </GroupStyle.HeaderTemplate>
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <StackPanel>
+                                                        <!-- The header in the rows' own columns (cold look 21 Dec): its box over the rows' boxes, Open PDF
+                                                             at the right edge of every header alike. -->
+                                                        <Border Background="#FFF6F7F9" BorderBrush="#FFE2E5E9" BorderThickness="0,0,0,1" MinHeight="38">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="36"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Grid.Column="0" Padding="10,0,4,0" VerticalAlignment="Center">
+                                                                    <CheckBox Style="{StaticResource TickBox}"
+                                                                              Loaded="GroupTick_Loaded" Unloaded="GroupTick_Unloaded" Click="GroupTick_Click" DataContextChanged="GroupTick_DataContextChanged"
+                                                                              ToolTip="Tick every one in this group, or untick them"
+                                                                              AutomationProperties.Name="{Binding Name, StringFormat=Pick all of {0}}"/>
+                                                                </Border>
+                                                                <local:GroupToggle x:Name="Toggle" Grid.Column="1" IsChecked="False"
+                                                                                   Loaded="GroupToggle_Loaded" Unloaded="GroupToggle_Unloaded" DataContextChanged="GroupToggle_DataContextChanged"
+                                                                                   Checked="GroupToggle_Changed" Unchecked="GroupToggle_Changed"
+                                                                                   ToolTip="Show or hide this group's rows"/>
+                                                                <Button Grid.Column="2" Margin="8,0,10,0" Padding="10,3" FontSize="12" Cursor="Hand" VerticalAlignment="Center"
+                                                                        Background="White" BorderBrush="#FFD5DAE0" Foreground="#FF48515B"
+                                                                        Loaded="GroupPdf_Loaded" Click="GroupPdf_Click" Visibility="Collapsed"
+                                                                        ToolTip="Open this whole collection as one PDF, its sheets in order">
+                                                                    <TextBlock Text="Open PDF" FontWeight="SemiBold"/>
+                                                                </Button>
+                                                            </Grid>
+                                                        </Border>
+                                                        <ItemsPresenter Visibility="{Binding IsChecked, ElementName=Toggle, Converter={StaticResource ShownWhenTrue}}"/>
+                                                    </StackPanel>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
                             </GroupStyle>
                         </DataGrid.GroupStyle>
                         <DataGrid.Columns>
@@ -294,7 +288,7 @@
                             </DataGridTextColumn>
                             <DataGridTextColumn x:Name="ListGroupColumn" Header="DISCIPLINE" Binding="{Binding GroupName}" Width="96" MinWidth="84">
                                 <DataGridTextColumn.ElementStyle>
-                                    <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,10,0"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FF68727D"/></Style>
+                                    <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,4,10,4"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FF68727D"/></Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
                             <DataGridTemplateColumn x:Name="ListStatusColumn" Header="STATUS" Width="142" MinWidth="112">
@@ -365,14 +359,110 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <ContentPresenter x:Name="ListOverlaySlot"/>
+                    <ContentPresenter x:Name="ListOverlaySlot" Grid.RowSpan="2"/>
                     </Grid>
                 </Border>
 
                 <ContentPresenter x:Name="ListFooterSlot" Grid.Row="2"/>
             </Grid>
 
-            <ContentPresenter x:Name="SideSlot" Grid.Column="1"/>
+            <GridSplitter x:Name="PaneDivider" Grid.Column="1" Width="6" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" Background="Transparent" Cursor="SizeWE" Focusable="False"
+                          ToolTip="Drag to make the list or the pane wider"/>
+
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <!-- The pane's own bar: the switch at the left, the host's part at the right (the window: Back to the sheet), so neither takes a row
+                     from the drawing in a small window. -->
+                <Grid x:Name="PaneBar" Grid.Row="0" Margin="6,0,0,10">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel x:Name="ViewSwitchPanel" Orientation="Horizontal" HorizontalAlignment="Left" ClipToBounds="True">
+                    <Border Background="#FFE7EAEE" CornerRadius="9" Padding="3">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="ThumbnailsSwitch" GroupName="DetailsView" Content="Thumbnails" IsChecked="True" Style="{StaticResource TabRadio}" Checked="ViewSwitch_Checked" ToolTip="The drawings side by side"/>
+                            <RadioButton x:Name="IndividualSwitch" GroupName="DetailsView" Content="Individual" Style="{StaticResource TabRadio}" Checked="ViewSwitch_Checked" ToolTip="One detail at a time, with its drawing to zoom and its buttons"/>
+                        </StackPanel>
+                    </Border>
+                    <Slider x:Name="ThumbnailSizeSlider" Width="110" Margin="12,0,0,0" VerticalAlignment="Center" Minimum="140" Maximum="420" Value="220"
+                            SmallChange="20" LargeChange="60" TickFrequency="20" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Visibility="Collapsed"
+                            ValueChanged="ThumbnailSize_Changed" ToolTip="Smaller or larger thumbnails" AutomationProperties.Name="Thumbnail size"/>
+                </StackPanel>
+                <ContentPresenter x:Name="PaneBarSlot" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/> <!-- its own column: never drawn over the switch -->
+                </Grid>
+                <!-- Rows of tiles, only those in view built (DetailsBrowser.xaml.cs); a click selects in the list, a double-click shows that
+                     one detail. -->
+                <Border x:Name="ThumbnailsPane" Grid.Row="1" Margin="6,0,0,0" Background="White" BorderBrush="#FFE3E6EA" BorderThickness="1" CornerRadius="10" Visibility="Collapsed">
+                    <ListBox x:Name="ThumbnailList" Margin="10,10,0,6" Background="Transparent" BorderThickness="0"
+                             SizeChanged="ThumbnailList_SizeChanged" Focusable="False"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <ItemsControl ItemsSource="{Binding}" Focusable="False">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                            <Button Click="Thumbnail_Click" MouseDoubleClick="Thumbnail_DoubleClick" Width="{Binding Tag.Width, ElementName=ThumbnailList}" Margin="0,0,10,10" Cursor="Hand"
+                                                    ContextMenu="{StaticResource DetailContextMenu}"
+                                                    ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Number}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="b" Background="White" BorderBrush="#FFE1E4E8" BorderThickness="2" CornerRadius="8" Padding="6">
+                                                            <StackPanel>
+                                                                <Grid Height="{Binding Tag.Height, ElementName=ThumbnailList}">
+                                                                    <Image Source="{Binding Picture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                                    <TextBlock Text="{Binding Note}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#FF7B8B9A"/>
+                                                                </Grid>
+                                                                <TextBlock Text="{Binding Number}" FontSize="12" FontWeight="SemiBold" Foreground="#FF20262D" Margin="0,6,0,0"/>
+                                                                <DockPanel Height="32">
+                                                                    <!-- Its status for whoever decides, "Not ready yet" for the rest (cold look 21 Dec: a gatekeeper's tiles said nothing). -->
+                                                                    <TextBlock DockPanel.Dock="Top" Text="{Binding Row.TileNote}" FontSize="12" FontWeight="SemiBold" ToolTip="Whether a gatekeeper has cleared this detail for drafters to place.">
+                                                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#FF8A6D1F"/><Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Row.TileNote}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                                            <DataTrigger Binding="{Binding Row.TileNote}" Value="Approved"><Setter Property="Foreground" Value="#FF2C7A3F"/></DataTrigger>
+                                                                            <DataTrigger Binding="{Binding Row.TileNote}" Value="Rejected"><Setter Property="Foreground" Value="#FFB23A2E"/></DataTrigger>
+                                                                        </Style.Triggers></Style></TextBlock.Style>
+                                                                    </TextBlock>
+                                                                    <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#FF48515B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                                                </DockPanel>
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#FFF8FAFC"/></Trigger>
+                                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FF5E7185"/></Trigger>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#FFDD5A2A"/></DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                            <!-- Over the button, not in it: ticking does not select, and clicking the drawing does not tick. On the
+                                                 number's line (above the gap, the edge and the title's 32), so it covers none of the drawing. -->
+                                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,43" Padding="10,6,6,6" Background="Transparent" Cursor="Hand"
+                                                    PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="{Binding CompactTickTip, RelativeSource={RelativeSource AncestorType=local:DetailsBrowser}}">
+                                                <CheckBox Style="{StaticResource TickBox}" IsChecked="{Binding Row.IsPicked, Mode=TwoWay}" AutomationProperties.Name="{Binding Number, StringFormat=Pick {0}}"/>
+                                            </Border>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+                <ContentPresenter x:Name="SideSlot" Grid.Row="1"/>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

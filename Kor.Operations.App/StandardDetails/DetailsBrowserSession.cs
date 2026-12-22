@@ -5,7 +5,7 @@ using System.Collections.Generic;
 namespace Kor.Operations.StandardDetails;
 
 /// <summary>What every Details browser of one Standard Details window shares (row 10472, W2 item 0): the ticks, and the saved view
-/// (List or Thumbnails, the thumbnail size and this person's sheet groups, one file with one writer). The composer's Find details is
+/// (Thumbnails or Individual, the thumbnail size and this person's sheet groups, one file with one writer). The composer's Find details is
 /// handed the window's session rather than a new one, so a tick in either is a tick in both.</summary>
 internal sealed class DetailsBrowserSession
 {
@@ -96,6 +96,8 @@ internal sealed class DocumentRow : System.ComponentModel.INotifyPropertyChanged
     public bool ShowsStatus { get; set; }
     public string NotReadyText { get; set; } = string.Empty;
     public string CapturedDay { get; set; } = string.Empty;
+    /// <summary>Under a thumbnail: the status for whoever decides (Approved, Pending, On hold, Rejected), else what an engineer reads.</summary>
+    public string TileNote => ShowsStatus ? StatusLabel switch { "Held" => "On hold", var label => label } : NotReadyText;
     // What the list's first two columns show. A sheet's catalogue title is "<sheet number> <name>" (db 153);
     // its list row shows the sheet number and the name - the KOR-D number stays the row's identity (preview,
     // details on the sheet, jump) and is in the subtitle. Everything else shows its number and title.

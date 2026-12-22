@@ -120,6 +120,50 @@ public sealed class StandardDetailsPicksTests
         Assert.False(new DocumentRow { DetailNumber = "KOR-D-00001" }.IsPicked); // a part or an old record joins no picks
     }
 
+    /// <summary>Row 10472 W2 item 1: a collection's box shows all, some or none of it ticked; its Open PDF takes the whole collection from
+    /// the catalogue in the list's order, whatever is filtered, and says that no whole-set PDF is kept.</summary>
+    [Fact]
+    public void A_collection_ticks_whole_and_opens_whole()
+    {
+        Assert.Equal(false, DetailsBrowser.GroupTickState(Array.Empty<bool>()));
+        Assert.Equal(false, DetailsBrowser.GroupTickState(new[] { false, false }));
+        Assert.Null(DetailsBrowser.GroupTickState(new[] { true, false }));
+        Assert.Equal(true, DetailsBrowser.GroupTickState(new[] { true, true }));
+
+        PaletteDetailRow Sheet(string number, string group, bool isSheet = true) => new(number, number + " T", "Concrete", "sheet", isSheet, group, "", false, false, 1);
+        var catalogue = new[] { Sheet("D-1", "Concrete tower - D"), Sheet("E-1", "Concrete tower - E"), Sheet("D-2", "Concrete tower - D"), Sheet("X", "Concrete tower - D", isSheet: false), Sheet("U-1", "") };
+        Assert.Equal(new[] { "D-1", "D-2" }, StandardDetailsWindow.CollectionSheets(catalogue, "concrete tower - d").Select(x => x.DetailNumber));
+        Assert.Equal(new[] { "U-1" }, StandardDetailsWindow.CollectionSheets(catalogue, "Uncollected").Select(x => x.DetailNumber));
+        Assert.Equal("Wood Frame: no PDF of the whole set is kept, so it was made from its 9 sheets, in order.", StandardDetailsWindow.CollectionPdfNote("Wood Frame", 9));
+    }
+
+    /// <summary>Cold look 21 Dec: the count over the list breaks only between its parts, never inside one, and no line starts with a dot.</summary>
+    [Fact]
+    public void The_count_breaks_only_between_its_parts()
+    {
+        var shown = StandardDetailsWindow.BreaksOnlyBetween("57 sheets  ·  5 collections  ·  0 approved");
+        Assert.Equal("57\u00A0sheets\u00A0\u00A0·  5\u00A0collections\u00A0\u00A0·  0\u00A0approved", shown);
+        Assert.Equal("No details", StandardDetailsWindow.BreaksOnlyBetween("No details").Replace('\u00A0', ' '));
+        Assert.Equal(new[] { 64.0, 64.0, 96.0, 96.0 }, new[] { 100.0, 300.0, 410.0, 900.0 }.Select(StandardDetailsWindow.ChipStripHeight));
+    }
+
+    /// <summary>Row 10472 W2 item 4: the first mark is where it starts; the list is read again only when the mark moves, once a move.</summary>
+    [Fact]
+    public void The_list_is_read_again_only_when_the_catalogue_moves()
+    {
+        var watch = new CatalogueWatch();
+        Assert.False(watch.Moved(null));            // not read: nothing known, nothing due
+        Assert.False(watch.Moved("100480|31|-18")); // where it starts
+        Assert.False(watch.Moved("100480|31|-18"));
+        Assert.False(watch.Moved(null));            // a failed read changes nothing
+        Assert.True(watch.Moved("100493|31|-18"));  // a publish wrote the catalogue history
+        Assert.False(watch.Moved("100493|31|-18"));
+        Assert.True(watch.Moved("100493|77|-18"));  // a decision
+        watch.Unsee();                              // its re-read failed
+        Assert.True(watch.Moved("100493|77|-18"));  // so the next read sees the move again
+        Assert.False(watch.Moved("100493|77|-18"));
+    }
+
     [Theory]
     [InlineData(4, 0, "4 details picked")]
     [InlineData(3, 1, "3 details, 1 sheet picked")]

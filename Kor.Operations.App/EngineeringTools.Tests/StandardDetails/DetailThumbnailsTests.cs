@@ -89,12 +89,47 @@ public sealed class DetailThumbnailsTests
         Assert.True(reads > before + 1);
     });
 
+    /// <summary>Row 10472 W2 item 4: with Tools > Refresh gone, a picture that could not be read is asked for again at the window's minute
+    /// (ForgetUnread); the ones read are kept and not read again.</summary>
+    [Fact]
+    public void A_picture_that_could_not_be_read_is_asked_for_again() => OnDispatcher(async () =>
+    {
+        var readsOfA = 0;
+        var gone = true;
+        var note = "";
+        var pictures = new DetailThumbnails(number =>
+        {
+            if (number == "a") Interlocked.Increment(ref readsOfA);
+            return number == "bad" && gone ? throw new IOException("gone") : Task.FromResult<byte[]?>(Png(2400, 1200));
+        });
+        async Task<BitmapSource?> Get(string number)
+        {
+            BitmapSource? picture = null;
+            await Until(() => { picture = pictures.Get(number, 320, () => { }, out note); return note != "Loading…"; });
+            return picture;
+        }
+
+        Assert.NotNull(await Get("a"));
+        Assert.Null(await Get("bad"));
+        Assert.Equal(DetailThumbnails.Unread, note);
+        gone = false;                                   // the connection is back
+        Assert.Null(await Get("bad"));                  // kept as unread until the minute
+        Assert.Equal(1, pictures.ForgetUnread());       // the minute
+        Assert.NotNull(await Get("bad"));               // read again, now with its picture
+        var a = readsOfA;
+        Assert.NotNull(await Get("a"));
+        Assert.Equal(a, readsOfA);                      // a picture read is kept
+        Assert.Equal(0, pictures.ForgetUnread());
+    });
+
     [Theory]
     [InlineData(700, 220, 2)]
     [InlineData(1000, 140, 6)]
     [InlineData(300, 420, 1)]
     public void As_many_tiles_as_fit(double list, double tile, int across) => Assert.Equal(across, DetailsBrowser.TilesAcross(list, tile));
 
+    /// <summary>Row 10472 W2 item 3: Thumbnails is the default for whoever has no view file (Griffin 2.2), and a saved choice - List
+    /// (now Individual) included - is kept, so the new default never overrides it. A damaged file is the default.</summary>
     [Fact]
     public void The_choice_is_remembered_and_a_damaged_file_is_the_default()
     {
@@ -102,12 +137,14 @@ public sealed class DetailThumbnailsTests
         StandardDetailsView.StatePath = Path.Combine(Path.GetTempPath(), $"kor-sd-view-{Guid.NewGuid():N}", "view.json");
         try
         {
-            Assert.False(StandardDetailsView.Load().Thumbnails);
-            new StandardDetailsView { Thumbnails = true, TileWidth = 9999 }.Save();
             Assert.True(StandardDetailsView.Load().Thumbnails);
-            Assert.Equal(StandardDetailsView.LargestTile, StandardDetailsView.Load().TileWidth);
-            File.WriteAllText(StandardDetailsView.StatePath, "{");
+            new StandardDetailsView { Thumbnails = false, TileWidth = 9999 }.Save();
             Assert.False(StandardDetailsView.Load().Thumbnails);
+            Assert.Equal(StandardDetailsView.LargestTile, StandardDetailsView.Load().TileWidth);
+            File.WriteAllText(StandardDetailsView.StatePath, "{\"Thumbnails\":false,\"TileWidth\":220,\"SheetGroups\":{}}"); // as a file saved before this change
+            Assert.False(StandardDetailsView.Load().Thumbnails);
+            File.WriteAllText(StandardDetailsView.StatePath, "{");
+            Assert.True(StandardDetailsView.Load().Thumbnails);
         }
         finally
         {

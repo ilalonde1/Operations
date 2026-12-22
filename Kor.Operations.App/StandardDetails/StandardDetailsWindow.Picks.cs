@@ -377,4 +377,40 @@ public partial class StandardDetailsWindow
             if (!_openingReviewSet) OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
         }
     }
+
+    // ---- row 10472 W2 item 1 (Griffin 1.1): a collection's Open PDF ----
+
+    /// <summary>What a collection's Open PDF says it made. The catalogue keeps no PDF of a whole set (detail.RenderedImage holds one per
+    /// detail or sheet, and parts: KOR.Drafter db/073 CK_RenderedImage_Kind), so it is made from the collection's sheets, in order.</summary>
+    internal static string CollectionPdfNote(string collection, int sheets)
+        => $"{collection}: no PDF of the whole set is kept, so it was made from its {Plural(sheets, "sheet")}, in order.";
+
+    /// <summary>The collection's sheets as the Sheets list orders them, whatever the search or the chips show now: the whole set.</summary>
+    internal static List<PaletteDetailRow> CollectionSheets(IEnumerable<PaletteDetailRow> sheets, string collection)
+        => sheets.Where(s => s.IsSheet && string.Equals(SheetCollectionDisplay(s.ViewGroup), collection, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private async Task OpenCollectionPdfAsync(string collection, System.Windows.Controls.Button button)
+    {
+        if (_korStandardsRepo is null || _openingReviewSet) return;
+        List<PaletteDetailRow> sheets;
+        try { sheets = CollectionSheets(await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true, orderByViewGroup: true), collection); }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Standard Details: the sheets of {Collection} could not be read.", collection);
+            SetActivityMessage($"The sheets of {collection} could not be read, so no PDF was made.", BannerTone.Error);
+            return;
+        }
+
+        if (sheets.Count == 0)
+        {
+            SetActivityMessage($"{collection} has no sheets in the catalogue now.", BannerTone.Warning);
+            return;
+        }
+
+        var label = button.Content as System.Windows.Controls.TextBlock ?? new System.Windows.Controls.TextBlock { Text = "Open PDF" };
+        var rows = sheets.Select(s => DetailRow(s, MayDecide, sheetsMode: true, picks: null)).ToList();
+        await OpenAsOnePdfAsync(button, label, rows, $"KOR Standard Details — {collection}", "", $"Sheets-{collection}", cover: false);
+        if (ActivityMessageText.Text.StartsWith("Opened", StringComparison.Ordinal))
+            SetActivityMessage($"{ActivityMessageText.Text} {CollectionPdfNote(collection, sheets.Count)}", ActivityMessageText.Text.Contains("missing", StringComparison.Ordinal) ? BannerTone.Warning : BannerTone.Success);
+    }
 }

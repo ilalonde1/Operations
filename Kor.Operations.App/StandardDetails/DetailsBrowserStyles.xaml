@@ -1,7 +1,7 @@
 <!-- Styles the Standard Details window and its Details browser (DetailsBrowser.xaml) both use. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Details / Parts segmented tab, and the List / Thumbnails switch -->
+    <!-- Details / Parts segmented tab, and the Thumbnails / Individual switch -->
     <Style x:Key="TabRadio" TargetType="RadioButton">
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">

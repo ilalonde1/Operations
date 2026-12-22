@@ -153,7 +153,7 @@ public sealed class StandardDetailsWindowUiTests
     // menus of a BUILT window (the xaml, set through ShowMenusFor). They do not cover the rights themselves (StandardDetailsAccessPolicy
     // reads the security groups; the engineer walk sets them live) or what each handler does. A same-class fault they would NOT catch:
     // a line shown to the right role whose Click is wired to the wrong handler.
-    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh", "-", "Propose a detail" };
+    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "-", "Propose a detail" };
     private static readonly string[] ApproverGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" };
     private static readonly string[] PublisherGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" };
 
@@ -220,9 +220,11 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal(StandardDetailsMenu.Gatekeeper(true, false), seen["approver"].Gatekeeper);
         Assert.Equal(StandardDetailsMenu.Gatekeeper(true, true), seen["publisher"].Gatekeeper);
 
-        // No line a role had is lost: the 9 kept of the old Tools menu's 11 (Update Bluebeam tool sets and Sync Part Images cut).
+        // No line a role had is lost: the 8 kept of the old Tools menu's 11 (Update Bluebeam tool sets and Sync Part Images cut; Refresh cut by
+        // row 10472 W2 item 4: the list reads itself again when the catalogue moves).
         var kept = new[] { "Edit title / discipline", "Retire detail", "Reconcile with the model", "Compose Sheet", "Publish to Master", "Save layout from Master",
-            "Add KOR details to my Bluebeam", "Registers and catalogue history", "Refresh" };
+            "Add KOR details to my Bluebeam", "Registers and catalogue history" };
+        Assert.DoesNotContain("Refresh", seen["publisher"].AllLines);
         Assert.Empty(kept.Except(seen["publisher"].Tools.Concat(seen["publisher"].Gatekeeper)));
         Assert.DoesNotContain("Update Bluebeam tool sets", seen["publisher"].AllLines);
         Assert.DoesNotContain("Sync Part Images", seen["publisher"].AllLines);

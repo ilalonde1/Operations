@@ -652,6 +652,28 @@ ORDER BY ProposedAtUtc DESC, Id DESC;";
         }
     }
 
+    /// <summary>Row 10472 W2 item 4: a mark that moves when the catalogue the window lists does - the newest catalogue-history line (a publish
+    /// writes its drawings and its office build there; a title, a retirement, a new detail, a project set too) and a SHA-256 of every
+    /// detail's, sheet's and part's decision as the lists read it (vw_PaletteCatalog, vw_SheetCatalog with its review, vw_QuickInsertCatalog):
+    /// approvals are kept in detail.DetailHistory and detail.ComponentHistory, which the reader may not read. One line per detail, sheet
+    /// or part and decision (DISTINCT: a view has a row per occurrence), in a fixed order, so equal rows never cancel out (review 6092:
+    /// a CHECKSUM_AGG did). Does not cover: a change that is in none of those (a placement count, a view name). Measured 21 Dec (before 18:35) on
+    /// the live catalogue: 0.35 s for the whole sqlcmd call, login included.</summary>
+    internal async Task<string> LoadCatalogueStampAsync()
+    {
+        const string sql = @"
+SELECT CONCAT((SELECT MAX(Id) FROM detail.GovernanceLog), N'|', CONVERT(varchar(64), HASHBYTES('SHA2_256',
+    (SELECT STRING_AGG(CONVERT(nvarchar(max), CONCAT(k, N'=', c, N'/', p)), N';') WITHIN GROUP (ORDER BY k, c, p)
+     FROM (SELECT DISTINCT N'd:' + DetailNumber AS k, Confidence AS c, CAST(IsPlaceable AS int) AS p FROM detail.vw_PaletteCatalog
+           UNION SELECT DISTINCT N's:' + DetailNumber, ISNULL(Confidence, N'') + N'/' + ISNULL(ReviewStatus, N''), 0 FROM detail.vw_SheetCatalog
+           UNION SELECT DISTINCT N'p:' + FamilyName + N'|' + TypeName, Confidence, CAST(IsPlaceable AS int) FROM detail.vw_QuickInsertCatalog) x)), 2));";
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        return (string)(await cmd.ExecuteScalarAsync() ?? "");
+    }
+
     // -------------------------------------------------------------------------- project detail sets (db 197/198)
 
     /// <summary>The live sets of one job number and owner ('job', or 'office' with job number 'office'), with live sheet counts.

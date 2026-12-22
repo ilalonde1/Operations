@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
@@ -39,8 +40,23 @@ internal sealed class DetailThumbnails
         _waiting.Clear();
     }
 
+    /// <summary>Row 10472 W2 item 4 (Tools > Refresh went): the pictures that could not be read are asked for again when next shown; the
+    /// ones read are kept. Returns how many were forgotten.</summary>
+    internal int ForgetUnread()
+    {
+        var unread = _byUse.Where(x => x.Note == Unread).ToList();
+        foreach (var item in unread)
+        {
+            _ready.Remove(item.Key);
+            _byUse.Remove(item);
+        }
+
+        return unread.Count;
+    }
+
     /// <summary>The picture if it is here, or null with a note that says why not: still loading, no drawing, or it could not be
-    /// read (kept until Refresh, so a lost connection is not asked again by every tile). Ready is called when it has come.</summary>
+    /// read (kept until <see cref="ForgetUnread"/> - the window's minute - so a lost connection is not asked again by every tile at once).
+    /// Ready is called when it has come.</summary>
     internal BitmapSource? Get(string number, int width, Action ready, out string note)
     {
         if (_ready.TryGetValue((number, width), out var node))
@@ -135,7 +151,9 @@ internal sealed class StandardDetailsView
 {
     internal const double SmallestTile = 140, LargestTile = 420;
 
-    public bool Thumbnails { get; set; }
+    /// <summary>The thumbnails in the right pane (true) or one detail (false). True for whoever has no view file yet (Griffin 2.2: Thumbnails
+    /// is the default); a file keeps what it holds, so a choice already saved is never overridden by the new default.</summary>
+    public bool Thumbnails { get; set; } = true;
 
     public double TileWidth { get; set; } = 220;
 

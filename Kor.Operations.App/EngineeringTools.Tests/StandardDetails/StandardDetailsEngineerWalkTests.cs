@@ -58,19 +58,38 @@ public sealed class StandardDetailsEngineerWalkTests
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-thumbnails-small.png"));
 
         clock.Restart();
-        Find<ScrollViewer>(window.ThumbnailList).First().ScrollToEnd();
+        StandardDetailsLiveRenderTests.Descendants<ScrollViewer>(window.ThumbnailList).First().ScrollToEnd();
         var last = (string)Value(window.DocumentsGrid.Items[^1], "DetailNumber")!;
         StandardDetailsLiveRenderTests.Pump(() => Shown(window).Any(x => x.Number == last) && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
         Say($"the end of the list after {clock.ElapsedMilliseconds} ms");
         Assert.Contains(Shown(window), x => x.Number == last);
 
-        var button = Find<Button>(window.ThumbnailList).First(x => x.DataContext is ThumbnailTile tile && tile.Number == last);
+        var button = StandardDetailsLiveRenderTests.Descendants<Button>(window.ThumbnailList).First(x => x.DataContext is ThumbnailTile tile && tile.Number == last);
         button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
         Assert.Equal(last, Value(window.DocumentsGrid.SelectedItem, "DetailNumber"));
         Assert.True(Shown(window).Single(x => x.Number == last).IsSelected);
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-thumbnail-chosen.png"));
         Assert.True(StandardDetailsView.Load().Thumbnails);
+
+        // Row 10472 W2 item 3: the list stays beside the thumbnails; a divider dragged stays when another detail is picked; a double-click
+        // shows that detail on its own without changing the saved choice.
+        Assert.True(window.DocumentsGrid.IsVisible && window.ThumbnailList.IsVisible);
+        window.CatalogListColumn.Width = new GridLength(1.2, GridUnitType.Star); // as the divider leaves it
+        window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[0];
+        StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
+        Assert.Equal(new GridLength(1.2, GridUnitType.Star), window.CatalogListColumn.Width);
+        var top = (string)Value(window.DocumentsGrid.Items[0], "DetailNumber")!; // brought into view among the thumbnails by its selection
+        StandardDetailsLiveRenderTests.Pump(() => Shown(window).Any(x => x.Number == top), TimeSpan.FromSeconds(30));
+        button = StandardDetailsLiveRenderTests.Descendants<Button>(window.ThumbnailList).First(x => x.IsVisible && x.DataContext is ThumbnailTile tile && tile.Number == top);
+        button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right) { RoutedEvent = Control.MouseDoubleClickEvent });
+        Assert.True(window.ThumbnailsSwitch.IsChecked == true, "a double right-click showed the detail on its own");
+        button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Control.MouseDoubleClickEvent });
+        StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null && window.PreviewImage.IsVisible, TimeSpan.FromSeconds(30));
+        Assert.True(window.IndividualSwitch.IsChecked == true && !window.ThumbnailList.IsVisible && window.DocumentsGrid.IsVisible);
+        Assert.Equal(top, Value(window.DocumentsGrid.SelectedItem, "DetailNumber"));
+        Assert.True(StandardDetailsView.Load().Thumbnails, "showing one detail by a double-click saved it as the person's choice");
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-thumbnail-double-clicked.png"));
     });
 
     [Fact]
@@ -86,6 +105,9 @@ public sealed class StandardDetailsEngineerWalkTests
         window.Height = 640; // a short list still scrolls
         window.KindFilterCombo.SelectedIndex = 3; // Note / schedule
         StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromSeconds(2));
+        // Every collection opened, as a person browsing them would (closed at first since row 10472 W2 item 1); they stay open after Back.
+        foreach (var group in StandardDetailsLiveRenderTests.Descendants<GroupToggle>(window.DocumentsGrid).ToList()) group.IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
         var listed = window.DocumentsGrid.Items.Count;
         Say($"{listed} sheets match Concrete, Note / schedule and \"typ\"");
         var sheet = window.DocumentsGrid.Items[^1]; // the end of the list, so there is a place to come back to
@@ -93,7 +115,7 @@ public sealed class StandardDetailsEngineerWalkTests
         window.DocumentsGrid.SelectedItem = sheet;
         window.DocumentsGrid.ScrollIntoView(sheet);
         StandardDetailsLiveRenderTests.Pump(() => window.SheetDetailsWrap.Children.Count > 0 && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
-        var place = Find<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset;
+        var place = StandardDetailsLiveRenderTests.Descendants<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset;
         var number = (string)Value(sheet, "DetailNumber")!;
 
         var detail = (Button)window.SheetDetailsWrap.Children[0];
@@ -106,14 +128,14 @@ public sealed class StandardDetailsEngineerWalkTests
 
         window.BackToSheetButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         StandardDetailsLiveRenderTests.Pump(() => (string?)Value(window.DocumentsGrid.SelectedItem, "DetailNumber") == number && window.SheetDetailsWrap.Children.Count > 0 && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
-        Say($"back on {number}, {window.DocumentsGrid.Items.Count} of {listed} sheets listed, scrolled {Find<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset:0} of {place:0}");
+        Say($"back on {number}, {window.DocumentsGrid.Items.Count} of {listed} sheets listed, scrolled {StandardDetailsLiveRenderTests.Descendants<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset:0} of {place:0}");
         Assert.Equal(number, Value(window.DocumentsGrid.SelectedItem, "DetailNumber"));
         Assert.Equal(listed, window.DocumentsGrid.Items.Count);
         Assert.Equal(3, window.KindFilterCombo.SelectedIndex);
         Assert.Equal("typ", window.SearchBox.Text);
         Assert.Equal("Concrete", chips.Single(x => x.IsChecked == true).Content);
         Assert.True(window.SheetsTab.IsChecked);
-        Assert.Equal(place, Find<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset, 1.0);
+        Assert.Equal(place, StandardDetailsLiveRenderTests.Descendants<ScrollViewer>(window.DocumentsGrid).First().VerticalOffset, 1.0);
         Assert.Equal(Visibility.Collapsed, window.BackToSheetButton.Visibility);
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-back-on-sheet.png"));
 
@@ -137,7 +159,7 @@ public sealed class StandardDetailsEngineerWalkTests
             Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
 
             // The harness does press: a title selects its row. A tick does not.
-            Press(Find<TextBlock>(window.DocumentsGrid).First(x => x.Text == (string)Value(window.DocumentsGrid.Items[4], "ListTitle")!));
+            Press(StandardDetailsLiveRenderTests.Descendants<TextBlock>(window.DocumentsGrid).First(x => x.Text == (string)Value(window.DocumentsGrid.Items[4], "ListTitle")!));
             Assert.Same(window.DocumentsGrid.Items[4], window.DocumentsGrid.SelectedItem);
             Tick(window, window.DocumentsGrid, 2);
             Assert.Same(window.DocumentsGrid.Items[4], window.DocumentsGrid.SelectedItem);
@@ -159,7 +181,7 @@ public sealed class StandardDetailsEngineerWalkTests
             var third = Number(window, at);
             Assert.Null(window.DocumentsGrid.SelectedItem);
             Assert.Equal("3 details picked", window.PickCountText.Text);
-            Find<Button>(window.ThumbnailList).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            StandardDetailsLiveRenderTests.Descendants<Button>(window.ThumbnailList).First().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Assert.Equal("3 details picked", window.PickCountText.Text);
             Assert.NotNull(window.DocumentsGrid.SelectedItem);
             StandardDetailsLiveRenderTests.Pump(() => window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
@@ -168,6 +190,8 @@ public sealed class StandardDetailsEngineerWalkTests
             window.SheetsTab.IsChecked = true;
             window.SearchBox.Text = "";
             StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == _sheetRows, TimeSpan.FromSeconds(30));
+            window.Browser.OpenGroupOf((DocumentRow)window.DocumentsGrid.Items[1]); // its collection is closed at first (row 10472 W2 item 1)
+            StandardDetailsLiveRenderTests.Pump(() => true, TimeSpan.Zero);
             Tick(window, window.DocumentsGrid, 1);
             var sheet = Number(window, 1);
             Assert.Equal("3 details, 1 sheet picked", window.PickCountText.Text);
@@ -209,6 +233,8 @@ public sealed class StandardDetailsEngineerWalkTests
             window.SearchBox.Text = "";
             window.SheetsTab.IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == _sheetRows, TimeSpan.FromSeconds(30));
+            window.Browser.OpenGroupOf((DocumentRow)window.DocumentsGrid.Items[1]); // its collection is closed at first (row 10472 W2 item 1)
+            StandardDetailsLiveRenderTests.Pump(() => true, TimeSpan.Zero);
             Tick(window, window.DocumentsGrid, 1);
 
             var clock = Stopwatch.StartNew();
@@ -242,27 +268,27 @@ public sealed class StandardDetailsEngineerWalkTests
             made = null;
             window.DetailsTab.IsChecked = true;
             window.SearchBox.Text = "beam";
-            window.ListSwitch.IsChecked = true;
-            StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == listed, TimeSpan.FromSeconds(30));
-            // Searched down to the least width (1060): with the tabs at 13 a side (row 10411) the switch first needs two lines below 1202.
-            window.Width = Enumerable.Range(0, 131).Select(x => 1320.0 - (x * 2)).First(x => { window.Width = x; window.UpdateLayout(); return SwitchTop(window) > 20; });
-            var top = SwitchTop(window);
+            window.IndividualSwitch.IsChecked = true;
+            // Searched down to the least width (1060) for where Open list as PDF first goes under the tabs (row 10472 W2 item 3: the List / Thumbnails
+            // switch, which was the middle of this row, moved to the right pane); at the least width if it never does.
+            window.Width = Enumerable.Range(0, 131).Select(x => 1320.0 - (x * 2)).FirstOrDefault(x => { window.Width = x; window.UpdateLayout(); return ActionsTop(window) > 20; }, window.MinWidth);
+            var top = ActionsTop(window);
             Click(window.OpenReviewSetButton);
             var tops = new HashSet<double>();
-            StandardDetailsLiveRenderTests.Pump(() => { window.UpdateLayout(); tops.Add(SwitchTop(window)); return made is not null && window.OpenReviewSetButton.IsEnabled; }, TimeSpan.FromSeconds(60));
+            StandardDetailsLiveRenderTests.Pump(() => { window.UpdateLayout(); tops.Add(ActionsTop(window)); return made is not null && window.OpenReviewSetButton.IsEnabled; }, TimeSpan.FromSeconds(60));
             Assert.Equal(new[] { top }, tops);
-            Say($"Open list as PDF at {window.Width:0}: the switch stayed at {top:0}");
+            Say($"Open list as PDF at {window.Width:0}: Open list as PDF stayed at {top:0}");
             using (var list = UglyToad.PdfPig.PdfDocument.Open(made!)) Assert.Contains("CURRENT-CONTENT REVIEW", string.Join(" ", list.GetPage(1).GetWords()));
             File.Delete(made!);
 
             Click(window.ClearPicksButton);
             Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
-            Assert.DoesNotContain(Find<CheckBox>(window.DocumentsGrid), x => x.IsChecked == true);
+            Assert.DoesNotContain(StandardDetailsLiveRenderTests.Descendants<CheckBox>(window.DocumentsGrid), x => x.IsChecked == true);
         }
         finally { StandardDetailsSheetComposer.OpenTempPdf = usual; }
     });
 
-    private static double SwitchTop(StandardDetailsWindow window) => Math.Round(window.ViewSwitchPanel.TranslatePoint(new Point(), (UIElement)window.ViewSwitchPanel.Parent).Y);
+    private static double ActionsTop(StandardDetailsWindow window) => Math.Round(window.OpenReviewSetButton.TranslatePoint(new Point(), window.CatalogTabs).Y);
 
     private static string Number(StandardDetailsWindow window, int row) => (string)Value(window.DocumentsGrid.Items[row], "DetailNumber")!;
 
@@ -271,7 +297,7 @@ public sealed class StandardDetailsEngineerWalkTests
     private static void Tick(StandardDetailsWindow window, DependencyObject list, int row)
     {
         var name = "Pick " + Number(window, row);
-        Press(Find<CheckBox>(list).Single(x => x.IsVisible && System.Windows.Automation.AutomationProperties.GetName(x) == name));
+        Press(StandardDetailsLiveRenderTests.Descendants<CheckBox>(list).Single(x => x.IsVisible && System.Windows.Automation.AutomationProperties.GetName(x) == name));
         StandardDetailsLiveRenderTests.Pump(() => true, TimeSpan.Zero);
     }
 
@@ -357,14 +383,14 @@ public sealed class StandardDetailsEngineerWalkTests
     private List<string> SmallWindows(StandardDetailsWindow window, string who)
     {
         var faults = new List<string>();
-        window.ListSwitch.IsChecked = true; // the one before left its choice
+        window.IndividualSwitch.IsChecked = true; // the one before left its choice
         StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
         Tick(window, window.DocumentsGrid, 0);
         var usual = (window.Width, window.Height);
         foreach (var show in new[] { "list", "thumbnails", "sheets", "parts" })
         {
             (window.Width, window.Height) = usual;
-            (show switch { "sheets" => window.SheetsTab, "parts" => window.PartsTab, "thumbnails" => window.ThumbnailsSwitch, _ => window.ListSwitch }).IsChecked = true;
+            (show switch { "sheets" => window.SheetsTab, "parts" => window.PartsTab, "thumbnails" => window.ThumbnailsSwitch, _ => window.IndividualSwitch }).IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => show switch
             {
                 "sheets" => window.DocumentsGrid.Items.Count == _sheetRows,
@@ -389,14 +415,15 @@ public sealed class StandardDetailsEngineerWalkTests
 
             if (show != "sheets") continue;
 
-            // A detail opened from a sheet has the Back button over its title, which takes height from the drawing.
+            // A detail opened from a sheet has Back to the sheet beside the Thumbnails / Individual switch (it took the drawing's height over the title).
             window.SheetDetailsWrap.Children.Clear();
             window.DocumentsGrid.SelectedItem = choices[1].Item2;
             StandardDetailsLiveRenderTests.Pump(() => window.SheetDetailsWrap.Children.Count > 0, TimeSpan.FromSeconds(30));
             Click((Button)window.SheetDetailsWrap.Children[0]);
             StandardDetailsLiveRenderTests.Pump(() => window.BackToSheetButton.IsVisible && window.PreviewImage.Source is not null, TimeSpan.FromSeconds(30));
             Assert.True(window.BackToSheetButton.IsVisible && window.PreviewImage.Source is not null);
-            Sizes("thumbnails", "opened from a sheet", true);
+            Assert.True(window.IndividualSwitch.IsChecked == true && StandardDetailsView.Load().Thumbnails, "a detail opened from a sheet is shown on its own, and Thumbnails, the choice before, stays saved");
+            Sizes("list", "opened from a sheet", true); // opened from a sheet, a detail is shown on its own (row 10472 W2 item 3)
         }
 
         return faults;
@@ -420,7 +447,7 @@ public sealed class StandardDetailsEngineerWalkTests
     private List<string> SmallWindowFaults(StandardDetailsWindow window, string show, bool chosen, string name, bool oneRow)
     {
         var root = (FrameworkElement)window.Content;
-        var over = new FrameworkElement[] { window.SheetsTab, window.DetailsTab, window.PartsTab, window.ListSwitch, window.ThumbnailsSwitch, window.ThumbnailSizeSlider, window.OpenReviewSetButton }
+        var over = new FrameworkElement[] { window.SheetsTab, window.DetailsTab, window.PartsTab, window.IndividualSwitch, window.ThumbnailsSwitch, window.ThumbnailSizeSlider, window.OpenReviewSetButton }
             .Where(x => x.IsVisible).ToList();
         Assert.Equal(show switch { "list" => 6, "thumbnails" => 7, _ => 4 }, over.Count);
         var decide = new[] { window.RejectButton, window.ApproveButton }.Where(x => x.IsVisible).ToList();
@@ -438,11 +465,12 @@ public sealed class StandardDetailsEngineerWalkTests
         // Reject and Approve are as tall as Open PDF's own words make a button, whatever the hint needs.
         found.AddRange(decide.Where(x => x.ActualHeight is < 34 or > 42).Select(x => $"{x.Name} is {x.ActualHeight:0} tall"));
         if (!Equals(window.DetailTitleText.ToolTip, window.DetailTitleText.Text)) found.Add("the title's full words are not under the pointer");
-        var drawing = (FrameworkElement)((FrameworkElement)window.PreviewImage.Parent).Parent;
+        // Row 10472 W2 item 3: with Thumbnails the right pane holds the thumbnails, not the drawing; the list stays beside them.
+        var drawing = show == "thumbnails" ? window.ThumbnailList : (FrameworkElement)((FrameworkElement)window.PreviewImage.Parent).Parent;
         var least = show is "list" or "thumbnails" ? LeastDetailHeight : LeastSheetHeight;
-        if (drawing.ActualHeight < least) found.Add($"the drawing has {drawing.ActualHeight:0} of {least:0}");
+        if (drawing.ActualHeight < least) found.Add($"the {(show == "thumbnails" ? "thumbnails have" : "drawing has")} {drawing.ActualHeight:0} of {least:0}");
         else if (chosen) found.AddRange(LogicalTree.CutOrCovered(root, new[] { drawing }));
-        if (show != "thumbnails") found.AddRange(CutHeadings(window));
+        found.AddRange(CutHeadings(window)); // the list is beside the thumbnails too (row 10472 W2 item 3)
         // Row 10472 (office rule 11): the one layout check both windows share - its list rule is the composer's; here the list keeps the
         // rule this walk always had (the drawing's height above), so only text and controls are checked.
         found.AddRange(LayoutFaults.Of(root, MainWindowRules));
@@ -459,9 +487,9 @@ public sealed class StandardDetailsEngineerWalkTests
     // A heading is cut when a word of it is wider than the room it has, or when its column leaves the list.
     private static IEnumerable<string> CutHeadings(StandardDetailsWindow window)
     {
-        foreach (var heading in Find<DataGridColumnHeader>(window.DocumentsGrid).Where(x => x.IsVisible && x.Content is string { Length: > 0 }))
+        foreach (var heading in StandardDetailsLiveRenderTests.Descendants<DataGridColumnHeader>(window.DocumentsGrid).Where(x => x.IsVisible && x.Content is string { Length: > 0 }))
         {
-            var text = Find<TextBlock>(heading).Single();
+            var text = StandardDetailsLiveRenderTests.Descendants<TextBlock>(heading).Single();
             var right = heading.TranslatePoint(new Point(heading.ActualWidth, 0), window.DocumentsGrid).X;
             if (right > window.DocumentsGrid.ActualWidth + 0.5) yield return $"the heading {text.Text} leaves the list";
             foreach (var word in text.Text.Split(' '))
@@ -479,6 +507,7 @@ public sealed class StandardDetailsEngineerWalkTests
         foreach (var tab in new[] { window.DetailsTab, window.SheetsTab })
         {
             tab.IsChecked = true;
+            window.IndividualSwitch.IsChecked = true; // the pane is read: one detail, not the thumbnails (the default since row 10472)
             var rows = tab == window.DetailsTab ? _detailRows : _sheetRows;
             StandardDetailsLiveRenderTests.Pump(() => window.DocumentsGrid.Items.Count == rows, TimeSpan.FromSeconds(30));
             window.DocumentsGrid.SelectedItem = window.DocumentsGrid.Items[1];
@@ -487,7 +516,7 @@ public sealed class StandardDetailsEngineerWalkTests
             Say($"{tab.Content}: {all.Count(x => (string)Value(x, "CapturedDay")! != "")} of {all.Count} have a date; {all.Count(x => (bool)Value(x, "ShowsStatus")!)} show a status; \"{window.HeroSummaryText.Text}\"; \"{window.DetailSubtitleText.Text}\"");
             Assert.Equal(rows, all.Count);
             Assert.All(all, x => Assert.NotEqual("", Value(x, "CapturedDay")));
-            var words = string.Join("|", Find<TextBlock>(window).Where(x => x.IsVisible).Select(x => x.Text));
+            var words = string.Join("|", StandardDetailsLiveRenderTests.Descendants<TextBlock>(window).Where(x => x.IsVisible).Select(x => x.Text));
             foreach (var status in new[] { "Approved", "approved", "Pending", "pending" })
                 if (!gatekeeper) Assert.DoesNotContain(status, words);
             if (gatekeeper) Assert.Contains("Pending", words);
@@ -506,11 +535,11 @@ public sealed class StandardDetailsEngineerWalkTests
             (window.Width, window.Height) = (1320, 800);
             window.ThumbnailsSwitch.IsChecked = true;
             StandardDetailsLiveRenderTests.Pump(() => Shown(window).Count > 2 && Shown(window).All(x => x.Picture is not null), TimeSpan.FromSeconds(30));
-            Assert.Equal(!gatekeeper, Find<TextBlock>(window.ThumbnailList).Any(x => x.IsVisible && x.Text == "Not ready yet"));
+            Assert.Equal(!gatekeeper, StandardDetailsLiveRenderTests.Descendants<TextBlock>(window.ThumbnailList).Any(x => x.IsVisible && x.Text == "Not ready yet"));
             StandardDetailsLiveRenderTests.Render(window, picture + "-thumbnails.png");
             (window.Width, window.Height) = (1600, 1000);
             window.ThumbnailsSwitch.IsChecked = false;
-            window.ListSwitch.IsChecked = true;
+            window.IndividualSwitch.IsChecked = true;
         }
     }
 
@@ -521,7 +550,7 @@ public sealed class StandardDetailsEngineerWalkTests
         var tools = Lines(window.ToolsButton);
         var gatekeeper = window.GatekeeperButton.Visibility == Visibility.Visible ? Lines(window.GatekeeperButton) : new List<string>();
         Say($"{who} Tools: {string.Join(" | ", tools)}; Gatekeeper: {string.Join(" | ", gatekeeper)}");
-        Assert.Equal(new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh", "-", "Propose a detail" }, tools);
+        Assert.Equal(new[] { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "-", "Propose a detail" }, tools);
         Assert.Equal(who switch
         {
             "publisher" => new[] { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" },
@@ -587,17 +616,7 @@ public sealed class StandardDetailsEngineerWalkTests
 
     /// <summary>The thumbnails built now: a recycled row that is out of view is not one of them.</summary>
     private static List<ThumbnailTile> Shown(StandardDetailsWindow window)
-        => Find<Button>(window.ThumbnailList).Where(x => x.IsVisible).Select(x => x.DataContext).OfType<ThumbnailTile>().ToList();
-
-    private static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            if (child is T found) yield return found;
-            foreach (var below in Find<T>(child)) yield return below;
-        }
-    }
+        => StandardDetailsLiveRenderTests.Descendants<Button>(window.ThumbnailList).Where(x => x.IsVisible).Select(x => x.DataContext).OfType<ThumbnailTile>().ToList();
 
     private static StandardDetailsWindow Open()
     {
