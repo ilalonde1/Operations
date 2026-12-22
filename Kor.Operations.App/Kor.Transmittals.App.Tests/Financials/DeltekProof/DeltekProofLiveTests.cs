@@ -72,11 +72,13 @@ public sealed class ProofRun
                 cn.Open();
                 var before = RawDeltek.Fingerprint(cn, db);
                 raw = RawDeltek.Read(cn, db, dir, Log.Add);
+                await Prove2Raw.ReadAsync(cn, db, dir, Today, Log.Add);   // row 10574, groups 2 of 2
                 App = await AppFigures.CaptureAsync(sp, NotReached, Log.Add);
                 var after = RawDeltek.Fingerprint(cn, db);
                 Stability = before == after ? "Deltek did not change during the read" : $"DELTEK CHANGED during the read: before {before} | after {after}";
                 if (keep)
                 {
+                    File.WriteAllLines(Path.Combine(dir, "measured.txt"), AppFigures.Measured.Concat(Log));   // row 10572, items measured
                     App.Save(Path.Combine(dir, "app.txt"));
                     File.WriteAllLines(meta, new[] { Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Stability }.Concat(NotReached));
                 }
