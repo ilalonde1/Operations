@@ -603,9 +603,10 @@ namespace Kor.Operations.PMTools
                 for (var attempt = 1; ; attempt++)
                 {
                     rates = _svc.BudgetRates;
+                    var version = _svc.RateOptions.RatesVersion;   // not the rates alone: they can be changed and put back within one read
                     snap = await _loadSnapshot(forceRefresh, watchlistOnly, ct).ConfigureAwait(true);
                     ct.ThrowIfCancellationRequested();
-                    if (rates == _svc.BudgetRates) break;
+                    if (version == _svc.RateOptions.RatesVersion) break;
                     if (attempt >= 3) throw new InvalidOperationException("The budget rates changed three times while Deltek answered.");
                 }
                 ct.ThrowIfCancellationRequested();   // superseded while Deltek answered: drop it

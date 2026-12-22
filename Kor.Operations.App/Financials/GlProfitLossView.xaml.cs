@@ -425,7 +425,7 @@ namespace Kor.Operations.Financials
 
         /// <summary>The months of a Billed line's breakdown, from the cells of its grid row.</summary>
         internal static List<BilledPeriodRow> BilledPeriodRows(DataRow row, string account, string[] columns, int[] periods)
-            => columns.Select((col, i) => new BilledPeriodRow(account, col, i < periods.Length ? periods[i] : 0, ReadDecimal(row, col))).ToList();
+            => columns.Select((col, i) => new BilledPeriodRow(account, col, i < periods.Length ? periods[i] : 0, ReadNullable(row, col))).ToList();
 
         private async Task ExecuteBilledDrilldownAsync(string lineItem, string section, BilledPeriodRow periodRow)
         {
@@ -495,15 +495,15 @@ namespace Kor.Operations.Financials
             [Browsable(false)]
             public decimal AmountRaw { get; }
 
-            public BilledPeriodRow(string account, string periodLabel, int period, decimal amount)
+            /// <param name="amount">Null for a month the grid leaves blank (not begun): a dash here too (V4, second code review).</param>
+            public BilledPeriodRow(string account, string periodLabel, int period, decimal? amount)
             {
                 Account = account ?? string.Empty;
                 PeriodLabel = periodLabel ?? string.Empty;
                 PeriodInt = period;
-                AmountRaw = amount;
                 Period = periodLabel ?? string.Empty;
-                Amount = amount.ToString("C0", CultureInfo.CurrentCulture);
-                AmountRaw = amount;
+                Amount = amount?.ToString("C0", CultureInfo.CurrentCulture) ?? PnlPresenterParts.NoFigure;
+                AmountRaw = amount ?? 0m;
             }
         }
 
@@ -661,7 +661,7 @@ namespace Kor.Operations.Financials
             {
                 var periodCol = columns[i];
                 var period = i < periods.Length ? periods[i] : 0;
-                var amount = ReadDecimal(row, periodCol);
+                var amount = ReadNullable(row, periodCol);
                 rows.Add(new PnLPeriodAmountRow(lineItem, periodCol, period, lineGroupCode, amount));
             }
             return rows;
@@ -851,15 +851,16 @@ namespace Kor.Operations.Financials
             [Browsable(false)]
             public decimal AmountRaw { get; }
 
-            public PnLPeriodAmountRow(string lineItem, string periodLabel, int period, short? lineGroupCode, decimal amount)
+            /// <param name="amount">Null for a month the grid leaves blank (not begun): a dash here too (V4, second code review).</param>
+            public PnLPeriodAmountRow(string lineItem, string periodLabel, int period, short? lineGroupCode, decimal? amount)
             {
                 LineItem = lineItem ?? string.Empty;
                 PeriodLabel = periodLabel ?? string.Empty;
                 Period = period;
                 LineGroupCode = lineGroupCode;
                 // K1 (round 3): never set, so every drill was told its posted line was $0.
-                AmountRaw = amount;
-                Amount = amount.ToString("C0", CultureInfo.CurrentCulture);
+                AmountRaw = amount ?? 0m;
+                Amount = amount?.ToString("C0", CultureInfo.CurrentCulture) ?? PnlPresenterParts.NoFigure;
             }
         }
     }

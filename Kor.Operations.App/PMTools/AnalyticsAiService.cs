@@ -101,7 +101,7 @@ namespace Kor.Operations.PMTools
             sb.AppendLine("For firmwide employee productivity: call get_employee_performance.");
             sb.AppendLine("For firmwide last-12-week utilization per employee: call get_employee_utilization.");
             sb.AppendLine("For full per-project detail by WBS1: call get_project_detail.");
-            sb.AppendLine("For the over-budget watchlist: call get_at_risk_projects.");
+            sb.AppendLine("For the active projects rated Critical or At Risk (hours used % ahead of fee billed %): call get_at_risk_projects.");
             sb.AppendLine("For year-over-year portfolio aggregates: call get_project_yoy_trend.");
             sb.AppendLine("For per-year firmwide billable%: call get_firm_utilization_by_year.");
             sb.AppendLine("For firmwide revenue by period: call get_revenue_timeline.");

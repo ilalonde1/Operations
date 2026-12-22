@@ -95,6 +95,7 @@ namespace Kor.Operations.PMTools
 
         private void OnBudgetRatesSettled()
         {
+            // A load in flight is left to finish: LoadAsync itself reads again when the rates moved during it (V1).
             if (!RatesChanged(_rowsRates, _rateOptions)) return;
             _ = Dispatcher.InvokeAsync(async () => { if (!_vm.IsLoading && RatesChanged(_rowsRates, _rateOptions)) await LoadAsync(reread: true); });
         }
@@ -107,6 +108,7 @@ namespace Kor.Operations.PMTools
             _vm.ErrorMessage = "";
             StatusText.Text = reread ? "The budget rates changed: reading again from Deltek at the new rates..." : "Loading historical data from Deltek...";
             var rates = RatesOf(_rateOptions);
+            var version = _rateOptions.RatesVersion;
             try
             {
                 // D29 (Codex 20 Dec; Ian #157824): earlier Deltek IDs are combined with a current one only through the
@@ -119,7 +121,7 @@ namespace Kor.Operations.PMTools
                 _vm.SetEmployeeHours(employeeHours);
                 _vm.SetEmployeeWeeklyHours(weeklyHours);
                 _vm.SetRows(rows);
-                _rowsRates = rates;   // the rates read before the load: a change during it is seen as changed, and read again
+                _rowsRates = rates;   // the rates read before the load: a change during it is read again below
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
@@ -153,7 +155,12 @@ namespace Kor.Operations.PMTools
             {
                 _vm.IsLoading = false;
             }
+            // V1 (second code review, 22 Dec 2026): a Recalculate that settled during this load was dropped, so the budgets, deltas
+            // and accuracy stayed at the earlier rates with no warning. One more read for each time the rates move during one.
+            if (!_closed && version != _rateOptions.RatesVersion) await LoadAsync(reread: true);
         }
+
+        private bool _closed;
 
         private void PmGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
@@ -234,6 +241,7 @@ namespace Kor.Operations.PMTools
 
         protected override void OnClosed(EventArgs e)
         {
+            _closed = true;
             _rateOptions.BudgetRatesSettled -= OnBudgetRatesSettled;
             OnClosedCore(e);
         }

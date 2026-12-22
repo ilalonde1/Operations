@@ -1096,7 +1096,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="No rate" Binding="{Binding UnratedJobs, StringFormat='\{0:N0\}'}" Width="54"
-                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr, Net$/Hr and Med $/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
+                                        ToolTipService.ToolTip="How many of the row's jobs its $/Hr and Net$/Hr leave out: a job with labour before 1 January 2019, because its hours from before that date are not in Deltek. The other columns count every job.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Setter Property="ToolTip" Value="{Binding RateNote}"/></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Eng%" Binding="{Binding EngPctCell, StringFormat='\{0:P0\}', TargetNullValue='—'}" SortMemberPath="WeightedEngPct" Width="50"

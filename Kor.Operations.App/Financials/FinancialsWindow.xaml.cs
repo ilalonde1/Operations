@@ -458,15 +458,12 @@ namespace Kor.Operations.Financials
                 }
             }
 
-            var used = ws.RangeUsed();
-            if (used != null)
-            {
-                used.CreateTable().Theme = XLTableTheme.TableStyleLight9;
-            }
-
             var rowCount = ws.LastRowUsed()?.RowNumber() ?? 1;
             if (rowCount > 3)
             {
+                // V2 (second code review): the table begins at the headings in row 3. Built from the used range, its header row was the title.
+                ws.Range(3, 1, rowCount, headers.Length).CreateTable().Theme = XLTableTheme.TableStyleLight9;
+
                 var severityCol = headers.Length; // SeverityScore
                 var dataColsEnd = headers.Length - 1; // exclude SeverityScore from visible range
                 var severityLetter = XLHelper.GetColumnLetterFromNumber(severityCol);

@@ -339,7 +339,7 @@ public sealed class Round3WordsTests
         Assert.Equal("2021 (2 mo)", Get(first, "YearText"));
         Assert.Contains("Only 2 months of 2021", (string)Get(first, "YearNote")!);
         Assert.Equal("2022", Get(h.YearTrendRows.Single(r => r.Year == 2022), "YearText"));
-        Assert.Contains("Deltek holds an opening date only from November 2021: it is empty on 2 of 10 client jobs", h.FilterCountText);
+        Assert.Contains("Deltek holds an opening date only from November 2021: it is empty on 2 of all 10 client jobs", h.FilterCountText);
         Assert.Contains("A row before 2021 is not that year's jobs: 1 job carries an earlier date.", h.FilterCountText);
         var stray = h.YearTrendRows.Single(r => r.Year == 2014);
         Assert.Equal("2014 (stray)", Get(stray, "YearText"));
