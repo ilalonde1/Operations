@@ -56,6 +56,7 @@ internal static partial class AppFigures
             await Part($"Overview details {scope}", () => { OverviewDetails(f, scope, snap); return Task.CompletedTask; });
             await Part($"Executive {scope}", () => ExecutiveAsync(f, scope, snap, odbc, fin, ct));
             await Part($"PM Tools {scope}", () => PmToolsAsync(f, scope, snap, svc));
+            await Part($"Secondary figures {scope}", () => Prove2ScopeAsync(f, scope, snap, odbc, fin, ct));   // row 10574, groups 2 of 2
         }
         if (snaps.TryGetValue("All active", out var all))
         {
@@ -69,6 +70,11 @@ internal static partial class AppFigures
         var staff = new List<StaffUtilizationRow>();
         await Part("Staff Utilization", () => { StaffUtilization(f, sp, odbc, fin, staff); return Task.CompletedTask; });
         await Part("Staff hours detail", () => { StaffHoursDetail(f, sp, odbc, staff); return Task.CompletedTask; });
+        // row 10574, groups 2 of 2
+        await Part("Staff calendar", () => { StaffCalendar(f, sp, odbc, staff); return Task.CompletedTask; });
+        await Part("Inspections", () => InspectionsAsync(f, sp, ct));
+        await Part("P&L drill lists", () => DrillsAsync(f, odbc, fin, ct));
+        await Part("Project pages", () => { ProjectPages(f, snaps["All active"], snaps["Hot list"], sp, log); return Task.CompletedTask; });
         await Part("BD client card", () => { ClientCard(f, sp, odbc, fin); return Task.CompletedTask; });
         await Part("Analytics", () => AnalyticsAsync(f, odbc, fin, ct));
         return f;
@@ -275,6 +281,7 @@ internal static partial class AppFigures
         var burn = result.Alerts.SingleOrDefault(a => a.Title.StartsWith("Billing Lagging", StringComparison.Ordinal));
         f.One(p + "Alert Billing Lagging Burn, shown or not [n]", burn is null ? 0.0 : 1.0);
         f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", burn?.BudgetBurnRows is { } b ? b.Count : (double?)null);
+        await ExecutiveDetailsAsync(f, scope, snap, d, ct);   // row 10574, groups 2 of 2
     }
 
     private static void Clients(Figures f, FinancialsSnapshot snap, DeltekOdbcOptions odbc, FinancialsOptions fin)

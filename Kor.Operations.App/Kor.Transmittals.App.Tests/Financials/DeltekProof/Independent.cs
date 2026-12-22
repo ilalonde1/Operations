@@ -257,6 +257,7 @@ internal sealed partial class Independent
         StaffHoursDetail();
         Analytics();
         Prove1Partner();   // row 10574
+        Prove2();   // row 10574, groups 2 of 2
         return _f;
     }
 
