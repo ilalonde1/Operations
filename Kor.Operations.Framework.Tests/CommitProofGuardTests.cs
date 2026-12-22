@@ -26,7 +26,11 @@ public sealed class CommitProofGuardTests : IDisposable
         foreach (var d in new[] { "a/.git", "a/tools", "b/.git" }) Directory.CreateDirectory($"{_t}/{d}");
     }
 
-    public void Dispose() => Directory.Delete(_t, true);
+    public void Dispose()
+    {
+        foreach (var f in Directory.EnumerateFiles(_t, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);   // git's read-only objects
+        Directory.Delete(_t, true);
+    }
 
     private string? Rule(string command, string tool = "Bash") =>
         CommitProofGuard.Decide(tool, command.Replace("{T}", _t), $"{_t}/a")?.Rule[..2];
@@ -177,6 +181,254 @@ public sealed class CommitProofGuardTests : IDisposable
         Assert.Equal(0, Program.Run(args, () => payload, output, new StringWriter(), $"{_t}/hook.log", db, board));
         using var c = board.Command($"SELECT COUNT(*) FROM oversight.GuardRefusal WHERE Guard = N'commit-proof' AND [Session] = N'{Session}'");
         return (output.ToString().Trim(), Convert.ToInt32(c.ExecuteScalar()));
+    }
+
+    // ---- R5 ONE REVIEW PER RANGE (row 10474) ---------------------------------------------------------------------------------
+
+    private const string Quoted = "python -I \"C:/VIsual Studio Projects/Framework/tools/kor_review.py\" review";
+    private static readonly string A = new('a', 40), B = new('b', 40), C = new('c', 40);
+    private static readonly DateTimeOffset At = new(2026, 12, 21, 19, 0, 0, TimeSpan.Zero);
+
+    /// <summary>A fake repo for R5: A (the parent, on this branch and its upstream) then B (unpushed); A approved 10 min ago.</summary>
+    private sealed class FakeRepo
+    {
+        public readonly Dictionary<string, string?> Git = new()
+        {
+            ["rev-parse --path-format=absolute --git-common-dir"] = "C:/x/Operations/.git",
+            ["rev-parse --symbolic-full-name @{upstream}"] = "refs/remotes/origin/sd-x",
+            ["rev-list --reverse @{upstream}..HEAD"] = B,
+            [$"rev-list --no-walk --parents {B}"] = $"{B} {A}",
+            ["symbolic-ref -q HEAD"] = "refs/heads/sd-x",
+            [$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/sd-x\nrefs/remotes/origin/sd-x\nrefs/remotes/origin/HEAD",
+            [$"log -1 --format=%(trailers:key=Claude-Session,valueonly,separator=%x2C) {A}"] = "",
+            [$"log -1 --format=%(trailers:key=Claude-Session,valueonly,separator=%x2C) {B}"] = "",
+        };
+        public readonly List<(string Sha, string Verdict, DateTimeOffset At)> Rows = new() { (A, "approve", At.AddMinutes(-10)) };
+        public readonly List<string> Dirs = new();
+        public readonly List<string> Selects = new();
+
+        public CommitProofGuard.ReviewWorld World => new(
+            (dir, args) => { Dirs.Add(dir.Replace('\\', '/')); return Git.TryGetValue(string.Join(' ', args), out var v) ? v : null; },
+            select =>
+            {
+                Selects.Add(select);
+                return Rows.Where(r => select.Contains($"'{r.Sha}'")).Select((r, i) => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
+                    { ["Id"] = 6000 + i, ["Sha"] = r.Sha, ["Verdict"] = r.Verdict, ["RecordedAtUtc"] = r.At }).ToList();
+            },
+            () => At);
+    }
+
+    private CommitProofGuard.Once? Once(string command, FakeRepo repo, string tool = "Bash") =>
+        CommitProofGuard.ReviewOnce(tool, command.Replace("{T}", _t), $"{_t}/a", repo.World);
+
+    private string? R5(string command, FakeRepo? repo = null) => Once(command, repo ?? new FakeRepo())?.Refusal?.Rule[..2];
+
+    [Theory]
+    [InlineData(Quoted)]                                                                          // the form pre_push_review prints
+    [InlineData(Quoted + " 2>&1 | tail -30")]
+    [InlineData("cd \"/c/VIsual Studio Projects/Operations-sd-griffin-ui\" && " + Quoted + " 2>&1 | grep -E \"APPROVE|CHANGES\"")]
+    [InlineData("python -I tools/kor_review.py review --per-commit")]
+    [InlineData("timeout 580 " + Quoted + " 2>&1 | tail -8")]
+    [InlineData("git commit -q -m x && " + Quoted + " | tail -5; git push -q origin sd-x")]
+    public void R5_AReviewAfterTheParentsApprove_IsRefused(string command)
+    {
+        var r = Once(command, new FakeRepo())!.Refusal!;
+        Assert.Equal(CommitProofGuard.OnceRule, r.Rule);
+        Assert.Contains("#133805", r.Why);
+        Assert.Contains("One kor_review over the whole unpushed range, once, before push", r.Why);
+        Assert.Contains($"{B[..10]}'s parent {A[..10]}", r.Why);
+        Assert.Contains("10 min ago", r.Why);
+    }
+
+    [Fact]
+    public void R5_TheUnpushedRangeReviewedCommitByCommit_IsRefused()
+    {
+        // A is unpushed too (no upstream): A approved, B pending - the per-commit cycle inside one unpushed range
+        var repo = new FakeRepo();
+        repo.Git["rev-parse --symbolic-full-name @{upstream}"] = null;
+        repo.Git["rev-list --reverse HEAD --not --remotes"] = $"{A}\n{B}";
+        repo.Git[$"rev-list --no-walk --parents {A} {B}"] = $"{A} {C}\n{B} {A}";
+        repo.Git[$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/sd-x";
+        Assert.Equal("R5", R5(Quoted, repo));
+    }
+
+    [Fact]
+    public void R5_ShasPieceAndAgain_AreResolvedAsKorReviewDoes()
+    {
+        var repo = new FakeRepo();
+        repo.Git[$"rev-parse --verify --quiet {B[..7]}^{{commit}}"] = B;
+        repo.Git[$"rev-list --reverse --first-parent --no-merges {A[..7]}..{B[..7]}"] = B;
+        Assert.Equal("R5", R5($"{Quoted} --shas {B[..7]}", repo));
+        Assert.Equal("R5", R5($"{Quoted} --piece {A[..7]}..{B[..7]} --all-sessions", repo));
+        repo.Git[$"rev-list --reverse {A[..7]}..{B[..7]}"] = B;
+        Assert.Equal("R5", R5($"{Quoted} {A[..7]}..{B[..7]}", repo));
+        // B already approved: nothing to review (allowed); with --again it is reviewed again, after its parent's approve (refused)
+        repo.Rows.Add((B, "approve", At.AddMinutes(-2)));
+        Assert.Null(R5(Quoted, repo));
+        Assert.Equal("R5", R5(Quoted + " --again", repo));
+    }
+
+    [Fact]
+    public void R5_TheFolderIsTheRepoRootOrWhereTheStepRuns()
+    {
+        var repo = new FakeRepo();
+        R5($"{Quoted} --repo-root \"{{T}}/b\"", repo);
+        Assert.All(repo.Dirs, d => Assert.Equal($"{_t}/b", d));
+        repo.Dirs.Clear();
+        R5($"cd \"{{T}}/b\" && {Quoted}", repo);
+        Assert.All(repo.Dirs, d => Assert.Equal($"{_t}/b", d));
+        Assert.Contains("Repo = N'Operations'", repo.Selects[0]);   // the main checkout's folder name, as kor_review's repo_name()
+    }
+
+    [Fact]
+    public void R5_Allowed_AfterChanges_FirstOfBranch_OldApprove_AnotherSession_NoReview()
+    {
+        var changes = new FakeRepo();
+        changes.Rows.Add((B, "changes", At.AddMinutes(-3)));
+        Assert.Null(R5(Quoted, changes));                                           // a re-review after 'changes'
+        var first = new FakeRepo();
+        first.Git[$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/sd-x\nrefs/remotes/origin/develop";
+        Assert.Null(R5(Quoted, first));                                             // the branch's first commit: its parent is develop's
+        var old = new FakeRepo();
+        old.Rows[0] = (A, "approve", At.AddMinutes(-CommitProofGuard.OnceMinutes - 1));
+        Assert.Null(R5(Quoted, old));                                               // an approve older than N
+        var parentChanges = new FakeRepo();
+        parentChanges.Rows[0] = (A, "changes", At.AddMinutes(-5));
+        Assert.Null(R5(Quoted, parentChanges));                                     // the parent's newest is not an approve
+        var other = new FakeRepo();
+        other.Git[$"log -1 --format=%(trailers:key=Claude-Session,valueonly,separator=%x2C) {A}"] = "session_01AAA";
+        other.Git[$"log -1 --format=%(trailers:key=Claude-Session,valueonly,separator=%x2C) {B}"] = "session_01BBB";
+        Assert.Null(R5(Quoted, other));                                             // two sessions' commits
+        Assert.Null(R5("python -I tools/kor_review.py verdicts"));
+        Assert.Null(R5("git commit -m \"kor_review.py review per commit is dumb\" -- a"));
+        var empty = new FakeRepo();
+        empty.Git["rev-list --reverse @{upstream}..HEAD"] = "";
+        Assert.Null(R5(Quoted, empty));
+    }
+
+    [Fact]
+    public void R5_TheOverride_NeedsEightWords_AndIsReturnedToBeLogged()
+    {
+        const string why = "a new piece the lead asked for after the push";
+        var bash = Once($"{CommitProofGuard.OverrideVar}=\"{why}\" {Quoted} 2>&1 | tail -5", new FakeRepo())!;
+        Assert.Null(bash.Refusal);
+        Assert.Equal(why, bash.Override);
+        var ps = Once($"$env:{CommitProofGuard.OverrideVar} = '{why}'; {Quoted}", new FakeRepo(), "PowerShell")!;
+        Assert.Equal(why, ps.Override);
+        var shortOne = Once($"{CommitProofGuard.OverrideVar}=\"just because\" {Quoted}", new FakeRepo())!;
+        Assert.Null(shortOne.Override);
+        Assert.Contains("holds 2 word(s); it needs at least 8", shortOne.Refusal!.Why);
+    }
+
+    [Fact]
+    public void R5_AGitFailure_Throws_SoTheCallerLogsAndAllows()
+    {
+        var repo = new FakeRepo();
+        repo.Git[$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = null;
+        Assert.Throws<InvalidOperationException>(() => Once(Quoted, repo));
+        Assert.Throws<InvalidOperationException>(() => Once("cd /no/such/folder && " + Quoted, new FakeRepo()));
+    }
+
+    /// <summary>The regex fix also widens R4 to the quoted path (with spaces) and to `timeout N` in front.</summary>
+    [Theory]
+    [InlineData("R4", Quoted + " HEAD")]
+    [InlineData("R4", "timeout 580 " + Quoted + " HEAD~2..HEAD")]
+    [InlineData("R4", "python -I 'C:/VIsual Studio Projects/Framework/tools/kor_review.py' review HEAD")]
+    [InlineData(null, Quoted + " be51ea7c")]
+    [InlineData(null, "python -I \"C:/VIsual Studio Projects/Framework/tools/kor_review.py\" verdicts HEAD")]
+    public void R4_ReadsTheQuotedPath(string? rule, string command) => Assert.Equal(rule, Rule(command));
+
+    /// <summary>The judged replay (row 10474 item 4): the 23 kor_review review commands of the 21 Dec sd-griffin-* workers, each with
+    /// what R5 read at that moment (the parent's newest verdict and its age off oversight.Review 6076-6163, the parent's other refs off
+    /// the transcripts' pushes and rebases) and the judgement. Git and the board are faked from those rows: today's branches were
+    /// squashed and rebased since, so the real git state of the moment cannot be read back.</summary>
+    [Fact]
+    public void R5_TheGriffinReplay_RefusesTheFourteenPerCommitCycles_AsJudged()
+    {
+        var rows = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "commit-proof", "r5-griffin.jsonl"))
+            .Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+        Assert.Equal(23, rows.Count);
+        var off = new List<string>();
+        foreach (var r in rows)
+        {
+            var repo = new FakeRepo();
+            repo.Rows.Clear();
+            var minutes = (double?)r["parentApprovedMinAgo"];
+            if (minutes is { } m) repo.Rows.Add((A, "approve", At.AddMinutes(-m)));
+            if ((string?)r["firstVerdict"] is { } fv) repo.Rows.Add((B, fv, At.AddMinutes(-5)));
+            if ((bool)r["otherLine"]!)
+                repo.Git[$"for-each-ref --contains {A} --format=%(refname) refs/heads refs/remotes"] = "refs/heads/sd-x\nrefs/remotes/origin/develop";
+            var got = R5((string)r["command"]!, repo) is not null;
+            if (got != (bool)r["refuse"]!) off.Add($"#{r["n"]} {r["at"]} {r["class"]}: {(got ? "refused" : "allowed")}");
+        }
+        Assert.True(off.Count == 0, string.Join("\n", off));
+        Assert.Equal((14, 9), (rows.Count(r => (bool)r["refuse"]!), rows.Count(r => !(bool)r["refuse"]!)));
+        Assert.Equal(23, rows.Count(r => (string?)r["judged"] == "right"));
+    }
+
+    [Fact]
+    public void ThroughTheHook_R5_FiresInEveryModule_WhileR3AndR4StayInFramework()
+    {
+        Program.CommitProofWorld.Value = new FakeRepo().World;
+        try
+        {
+            foreach (var module in new[] { "Operations", "StandardDetails", "Framework" })
+            {
+                var (output, logged) = Enforce(Quoted + " 2>&1 | tail -30", true, module, "--only", "commit-proof");
+                using var j = JsonDocument.Parse(output);
+                Assert.StartsWith("COMMIT PROOF GUARD (row 2033): R5 ONE REVIEW PER RANGE",
+                    j.RootElement.GetProperty("hookSpecificOutput").GetProperty("permissionDecisionReason").GetString());
+                Assert.Equal(1, logged);
+            }
+            Assert.Equal(("", 0), Enforce("dotnet test X; git commit -m x -- y", true, "Operations", "--only", "commit-proof"));   // R3: Framework only
+            Assert.Equal(("", 0), Enforce("python -I tools/kor_review.py review HEAD~1", true, "Operations", "--only", "commit-proof")); // R4: Framework only
+            Assert.StartsWith("{", Enforce("dotnet test X; git commit -m x -- y", true, "Framework", "--only", "commit-proof").Output);
+            // the whole hook, not only --only: R5 denies there too
+            Assert.Contains("R5 ONE REVIEW PER RANGE", Enforce(Quoted, true, "Operations").Output);
+            // the override is allowed and logged as its own row
+            var (allowed, rows) = Enforce($"{CommitProofGuard.OverrideVar}=\"a new piece the lead asked for after the push\" {Quoted}", true, "Operations", "--only", "commit-proof");
+            Assert.Equal(("", 1), (allowed, rows));
+        }
+        finally { Program.CommitProofWorld.Value = null; }
+        // a git or board failure allows (logged in the hook error log)
+        Program.CommitProofWorld.Value = new CommitProofGuard.ReviewWorld((_, _) => null, _ => throw new InvalidOperationException("no board"), () => At);
+        try { Assert.Equal(("", 0), Enforce(Quoted, true, "Operations", "--only", "commit-proof")); }
+        finally { Program.CommitProofWorld.Value = null; }
+        Assert.Contains("R5: git", File.ReadAllText($"{_t}/hook.log"));
+    }
+
+    /// <summary>Real git and the real board read (rolled back): a repo with A then B on main, A approved a minute ago.</summary>
+    [Fact]
+    public void R5_OnRealGitAndTheBoard_RefusesOnItsOwnLine_AllowsOnceDevelopHoldsTheParent()
+    {
+        var root = $"{_t}/r5-{Guid.NewGuid().ToString("N")[..12]}";
+        Directory.CreateDirectory(root);
+        string Git(params string[] args)
+        {
+            var r = Kor.Operations.Framework.Capture.Git.Exec(root, TimeSpan.FromSeconds(20), args);
+            Assert.True(r.Ok, $"git {string.Join(' ', args)}: {r.Stderr}");
+            return r.Stdout!.Trim();
+        }
+        Git("init", "-q", "-b", "main");
+        Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "A");
+        var a = Git("rev-parse", "HEAD");
+        Git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "B");
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        using (var c = board.Command($"INSERT oversight.Review (Repo, Sha, ReviewerSession, Verdict, Summary, RecordedBy, RecordedAtUtc) "
+                                     + $"VALUES (N'{Path.GetFileName(root)}', '{a}', N'zz-test-r5', N'approve', N'test', N'zz-test', DATEADD(minute, -1, SYSDATETIMEOFFSET()))"))
+            c.ExecuteNonQuery();
+        var reader = (BoardTimeGuard.BoardReader)(select =>
+        {
+            using var c = board.Command(select);
+            using var rd = c.ExecuteReader();
+            var rows = new List<IReadOnlyDictionary<string, object?>>();
+            while (rd.Read()) rows.Add(Enumerable.Range(0, rd.FieldCount).ToDictionary(i => rd.GetName(i), i => rd.IsDBNull(i) ? null : rd.GetValue(i)));
+            return rows;
+        });
+        var world = CommitProofGuard.ReviewWorld.Live(reader);
+        Assert.Equal(CommitProofGuard.OnceRule, CommitProofGuard.ReviewOnce("Bash", Quoted, root, world)!.Refusal?.Rule);
+        Git("branch", "develop", a);
+        Assert.Null(CommitProofGuard.ReviewOnce("Bash", Quoted, root, world)!.Refusal);
     }
 
     [Fact]
