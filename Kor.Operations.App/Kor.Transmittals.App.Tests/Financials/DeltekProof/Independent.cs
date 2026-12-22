@@ -250,7 +250,9 @@ internal sealed partial class Independent
         Clients();
         Partners();
         CollectionsPicker();
+        ClientCard();
         Staff();
+        StaffHoursDetail();
         Analytics();
         return _f;
     }
@@ -299,6 +301,7 @@ internal sealed partial class Independent
             _f.Put(p + "grid Billed/Hours [$]", k, j.AllCodes != 0 ? j.Billed * j.Fx / j.AllCodes : 0);
         }
         Capacity(p, jobs);
+        OverviewDetails(p, jobs);
     }
 
     private void Capacity(string p, List<Job> jobs)

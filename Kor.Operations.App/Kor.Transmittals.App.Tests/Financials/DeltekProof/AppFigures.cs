@@ -22,7 +22,7 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 /// server, and the Analytics view model is told the approved-ID list was unread, which is its own rule for not saving grades.
 /// DOES NOT COVER: whether the XAML binds the right figure under the right words.
 /// </summary>
-internal static class AppFigures
+internal static partial class AppFigures
 {
     private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     private static object? Call(object o, string method, params object?[] args) => o.GetType().GetMethod(method, Any)!.Invoke(o, args);
@@ -48,6 +48,7 @@ internal static class AppFigures
         foreach (var (scope, snap) in snaps)
         {
             await Part($"Overview {scope}", () => { Overview(f, scope, snap, odbc, fin); return Task.CompletedTask; });
+            await Part($"Overview details {scope}", () => { OverviewDetails(f, scope, snap); return Task.CompletedTask; });
             await Part($"Executive {scope}", () => ExecutiveAsync(f, scope, snap, odbc, fin, ct));
             await Part($"PM Tools {scope}", () => PmToolsAsync(f, scope, snap, svc));
         }
@@ -60,7 +61,10 @@ internal static class AppFigures
         await Part("Partner Financials", () => PartnerAsync(f, odbc, fin, ct));
         await Part("Collections picker (this branch's query)", () => { Collections(f, sp, odbc); return Task.CompletedTask; });
         await Part("Collections, the installed server", () => CollectionsServerAsync(f, ct));
-        await Part("Staff Utilization", () => { StaffUtilization(f, sp, odbc, fin); return Task.CompletedTask; });
+        var staff = new List<StaffUtilizationRow>();
+        await Part("Staff Utilization", () => { StaffUtilization(f, sp, odbc, fin, staff); return Task.CompletedTask; });
+        await Part("Staff hours detail", () => { StaffHoursDetail(f, sp, odbc, staff); return Task.CompletedTask; });
+        await Part("BD client card", () => { ClientCard(f, sp, odbc, fin); return Task.CompletedTask; });
         await Part("Analytics", () => AnalyticsAsync(f, odbc, fin, ct));
         return f;
     }
@@ -388,11 +392,13 @@ internal static class AppFigures
                     f.Put(p + $"{level} month before [$]", key, r.TwoMoAgo);
                     f.Put(p + $"{level} streak [n]", key, (double)r.Streak);
                     f.Put(p + $"{level} YoY [$]", key, r.YoyDelta);
+                    PartnerRowDetails(f, p, level, r, key);
                 }
             }
             var q = $"6 Partner / {year} / ";
             foreach (var b in vm.MonthBars.Select((b, i) => (b, i))) f.Put(q + "60-month chart totals [$]", $"{b.i:00}", b.b.TotalBilled);
             foreach (var y in vm.YoyRows) { f.Put(q + "YoY last year by month [$]", y.Month, y.LastYear); f.Put(q + "YoY this year by month [$]", y.Month, y.CurrentYear); }
+            PartnerCharts(f, q, vm);
             f.One(q + "YoY last year total [$]", vm.YoyLastYearTotal);
             f.One(q + "YoY this year total [$]", vm.YoyCurrentYearTotal);
         }
@@ -451,7 +457,7 @@ internal static class AppFigures
             }
     }
 
-    private static void StaffUtilization(Figures f, ServiceProvider sp, DeltekOdbcOptions odbc, FinancialsOptions fin)
+    private static void StaffUtilization(Figures f, ServiceProvider sp, DeltekOdbcOptions odbc, FinancialsOptions fin, List<StaffUtilizationRow> twelveWeeks)
     {
         var today = DateTime.Today;
         var fx = OrgFx.ParseUsdToCadRate(fin.BilledUsdToCadRate);
@@ -488,6 +494,8 @@ internal static class AppFigures
                 f.Put(p + "Billable % [r]", k, row.BillablePct);
                 f.Put(p + "Projects [n]", k, (double)row.ProjectCount);
                 f.Put(p + "Utilization % [r]", k, row.UtilizationPct);
+                StaffDetails(f, p, row);
+                if (ReferenceEquals(period, StaffUtilizationPeriod.Weeks12)) twelveWeeks.Add(row);
             }
         }
     }
@@ -580,6 +588,7 @@ internal static class AppFigures
             f.Put(p + "every job, Sub cost [$]", k, r.SubCost);
             f.Put(p + "every job, AR [$]", k, r.ArTotal);
             f.Put(p + "every job, AR 90+ [$]", k, r.Ar90Plus);
+            AnalyticsDetails(f, p, r);
         }
         foreach (var (who, list) in new[] { ("PM Summary", vm.PmSummaryRows.ToList()), ("DM Summary", vm.DmSummaryRows.ToList()) })
         {

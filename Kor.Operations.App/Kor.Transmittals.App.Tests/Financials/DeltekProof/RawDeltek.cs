@@ -21,12 +21,12 @@ internal sealed class RawDeltek
     internal static IReadOnlyList<(string Name, string Sql)> Sql(string db, string skip) => new (string, string)[]
     {
         ("PR", $"SELECT WBS1, WBS2, WBS3, Name, Status, ProjMgr, Principal, Org, Fee, OpenDate, CloseDate, ClientID FROM {db}.PR"),
-        ("Custom", $"SELECT WBS1, WBS2, WBS3, CustWatchlist, CustDraftingManager, CustActualGFA, CustConstructionType, CustInspectionsIncludedinFee FROM {db}.ProjectCustomTabFields"),
+        ("Custom", $"SELECT WBS1, WBS2, WBS3, CustWatchlist, CustDraftingManager, CustActualGFA, CustConstructionType, CustInspectionsIncludedinFee, CustProjectPhase FROM {db}.ProjectCustomTabFields"),
         ("EM", $"SELECT Employee, FirstName, LastName FROM {db}.EMMain"),
         ("EMCompany", $"SELECT Employee, Status, HireDate, ProvCostRate FROM {db}.EMCompany"),
         ("PRSummary", $"SELECT WBS1, WBS2, WBS3, Period, BilledFee, Revenue, Billed, AR, LaborCost, SpentCostLessOH FROM {db}.PRSummaryMain"),
         ("AR", $"SELECT WBS1, Invoice, ClientID, InvoiceDate, DueDate, InvBalanceSourceCurrency FROM {db}.AR"),
-        ("Client", $"SELECT ClientID, Name FROM {db}.Clendor"),
+        ("Client", $"SELECT ClientID, Name, PriorWork, Recommend, GovernmentAgency, Competitor FROM {db}.Clendor"),
         ("LedgerAR", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Invoice{skip}, WBS2, WBS3 FROM {db}.LedgerAR"),
         ("LedgerAP", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Voucher{skip} FROM {db}.LedgerAP"),
         ("LedgerEX", $"SELECT WBS1, Period, TransType, Account, Org, Amount, TransDate, Voucher{skip} FROM {db}.LedgerEX"),
@@ -146,6 +146,8 @@ internal sealed class Figures
     internal void Put(string group, string key, decimal? value) => Put(group, key, value is decimal d ? (double)d : null);
     internal void One(string group, double? value) => Put(group, "", value);
     internal void One(string group, decimal? value) => Put(group, "", value);
+    /// <summary>A shown word (a name, a phase, a status): the row and its word are the key, so a different word is a row of its own on each side.</summary>
+    internal void Text(string group, string key, string? word) => Put(group, key + " = " + (word ?? "").Trim(), 1.0);
     /// <summary>A grid column with no rows is still a figure.</summary>
     internal void Declare(string group) { if (!Groups.ContainsKey(group)) Groups[group] = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase); }
 
