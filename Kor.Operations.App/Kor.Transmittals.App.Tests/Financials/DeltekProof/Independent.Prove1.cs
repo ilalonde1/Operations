@@ -269,10 +269,12 @@ internal sealed partial class Independent
             if (peers.Count == 0) none++;
             if (peers.Any(e => e.Early)) early++;
             _f.Put(s + "Peers [n]", k, (double)peers.Count);
-            _f.Put(s + "Peer Median Eng Hrs [h]", k, Median(peers.Select(e => e.Eng)));
-            _f.Put(s + "Peer Median Draft Hrs [h]", k, Median(peers.Select(e => e.Draft)));
-            _f.Put(s + "Peer Median Total [h]", k, Median(peers.Select(e => e.Production)));
-            _f.Put(s + "Peer Median $ per hour [$]", k, Median(peers.Where(e => !LeftOut(e)).Select(e => e.Fee / e.Production)));
+            // "No similar closed project was found ... The figures below show a dash" (row 10574, item 5): no figure, not 0.
+            double? Dash(double median) => peers.Count > 0 ? median : null;
+            _f.Put(s + "Peer Median Eng Hrs [h]", k, Dash(Median(peers.Select(e => e.Eng))));
+            _f.Put(s + "Peer Median Draft Hrs [h]", k, Dash(Median(peers.Select(e => e.Draft))));
+            _f.Put(s + "Peer Median Total [h]", k, Dash(Median(peers.Select(e => e.Production))));
+            _f.Put(s + "Peer Median $ per hour [$]", k, Dash(Median(peers.Where(e => !LeftOut(e)).Select(e => e.Fee / e.Production))));
             foreach (var e in peers) _f.Put(s + "jobs listed [n]", k + "/" + e.J.W1, 1.0);
         }
         _notes.Add($"P1 similar jobs: {none} of {shown.Count} jobs shown have none; on {early} the median hours take in a job with labour before 2019, whose hours are short ({pool.Count(c => c.X.Early)} of the {pool.Count} closed jobs that can be a peer); on {tied} the eighth and ninth are equally close in fee: {string.Join(", ", tiedJobs)}");

@@ -263,15 +263,16 @@ namespace Kor.Operations.PMTools
         // Similar projects — peer matching
         public BulkObservableCollection<HistoricalProjectRow> SimilarProjects { get; } = new();
         private int _peerCount;
-        private double _peerMedianEngHrs;
-        private double _peerMedianDraftHrs;
-        private double _peerMedianTotalHrs;
-        private double _peerMedianFeePerHr;
+        // Row 10574, item 5: null when no similar job was found (a dash on screen; it read 0 h and $0 on 1,207 jobs).
+        private double? _peerMedianEngHrs;
+        private double? _peerMedianDraftHrs;
+        private double? _peerMedianTotalHrs;
+        private double? _peerMedianFeePerHr;
         public int PeerCount { get => _peerCount; private set => SetField(ref _peerCount, value); }
-        public double PeerMedianEngHrs { get => _peerMedianEngHrs; private set => SetField(ref _peerMedianEngHrs, value); }
-        public double PeerMedianDraftHrs { get => _peerMedianDraftHrs; private set => SetField(ref _peerMedianDraftHrs, value); }
-        public double PeerMedianTotalHrs { get => _peerMedianTotalHrs; private set => SetField(ref _peerMedianTotalHrs, value); }
-        public double PeerMedianFeePerHr { get => _peerMedianFeePerHr; private set => SetField(ref _peerMedianFeePerHr, value); }
+        public double? PeerMedianEngHrs { get => _peerMedianEngHrs; private set => SetField(ref _peerMedianEngHrs, value); }
+        public double? PeerMedianDraftHrs { get => _peerMedianDraftHrs; private set => SetField(ref _peerMedianDraftHrs, value); }
+        public double? PeerMedianTotalHrs { get => _peerMedianTotalHrs; private set => SetField(ref _peerMedianTotalHrs, value); }
+        public double? PeerMedianFeePerHr { get => _peerMedianFeePerHr; private set => SetField(ref _peerMedianFeePerHr, value); }
 
         // Summary stats
         public int VisibleCount { get => _visibleCount; private set { if (SetField(ref _visibleCount, value)) OnPropertyChanged(nameof(KpiCount)); } }
@@ -1143,10 +1144,10 @@ namespace Kor.Operations.PMTools
             {
                 SimilarProjects.ReplaceAll(Array.Empty<HistoricalProjectRow>());
                 PeerCount = 0;
-                PeerMedianEngHrs = 0;
-                PeerMedianDraftHrs = 0;
-                PeerMedianTotalHrs = 0;
-                PeerMedianFeePerHr = 0;
+                PeerMedianEngHrs = null;
+                PeerMedianDraftHrs = null;
+                PeerMedianTotalHrs = null;
+                PeerMedianFeePerHr = null;
                 return;
             }
 
@@ -1171,10 +1172,10 @@ namespace Kor.Operations.PMTools
             }
             else
             {
-                PeerMedianEngHrs = 0;
-                PeerMedianDraftHrs = 0;
-                PeerMedianTotalHrs = 0;
-                PeerMedianFeePerHr = 0;
+                PeerMedianEngHrs = null;
+                PeerMedianDraftHrs = null;
+                PeerMedianTotalHrs = null;
+                PeerMedianFeePerHr = null;
             }
         }
 
