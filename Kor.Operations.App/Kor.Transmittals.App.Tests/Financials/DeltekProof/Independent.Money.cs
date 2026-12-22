@@ -451,7 +451,12 @@ internal sealed partial class Independent
                         any = true;
                         Row("job", partner.Key + "/" + job.Key, job.Select(e => (e.Period, e.V)).ToList());
                     }
-                    if (any) Row("partner", partner.Key, partner.Select(e => (e.Period, e.V)).ToList());
+                    if (!any) continue;
+                    Row("partner", partner.Key, partner.Select(e => (e.Period, e.V)).ToList());
+                    var months = Months(partner.Select(e => (e.Period, e.V)), year);
+                    _f.Put(p + "partner info, projects [n]", partner.Key, (double)partner.GroupBy(e => e.W1, Ic).Count(j => Months(j.Select(e => (e.Period, e.V)), year).Any(v => Math.Abs(v) > 0.004)));
+                    _f.Put(p + "partner info, active months [n]", partner.Key, (double)months.Count(v => Math.Abs(v) > 0.004));
+                    if (which is null) _f.Put($"6 Partner / {year} / chart, billed by partner [$]", partner.Key, months.Sum());
                 }
                 void Row(string level, string key, List<(int Period, decimal V)> v)
                 {
@@ -462,11 +467,15 @@ internal sealed partial class Independent
                     _f.Put(p + $"{level} month before [$]", key, last > 1 ? m[last - 2] : 0);
                     _f.Put(p + $"{level} streak [n]", key, (double)m.Take(last).Reverse().TakeWhile(x => Math.Abs(x) > 0.004).Count());
                     _f.Put(p + $"{level} YoY [$]", key, m.Take(compared).Sum() - Months(v, year - 1).Take(compared).Sum());
+                    PartnerTrend(p + $"{level} trend arrow [n]", key, m, last);
                 }
             }
             var q = $"6 Partner / {year} / ";
             var cad = inv.Select(e => (e.Period, V: e.Amount * (e.Usa ? rate : 1m))).ToList();
             for (var i = 0; i < 60; i++) _f.Put(q + "60-month chart totals [$]", $"{i:00}", (double)cad.Where(e => e.Period == (year - 4 + i / 12) * 100 + i % 12 + 1).Sum(e => e.V));
+            foreach (var partner in inv.GroupBy(e => PartnerOf(e.W1)))
+                for (var i = 0; i < 60; i++)
+                    if ((double)partner.Where(e => e.Period == (year - 4 + i / 12) * 100 + i % 12 + 1).Sum(e => e.Amount * (e.Usa ? rate : 1m)) is > 0.004 and var stacked) _f.Put(q + "60-month chart, by partner as shown [$0]", $"{i:00}/{partner.Key}", stacked);
             var (now, before) = (Months(cad, year), Months(cad, year - 1));
             for (var i = 0; i < compared; i++)
             {

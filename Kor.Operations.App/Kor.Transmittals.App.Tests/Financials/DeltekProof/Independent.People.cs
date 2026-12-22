@@ -45,6 +45,7 @@ internal sealed partial class Independent
                 _f.Put(p + "Billable % [r]", id, hours > 0 ? billable / hours : (double?)null);
                 _f.Put(p + "Projects [n]", id, (double)rows.Where(t => ClientJob(t.W1)).Select(t => t.W1).Distinct(Ic).Count());
                 _f.Put(p + "Utilization % [r]", id, rows.Count == 0 || available < 37.5 ? null : (hours - leave) / available);
+                StaffDetails(p, id, days, rows.Count > 0, Since(28) / 4, hours, leave);
             }
         }
     }
@@ -106,6 +107,7 @@ internal sealed partial class Independent
             _f.Put(p + "every job, Sub cost [$]", k, x.Sub);
             _f.Put(p + "every job, AR [$]", k, x.Ar);
             _f.Put(p + "every job, AR 90+ [$]", k, x.Old);
+            AnalyticsDetails(p, x, byJob[k].ToList());
         }
         foreach (var g in Invoices.Where(e => past.ContainsKey(e.W1)).GroupBy(e => (W: e.W1.ToUpperInvariant(), e.Period)))
             if (g.Sum(e => e.Amount) != 0) _f.Put(p + "every job, invoices by month [$]", g.Key.W + "/" + g.Key.Period, -(double)g.Sum(e => e.Amount * JobFx(e.W1)));
