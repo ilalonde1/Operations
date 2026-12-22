@@ -171,6 +171,8 @@ public sealed class GlPnLTool
                     "Aggregates GLSummary by GLTable section/group for the configured Income Statement table. " +
                     "Revenue groups (default group-type 4/8) + Expense groups (default group-type 5/6/7). " +
                     "Amounts returned in user convention: revenue positive, expenses positive spend (a credit on an expense account is negative). " +
+                    "An account with GL money that is on no line of the Deltek table is shown as its own line (section 'Expenses on no " +
+                    "statement line' or 'Revenue on no statement line') and counted in the totals. " +
                     "Net = Revenue - Expenses. Margin = Net / Revenue, null when there is no revenue. " +
                     "GL is posted with ~3 month lag; `maxPostedPeriod` shows the latest period with posted data. " +
                     "USA-org rows FX-converted to CAD when org is null.",

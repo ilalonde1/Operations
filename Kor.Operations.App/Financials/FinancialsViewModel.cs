@@ -213,7 +213,7 @@ namespace Kor.Operations.Financials
 
         /// <summary>
         /// Recompute the forecast timeline (24 months actual + 12 months projected).
-        /// Model (median-based — robust to lumpy BilledFee invoicing):
+        /// Model (median-based — robust to lumpy invoicing):
         ///   1. Detect partial months — recent months with revenue &lt; 40% of historical median are
         ///      treated as still-being-posted (typical 60-90 day Deltek billing lag) and excluded
         ///      from baseline/trend/seasonal computation. Still shown in the chart with visual
@@ -291,15 +291,13 @@ namespace Kor.Operations.Financials
 
             ForecastTrailing12 = trailing12Months.Sum(m => m.Revenue);
             ForecastTrailing3 = trailing3Months.Sum(m => m.Revenue);
-            // Median is robust to single-month invoicing spikes (BilledFee is lumpy).
+            // Median is robust to single-month invoicing spikes (invoicing is lumpy).
             var trailing6Pace = trailing6Months.Count > 0 ? Median(trailing6Months.Select(m => m.Revenue)) : 0;
             var trailing12Pace = trailing12Months.Count > 0 ? Median(trailing12Months.Select(m => m.Revenue)) : 0;
 
             // 4) Backlog = unbilled fee on active projects, FX-converted to CAD-equivalent
             //    so it's comparable with the trailing-12 history (also CAD-equivalent).
-            //    Subtracts FeeBilledWithUnposted (posted PRSummaryMain + open AR not yet
-            //    posted) — billed reality. Posted-only would overstate runway during the
-            //    GL/PRSummary posting lag.
+            //    Subtracts FeeBilledWithUnposted: every invoice (BillingSql).
             ForecastBacklog = activeRows?.Sum(r =>
             {
                 var fx = OrgFx.IsUsaOrg(r.Org) ? usdToCadRate : 1.0;
@@ -1114,7 +1112,7 @@ namespace Kor.Operations.Financials
 
             var sb = new System.Text.StringBuilder();
             var headlineBilled = _headline.HasUnpostedBilling
-                ? $"Billed: ${_headline.TotalFeeBilled:N0} posted, ${_headline.TotalFeeBilledWithUnposted:N0} including ${_headline.TotalUnpostedFeeBilled:N0} of invoices issued but not yet posted ({_headline.PercentFeeUnbilled:P0} of the fee unbilled, counting both)"
+                ? $"Billed: ${_headline.TotalFeeBilled:N0} in posted months, ${_headline.TotalFeeBilledWithUnposted:N0} in all, including ${_headline.TotalUnpostedFeeBilled:N0} of invoices issued but not yet posted ({_headline.PercentFeeUnbilled:P0} of the fee unbilled, counting both)"
                 : $"Billed: ${_headline.TotalFeeBilled:N0} ({_headline.PercentFeeUnbilled:P0} unbilled)";
             sb.AppendLine($"Projects shown ({(ShownScopeKey == PortfolioSnapshotScope.Watchlist ? "Watchlist: the Deltek hot list only, not every active project" : "all active projects")}): {rowsSnapshot.Length} projects, Total Fee: ${_headline.TotalFees:N0} CAD-equivalent, " +
                 $"{headlineBilled}, " +

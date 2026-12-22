@@ -328,159 +328,10 @@ namespace Kor.Operations.Financials
             try
             {
                 var path = sfd.FileName;
-                await Task.Run(() =>
-                {
-                    using var wb = new XLWorkbook();
-                    var ws = wb.Worksheets.Add("Utilization");
-
-                    var headers = exportEngineering
-                        ? new[]
-                        {
-                            "Project",
-                            DisplayTerms.ProjectNumber,
-                            "PM",
-                            "Phase",
-                            "Eng Budget",
-                            "Eng Hours",
-                            "Remaining Eng Hours",
-                            "% Eng Used",
-                            "Fee",
-                            "% Billed",
-                            "Risk",
-                            "SeverityScore"
-                        }
-                        : new[]
-                        {
-                            "Project",
-                            DisplayTerms.ProjectNumber,
-                            "PM",
-                            "Phase",
-                            "Draft Budget",
-                            "Draft Hours",
-                            "Remaining Draft Hours",
-                            "% Draft Used",
-                            "Fee",
-                            "% Billed",
-                            "Risk",
-                            "SeverityScore"
-                        };
-
-                    for (var c = 0; c < headers.Length; c++)
-                    {
-                        var cell = ws.Cell(1, c + 1);
-                        cell.Value = headers[c];
-                        cell.Style.Font.Bold = true;
-                    }
-
-                    ws.SheetView.FreezeRows(1);
-
-                    var xlRed = XLColor.FromHtml("#FEE2E2");
-                    var xlYellow = XLColor.FromHtml("#FEF3C7");
-                    var xlGreen = XLColor.FromHtml("#DCFCE7");
-
-                    if (exportEngineering)
-                    {
-                        var rows = _vm.UtilizationView.Cast<UtilizationRow>().ToList();
-                        var rowIndex = 2;
-                        foreach (var r in rows)
-                        {
-                            ws.Cell(rowIndex, 1).Value = r.ProjectName;
-                            ws.Cell(rowIndex, 2).Value = r.Wbs1;
-                            ws.Cell(rowIndex, 3).Value = r.Pm;
-                            ws.Cell(rowIndex, 4).Value = r.Phase;
-
-                            ws.Cell(rowIndex, 5).Value = r.EngBudget;
-                            ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
-
-                            ws.Cell(rowIndex, 6).Value = r.EngHours;
-                            ws.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.0";
-
-                            ws.Cell(rowIndex, 7).Value = r.RemainingEngHours;
-                            ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
-
-                            ws.Cell(rowIndex, 8).Value = r.PercentEngUsed;
-                            ws.Cell(rowIndex, 8).Style.NumberFormat.Format = "0.0%";
-
-                            ws.Cell(rowIndex, 9).Value = r.Fee;
-                            ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
-
-                            ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
-                            ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
-
-                            ws.Cell(rowIndex, 11).Value = r.RiskStatus;
-                            ws.Cell(rowIndex, 12).Value = (int)r.ConfidenceLevel;
-
-                            rowIndex++;
-                        }
-                    }
-                    else
-                    {
-                        var rows = _vm.DraftUtilizationView.Cast<DraftUtilizationRow>().ToList();
-                        var rowIndex = 2;
-                        foreach (var r in rows)
-                        {
-                            ws.Cell(rowIndex, 1).Value = r.ProjectName;
-                            ws.Cell(rowIndex, 2).Value = r.Wbs1;
-                            ws.Cell(rowIndex, 3).Value = r.Pm;
-                            ws.Cell(rowIndex, 4).Value = r.Phase;
-
-                            ws.Cell(rowIndex, 5).Value = r.DraftBudget;
-                            ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
-
-                            ws.Cell(rowIndex, 6).Value = r.DraftHours;
-                            ws.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.0";
-
-                            ws.Cell(rowIndex, 7).Value = r.RemainingDraftHours;
-                            ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
-
-                            ws.Cell(rowIndex, 8).Value = r.PercentDraftUsed;
-                            ws.Cell(rowIndex, 8).Style.NumberFormat.Format = "0.0%";
-
-                            ws.Cell(rowIndex, 9).Value = r.Fee;
-                            ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
-
-                            ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
-                            ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
-
-                            ws.Cell(rowIndex, 11).Value = r.RiskStatus;
-                            ws.Cell(rowIndex, 12).Value = (int)r.ConfidenceLevel;
-
-                            rowIndex++;
-                        }
-                    }
-
-                    var used = ws.RangeUsed();
-                    if (used != null)
-                    {
-                        used.CreateTable().Theme = XLTableTheme.TableStyleLight9;
-                    }
-
-                    var rowCount = ws.LastRowUsed()?.RowNumber() ?? 1;
-                    if (rowCount > 1)
-                    {
-                        var severityCol = headers.Length; // SeverityScore
-                        var dataColsEnd = headers.Length - 1; // exclude SeverityScore from visible range
-                        var severityLetter = XLHelper.GetColumnLetterFromNumber(severityCol);
-                        var visibleRange = ws.Range(2, 1, rowCount, dataColsEnd);
-
-                        visibleRange.AddConditionalFormat()
-                            .WhenIsTrue($"=${severityLetter}2=0")
-                            .Fill.SetBackgroundColor(xlRed);
-
-                        visibleRange.AddConditionalFormat()
-                            .WhenIsTrue($"=${severityLetter}2=1")
-                            .Fill.SetBackgroundColor(xlYellow);
-
-                        visibleRange.AddConditionalFormat()
-                            .WhenIsTrue($"=${severityLetter}2=3")
-                            .Fill.SetBackgroundColor(xlGreen);
-
-                        ws.Column(severityCol).Hide();
-                    }
-
-                    ws.Columns(1, headers.Length).AdjustToContents();
-                    wb.SaveAs(path);
-                }).ConfigureAwait(true);
+                var engRows = exportEngineering ? _vm.UtilizationView.Cast<UtilizationRow>().ToList() : null;
+                var draftRows = exportEngineering ? null : _vm.DraftUtilizationView.Cast<DraftUtilizationRow>().ToList();
+                var usdToCadRate = _vm.LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate;
+                await Task.Run(() => WriteUtilizationWorkbook(path, engRows, draftRows, usdToCadRate)).ConfigureAwait(true);
 
                 MessageBox.Show(this, "Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -492,6 +343,160 @@ namespace Kor.Operations.Financials
             {
                 _vm.SetExporting(false);
             }
+        }
+
+        /// <summary>The utilization workbook, one discipline (the other list null). Fee is in CAD, a USA job's converted at the
+        /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in unlabelled USD.</summary>
+        internal static void WriteUtilizationWorkbook(string path, IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate)
+        {
+            using var wb = new XLWorkbook();
+            var ws = wb.Worksheets.Add("Utilization");
+
+            var headers = engRows is not null
+                ? new[]
+                {
+                    "Project",
+                    DisplayTerms.ProjectNumber,
+                    "PM",
+                    "Phase",
+                    "Eng Budget",
+                    "Eng Hours",
+                    "Remaining Eng Hours",
+                    "% Eng Used",
+                    "Fee",
+                    "% Billed",
+                    "Risk",
+                    "SeverityScore"
+                }
+                : new[]
+                {
+                    "Project",
+                    DisplayTerms.ProjectNumber,
+                    "PM",
+                    "Phase",
+                    "Draft Budget",
+                    "Draft Hours",
+                    "Remaining Draft Hours",
+                    "% Draft Used",
+                    "Fee",
+                    "% Billed",
+                    "Risk",
+                    "SeverityScore"
+                };
+
+            for (var c = 0; c < headers.Length; c++)
+            {
+                var cell = ws.Cell(1, c + 1);
+                cell.Value = headers[c];
+                cell.Style.Font.Bold = true;
+            }
+
+            ws.SheetView.FreezeRows(1);
+
+            var xlRed = XLColor.FromHtml("#FEE2E2");
+            var xlYellow = XLColor.FromHtml("#FEF3C7");
+            var xlGreen = XLColor.FromHtml("#DCFCE7");
+
+            if (engRows is not null)
+            {
+                var rowIndex = 2;
+                foreach (var r in engRows)
+                {
+                    ws.Cell(rowIndex, 1).Value = r.ProjectName;
+                    ws.Cell(rowIndex, 2).Value = r.Wbs1;
+                    ws.Cell(rowIndex, 3).Value = r.Pm;
+                    ws.Cell(rowIndex, 4).Value = r.Phase;
+
+                    ws.Cell(rowIndex, 5).Value = r.EngBudget;
+                    ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
+
+                    ws.Cell(rowIndex, 6).Value = r.EngHours;
+                    ws.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.0";
+
+                    ws.Cell(rowIndex, 7).Value = r.RemainingEngHours;
+                    ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
+
+                    ws.Cell(rowIndex, 8).Value = r.PercentEngUsed;
+                    ws.Cell(rowIndex, 8).Style.NumberFormat.Format = "0.0%";
+
+                    ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);
+                    ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
+
+                    ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
+                    ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
+
+                    ws.Cell(rowIndex, 11).Value = r.RiskStatus;
+                    ws.Cell(rowIndex, 12).Value = (int)r.ConfidenceLevel;
+
+                    rowIndex++;
+                }
+            }
+            else
+            {
+                var rowIndex = 2;
+                foreach (var r in draftRows ?? new List<DraftUtilizationRow>())
+                {
+                    ws.Cell(rowIndex, 1).Value = r.ProjectName;
+                    ws.Cell(rowIndex, 2).Value = r.Wbs1;
+                    ws.Cell(rowIndex, 3).Value = r.Pm;
+                    ws.Cell(rowIndex, 4).Value = r.Phase;
+
+                    ws.Cell(rowIndex, 5).Value = r.DraftBudget;
+                    ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
+
+                    ws.Cell(rowIndex, 6).Value = r.DraftHours;
+                    ws.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.0";
+
+                    ws.Cell(rowIndex, 7).Value = r.RemainingDraftHours;
+                    ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
+
+                    ws.Cell(rowIndex, 8).Value = r.PercentDraftUsed;
+                    ws.Cell(rowIndex, 8).Style.NumberFormat.Format = "0.0%";
+
+                    ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);
+                    ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
+
+                    ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
+                    ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
+
+                    ws.Cell(rowIndex, 11).Value = r.RiskStatus;
+                    ws.Cell(rowIndex, 12).Value = (int)r.ConfidenceLevel;
+
+                    rowIndex++;
+                }
+            }
+
+            var used = ws.RangeUsed();
+            if (used != null)
+            {
+                used.CreateTable().Theme = XLTableTheme.TableStyleLight9;
+            }
+
+            var rowCount = ws.LastRowUsed()?.RowNumber() ?? 1;
+            if (rowCount > 1)
+            {
+                var severityCol = headers.Length; // SeverityScore
+                var dataColsEnd = headers.Length - 1; // exclude SeverityScore from visible range
+                var severityLetter = XLHelper.GetColumnLetterFromNumber(severityCol);
+                var visibleRange = ws.Range(2, 1, rowCount, dataColsEnd);
+
+                visibleRange.AddConditionalFormat()
+                    .WhenIsTrue($"=${severityLetter}2=0")
+                    .Fill.SetBackgroundColor(xlRed);
+
+                visibleRange.AddConditionalFormat()
+                    .WhenIsTrue($"=${severityLetter}2=1")
+                    .Fill.SetBackgroundColor(xlYellow);
+
+                visibleRange.AddConditionalFormat()
+                    .WhenIsTrue($"=${severityLetter}2=3")
+                    .Fill.SetBackgroundColor(xlGreen);
+
+                ws.Column(severityCol).Hide();
+            }
+
+            ws.Columns(1, headers.Length).AdjustToContents();
+            wb.SaveAs(path);
         }
 
         private static string Csv(string? s)

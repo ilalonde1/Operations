@@ -278,6 +278,10 @@ internal sealed partial class Independent
         {
             var p = $"3 GL P&L / {(org.Length == 0 ? "All orgs" : org)} / ";
             var lines = GlLines(1500, P(from), P(to), org);
+            // An income or expense account on no line of the table is a line of its own, from raw GLSummary (P3, lead's brief 21 Dec).
+            foreach (var a in Unmapped(1500, P(from), P(to), org).GroupBy(u => u.Account[..4]).Where(a => a.GroupBy(u => u.Period).Any(m => m.Sum(u => u.Amount) != 0)))
+                foreach (var m in Enumerable.Range(0, 400).Select(i => AddMonths(P(from), i)).TakeWhile(m => m <= P(to)))
+                    lines.Add(new GlLine(a.Key[0] is '4' or '8' ? "Revenue on no statement line" : "Expenses on no statement line", a.Key[0] is '4' or '8' ? 4 : 5, "-" + a.Key, m, a.Where(u => u.Period == m).Sum(u => u.Amount)));
             var months = lines.Select(l => l.Period).Distinct().OrderBy(m => m).ToList();
             var posted = _gl.Where(g => org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)).Max(g => g.Period);
             var current = months.Last(m => m <= posted);
@@ -286,7 +290,6 @@ internal sealed partial class Independent
             decimal[] By(Func<GlLine, bool> which) => months.Select(m => lines.Where(l => l.Period == m && which(l)).Sum(l => l.Amount)).ToArray();
             var income = By(l => l.Type is 4 or 8);
             var spend = By(l => l.Type is 5 or 6 or 7);
-            foreach (var u in Unmapped(1500, P(from), P(to), org)) (u.Account[0] is '4' or '8' ? income : spend)[months.IndexOf(u.Period)] += u.Amount;
             var net = income.Zip(spend, (a, b) => a + b).ToArray();
             var at = months.IndexOf(current);
             void Columns(string key, decimal[] v)

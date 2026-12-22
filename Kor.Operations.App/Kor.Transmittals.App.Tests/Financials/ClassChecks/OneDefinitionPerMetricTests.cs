@@ -62,6 +62,82 @@ public sealed class OneDefinitionPerMetricTests
 
     private static string Rel(string f) => Path.GetRelativePath(Root, f).Replace('\\', '/');
 
+    // ── billing: one Earned expression, one Billed one (P1 of the Deltek proof, 21 Dec 2026) ──────
+
+    /// <summary>
+    /// Pay (Compensation/CompensationService.cs) still has the old rule twice, on purpose: what it pays on is Ian's to change.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, int> KnownEarnedCopies = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        ["Kor.Operations.App/Compensation/CompensationService.cs"] = 2,
+    };
+
+    /// <summary>
+    /// P1: "BilledFee, else Revenue" was written out in 24 places in 7 files, most of them read as "billed", and counted
+    /// 18,806.96 twice. It is EARNED and is written once, BillingSql.Earned. COVERS: every .cs file of the app, Business, the
+    /// MCP server, the opportunities projects and the tools: a SQL CASE or COALESCE / ISNULL / NULLIF choice between BilledFee
+    /// and Revenue. DOES NOT COVER: .sql scripts (db/KorTransmittals/008 has it), the choice made in C# on two values read
+    /// apart, or a caller that uses BillingSql.Earned for a figure labelled billed.
+    /// </summary>
+    [Fact]
+    public void TheEarnedRule_IsWrittenOnce()
+    {
+        var copy = new Regex(@"CASE\s+WHEN\s+[^""]{0,40}?\bBilledFee\b[^""]{0,120}?\bRevenue\b|\b(?:COALESCE|ISNULL)\s*\(\s*(?:NULLIF\s*\(\s*)?[\w.{}]*BilledFee\b[^""]{0,40}?\bRevenue\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var found = new Dictionary<string, int>(StringComparer.Ordinal);
+        var files = 0;
+        foreach (var f in ProductFiles("*.cs"))
+        {
+            files++;
+            var n = copy.Matches(File.ReadAllText(f)).Count;
+            if (n > 0) found[Rel(f)] = n;
+        }
+        Assert.True(files > 500, $"only {files} files read: the scan is broken");
+        Assert.Equal(1, found.GetValueOrDefault("Kor.Operations.Business/BillingSql.cs"));
+        var bad = found.Where(x => x.Key != "Kor.Operations.Business/BillingSql.cs" && x.Value != KnownEarnedCopies.GetValueOrDefault(x.Key))
+            .Select(x => $"{x.Key}: {x.Value}").OrderBy(x => x, StringComparer.Ordinal).ToList();
+        Assert.True(bad.Count == 0, $"copies of the Earned rule (use BillingSql.Earned; for billed to date use BillingSql.BilledPerWbs1): {string.Join("; ", bad)}");
+    }
+
+    /// <summary>
+    /// P2: every read that adds up P&amp;L money over the ledgers goes through LedgerSql (all four, SkipGL = 'Y' left out).
+    /// COVERS: any "FROM ...dbo.LedgerAP / LedgerEX / LedgerMisc" in the product code. DOES NOT COVER: LedgerAR alone (invoices),
+    /// or the cash overlay, which adds bank accounts and is proved on its own.
+    /// </summary>
+    [Fact]
+    public void TheLedgers_AreReadThroughOneRule()
+    {
+        var bad = ProductFiles("*.cs").SelectMany(f => Regex.Matches(File.ReadAllText(f), @"\bFROM\s+\S*dbo\.Ledger(?:AP|EX|Misc)\b", RegexOptions.CultureInvariant)
+                .Select(m => $"{Rel(f)}: {m.Value}"))
+            .Where(x => !x.StartsWith("Kor.Operations.Mcp/Ai/AskService.cs", StringComparison.Ordinal)).ToList();   // an example for free queries
+        Assert.True(bad.Count == 0, "ledger reads outside LedgerSql.AllPostingLines: " + string.Join("; ", bad));
+        var uses = new[] { "BilledFinancialsService.cs", "GlProfitLossService.cs" }.ToDictionary(f => f, f => Regex.Matches(
+            File.ReadAllText(Path.Combine(Root, "Kor.Operations.Business", f)), @"LedgerSql\.AllPostingLines\(").Count);
+        Assert.Equal(2, uses["BilledFinancialsService.cs"]);   // the lines and their month drill
+        Assert.Equal(1, uses["GlProfitLossService.cs"]);       // the month drill
+    }
+
+    /// <summary>
+    /// Item 6, 21 Dec: no open invoice has a due date, so an age is days since the invoice date and no Financials or Analytics text
+    /// may call it past due or overdue. COVERS: the screens, their code and the dictionary, by text. DOES NOT COVER: names in code.
+    /// </summary>
+    [Fact]
+    public void NoArText_CallsAnAgePastDue()
+    {
+        var word = new Regex(@"past[- ]due|overdue", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var bad = AppFiles("*.xaml").Concat(AppFiles("*.cs")).Where(f => Rel(f) is var r && (r.Contains("/Financials/", StringComparison.Ordinal) || r.Contains("/PMTools/", StringComparison.Ordinal)))
+            .SelectMany(f => File.ReadAllLines(f).Select((l, i) => (l, Where: $"{Rel(f)}:{i + 1}")))
+            .Where(x => word.IsMatch(x.l) && !x.l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !x.l.TrimStart().StartsWith("<!--", StringComparison.Ordinal))
+            .Select(x => x.Where).ToList();
+        Assert.True(bad.Count == 0, "these say past due or overdue: " + string.Join("; ", bad));
+    }
+
+    private static IEnumerable<string> ProductFiles(string pattern)
+        => new[] { "Kor.Operations.App", "Kor.Operations.Business", "Kor.Operations.Mcp", "Kor.Opportunities.Data", "tools" }
+            .SelectMany(d => Directory.EnumerateFiles(Path.Combine(Root, d), pattern, SearchOption.AllDirectories))
+            .Where(f => Rel(f) is var r && !r.Contains("/bin/", StringComparison.Ordinal) && !r.Contains("/obj/", StringComparison.Ordinal)
+                     && !r.Contains(".Tests/", StringComparison.Ordinal));
+
     // ── (a) the dictionary and the screens ─────────────────────────────────────────────────────
 
     [Fact]

@@ -15,8 +15,8 @@ namespace Kor.Operations.Financials
 {
     /// <summary>
     /// Canonical firmwide backlog service. Mirrors the WPF Financials backlog
-    /// formula, including T&amp;M hourly revenue on the fee side and the LedgerAR
-    /// unposted-billing overlay on the billed side.
+    /// formula: T&amp;M hourly revenue on the fee side, the job's invoices
+    /// (<see cref="BillingSql"/>) on the billed side.
     /// </summary>
     public sealed class BacklogService
     {
@@ -52,19 +52,16 @@ namespace Kor.Operations.Financials
             // empty list, so a 100 fee billed 80 showed 100 remaining with DataLoaded true. Now any failed part makes the
             // whole result unavailable (DataLoaded false, with the part named); a cancellation is a cancellation.
             List<ActiveProjectRow> activeProjects;
-            Dictionary<string, double> feeBilled;
+            Dictionary<string, (double Posted, double Unposted)> feeBilled;
             Dictionary<string, double> hourlyRevenue;
-            Dictionary<string, double> unpostedFeeBilled;
             var part = "active projects";
             try
             {
                 activeProjects = LoadActiveProjectsFirmwide(cn, ct);
-                part = "posted fee billed";
+                part = "fee billed";
                 feeBilled = LoadFeeBilledFirmwide(cn, ct);
                 part = "hourly revenue";
                 hourlyRevenue = LoadHourlyRevenueFirmwide(cn, ct);
-                part = "unposted fee billed";
-                unpostedFeeBilled = LoadUnpostedFeeBilledFirmwide(cn, ct);
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
@@ -83,13 +80,12 @@ namespace Kor.Operations.Financials
             {
                 ct.ThrowIfCancellationRequested();
                 var fx = string.Equals(project.Org, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
-                feeBilled.TryGetValue(project.Wbs1, out var posted);
+                feeBilled.TryGetValue(project.Wbs1, out var billed);
                 hourlyRevenue.TryGetValue(project.Wbs1, out var hourly);
-                unpostedFeeBilled.TryGetValue(project.Wbs1, out var unposted);
 
                 var totalFee = (project.Fee + hourly) * fx;
-                var postedFeeBilled = posted * fx;
-                var unpostedFee = unposted * fx;
+                var postedFeeBilled = billed.Posted * fx;
+                var unpostedFee = billed.Unposted * fx;
                 var billedTotal = postedFeeBilled + unpostedFee;
                 var backlog = totalFee - billedTotal;
                 var percentBilled = SafeDiv(billedTotal, totalFee);
@@ -167,23 +163,21 @@ WHERE UPPER(COALESCE(pr.Status,'')) = 'A'
             return rows;
         }
 
-        private Dictionary<string, double> LoadFeeBilledFirmwide(OdbcConnection cn, CancellationToken ct)
+        /// <summary>BILLED to date per job (<see cref="BillingSql"/>): invoices in posted months, and in months not posted yet.</summary>
+        private Dictionary<string, (double Posted, double Unposted)> LoadFeeBilledFirmwide(OdbcConnection cn, CancellationToken ct)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
-            cmd.CommandText = $@"
-SELECT WBS1, SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE Revenue END) AS FeeBilled
-FROM [{_catalog}].dbo.PRSummaryMain
-GROUP BY WBS1;";
+            cmd.CommandText = BillingSql.BilledPerWbs1(_catalog) + ";";
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
-            var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var result = new Dictionary<string, (double Posted, double Unposted)>(StringComparer.OrdinalIgnoreCase);
             while (r.Read())
             {
                 ct.ThrowIfCancellationRequested();
                 var wbs1 = GetTrimmed(r, 0);
                 if (!string.IsNullOrWhiteSpace(wbs1))
-                    result[wbs1] = GetDouble(r, 1);
+                    result[wbs1] = (GetDouble(r, 1), GetDouble(r, 2));
             }
             return result;
         }
@@ -193,7 +187,7 @@ GROUP BY WBS1;";
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
             cmd.CommandText = $@"
-SELECT sm.WBS1, SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS HourlyRevenue
+SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
 FROM [{_catalog}].dbo.PRSummaryMain sm
 INNER JOIN [{_catalog}].dbo.PR pr
     ON pr.WBS1 = sm.WBS1 AND pr.WBS2 = sm.WBS2 AND pr.WBS3 = sm.WBS3
@@ -201,48 +195,7 @@ WHERE pr.Fee = 0
   AND pr.WBS2 IS NOT NULL AND LTRIM(RTRIM(pr.WBS2)) <> ''
   AND pr.WBS3 IS NOT NULL AND LTRIM(RTRIM(pr.WBS3)) <> ''
 GROUP BY sm.WBS1
-HAVING SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) > 0;";
-            using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
-            using var r = cmd.ExecuteReader();
-            var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            while (r.Read())
-            {
-                ct.ThrowIfCancellationRequested();
-                var wbs1 = GetTrimmed(r, 0);
-                if (!string.IsNullOrWhiteSpace(wbs1))
-                    result[wbs1] = GetDouble(r, 1);
-            }
-            return result;
-        }
-
-        private Dictionary<string, double> LoadUnpostedFeeBilledFirmwide(OdbcConnection cn, CancellationToken ct)
-        {
-            using var cmd = cn.CreateCommand();
-            cmd.CommandTimeout = SqlTimeouts.Batch;
-            cmd.CommandText = $@"
-SELECT WBS1, SUM(UnpostedAmt) AS UnpostedFeeBilled
-FROM (
-    SELECT
-        invP.WBS1,
-        invP.Period,
-        invP.InvAmt - COALESCE(prP.PostedAmt, 0) AS UnpostedAmt
-    FROM (
-        SELECT WBS1, Period, SUM(-Amount) AS InvAmt
-        FROM [{_catalog}].dbo.LedgerAR
-        WHERE TransType = 'IN'
-          AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
-        GROUP BY WBS1, Period
-    ) invP
-    LEFT JOIN (
-        SELECT WBS1, Period,
-               SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE COALESCE(Revenue, 0) END) AS PostedAmt
-        FROM [{_catalog}].dbo.PRSummaryMain
-        GROUP BY WBS1, Period
-    ) prP
-        ON prP.WBS1 = invP.WBS1 AND prP.Period = invP.Period
-    WHERE invP.InvAmt - COALESCE(prP.PostedAmt, 0) > 0
-) gap
-GROUP BY WBS1;";
+HAVING SUM({BillingSql.Earned("sm")}) > 0;";
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
             var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);

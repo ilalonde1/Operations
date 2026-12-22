@@ -70,7 +70,7 @@ public sealed class FinancialsForecastAuditFixesTests
         Assert.NotNull(note);
         Assert.Contains("calendar could not be read", note);
         Assert.Contains("202613", note);
-        Assert.Contains("latest posted period could not be read", note);
+        Assert.Contains("no month with a client invoice was found", note);
     }
 
     /// <summary>Row 10464: period 0 is Deltek's opening balance, not a missing month; a real unplaced period still warns.</summary>

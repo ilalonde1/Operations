@@ -47,7 +47,7 @@ public sealed class BdPresentationRegressionTests
         Assert.False(current.BilledSourceIsStale);
         Assert.False(current.DegradedSections);
         Assert.DoesNotContain("behind", current.BilledSourceNotice);
-        Assert.Contains("posted through " + thisMonth.ToString("MMM yyyy"), current.BilledSourceNotice);
+        Assert.Contains("through " + thisMonth.ToString("MMM yyyy"), current.BilledSourceNotice);
 
         var closeLag = Section(thisMonth.AddMonths(-2));   // the financials module's normal close lag
         Assert.False(closeLag.BilledSourceIsStale);

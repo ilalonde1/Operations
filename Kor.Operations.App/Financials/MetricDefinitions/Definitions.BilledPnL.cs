@@ -18,8 +18,8 @@ internal static partial class FinancialMetricDefinitions
                 "Daler's reference Crystal report uses LedgerAR (not PRSummaryMain) for billed revenue because invoices land in AR the moment they're issued, while PRSummaryMain.BilledFee can lag ~3 months behind period close. For real-time cash-flow questions this is the right source.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "SUM(-LedgerAR.Amount) WHERE TransType='IN' AND LEFT(LTRIM(RTRIM(Account)),4) IN ('4001','4003','4210','4220','4240') AND Period from the From month through the To month (whole months, by Deltek accounting period, not by invoice date).\n" +
-                "Excludes account 4260 (intercompany). Account 4500 does NOT exist at KOR — don't reference it.\n" +
-                "Org is the ledger row's own Org, not the project's. All orgs is CAD + USA + BCC: ledger rows with a blank Org are left out, and USA rows are FX-converted to CAD at App.config Financials.Billed.UsdToCadRate (default 1.36) before summing. One org is shown in its own currency: a USA-only view is in USD, not converted.\n" +
+                "Excludes account 4260 (intercompany). Account 4500 is Dividend Income: it is not billing, so the Billed P&L leaves it out and the GL P&L includes it.\n" +
+                "Org is the ledger row's own Org, not the project's. All orgs is CAD + USA + BCC: USA rows are FX-converted to CAD at App.config Financials.Billed.UsdToCadRate (default 1.36) before summing. One org is shown in its own currency: a USA-only view is in USD, not converted.\n" +
                 "Revenue is stored as negative Amount in LedgerAR (accounting convention) — the unary minus flips it.",
             Formula = "SUM(-LedgerAR.Amount) FILTER (TransType='IN', Account prefix in canonical revenue accounts, Period in range, by ledger Org; USA converted to CAD when all orgs)"
         };
@@ -29,16 +29,16 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Billed Expenses",
             Description =
                 "WHAT:\n" +
-                "Operating expenses for the range — pulled from the AP / EX / Misc ledger tables so we see costs that have hit the books even before GL posting catches up.\n\n" +
+                "Operating expenses for the range — pulled from the four ledger tables (AR, AP, EX, Misc) so we see costs that have hit the books even before GL posting catches up.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Pairing this with Billed Revenue gives a true-up of margin at billing-time, not at posting-time. Lets leadership ask 'are we making money on the work we just invoiced?' without waiting on month-end close.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Combined sum of LedgerAP + LedgerEX + LedgerMisc entries whose accounting Period is in the range's months. Account scope = 5xxx + 6xxx + 7xxx (Reimbursable / Direct / Indirect Expenses) PLUS 8200 (Goodwill/Settlement) and 8300 (Bank Charges), which the KOR accountant classifies as operating expense even though they live in the 8000 'Other' range.\n" +
+                "Combined sum of LedgerAR + LedgerAP + LedgerEX + LedgerMisc entries whose accounting Period is in the range's months, leaving out the lines Deltek marks not to post to the general ledger (SkipGL = 'Y': second copies, among them the payroll lines with a blank Org). Each line equals the general ledger. Account scope = 5xxx + 6xxx + 7xxx (Reimbursable / Direct / Indirect Expenses) PLUS 8200 (Goodwill/Settlement) and 8300 (Bank Charges), which the KOR accountant classifies as operating expense even though they live in the 8000 'Other' range.\n" +
                 "Two KOR-specific exclusions (Batch 73, verified Feb 2026 via SSMS sub-ledger + GLSummary queries against the accountant's Income Statement):\n" +
                 "  - Account 7290 'Misc. Indirect Expenses' is a Deltek SUSPENSE / pre-posting accrual bucket — it shows $111K in sub-ledgers for Feb 2026 but ZERO rows in GLSummary, and the accountant's chart of accounts doesn't list it. Including it overstated expenses by ~$103K/month.\n" +
                 "  - Account 7970 'Realized / Unrealized Gain & Loss' is NON-OPERATING — the accountant reports it under Other Income / Other Charges, so the Billed P&L Expense headline excludes it and routes it to Other Income.\n" +
-                "Org and currency: by the ledger row's own Org. All orgs is CAD + USA + BCC, so ledger rows with a blank Org (LedgerAP payroll rows, which the GL never posts) are left out; USA rows are FX-converted to CAD via UsdToCadRate (default 1.36). One org is shown in its own currency: a USA-only view is in USD, not converted. Exclusion/inclusion lists are configurable via FinancialsOptions.BilledExpenseAccountExcludes / Includes.",
-            Formula = "SUM(LedgerAP + LedgerEX + LedgerMisc) WHERE Account in {5xxx, 6xxx, 7xxx, 8200, 8300} AND Account prefix NOT IN {7290, 7970}, Period in range, by ledger Org; USA converted to CAD when all orgs"
+                "Org and currency: by the ledger row's own Org. All orgs is CAD + USA + BCC; USA rows are FX-converted to CAD via UsdToCadRate (default 1.36). One org is shown in its own currency: a USA-only view is in USD, not converted. Exclusion/inclusion lists are configurable via FinancialsOptions.BilledExpenseAccountExcludes / Includes.",
+            Formula = "SUM(LedgerAR + LedgerAP + LedgerEX + LedgerMisc, SkipGL <> 'Y') WHERE Account in {5xxx, 6xxx, 7xxx, 8200, 8300} AND Account prefix NOT IN {7290, 7970}, Period in range, by ledger Org; USA converted to CAD when all orgs"
         };
         d["Billed_Net"] = new FinancialMetricDefinition
         {

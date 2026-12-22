@@ -361,8 +361,8 @@
                     <TextBlock Text="High subconsultant cost" Foreground="#92400E" FontSize="9.5" VerticalAlignment="Center" Margin="0,0,8,0"
                                ToolTip="Amber row: Over 40% of this project's fee was paid to outside firms. Less revenue stays in-house."/>
                     <TextBlock Text="Red text" Foreground="#DC2626" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBlock Text="= overdue invoices (90+ days)" Foreground="{StaticResource Text.Secondary}" FontSize="9.5" VerticalAlignment="Center"
-                               ToolTip="Red text means this project has invoices more than 90 days past due. Client may need a follow-up call."/>
+                    <TextBlock Text="= invoices over 90 days old" Foreground="{StaticResource Text.Secondary}" FontSize="9.5" VerticalAlignment="Center"
+                               ToolTip="Red text means this project has invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Client may need a follow-up call."/>
                 </StackPanel>
                 <!-- Performance Summary only: what "typical" means and which methods (Ian 19 Dec: "state what 'typical' means!!! nip questions in the bud"). -->
                 <!-- Performance Summary: how to read it, three plain lines (Ian 20 Dec "idiot proof"); the method is in Help. -->
@@ -668,7 +668,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
-                                        ToolTipService.ToolTip="Total invoices over 90 days past due across this PM's projects">
+                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this PM's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                 </DataGrid.Columns>
@@ -738,7 +738,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
-                                        ToolTipService.ToolTip="Total invoices over 90 days past due">
+                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this drafting manager's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                 </DataGrid.Columns>
@@ -1420,13 +1420,13 @@
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="AR Outstanding" Style="{StaticResource MetricLabel}" FontWeight="SemiBold" ToolTip="Total unpaid invoice balances for this project."/>
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ArTotal, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" FontWeight="Bold"/>
-                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Current (0-30d)" Style="{StaticResource MetricLabel}" ToolTip="Invoices due within the last 30 days. Normal — not yet overdue."/>
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Current (0-30d)" Style="{StaticResource MetricLabel}" ToolTip="Invoices up to 30 days old. Normal. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ArCurrent, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="31-60 days" Style="{StaticResource MetricLabel}" ToolTip="Invoices 31-60 days past due. Starting to age — follow up."/>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="31-60 days" Style="{StaticResource MetricLabel}" ToolTip="Invoices 31-60 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Starting to age — follow up."/>
                                 <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Ar31To60, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="61-90 days" Style="{StaticResource MetricLabel}" ToolTip="Invoices 61-90 days past due. Collection risk increases significantly. Escalate."/>
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="61-90 days" Style="{StaticResource MetricLabel}" ToolTip="Invoices 61-90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Collection risk increases significantly. Escalate."/>
                                 <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Ar61To90, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="90+ days" Style="{StaticResource MetricLabel}" Foreground="#DC2626" ToolTip="Invoices over 90 days past due. High collection risk — may indicate disputes, billing quality issues, or client financial problems."/>
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="90+ days" Style="{StaticResource MetricLabel}" Foreground="#DC2626" ToolTip="Invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). High collection risk — may indicate disputes, billing quality issues, or client financial problems."/>
                                 <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding Ar90Plus, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" Foreground="#DC2626"/>
                             </Grid>
 
@@ -1514,16 +1514,14 @@
                                 </DataGrid.Columns>
                             </DataGrid>
 
-                            <!-- Unposted-billings warning (Deltek period-close lag) -->
+                            <!-- Unposted-billings note (Deltek period-close lag); information only, the money is already in Billed -->
                             <Border Background="#FFFEF3C7" BorderBrush="#FFF59E0B" BorderThickness="1"
                                     CornerRadius="4" Padding="8,6" Margin="0,8,0,0"
                                     Visibility="{Binding HasUnpostedBilling, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Foreground="#FF92400E" FontSize="11" TextWrapping="Wrap">
                                     <Run Text=" Includes "/>
                                     <Run Text="{Binding UnpostedFeeBilled, StringFormat='\{0:C0\}', Mode=OneWay}" FontWeight="SemiBold"/>
-                                    <Run Text=" in unposted billings  invoices have been issued but the corresponding period has not yet closed in Deltek. Margin uses the posted figure, "/>
-                                    <Run Text="{Binding FeeBilled, StringFormat='\{0:C0\}', Mode=OneWay}" FontWeight="SemiBold"/>
-                                    <Run Text="."/>
+                                    <Run Text=" of invoices in months Deltek has not posted for the job yet. They are already in Billed and in the margin."/>
                                 </TextBlock>
                             </Border>
 

@@ -100,7 +100,7 @@ WHERE WBS1 = ? AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')";
                     cmd3.CommandTimeout = 30;
                     cmd3.CommandText = $@"
 SELECT COALESCE(WBS2,''), COALESCE(WBS3,''),
-       SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE COALESCE(Revenue,0) END) AS EffectiveRevenue,
+       SUM({BillingSql.Earned()}) AS EffectiveRevenue,
        SUM(COALESCE(BilledTaxes,0))
 FROM [{catalog}].dbo.PRSummaryMain
 WHERE WBS1 = ?

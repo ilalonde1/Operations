@@ -114,12 +114,12 @@ public sealed class BilledPnLTool
                 maxBilledPeriod = result.MaxBilledPeriod,
                 methodology =
                     "KOR canonical Billed P&L per BilledFinancialsService (Batch 73). " +
-                    "Revenue = LedgerAR signed-inverted on accounts {4001,4003,4210,4220,4240}, exclude 4260. " +
-                    "Expenses = LedgerAP+LedgerEX+LedgerMisc over 5xxx+6xxx+7xxx+8200+8300, exclude 7290 (Deltek suspense) and 7970 (FX G&L). " +
+                    "Revenue = LedgerAR signed-inverted on accounts {4001,4003,4210,4220,4240}, exclude 4260; 4500 (dividend income) is not billing and is only in the GL P&L. " +
+                    "Expenses = LedgerAR+LedgerAP+LedgerEX+LedgerMisc, less the lines Deltek does not post to the GL (SkipGL = 'Y'), over 5xxx+6xxx+7xxx+8200+8300, exclude 7290 (Deltek suspense) and 7970 (FX G&L). " +
                     "Other Income = 8xxx (excluding 8200/8300 reclassified to Expenses) plus 7970, credit-positive (a gain raises net). " +
                     "Net = Revenue + Other Income - Expenses. " +
                     "Rows are taken by ledger accounting Period (whole months) and by the ledger row's own Org. " +
-                    "Org null is CAD + USA + BCC: ledger rows with a blank Org (LedgerAP payroll rows the GL never posts) are left out, and USA-org rows are FX-converted to CAD. " +
+                    "Org null is CAD + USA + BCC: USA-org rows are FX-converted to CAD. " +
                     "One org is in its own currency (USA in USD, not converted). " +
                     "Margin = Net / Revenue, null when there is no revenue.",
                 durationMs = (int)sw.ElapsedMilliseconds,

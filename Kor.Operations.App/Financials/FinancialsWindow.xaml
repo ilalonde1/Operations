@@ -612,7 +612,7 @@
                                         <DataTrigger Binding="{Binding Headline.HasUnpostedBilling}" Value="True">
                                             <Setter Property="FontStyle" Value="Italic"/>
                                             <Setter Property="Foreground" Value="#92400E"/>
-                                            <Setter Property="ToolTip" Value="Italic + amber: includes invoices issued in Deltek AR but not yet posted to PRSummaryMain. Once posting catches up, the styling clears and the value matches posted figures."/>
+                                            <Setter Property="ToolTip" Value="Italic + amber: some of these invoices are in a month Deltek has not posted for the job yet. They are already in the figure."/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -990,7 +990,7 @@
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
                             <DataGridTextColumn x:Name="ColFeeBilled" Header="Fee Billed"
                                                 Binding="{Binding FeeBilledWithUnposted, StringFormat={}{0:C0}}" Width="110"
-                                                ToolTipService.ToolTip="Total fee billed to date. Includes invoices issued but not yet posted to Deltek (italic + amber when unposted billings are folded in).">
+                                                ToolTipService.ToolTip="The job's invoices to date. Italic + amber when some are in a month Deltek has not posted yet; they are already in the figure.">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
                                 </DataGridTextColumn.ElementStyle>
@@ -1676,11 +1676,11 @@
                                  sub-block underneath, separated by a thin divider so it's
                                  visually distinct, not a sub-line. -->
                             <StackPanel>
-                                <TextBlock Text="ACTIVE AR" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
-                                           ToolTip="Outstanding AR not on a non-Resolved collections case. The number to chase."/>
+                                <TextBlock Text="ACTIVE AR, CLIENT JOBS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
+                                           ToolTip="Client jobs only (the Executive Summary's AR Outstanding is every job). Outstanding AR not on a non-Resolved collections case. The number to chase."/>
                                 <TextBlock Text="{Binding ClientsOutstandingRegularDisplay}" FontSize="22" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
-                                    <Run Text="90+ days: "/>
+                                    <Run Text="Over 90 days since invoiced: "/>
                                     <Run Text="{Binding ClientsOutstanding90PlusRegularDisplay, Mode=OneWay}" FontWeight="SemiBold" Foreground="#DC2626"/>
                                 </TextBlock>
 
@@ -1688,7 +1688,7 @@
                                         Visibility="{Binding ClientsCollectionsBlockVisible, Converter={StaticResource BoolToVis}}">
                                     <StackPanel Margin="0,5,0,0">
                                         <TextBlock Text="IN COLLECTIONS" FontSize="9" FontWeight="SemiBold" Foreground="#7C2D12"
-                                                   ToolTip="Outstanding AR parked on a non-Resolved collections case (Lien, Foreclosure, WriteOff, Open). Different workflow — out of the active chase queue."/>
+                                                   ToolTip="Client jobs only. Outstanding AR parked on a non-Resolved collections case (Lien, Foreclosure, WriteOff, Open). Different workflow — out of the active chase queue."/>
                                         <TextBlock Text="{Binding ClientsOutstandingInCollectionsDisplay}" TextWrapping="Wrap" FontSize="14" FontWeight="Bold" Foreground="#7C2D12" Margin="0,1,0,0"/>
                                         <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                             <Run Text="90+: "/>
@@ -1706,7 +1706,7 @@
                             </Border.Effect>
                             <StackPanel>
                                 <TextBlock Text="AT RISK CLIENTS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
-                                           ToolTip="Clients with more than $5K in AR aged 90+ days"/>
+                                           ToolTip="Clients with more than $5K in AR over 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
                                 <TextBlock Text="{Binding ClientsAtRiskCount, StringFormat={}{0:N0}}" FontSize="22" FontWeight="Bold" Foreground="#DC2626" Margin="0,2,0,0"/>
                                 <TextBlock Text="significant aged AR" Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0"/>
                             </StackPanel>
@@ -1798,7 +1798,7 @@
                                                                ToolTip="Repeat client (more than one project)"/>
                                                     <Border DockPanel.Dock="Right" Background="#FEE2E2" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
                                                             Visibility="{Binding HasArRisk, Converter={StaticResource BoolToVis}}"
-                                                            ToolTip="Has more than $5K in AR aged 90+ days">
+                                                            ToolTip="Has more than $5K in AR over 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
                                                         <TextBlock Text="AR RISK" FontSize="8" FontWeight="Bold" Foreground="#991B1B"/>
                                                     </Border>
                                                     <Border DockPanel.Dock="Right" Background="#F3F4F6" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
@@ -2021,7 +2021,7 @@
                                     <DataGridTextColumn Header="90+ AR" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="90">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Open AR aged more than 90 days past due/invoice date — collection risk"/>
+                                                <Setter Property="ToolTip" Value="Open AR more than 90 days old — collection risk. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                         <DataGridTextColumn.ElementStyle>
@@ -2120,7 +2120,7 @@
                                             CornerRadius="4" Padding="10,6" Margin="0,3,3,0">
                                         <StackPanel>
                                             <TextBlock Text="ACTIVE AR" FontSize="9" FontWeight="SemiBold" Foreground="#9A3412"
-                                                       ToolTip="Outstanding AR not on a non-Resolved collections case."/>
+                                                       ToolTip="This client's open invoices on client jobs, not on a non-Resolved collections case."/>
                                             <TextBlock Text="{Binding SelectedClient.OutstandingRegularDisplay}" FontSize="16" FontWeight="Bold" Foreground="#EA580C"/>
                                             <TextBlock FontSize="10" Foreground="#7C2D12" Margin="0,1,0,0"
                                                        Visibility="{Binding SelectedClient.ShowCollectionsLine, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
@@ -2133,7 +2133,7 @@
                                             CornerRadius="4" Padding="10,6" Margin="3,3,0,0">
                                         <StackPanel>
                                             <TextBlock Text="90+ AGED AR (ACTIVE)" FontSize="9" FontWeight="SemiBold" Foreground="#991B1B"
-                                                       ToolTip="Aged 90+ portion of Active AR (excludes invoices on non-Resolved collections cases)."/>
+                                                       ToolTip="The part of Active AR over 90 days old (excludes invoices on non-Resolved collections cases). Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
                                             <TextBlock Text="{Binding SelectedClient.Outstanding90PlusRegularDisplay}" FontSize="16" FontWeight="Bold" Foreground="#DC2626"/>
                                             <TextBlock FontSize="10" Foreground="#7C2D12" Margin="0,1,0,0"
                                                        Visibility="{Binding SelectedClient.ShowCollectionsLine, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
@@ -2206,7 +2206,7 @@
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
                                         <DataGridTextColumn Header="90+" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="80"
-                                                            ToolTipService.ToolTip="AR aged 90+ days past due/invoice"/>
+                                                            ToolTipService.ToolTip="AR more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </Grid>
@@ -2325,7 +2325,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the 12 most recent complete months. The history ends at the latest posted period; recent months still being posted (under 40% of the median of the older months) are left out."/>
+                                        <Run Text=" The invoices issued to clients (Deltek LedgerAR), by accounting month, across the 12 most recent complete months. The history ends at the latest month with a client invoice; recent months still being invoiced (under 40% of the median of the older months) are left out."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
@@ -2355,7 +2355,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" SUM(BilledFee) FROM PRSummaryMain (with legacy Revenue fallback) across the trailing 3 complete months."/>
+                                        <Run Text=" The invoices issued to clients (Deltek LedgerAR), by accounting month, across the trailing 3 complete months."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>

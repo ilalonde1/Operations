@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using Kor.Operations.Financials;
 using Kor.Operations.Mcp.Audit;
 using Kor.Operations.PMTools;
 using ModelContextProtocol.Server;
@@ -67,8 +68,9 @@ public sealed class RevenueTimelineTool
                 methodology =
                     "Canonical KOR firmwide revenue timeline aggregated from " +
                     "ProjectAnalyticsService.LoadRevenueTimelineSync. Source: PRSummaryMain grouped by " +
-                    "WBS1 + Period; revenue uses CASE WHEN BilledFee <> 0 THEN BilledFee ELSE COALESCE(Revenue, 0) " +
-                    "(canonical KOR predicate — Revenue Generation is OFF, so BilledFee is primary). Billed is " +
+                    "WBS1 + Period; revenue uses " + BillingSql.Earned() + " " +
+                    "(EARNED: Revenue Generation is OFF, so BilledFee is primary; it is not billing to date - never sum it as " +
+                    "billed, get_project_detail and get_backlog give the invoices). Billed is " +
                     "raw PRSummaryMain.Billed. Periods are yyyymm strings; sort descending = most recent first. " +
                     "Same revenue accounting as the per-project timeline returned by get_project_detail.",
                 durationMs = (int)sw.ElapsedMilliseconds,

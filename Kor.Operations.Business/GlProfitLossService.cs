@@ -117,6 +117,11 @@ namespace Kor.Operations.Financials
                 lines.Select(l => (l.Code, l.ParentSectionId)).ToList(),
                 amounts.GroupBy(a => a.Key.GlGroup).ToDictionary(g => g.Key, g => g.Sum(a => a.Value)),
                 incomeGroupTypes, expenseGroupTypes);
+            foreach (var line in LoadOffStatement(cn, catalog, tableNo, fromPeriod, toPeriod, null, flipSign, convertUsaToCad: true, (decimal)usdToCadRate, cancelToken))
+            {
+                if (line.IsIncome) income += line.ByPeriod.Values.Sum();
+                else expense += line.ByPeriod.Values.Sum();
+            }
             return ((double)income, (double)expense, (double)(income + expense));
         }
 
@@ -265,12 +270,17 @@ namespace Kor.Operations.Financials
                         $"GL table {tableNo} has no section mapping (GLParentDetail / GLParentGroup), so its lines cannot be classified as revenue or expense. Pick another table or set up the mapping in Deltek.");
                 }
 
+                var incomeTypes = ParseGroupTypeSet(_financialsOptions.PnLIncomeGroupTypes, DefaultIncomeGroupTypes);
+                var expenseTypes = ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes);
+                AddOffStatementLines(dt,
+                    LoadOffStatement(cn, catalog, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, usdToCadRate, cancelToken),
+                    colByPeriod, incomeTypes, expenseTypes);
                 AddSectionTotals(dt, periodColumnNames);
                 AddGrandTotals(
                     dt,
                     periodColumnNames,
-                    ParseGroupTypeSet(_financialsOptions.PnLIncomeGroupTypes, DefaultIncomeGroupTypes),
-                    ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes));
+                    incomeTypes,
+                    expenseTypes);
                 ComputeExecutiveColumns(dt, periods.ToArray(), periodColumnNames, maxPostedPeriod);
 
                  var trendMonths = TrendMonths(periods, maxPostedPeriod);
@@ -834,6 +844,98 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
             return dict;
         }
 
+        /// <summary>
+        /// P3 of the Deltek proof (row 10464, 21 Dec 2026): an income or expense account (4000 to 9999) with money in the
+        /// general ledger that no line of the statement table holds; one line per account number, amounts signed as the grid's.
+        /// Account 7955 (California income tax, 62,609 USD in 12 months) was left out of the GL P&amp;L, the Net Income tile and
+        /// get_gl_pnl. When the account is added to the table in Deltek its line here goes away, so it is never counted twice.
+        /// </summary>
+        public sealed record OffStatementLine(string Account, string Name, IReadOnlyDictionary<int, decimal> ByPeriod)
+        {
+            private string Number => Account.Length > 4 ? Account[..4] : Account;
+            /// <summary>4xxx and 8xxx are income, 5xxx, 6xxx, 7xxx and 9xxx expense.</summary>
+            public bool IsIncome => Account[0] is '4' or '8';
+            public string Section => IsIncome ? "Revenue on no statement line" : "Expenses on no statement line";
+            public string LineItem => $"{(Name.Length > 0 ? Name : "Account")} ({Account})";
+            /// <summary>The line's code for its drill: the account number, negative, so it never meets a Deltek line group.</summary>
+            public short Code => (short)-int.Parse(Number, NumberStyles.None, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>True when no line the statement SHOWS holds the account. Binds one parameter: the table number.</summary>
+        private static string OnNoShownLineSql(string catalog, string account) => $@"NOT EXISTS
+(
+    SELECT 1
+    FROM [{catalog}].dbo.GLGroupDetail od
+    JOIN [{catalog}].dbo.GLParentDetail op ON op.TableNo = od.TableNo AND op.DetailGroupID = od.GLGroup
+    JOIN [{catalog}].dbo.GLParentHeading oh ON oh.TableNo = op.TableNo AND oh.GLGroup = op.GLGroup
+    WHERE od.TableNo = ?
+      AND RIGHT(REPLICATE('0', 13) + {account}, 13) >= RIGHT(REPLICATE('0', 13) + od.StartAccount, 13)
+      AND RIGHT(REPLICATE('0', 13) + {account}, 13) <= RIGHT(REPLICATE('0', 13) + od.EndAccount, 13)
+)";
+
+        private static List<OffStatementLine> LoadOffStatement(
+            OdbcConnection cn, string catalog, short tableNo, int minPeriod, int maxPeriod, string? orgFilter,
+            bool flipSign, bool convertUsaToCad, decimal usdToCadRate, CancellationToken cancelToken)
+        {
+            using var cmd = cn.CreateCommand();
+            cmd.CommandTimeout = SqlTimeouts.Batch;
+            cmd.CommandText = $@"
+SELECT s.Account, COALESCE(ca.Name, '') AS Name, s.Period, s.Org, SUM(s.Amount) AS Amount
+FROM [{catalog}].dbo.GLSummary s
+LEFT JOIN [{catalog}].dbo.CA ca ON ca.Account = s.Account
+WHERE s.Period >= ? AND s.Period <= ?
+  AND LTRIM(s.Account) LIKE '[4-9][0-9][0-9][0-9]%'
+  {(string.IsNullOrWhiteSpace(orgFilter) ? "" : "AND s.Org = ?")}
+  AND {OnNoShownLineSql(catalog, "s.Account")}
+GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = maxPeriod });
+            if (!string.IsNullOrWhiteSpace(orgFilter))
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter.Trim() });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
+
+            using var reg = cancelToken.Register(() => { try { cmd.Cancel(); } catch { } });
+            using var r = cmd.ExecuteReader();
+            var rows = new List<(string Account, string Name, int Period, string Org, decimal Amount)>();
+            while (r.Read())
+            {
+                cancelToken.ThrowIfCancellationRequested();
+                if (r.IsDBNull(0) || r.IsDBNull(2) || r.IsDBNull(4)) continue;
+                rows.Add((
+                    (Convert.ToString(r.GetValue(0), CultureInfo.InvariantCulture) ?? "").Trim(),
+                    (Convert.ToString(r.GetValue(1), CultureInfo.InvariantCulture) ?? "").Trim(),
+                    Convert.ToInt32(r.GetValue(2), CultureInfo.InvariantCulture),
+                    r.IsDBNull(3) ? "" : (Convert.ToString(r.GetValue(3), CultureInfo.InvariantCulture) ?? "").Trim(),
+                    Convert.ToDecimal(r.GetValue(4), CultureInfo.InvariantCulture)));
+            }
+            return GroupOffStatement(rows, flipSign, convertUsaToCad, usdToCadRate);
+        }
+
+        /// <summary>The rows above as lines: one per four-digit account number, USA in CAD when asked, all-zero lines left out.</summary>
+        public static List<OffStatementLine> GroupOffStatement(
+            IEnumerable<(string Account, string Name, int Period, string Org, decimal Amount)> rows, bool flipSign, bool convertUsaToCad, decimal usdToCadRate)
+            => rows.GroupBy(r => r.Account.Length > 4 ? r.Account[..4] : r.Account)
+                .Select(g => new OffStatementLine(
+                    string.Join(", ", g.Select(r => r.Account).Distinct().OrderBy(a => a, StringComparer.Ordinal)),
+                    g.Select(r => r.Name).FirstOrDefault(n => n.Length > 0) ?? "",
+                    g.GroupBy(r => r.Period).ToDictionary(p => p.Key, p => p.Sum(r =>
+                        r.Amount * (convertUsaToCad && OrgFx.IsUsaOrg(r.Org) ? usdToCadRate : 1m) * (flipSign ? -1m : 1m)))))
+                .Where(l => l.ByPeriod.Values.Any(v => v != 0m))
+                .OrderBy(l => l.Account, StringComparer.Ordinal)
+                .ToList();
+
+        /// <summary>Adds them to the grid as detail lines of their own section, after the statement's, with a type the totals count.</summary>
+        public static void AddOffStatementLines(
+            DataTable dt, IReadOnlyList<OffStatementLine> offStatement, Dictionary<int, string> colByPeriod,
+            HashSet<short> incomeGroupTypes, HashSet<short> expenseGroupTypes)
+        {
+            var after = dt.Rows.Cast<DataRow>().Select(r => r["SectionSort"] is int i ? i : 0).DefaultIfEmpty(0).Max();
+            foreach (var line in offStatement)
+                AddLine(dt, line.Section, after + (line.IsIncome ? 1 : 2), (line.IsIncome ? incomeGroupTypes : expenseGroupTypes).Min(),
+                    line.LineItem, -line.Code, line.Code, colByPeriod,
+                    line.ByPeriod.ToDictionary(p => (line.Code, p.Key), p => p.Value));
+        }
+
         private static decimal ReadDecimalOption(string? raw, decimal fallback)
         {
             if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var value))
@@ -882,13 +984,24 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
 
-                // The line is GLSummary, which carries only rows with an Org (CAD, USA, BCC). With no org chosen the drill
-                // reads the same population: every org's rows, never the ledgers' Org-NULL rows (LedgerAP payroll 'PP'
-                // rows, every period since 2019), which GLSummary never posts; reading them doubled Salaries & Benefits
-                // for 202611 (line 154,749.95, drill 309,499.90; N1, row 10464, 21 Dec 2026).
-                var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? " AND l.Org IS NOT NULL " : " AND l.Org = ? ";
+                // The line is GLSummary, so the drill reads the ledger lines Deltek posts to it (LedgerSql). The lines it does
+                // not post, all the Org-NULL payroll rows among them, doubled Salaries & Benefits for 202611 (line 154,749.95,
+                // drill 309,499.90; N1, row 10464, 21 Dec 2026).
+                var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND l.Org = ? ";
                 var convertUsaToCad = string.IsNullOrWhiteSpace(orgFilter);
                 var usdToCadRate = (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
+                // An off-statement line (LoadOffStatement) has the negative of its account number as its code.
+                var membership = glGroup < 0
+                    ? $"LEFT(LTRIM(l.Account), 4) = ? AND {OnNoShownLineSql(catalog, "l.Account")}"
+                    : $@"EXISTS
+(
+    SELECT 1
+    FROM [{catalog}].dbo.GLGroupDetail gd
+    WHERE gd.TableNo = ?
+      AND gd.GLGroup = ?
+      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) >= RIGHT(REPLICATE('0', 13) + gd.StartAccount, 13)
+      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
+)";
                 cmd.CommandText = $@"
 SELECT
     l.Source,
@@ -910,21 +1023,7 @@ SELECT
     COUNT(*) AS EntryCount
 FROM
 (
-    SELECT 'AR' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate, l.Desc1, l.Desc2, l.Amount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{catalog}].dbo.LedgerAR l
-    WHERE l.Period = ? {whereOrg}
-    UNION ALL
-    SELECT 'AP' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate, l.Desc1, l.Desc2, l.Amount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{catalog}].dbo.LedgerAP l
-    WHERE l.Period = ? {whereOrg}
-    UNION ALL
-    SELECT 'EX' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate, l.Desc1, l.Desc2, l.Amount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{catalog}].dbo.LedgerEX l
-    WHERE l.Period = ? {whereOrg}
-    UNION ALL
-    SELECT 'Misc' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate, l.Desc1, l.Desc2, l.Amount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{catalog}].dbo.LedgerMisc l
-    WHERE l.Period = ? {whereOrg}
+{LedgerSql.AllPostingLines(catalog, "'{Source}' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate, l.Desc1, l.Desc2, l.Amount, l.Invoice, l.Voucher, l.Employee, l.Vendor", "l.Period = ?" + whereOrg)}
 ) l
 LEFT JOIN
 (
@@ -948,15 +1047,7 @@ LEFT JOIN [{catalog}].dbo.Clendor cv
   ON cv.Vendor = l.Vendor
 LEFT JOIN [{catalog}].dbo.EMMain em
   ON em.Employee = l.Employee
-WHERE EXISTS
-(
-    SELECT 1
-    FROM [{catalog}].dbo.GLGroupDetail gd
-    WHERE gd.TableNo = ?
-      AND gd.GLGroup = ?
-      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) >= RIGHT(REPLICATE('0', 13) + gd.StartAccount, 13)
-      AND RIGHT(REPLICATE('0', 13) + l.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
-)
+WHERE {membership}
 GROUP BY
     l.Source,
     l.Period,
@@ -973,14 +1064,22 @@ GROUP BY
     l.TransType
 ORDER BY ABS(SUM(l.Amount)) DESC, MAX(l.TransDate) DESC;";
 
-                for (var i = 0; i < 4; i++)
+                for (var i = 0; i < LedgerSql.SubLedgers.Count; i++)
                 {
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = period });
                     if (!string.IsNullOrWhiteSpace(orgFilter))
                         cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter!.Trim() });
                 }
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = glGroup });
+                if (glGroup < 0)
+                {
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = (-glGroup).ToString("0000", CultureInfo.InvariantCulture) });
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
+                }
+                else
+                {
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = glGroup });
+                }
 
                 var rows = new List<LedgerTransactionDrilldownRow>(256);
                 using var reg = cancelToken.Register(() => { try { cmd.Cancel(); } catch { } });

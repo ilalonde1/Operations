@@ -179,28 +179,28 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_ArCurrent", Category = "Analytics & Insights",
             DisplayName = "AR Current (0-30 days)",
-            Description = "AR balance for invoices due within the last 30 days.",
+            Description = "AR balance for invoices up to 30 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
             Formula = "SUM(InvBalance) WHERE DATEDIFF(day, DueDate, today) <= 30"
         };
         d["Hist_Ar31To60"] = new FinancialMetricDefinition
         {
             Key = "Hist_Ar31To60", Category = "Analytics & Insights",
             DisplayName = "AR 31-60 days",
-            Description = "AR balance for invoices 31-60 days past due.",
+            Description = "AR balance for invoices 31-60 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
             Formula = "SUM(InvBalance) WHERE DATEDIFF 31-60"
         };
         d["Hist_Ar61To90"] = new FinancialMetricDefinition
         {
             Key = "Hist_Ar61To90", Category = "Analytics & Insights",
             DisplayName = "AR 61-90 days",
-            Description = "AR balance for invoices 61-90 days past due. Collection risk increases significantly at this tier.",
+            Description = "AR balance for invoices 61-90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Collection risk increases significantly at this tier.",
             Formula = "SUM(InvBalance) WHERE DATEDIFF 61-90"
         };
         d["Hist_Ar90Plus"] = new FinancialMetricDefinition
         {
             Key = "Hist_Ar90Plus", Category = "Analytics & Insights",
             DisplayName = "AR 90+ days",
-            Description = "AR balance for invoices over 90 days past due. High collection risk — may indicate disputes or billing quality issues.",
+            Description = "AR balance for invoices over 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). High collection risk — may indicate disputes or billing quality issues.",
             Formula = "SUM(InvBalance) WHERE DATEDIFF > 90"
         };
 

@@ -52,9 +52,8 @@ public sealed record DeltekClientIntelligence
     // of pretending the absence is "no data".
     public bool HasDegradedSections { get; init; }
 
-    // First day of MAX(Period) in PRSummaryMain, the table every FeeBilled figure
-    // comes from. Lets a consumer say how far behind live invoicing the billed
-    // figures are, from the data. Null when the probe failed.
+    // First day of the latest month with a client invoice in LedgerAR, the source of every
+    // FeeBilled figure (BillingSql). Lets a consumer say how current the billed figures are. Null when the probe failed.
     public DateTime? SummaryPostedThrough { get; init; }
 }
 
@@ -274,7 +273,7 @@ internal sealed class DeltekClientContextService : IDeltekClientContextService
         }
         catch (OdbcException ex)
         {
-            Log.Warning(ex, "Deltek PRSummaryMain MAX(Period) probe failed; billed posting period unknown.");
+            Log.Warning(ex, "Deltek latest-invoice-month probe failed; how current the billed figures are is unknown.");
         }
 
         return new DeltekClientIntelligence
@@ -297,14 +296,13 @@ internal sealed class DeltekClientContextService : IDeltekClientContextService
         };
     }
 
-    /// <summary>First day of MAX(Period) in PRSummaryMain (yyyyMM). Same probe the
-    /// financials module uses for its "Deltek posted through" banner. Null on an
-    /// empty or unparseable value.</summary>
+    /// <summary>First day of the latest accounting month with a client invoice (BillingSql, the source of the billed
+    /// figures). Null on an empty or unparseable value.</summary>
     private static DateTime? LoadSummaryPostedThrough(OdbcConnection cn, string catalog, CancellationToken ct)
     {
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = 30;
-        cmd.CommandText = global::Kor.Operations.Financials.PrSummaryPeriod.MaxPostedPeriodSql(catalog);
+        cmd.CommandText = BillingSql.LatestInvoicedPeriod(catalog);
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
         var value = cmd.ExecuteScalar();
         if (value is null || value == DBNull.Value)
@@ -433,16 +431,12 @@ WITH ClientWbs AS (
       AND LTRIM(RTRIM(ISNULL(ar.WBS1, ''))) <> ''
 ),
 ProjectBilling AS (
-    SELECT sm.WBS1,
-           SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS FeeBilled
-    FROM [{catalog}].dbo.PRSummaryMain sm
-    WHERE sm.WBS2 IS NULL OR LTRIM(RTRIM(sm.WBS2)) = ''
-    GROUP BY sm.WBS1
+{BillingSql.BilledPerWbs1(catalog)}
 )
 -- Returns ALL of the client's master projects so the lifetime fee tile reconciles
 -- to Σ(visible rows). Previous TOP 50 cap silently truncated high-repeat clients.
 SELECT pr.WBS1, pr.Name, pr.OpenDate, pr.Status, pr.Fee,
-       COALESCE(pb.FeeBilled, 0) AS FeeBilled,
+       COALESCE(pb.FeeBilled + pb.UnpostedFeeBilled, 0) AS FeeBilled,
        pr.Org, NULLIF(LTRIM(RTRIM(CONCAT(em.FirstName, ' ', em.LastName))), '') AS ManagerName
 FROM ClientWbs cw
 INNER JOIN [{catalog}].dbo.PR pr ON pr.WBS1 = cw.WBS1

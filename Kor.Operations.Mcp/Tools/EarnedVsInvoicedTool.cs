@@ -69,8 +69,7 @@ public sealed class EarnedVsInvoicedTool
                 },
                 methodology =
                     "Client jobs only: the intercompany, staff, partner and overhead jobs (WBS1 starting with a letter, 9 + a letter, or 99) are left out. " +
-                    "Canonical KOR Earned vs Invoiced per RecentBilledService. Earned = SUM(CASE " +
-                    "WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) " +
+                    "Canonical KOR Earned vs Invoiced per RecentBilledService. Earned = SUM(" + BillingSql.Earned("sm") + ") " +
                     "per period (legacy Revenue fallback for pre-2024 projects). Invoiced = " +
                     "SUM(COALESCE(sm.Billed, 0)) per period. Both Org-bucketed via joined PR " +
                     "(USA -> CAD at Financials.Billed.UsdToCadRate). 'latest1Period' = the latest " +

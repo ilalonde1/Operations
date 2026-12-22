@@ -544,7 +544,7 @@ public sealed class AnalyticsAuditW2Tests
             Assert.DoesNotMatch(new Regex(@"% of projects (NOT|not) over budget"), text);   // D22: budgeted jobs only
             Assert.DoesNotContain("not over it", text);                    // the 1.35 factor is said
             Assert.DoesNotMatch(new Regex(@"\|Avg(Eng|Draft)Delta\|"), text);   // D22 round 2: the mean ABSOLUTE error is ranked
-            Assert.Contains("debit 90+ days past due / open debit", text);
+            Assert.Contains("debit over 90 days old, from the invoice date / open debit", text);
         }
         Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", pmTool);
         Assert.Contains("over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor", dmTool);

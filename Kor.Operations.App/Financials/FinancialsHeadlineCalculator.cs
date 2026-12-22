@@ -40,10 +40,7 @@ internal static class FinancialsHeadlineCalculator
         }
 
         // Backlog reflects current invoicing state, not just posted state.
-        // PRSummaryMain.BilledFee lags by ~3 months (period close); UnpostedFeeBilled
-        // is the LedgerAR overlay capturing invoices already cut but not yet rolled
-        // up. Using posted-only would inflate "unbilled fee" by the unposted overlay
-        // amount and make Backlog read artificially high during normal close lag.
+        // FeeBilled (months Deltek has posted) + UnpostedFeeBilled (months it has not) is every invoice, once (BillingSql).
         var totalUnbilled = totalFees - (totalFeeBilled + totalUnpostedFeeBilled);
         var percentFeeUnbilled = SafeDiv(totalUnbilled, totalFees);
         var avgFeePerFt2 = gfaWhereGfa > 0 ? (feeWhereGfa / gfaWhereGfa) : 0.0;

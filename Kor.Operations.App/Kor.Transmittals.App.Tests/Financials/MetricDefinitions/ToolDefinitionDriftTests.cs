@@ -73,10 +73,10 @@ public sealed class ToolDefinitionDriftTests
 
         // ── Backlog (BacklogTool) ──
         // Backlog scope = active projects (PR.Status='A'). TotalFee includes
-        // T&M HourlyRevenue extras; FeeBilled includes LedgerAR unposted overlay
-        // covering Deltek's posting lag.
+        // T&M HourlyRevenue extras; Billed is the jobs' LedgerAR invoices, current
+        // whatever Deltek has posted.
         new("Exec_Backlog", "BacklogTool.cs",
-            new[] { "PR.Status='A'", "HourlyRevenue", "PRSummaryMain", "LedgerAR" }),
+            new[] { "PR.Status='A'", "HourlyRevenue", "LedgerAR" }),
 
         // ── Utilization (UtilizationTool) ──
         // Billable predicate: LaborCode NOT IN (70 Admin, 80 NonBillable) AND

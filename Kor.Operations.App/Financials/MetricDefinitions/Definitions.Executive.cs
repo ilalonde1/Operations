@@ -50,7 +50,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "AR Outstanding",
             Description =
                 "WHAT:\n" +
-                "Firmwide open invoice balance — money clients have been billed but " +
+                "Open invoice balance on every job, the staff, partner and intercompany numbers included (the Clients tab counts client jobs only) — money clients have been billed but " +
                 "haven't paid yet.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Represents cash that has been invoiced but not yet collected. Combined " +
@@ -67,11 +67,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "AR > 60 Days",
             Description =
                 "WHAT:\n" +
-                "Portion of open AR that is more than 60 days past due.\n\n" +
+                "Portion of open AR, every job, that is more than 60 days old.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Aging AR is a collection risk and can signal disputes or billing quality issues.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums open AR where DueDate (or InvoiceDate if DueDate is null) is older than today minus 60 days.",
+                "Sums open AR where DueDate (or InvoiceDate if DueDate is null) is older than today minus 60 days. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
             Formula = "SUM(InvBalance) WHERE COALESCE(DueDate,InvoiceDate) < Today-60"
         };
         d["Exec_WipUnbilled"] = new FinancialMetricDefinition
@@ -112,8 +112,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on active work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (on this card it is not firm-wide; the MCP get_backlog tool is the firm-wide figure, over every PR.Status='A' master project). TotalFee = PR.Fee + T&M HourlyRevenue extras (sub-task billings on WBS2/WBS3 where pr.Fee=0). FeeBilled = the posted PRSummaryMain.BilledFee, or Revenue where BilledFee is 0, + LedgerAR unposted overlay (covers Deltek's ~3-month close lag). Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD.",
-            Formula = "Backlog = SUM_scope(PR.Fee + HourlyRevenue) - (SUM(PRSummaryMain.BilledFee, else Revenue) + LedgerAR unposted overlay)"
+                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (on this card it is not firm-wide; the MCP get_backlog tool is the firm-wide figure, over every PR.Status='A' master project). TotalFee = PR.Fee + T&M HourlyRevenue extras (sub-task billings on WBS2/WBS3 where pr.Fee=0). FeeBilled = the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240), current to today whether or not Deltek has posted the month. Backlog = TotalFee - FeeBilled. USA-org rows FX-converted to CAD.",
+            Formula = "Backlog = SUM_scope(PR.Fee + HourlyRevenue) - SUM_scope(invoices: SUM(-LedgerAR.Amount), TransType IN, the five invoice accounts)"
         };
         d["Exec_BillingsToDate"] = new FinancialMetricDefinition
         {
@@ -125,7 +125,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows invoicing progress and realized billings against the portfolio fee base.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums Total Fee Billed across the projects in the current scope (the hot list or All active, as chosen on the Financials window) (no period filter in this KPI card).",
+                "Sums Total Fee Billed (the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240)) across the projects in the current scope (the hot list or All active, as chosen on the Financials window) (no period filter in this KPI card).",
             Formula = "SUM(TotalFeeBilled) over the projects in the current scope"
         };
         d["Exec_ProjectsOverBudget"] = new FinancialMetricDefinition
@@ -183,7 +183,7 @@ internal static partial class FinancialMetricDefinitions
                 "This is the bottom-line P&L number. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'did the firm actually make money this past year?' without any allocation games. It is the number that goes on a P&L report.\n\n" +
                 "Read it alongside Labor Margin, but do not take the gap between the two as overhead. They cover different months (Labor Margin: the last 12 whole calendar months; this tile: the 12 months ending at the last posted GL month) and come from different records (Labor Margin: invoices and timesheet labor cost; this tile: the general ledger).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Aggregates GLSummary by GL group-type via the Income Statement table the GL P&L tab opens on (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.GlFlipSign). USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Window is 12 months ending at MAX(GLSummary.Period), i.e. trailing 12 months posted, which trails the calendar because GL is posted in arrears.",
+                "Aggregates GLSummary by GL group-type via the Income Statement table the GL P&L tab opens on (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.GlFlipSign). An income or expense account on no line of that table is counted too, so the total equals the general ledger; the GL P&L tab shows it as its own line. USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Window is 12 months ending at MAX(GLSummary.Period), i.e. trailing 12 months posted, which trails the calendar because GL is posted in arrears.",
             Formula = "NetIncome (T12mo) = SUM(GLSummary.Amount where account-in-income-group and period in [maxPosted-11, maxPosted]) + SUM(GLSummary.Amount where account-in-expense-group and period in [maxPosted-11, maxPosted])"
         };
         d["Exec_Dso"] = new FinancialMetricDefinition

@@ -432,7 +432,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR Outstanding",
                     deltek.ArFirmwideOutstanding.ToString("C0"),
-                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) firmwide. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail,
+                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) on every job, the staff, partner and intercompany numbers included; the Clients tab counts client jobs only. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail,
                     "",
                     null,
                     null,
@@ -487,7 +487,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR > 60 Days",
                     deltek.ArFirmwideOver60.ToString("C0"),
-                    "Firmwide AR past-due > 60 days (DueDate; falls back to InvoiceDate). Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so its age is unknown and it is not counted here."),
+                    "Open AR more than 60 days old, every job. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so its age is unknown and it is not counted here."),
                     "",
                     null,
                     null,
@@ -615,7 +615,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Backlog",
                     $"{headline.TotalUnbilled:C0}",
-                    "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ (FeeBilled + UnpostedFeeBilled). Includes the real-time LedgerAR overlay so PRSummaryMain's ~3-month posting lag does not inflate Backlog. Lifetime per project — not period-filtered. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
+                    "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
                     "",
                     null,
                     null,
@@ -663,7 +663,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Billings To Date",
                     $"{headline.TotalFeeBilledWithUnposted:C0}",
-                    "Lifetime fee billed across the current scope (watchlist or all-active per Scope toggle). Includes posted FeeBilled plus the real-time LedgerAR overlay (UnpostedFeeBilled), so PRSummaryMain's ~3-month posting lag does not understate billings. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
+                    "Lifetime fee billed across the current scope (watchlist or all-active per Scope toggle). It is the jobs' invoices in Deltek (LedgerAR), current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
                     "",
                     null,
                     null,
@@ -1339,7 +1339,7 @@ namespace Kor.Operations.Financials
                 list.Add(CreateAlert(
                     "AR > 60 Days",
                     string.Format(CultureInfo.CurrentCulture,
-                        "Net over 60 days is {0:C0}, but {1:C0} of overdue invoices are open, offset by credits.",
+                        "Net over 60 days is {0:C0}, but {1:C0} of invoices that old are open, offset by credits.",
                         deltek.ArOver60, debits)));
             }
             else
@@ -1383,8 +1383,7 @@ namespace Kor.Operations.Financials
             {
                 // Use TotalFeeBilledWithUnposted so the "billing lagging burn" alert
                 // does not false-fire purely because PRSummaryMain hasn't been posted
-                // yet for the current period — UnpostedFeeBilled is the LedgerAR
-                // overlay capturing real-time invoicing.
+                // yet for the current period: it is every invoice (BillingSql).
                 var pctBilled = Math.Abs(headline.TotalFees) > AnalyticsThresholds.RoundingDollarFloor
                     ? headline.TotalFeeBilledWithUnposted / headline.TotalFees
                     : 0.0;

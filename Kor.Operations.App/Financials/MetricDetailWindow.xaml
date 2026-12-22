@@ -613,7 +613,7 @@
                                             <DataGridTextColumn Header="Client" Binding="{Binding ClientDisplay}" Width="180"/>
                                             <DataGridTextColumn Header="Invoice Date" Binding="{Binding InvoiceDateText}" Width="95"/>
                                             <DataGridTextColumn Header="Due Date" Binding="{Binding DueDateText}" Width="95"/>
-                                            <DataGridTextColumn Header="DPD" Binding="{Binding DaysPastDueText}" Width="65">
+                                            <DataGridTextColumn Header="Age (days)" ToolTipService.ToolTip="Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)." Binding="{Binding DaysPastDueText}" Width="80">
                                                 <DataGridTextColumn.ElementStyle>
                                                     <Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right"/></Style>
                                                 </DataGridTextColumn.ElementStyle>

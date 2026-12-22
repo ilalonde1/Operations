@@ -62,7 +62,7 @@ public sealed class PmPerformanceTool
                         pm = r.Pm,
                         projectCount = r.ProjectCount,
                         totalFee = r.TotalFee,
-                        totalFeeBilled = r.TotalFeeBilled, // posted to Deltek only
+                        totalFeeBilled = r.TotalFeeBilled, // invoices in months Deltek has posted
                         totalFeeBilledWithUnposted = r.TotalFeeBilledWithUnposted,
                         totalEngHrs = r.TotalEngHrs,
                         totalDraftHrs = r.TotalDraftHrs,
@@ -86,7 +86,7 @@ public sealed class PmPerformanceTool
                     }),
                 methodology =
                     "Canonical KOR PM performance per PmPerformanceService. Groups by PM the projects the Analytics screen shows by default (production hours and a fee); " +
-                    "totalFeeBilled = posted to Deltek, totalFeeBilledWithUnposted adds invoices issued but not yet posted (the screen's Billed column); " +
+                    "totalFeeBilledWithUnposted = every invoice of the jobs, LedgerAR (the screen's Billed column); totalFeeBilled = the part in months Deltek has posted; " +
                     "avgMonthsToFirstBill null = no project has a first bill; " +
                     "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
                     "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. PMs are scored on " +
@@ -95,7 +95,7 @@ public sealed class PmPerformanceTool
                     "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of meanAbsEngError, the mean absolute " +
                     "per-job engineering error |estimate - actual| over estimatedEngJobs jobs (0 = best; no estimated job = not ranked, 50); " +
                     "avgEngDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
-                    "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - debit 90+ days past due / open debit) over invoices, " +
+                    "percentile of AvgFeePerHr; ArManagementScore = 100*(1 - debit over 90 days old, from the invoice date / open debit) over invoices, " +
                     "each netted first and counted only when owed, so a credit never offsets a debt; 100 when nothing is owed.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

@@ -375,8 +375,8 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Subconsultant %", row.SubPctOfFee.ToString("P0"), "What % of fee went to outside firms"),
                 new DetailMetric("Internal Fee/Hr", row.InternalFeePerHr.ToString("$#,##0"), "Fee minus sub costs ÷ production hours. True internal revenue rate."),
                 new DetailMetric("Subconsultant Cost", row.TotalSubCost.ToString("$#,##0"), "Total paid to subconsultants"),
-                new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices"),
-                new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "Invoices over 90 days overdue"),
+                new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
+                new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "This manager's client jobs: open invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."),
 
                 DetailMetric.Header("CLIENT RETENTION", "#059669"),
                 new DetailMetric("Unique Clients", row.UniqueClients.ToString(), "Distinct clients across all projects"),
@@ -393,7 +393,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Revenue Efficiency", $"{row.RevenueEfficiencyScore:N0}/100", "Fee/Hr percentile rank vs peers; equal values share the middle rank. Weight: 20%."),
                 // D23 (Codex 20 Dec): no open debit is said, not shown as a perfect 100.
                 new DetailMetric("AR Management", row.HasArExposure ? $"{row.ArManagementScore:N0}/100" : "100/100 (no open AR)",
-                    "% of open AR (money owed) NOT 90+ days overdue; a credit does not offset an overdue debt. With no open AR there is nothing to collect and the part scores 100. Weight: 20%."),
+                    "% of open AR (money owed) NOT more than 90 days old, counted from the invoice date; a credit does not offset an old debt. With no open AR there is nothing to collect and the part scores 100. Weight: 20%."),
             }));
         }
 
@@ -601,7 +601,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
-                new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices"),
+                new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
                 new DetailMetric("Budget Accuracy", row.ClosedProjectCount > 0 ? row.BudgetAccuracyPct.ToString("P0") : "—", AccuracyTooltip),
                 new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy"),
             });
@@ -633,7 +633,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Subconsultant %", row.AvgSubPct.ToString("P0"), "What % of fee goes to outside firms"),
 
                 DetailMetric.Header("COLLECTIONS & ACCURACY", "#EA580C"),
-                new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices"),
+                new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), "Total unpaid invoices on these client jobs"),
                 new DetailMetric("Budget Accuracy", row.ClosedProjectCount > 0 ? row.BudgetAccuracyPct.ToString("P0") : "—", AccuracyTooltip),
                 new DetailMetric("Accuracy Sample", row.ClosedProjectCount.ToString() + " projects", "Closed projects used for accuracy"),
             });

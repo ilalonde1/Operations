@@ -17,7 +17,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Signals elevated collection risk and potential dispute/billing-cycle issues.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Checks whether portfolio AR aged 61-90 plus 90+ is greater than zero.",
+                "Checks whether AR aged 61-90 plus 90+, every job, is greater than zero. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
             Formula = "Trigger when SUM(AR where age>60 days) > 0"
         };
         d["Alert_ProjectsOverBudget"] = new FinancialMetricDefinition

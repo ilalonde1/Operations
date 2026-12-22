@@ -72,7 +72,7 @@ SELECT
     ISNULL(ar.Ar31To60, 0)        AS Ar31To60,
     ISNULL(ar.Ar61To90, 0)        AS Ar61To90,
     ISNULL(ar.Ar90Plus, 0)        AS Ar90Plus,
-    ISNULL(unposted.UnpostedFeeBilled, 0) AS UnpostedFeeBilled,
+    ISNULL(billed.UnpostedFeeBilled, 0) AS UnpostedFeeBilled,
     pctf.CustConstructionType,
     pctf.CustProjectCategory,
     pctf.CustDraftingType,
@@ -96,9 +96,8 @@ LEFT JOIN [{_catalog}].dbo.EMMain em
 LEFT JOIN [{_catalog}].dbo.EMMain em2
     ON em2.Employee = pctf.CustDraftingManager
 LEFT JOIN (
-    SELECT WBS1, SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE Revenue END) AS FeeBilled
-    FROM [{_catalog}].dbo.PRSummaryMain
-    GROUP BY WBS1
+    -- D17 (Codex 20 Dec) and the Deltek proof's P1 (21 Dec): issued invoices, the Overview's basis, one shared query.
+{BillingSql.BilledPerWbs1(_catalog)}
 ) billed ON billed.WBS1 = pr.WBS1
 LEFT JOIN (
     SELECT WBS1,
@@ -156,38 +155,10 @@ LEFT JOIN (
     GROUP BY inv.WBS1
 ) owed ON owed.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT WBS1, SUM(UnpostedAmt) AS UnpostedFeeBilled
-    FROM (
-        SELECT
-            arP.WBS1,
-            arP.Period,
-            arP.ArAmt - COALESCE(prP.PostedAmt, 0) AS UnpostedAmt
-        FROM (
-            -- D17 (Codex 20 Dec): issued invoices from LedgerAR (IN on the revenue accounts), the same basis as the
-            -- Financials Overview. It used to be the OPEN AR balance, which falls to zero when the client pays, so a
-            -- receipt shrank a job's billing, its fee band, its value index and the grades of the people on it.
-            SELECT WBS1, Period, SUM(-Amount) AS ArAmt
-            FROM [{_catalog}].dbo.LedgerAR
-            WHERE TransType = 'IN'
-              AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
-            GROUP BY WBS1, Period
-        ) arP
-        LEFT JOIN (
-            SELECT WBS1, Period,
-                   SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE COALESCE(Revenue, 0) END) AS PostedAmt
-            FROM [{_catalog}].dbo.PRSummaryMain
-            GROUP BY WBS1, Period
-        ) prP
-            ON prP.WBS1 = arP.WBS1 AND prP.Period = arP.Period
-        WHERE arP.ArAmt - COALESCE(prP.PostedAmt, 0) > 0
-    ) gap
-    GROUP BY WBS1
-) unposted ON unposted.WBS1 = pr.WBS1
-LEFT JOIN (
 {InspectionDaysSql.PerWbs1(_catalog)}
 ) inspCnt ON inspCnt.WBS1 = pr.WBS1
 LEFT JOIN (
-    SELECT sm.WBS1, SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS HourlyRevenue
+    SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
     FROM [{_catalog}].dbo.PRSummaryMain sm
     INNER JOIN [{_catalog}].dbo.PR prInner
         ON prInner.WBS1 = sm.WBS1 AND prInner.WBS2 = sm.WBS2 AND prInner.WBS3 = sm.WBS3
@@ -195,7 +166,7 @@ LEFT JOIN (
       AND prInner.WBS2 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS2)) <> ''
       AND prInner.WBS3 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS3)) <> ''
     GROUP BY sm.WBS1
-    HAVING SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) > 0
+    HAVING SUM({BillingSql.Earned("sm")}) > 0
 ) hourly ON hourly.WBS1 = pr.WBS1
 WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
   AND pr.WBS1 NOT LIKE '[A-Z]%'
@@ -278,7 +249,7 @@ ORDER BY pr.Fee DESC;";
         cmd.CommandTimeout = SqlTimeouts.Batch;
         cmd.CommandText = $@"
 SELECT WBS1, Period,
-       SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE COALESCE(Revenue, 0) END) AS Revenue,
+       SUM({BillingSql.Earned()}) AS Revenue,
        SUM(COALESCE(Billed, 0)) AS Billed
 FROM [{_catalog}].dbo.PRSummaryMain
 GROUP BY WBS1, Period

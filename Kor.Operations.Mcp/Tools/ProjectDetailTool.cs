@@ -126,9 +126,11 @@ public sealed class ProjectDetailTool
                 },
                 methodology =
                     "Canonical KOR Historical Analytics row for one WBS1 from ProjectAnalyticsService. Includes " +
-                    "Pm/DraftingManager, Fee/FeeBilled (currency-normalized via OrgFx, USA->CAD applied), " +
+                    "Pm/DraftingManager, Fee and billing (currency-normalized via OrgFx, USA->CAD applied): feeBilled + " +
+                    "unpostedFeeBilled = every invoice of the job (LedgerAR), the second being the part in months Deltek has " +
+                    "not posted; margin = those invoices less totalCost, " +
                     "hours by LaborCode bucket, AR aging from the AR table, EstEngBudget from the target-rate " +
-                    "formula, and per-period revenue timeline from PRSummaryMain (BilledFee falls " +
+                    "formula, and per-period EARNED timeline from PRSummaryMain (BilledFee falls " +
                     "back to Revenue when zero, matching the canonical Historical Analytics revenue accounting).",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

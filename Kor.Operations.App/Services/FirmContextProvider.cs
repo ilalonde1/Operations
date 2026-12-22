@@ -101,7 +101,7 @@ internal sealed class FirmContextProvider : IAiContextProvider
                     rollup.ActiveProjectCount,
                     rollup.LastActivityDate))
                 .ToList();
-            // snapshot.RevenueHistory ends at the max posted period; take the last 12 months directly
+            // snapshot.RevenueHistory (invoices per month) ends at the latest invoiced month; take the last 12 months directly
             // rather than filtering by calendar date (which would read across any empty trailing period).
             var trailing12Months = snapshot.RevenueHistory
                 .OrderByDescending(month => month.MonthStart)
@@ -183,7 +183,7 @@ internal sealed class FirmContextProvider : IAiContextProvider
            string.Join("\n", summary.TopArClients.Select((client, index)
                => $"{index + 1}. {client.ClientName}  ${client.Ar90Plus:N0} ({client.ActiveProjectCount} active, last {(client.LastActivity.HasValue ? client.LastActivity.Value.ToString("yyyy-MM") : "n/a")})")) +
            "\n\n" +
-           $"Trailing 12-month posted fee billed (firm): ${summary.FirmTrailing12MonthPostedFeeBilled:N0} over {summary.MonthsCoveredInTrailing12} months (posted only — unposted invoicing not included; KOR runs Deltek Revenue Generation OFF so the underlying field is BilledFee, not recognized revenue)" +
+           $"Trailing 12-month fee billed (client jobs): ${summary.FirmTrailing12MonthPostedFeeBilled:N0} over {summary.MonthsCoveredInTrailing12} months (invoices issued, from LedgerAR, by accounting month; billing, not recognized revenue)" +
            "\n\n" +
            $"Firm blended Fee/Hr (active portfolio, includes $0-fee projects): ${summary.FirmBlendedFeePerHr:N2}/hr across {summary.FirmTotalHoursSpent:N0} hours spent" +
            "\n\nTop 5 PMs by active project load:\n" +

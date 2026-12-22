@@ -613,6 +613,68 @@ public sealed class DrillSumsToParentLiveTests
     }
 
     /// <summary>
+    /// P2 (21 Dec): the lines whose ledger rows are unusual - expense and other-income accounts LedgerAR holds (7520, 7970, 7975,
+    /// 7995, 8300, 8310) and every USA line, where Deltek keeps second copies it does not post - in every closed month of the
+    /// year, not only the last. The other CAD lines are drilled in the last closed month, above.
+    /// </summary>
+    [LiveFinancialsFact]
+    public async System.Threading.Tasks.Task LiveBilledPnl_TheLinesP2Changed_EqualTheirDrillInEveryMonth()
+    {
+        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(10));
+        using var sp = Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.BuiltAppServices();
+        var svc = Service<BilledFinancialsService>(sp);
+        var (_, to, _) = LastClosedMonth();
+        var from = new DateTime(to.Year, 1, 1);
+        var fromLedgerAr = new HashSet<string> { "7520", "7970", "7975", "7995", "8300", "8310" };
+        var failures = new List<string>();
+        var drilled = 0;
+        foreach (var org in new[] { "USA", "CAD" })
+        {
+            var result = await svc.BuildAsync(from, to, org, forceRefresh: true, cts.Token);
+            foreach (var line in result.Lines.Where(l => l.RowKind == "Detail" && !string.IsNullOrWhiteSpace(l.Account) && (org == "USA" || fromLedgerAr.Contains(l.Account![..4]))))
+                foreach (var (period, figure) in line.AmountsByPeriod.Where(a => a.Value != 0m))
+                {
+                    var drill = (await svc.LoadLedgerTransactionsAsync(line.Account!, period, org, line.Section, cts.Token)).Sum(t => t.Amount);
+                    drilled++;
+                    if (Math.Abs(drill - figure) >= 0.01m) failures.Add($"{org} {period} {line.Section} / {line.LineItem}: line {figure:N2}, drill {drill:N2}");
+                }
+        }
+        _out.WriteLine($"LIVE Billed P&L {from:yyyy-MM} to {to:yyyy-MM}: {drilled} line-months drilled, {failures.Count} do not add up. Run {DateTime.Now:yyyy-MM-dd HH:mm}.");
+        Kor.Operations.App.Tests.PMTools.LiveReport.RequireSample("Billed P&L line-months", drilled, 50);
+        Assert.True(failures.Count == 0, $"{failures.Count} of {drilled} line-months do not equal their drill:\n" + string.Join("\n", failures));
+    }
+
+    /// <summary>P3 (21 Dec): an account on no statement line is a line of the GL P&amp;L, and its month drill adds up to it in every
+    /// month of the last 12 closed. When Daler adds 7955 in Deltek there is no such line, and the test says so and passes.</summary>
+    [LiveFinancialsFact]
+    public async System.Threading.Tasks.Task LiveGlPnl_AnAccountOnNoStatementLine_EqualsItsDrill()
+    {
+        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(10));
+        using var sp = Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.BuiltAppServices();
+        var svc = Service<GlProfitLossService>(sp);
+        var table = GlProfitLossService.DefaultTable(await svc.GetTablesAsync(cts.Token))!;
+        var (_, to, _) = LastClosedMonth();
+        var from = new DateTime(to.Year, to.Month, 1).AddMonths(-11);
+        var failures = new List<string>();
+        var drilled = 0;
+        foreach (var org in new[] { null, "USA" })
+        {
+            var r = await svc.BuildProfitLossAsync(table.TableNo, from, to, org, flipSign: true, forceRefresh: true, cts.Token);
+            foreach (var row in r.Table.Rows.Cast<DataRow>().Where(x => (string)x["RowKind"] == "Detail" && x["LineGroupCode"] is short and < 0))
+                for (var i = 0; i < r.Periods.Length; i++)
+                {
+                    if (row[r.PeriodColumnNames[i]] is not decimal figure || figure == 0m) continue;
+                    var drill = (await svc.LoadLineItemTransactionsAsync(table.TableNo, (short)row["LineGroupCode"], r.Periods[i], org, true, cts.Token)).Sum(t => t.Amount);
+                    drilled++;
+                    _out.WriteLine($"{org ?? "all orgs"} {r.Periods[i]} {row["Section"]} / {row["LineItem"]}: line {figure:N2}, drill {drill:N2}");
+                    if (Math.Abs(drill - figure) >= 0.01m) failures.Add($"{org ?? "all orgs"} {r.Periods[i]} {row["LineItem"]}: line {figure:N2}, drill {drill:N2}");
+                }
+        }
+        _out.WriteLine($"LIVE GL P&L: {drilled} months of accounts on no statement line drilled{(drilled == 0 ? " (every account is on a line)" : "")}.");
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
+
+    /// <summary>
     /// Ian 21 Dec (#157864): the Billed P&amp;L with no org chosen is CAD + USA (converted at the line's rate) + BCC, every
     /// line in each of the last 12 closed months. It used to add the ledgers' Org-NULL rows (LedgerAP payroll 'PP'), which
     /// no org choice shows. Prints the 12-month Total Expenses and Net Income both ways, and every line that differs.

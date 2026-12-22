@@ -126,12 +126,14 @@ public sealed class ArTool
             }),
             methodology =
                 "Canonical KOR AR position per ArFinancialsService. " +
+                "Scope: every job, the staff, partner and intercompany numbers included (the Clients screen counts client jobs only). " +
                 "Firmwide SUM(AR.InvBalanceSourceCurrency) bucketed by joined pr.Org (USA -> CAD at " +
                 "Financials.Billed.UsdToCadRate). Over60 = balances where DATEDIFF(day, " +
                 "COALESCE(DueDate, InvoiceDate), Today) > 60. Project rows aggregated by WBS1 + Org " +
                 "(FX applied per row). Invoice detail joins Clendor for client name. " +
                 "Aging anchor is COALESCE(DueDate, InvoiceDate) - same anchor used by the CRM and " +
-                "alert pipelines. Undated = open balance on lines with neither date: it is in the total but in no age " +
+                "alert pipelines. No open invoice at KOR has a due date, so every age is days since the invoice date: never call it " +
+                "past due or overdue. Undated = open balance on lines with neither date: it is in the total but in no age " +
                 "bucket, so say it when it is not zero.",
             durationMs,
         };

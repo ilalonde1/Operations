@@ -820,7 +820,7 @@ public sealed class MetricDetailVm : ObservableObject
             foreach (var row in _arInvoiceGrid.AllRows)
             {
                 var vm = new ArInvoiceRowVm(row.Wbs1, row.ProjectName, row.Pm, row.Invoice, row.ClientId, row.ClientName, row.InvoiceDate, row.DueDate, row.DaysPastDue, row.Balance);
-                lines.Add($"- {vm.Wbs1} {vm.ProjectName} | PM {vm.Pm} | Invoice {vm.Invoice} | {vm.ClientDisplay} | Invoiced {vm.InvoiceDateText} | Due {vm.DueDateText} | Days past due {vm.DaysPastDueText} | Open balance {vm.BalanceText}");
+                lines.Add($"- {vm.Wbs1} {vm.ProjectName} | PM {vm.Pm} | Invoice {vm.Invoice} | {vm.ClientDisplay} | Invoiced {vm.InvoiceDateText} | Due {vm.DueDateText} | Age in days {vm.DaysPastDueText} (from the due date, else the invoice date) | Open balance {vm.BalanceText}");
             }
         }
         if (_billingsGrid.RowCount > 0)

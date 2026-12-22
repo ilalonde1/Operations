@@ -119,12 +119,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Client Lifetime Fee",
             Description =
                 "WHAT:\n" +
-                "Sum of fee across all Deltek projects ever linked to this client (active + closed), in the client's reporting currency.\n\n" +
+                "Sum of the contract fee of all Deltek projects ever linked to this client (active + closed), in CAD.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Concentration / loyalty signal. Combined with project count gives a quick read of relationship depth and breadth.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "SUM(PRSummaryMain.BilledFee) GROUP BY WBS1 then SUM by ClientID. Uses the same Earned definition as Financials (BilledFee with legacy Revenue fallback). Cross-currency clients are summed in pr.Org currency without conversion in this view.",
-            Formula = "LifetimeFee = SUM(BilledFee) for all WBS1 with ClientID = X"
+                "The contract fee (PR.Fee) of every job with an invoice to this client, USA jobs converted to CAD at Financials.Billed.UsdToCadRate. It is a fee, not billing; the Fee billed column beside each job is the job's invoices.",
+            Formula = "LifetimeFee = SUM(PR.Fee) over the jobs invoiced to client X, in CAD"
         };
 
         // ── Opportunities ───────────────────────────────────────────────

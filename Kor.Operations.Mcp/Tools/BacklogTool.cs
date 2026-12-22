@@ -10,11 +10,10 @@ namespace Kor.Operations.Mcp.Tools;
 
 /// <summary>
 /// Structured KOR-canonical Backlog snapshot. Wraps BacklogService:
-/// firmwide TotalFee / FeeBilled (posted + unposted overlay) / Backlog /
+/// firmwide TotalFee / FeeBilled (the invoices) / Backlog /
 /// %Billed across all active projects, with project + client + PM
 /// resolved server-side. TotalFee includes T&amp;M HourlyRevenue extras; the
-/// Billed side includes the LedgerAR overlay covering invoices cut but
-/// not yet posted to PRSummaryMain (Deltek's ~3-month close lag).
+/// Billed side is the jobs' invoices (LedgerAR), current whether or not Deltek has posted the month.
 /// </summary>
 [McpServerToolType]
 public sealed class BacklogTool
@@ -33,13 +32,13 @@ public sealed class BacklogTool
     [McpServerTool(Name = "get_backlog")]
     [Description(
         "Get KOR-canonical Backlog firmwide across all active projects: TotalFee (PR.Fee + T&M " +
-        "HourlyRevenue extras), FeeBilled (posted via PRSummaryMain + unposted overlay via LedgerAR), " +
-        "Backlog = TotalFee - FeeBilled, and percentBilled. Plus per-project drilldown (50 max) " +
+        "HourlyRevenue extras), Billed (the jobs' invoices, LedgerAR), " +
+        "Backlog = TotalFee - Billed, and percentBilled. Plus per-project drilldown (50 max) " +
         "with resolved projectName / clientName / pm, sorted by backlog desc. Wraps BacklogService " +
         "(same canonical formula as the WPF Financials window). Use this for 'backlog', 'remaining " +
         "fee', 'billing runway', 'how much work is unbilled' questions instead of querying PR + " +
         "PRSummaryMain directly - the canonical version includes T&M HourlyRevenue on the Fee side " +
-        "and the LedgerAR unposted-billing overlay on the Billed side. Skipping either gives wrong " +
+        "and counts invoices on the Billed side; summing PRSummaryMain as billing gives wrong " +
         "numbers. Surface clientName not raw clientId in narrative.")]
     public async Task<string> GetBacklogAsync(CancellationToken cancellationToken)
     {
@@ -79,10 +78,10 @@ public sealed class BacklogTool
                     "Canonical KOR Backlog per BacklogService. Scope: all active projects " +
                     "(PR.Status='A', master rows only). TotalFee = PR.Fee + HourlyRevenue (T&M extras " +
                     "from sub-task PRSummaryMain rows where pr.Fee=0 and WBS2/WBS3 are populated). " +
-                    "FeeBilled = SUM(PRSummaryMain.BilledFee else Revenue) per WBS1 (posted) + " +
-                    "UnpostedFeeBilled overlay = SUM(MAX(0, LedgerAR_invoiced - PRSummaryMain_billed)) " +
-                    "per (WBS1, Period) (LedgerAR filter: TransType='IN' AND Account prefix in " +
-                    "{4001,4003,4210,4220,4240}). Backlog = TotalFee - FeeBilled. FX: USA-org projects " +
+                    "Billed = every invoice of the job: SUM(-LedgerAR.Amount), TransType='IN', Account prefix in " +
+                    "{4001,4003,4210,4220,4240}. feeBilled is the part in months Deltek has posted for the job, " +
+                    "unpostedFeeBilled the part in months it has not (information only); Billed is their sum. " +
+                    "Backlog = TotalFee - Billed. FX: USA-org projects " +
                     "converted to CAD-equivalent at Financials.Billed.UsdToCadRate before summing. " +
                     "PercentBilled denominator is TotalFee. Drilldown rows JOIN PR + Clendor + EMMain " +
                     "for resolved names - surface clientName, NEVER raw clientId.",

@@ -66,11 +66,11 @@ public sealed class OneRowPerKeyQueryRegistryTests
         ["Kor.Operations.Business/GlProfitLossService.cs::LoadSections"] = "LIVE:Account - P&L detail one row per (section, line group)",
         ["Kor.Operations.Business/GlProfitLossService.cs::LoadLineGroups"] = "LIVE:Account - P&L detail one row per (section, line group)",
         ["Kor.Operations.Business/GlProfitLossService.cs::LoadAmountsByGroupAndPeriod"] = "LIVE:Account - dictionary per (group, period); its sums to the accounts are fin-c1's (D81)",
+        ["Kor.Operations.Business/GlProfitLossService.cs::LoadOffStatement"] = "LIVE:Account - one line per account number on no statement line; amounts proved by DeltekProofLiveTests.S3 (P3)",
 
         // ---- per-key results NOT reached by C4 (the key cannot repeat in a dictionary; an amount doubled inside the
         //      SQL GROUP BY is not reference-checked here) ----
-        ["Kor.Operations.App/Financials/FinancialsService.cs::LoadFeeBilledSync"] = "NOTREACHED: Dictionary per WBS1 (PRSummaryMain); amount not reference-checked",
-        ["Kor.Operations.App/Financials/FinancialsService.cs::LoadUnpostedFeeBilledSync"] = "NOTREACHED: Dictionary per WBS1 (LedgerAR vs PRSummaryMain per period); amount not reference-checked",
+        ["Kor.Operations.App/Financials/FinancialsService.cs::LoadFeeBilledSync"] = "NOTREACHED: Dictionary per WBS1 (LedgerAR invoices, BillingSql); amounts proved by DeltekProofLiveTests.S1_Overview",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadHourlyRevenueSync"] = "NOTREACHED: Dictionary per WBS1 (PRSummaryMain x PR phases); amount not reference-checked",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadFeeSplitSync"] = "NOTREACHED: Dictionary per WBS1; amount not reference-checked",
         ["Kor.Operations.App/Financials/FinancialsService.cs::LoadHoursByLaborSync"] = "NOTREACHED: Dictionary per (WBS1, labor code); hours not reference-checked",
@@ -103,9 +103,8 @@ public sealed class OneRowPerKeyQueryRegistryTests
         ["Kor.Operations.Business/Analytics/EmployeeAnalyticsService.cs::LoadEmployeeWeeklyUtilizationSync"] = "NOTREACHED: per (employee, week)",
         ["Kor.Operations.Business/Analytics/EmployeeAnalyticsService.cs::LoadQuarterlyEmployeeHoursSync"] = "NOTREACHED: per (employee, quarter)",
         ["Kor.Operations.Business/Analytics/ProjectAnalyticsService.cs::LoadRevenueTimelineSync"] = "NOTREACHED: Dictionary per WBS1 -> periods",
-        ["Kor.Operations.Business/BacklogService.cs::LoadFeeBilledFirmwide"] = "NOTREACHED: Dictionary per WBS1; amount not reference-checked",
+        ["Kor.Operations.Business/BacklogService.cs::LoadFeeBilledFirmwide"] = "NOTREACHED: Dictionary per WBS1 (LedgerAR invoices, BillingSql); amount not reference-checked",
         ["Kor.Operations.Business/BacklogService.cs::LoadHourlyRevenueFirmwide"] = "NOTREACHED: Dictionary per WBS1; amount not reference-checked",
-        ["Kor.Operations.Business/BacklogService.cs::LoadUnpostedFeeBilledFirmwide"] = "NOTREACHED: Dictionary per WBS1; amount not reference-checked",
         ["Kor.Operations.Business/BilledFinancialsService.cs::LoadAccountNames"] = "NOTREACHED: Dictionary per account -> name",
         ["Kor.Operations.Business/BilledFinancialsService.cs::LoadLedgerRanges"] = "NOTREACHED: ledger amounts per (period, account range)",
         ["Kor.Operations.Business/BilledFinancialsService.cs::LoadLedgerTransactionsAsync"] = "NOTREACHED: transaction drill (lines, no key)",

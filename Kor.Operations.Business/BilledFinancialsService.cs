@@ -35,7 +35,7 @@ namespace Kor.Operations.Financials
         // them here was the dominant source of the ~$94k/Jan, ~$110k/Mar over-
         // statement vs Daler's report. List now matches FirmHealthService and
         // RevenueLoader after Batch 23.
-        // 4500 does not exist at KOR — earlier list incorrectly included it.
+        // 4500 is Dividend Income, not billing: the GL P&L counts it, the Billed P&L does not (P5, 21 Dec 2026).
         private static readonly string[] DefaultRevenueAccounts =
         {
             "4001.00", // Billed Fee Revenue
@@ -306,11 +306,7 @@ GROUP BY Account, Period, Org;";
             cmd.CommandText = $@"
 SELECT Account, Period, Org, SUM(Amount) AS Amount
 FROM (
-    SELECT Account, Period, Org, Amount FROM [{_catalog}].dbo.LedgerAP   WHERE Period BETWEEN ? AND ?
-    UNION ALL
-    SELECT Account, Period, Org, Amount FROM [{_catalog}].dbo.LedgerEX   WHERE Period BETWEEN ? AND ?
-    UNION ALL
-    SELECT Account, Period, Org, Amount FROM [{_catalog}].dbo.LedgerMisc WHERE Period BETWEEN ? AND ?
+{LedgerSql.AllPostingLines(_catalog, "l.Account, l.Period, l.Org, l.Amount", "l.Period BETWEEN ? AND ?")}
 ) x
 WHERE (
       {rangeWhere}{includeClause}
@@ -318,7 +314,7 @@ WHERE (
 AND {OrgPredicateSql("Org")}
 GROUP BY Account, Period, Org;";
 
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < LedgerSql.SubLedgers.Count; i++)
             {
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = maxPeriod });
@@ -484,9 +480,8 @@ GROUP BY Account, Period, Org;";
         // Sections must match the canonical strings produced by BilledFinancialsService
         // ("Revenue", "Expenses", "Other Income"). When section == "Revenue", the drilldown
         // restricts to LedgerAR + TransType='IN' so it ties out to LoadLedgerArInvoiced
-        // (which is what the Revenue total uses). Other sections still UNION AP/EX/Misc
-        // since their totals also union those ledgers via LoadLedgerRanges. Null/Unknown
-        // section keeps the legacy four-ledger union for back-compat.
+        // (which is what the Revenue total uses). Every other section reads the four
+        // ledgers as its total does (LedgerSql.AllPostingLines, LoadLedgerRanges).
         /// <summary>
         /// D75: the SQL factor a drill line is multiplied by. With no org filter (all orgs) a USA line is converted to
         /// CAD at the rate the parent line used; with a filter nothing is converted, as in the parent.
@@ -535,10 +530,9 @@ GROUP BY Account, Period, Org;";
                 // D75 (Codex 20 Dec): the drill uses the same ledgers, org test and currency as the line it opens from.
                 //  - all orgs (no filter): a USA line is converted to CAD at the same rate as the parent; it used to
                 //    come back in raw USD, so the drill did not add up to the figure clicked;
-                //  - Expenses / Other Income read LedgerAP, LedgerEX and LedgerMisc only, as their totals do; LedgerAR
-                //    invoice lines used to be added in;
-                //  - the org is trimmed ("USA " was missed);
-                //  - all orgs leaves out the Org-NULL rows, as the line does (OrgPredicateSql, Ian 21 Dec #157864).
+                //  - Expenses / Other Income read all four ledgers, less the lines Deltek does not post (LedgerSql), as their
+                //    totals do; LedgerAR holds expense lines too, mostly foreign tax withheld (P2, 21 Dec);
+                //  - the org is trimmed ("USA " was missed).
                 var whereOrg = " AND " + OrgPredicateSql("l.Org") + " ";
                 var isRevenue = string.Equals(section?.Trim(), "Revenue", StringComparison.OrdinalIgnoreCase);
                 var fx = DrillCurrencyFactorSql(orgFilter, (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate));
@@ -550,21 +544,9 @@ GROUP BY Account, Period, Org;";
            l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
     FROM [{_catalog}].dbo.LedgerAR l
     WHERE l.Period = ? AND l.Account = ? AND l.TransType = 'IN' {whereOrg}"
-                    : $@"
-    SELECT 'AP' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{_catalog}].dbo.LedgerAP l
-    WHERE l.Period = ? AND l.Account = ? {whereOrg}
-    UNION ALL
-    SELECT 'EX' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{_catalog}].dbo.LedgerEX l
-    WHERE l.Period = ? AND l.Account = ? {whereOrg}
-    UNION ALL
-    SELECT 'Misc' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
-           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor
-    FROM [{_catalog}].dbo.LedgerMisc l
-    WHERE l.Period = ? AND l.Account = ? {whereOrg}";
+                    : LedgerSql.AllPostingLines(_catalog, $@"'{{Source}}' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate,
+           l.Desc1, l.Desc2, l.Amount, {signed} * {fx} AS SignedAmount, l.Invoice, l.Voucher, l.Employee, l.Vendor",
+                        "l.Period = ? AND l.Account = ? " + whereOrg);
 
                 cmd.CommandText = $@"
 SELECT
@@ -616,8 +598,8 @@ GROUP BY
     l.Account, l.TransType
 ORDER BY ABS(SUM(l.SignedAmount)) DESC, MAX(l.TransDate) DESC;";
 
-                // Revenue mode binds 1 (period, account [, org]) tuple; Expenses / Other Income bind 3 (AP, EX, Misc).
-                var ledgerCount = isRevenue ? 1 : 3;
+                // Revenue mode binds 1 (period, account [, org]) tuple; Expenses / Other Income bind one per ledger.
+                var ledgerCount = isRevenue ? 1 : LedgerSql.SubLedgers.Count;
                 for (var i = 0; i < ledgerCount; i++)
                 {
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = period });
@@ -782,12 +764,11 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
 
         /// <summary>
         /// The one org test of every Billed read (lines, drill, billed-through and posted-through months), bound by
-        /// AddNullableOrgParameters. Ian 21 Dec (#157864): all orgs is CAD + USA + BCC, so with no org chosen the rows
-        /// with no Org (LedgerAP payroll 'PP' rows, which GLSummary never posts and no org choice shows) are left out,
-        /// as the GL P&amp;L does (GlProfitLossService.LoadLineItemTransactionsAsync).
+        /// AddNullableOrgParameters. Ian 21 Dec (#157864): all orgs is CAD + USA + BCC. The ledger lines with no Org (LedgerAP
+        /// payroll 'PP' rows) are lines Deltek does not post, so LedgerSql.PostsToGl leaves them out; no org rule is needed.
         /// </summary>
         private static string OrgPredicateSql(string column)
-            => $"((? IS NULL AND {column} IS NOT NULL) OR LTRIM(RTRIM({column})) = ?)";
+            => $"(? IS NULL OR LTRIM(RTRIM({column})) = ?)";
 
         private static void AddNullableOrgParameters(OdbcCommand cmd, string? orgFilter)
         {

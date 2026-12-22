@@ -281,7 +281,7 @@ ORDER BY Period;";
             cmd.CommandText = $@"
 SELECT sm.Period,
        CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
-       SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue,0) END) AS Revenue,
+       SUM({BillingSql.Earned("sm")}) AS Revenue,
        SUM(COALESCE(sm.Billed,0))   AS Billed,
        SUM(COALESCE(sm.AR,0))       AS AR,
        SUM(COALESCE(sm.Unbilled,0)) AS UnbilledNet,
@@ -350,7 +350,7 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
 
         var field = string.Equals(amountField, "Billed", StringComparison.OrdinalIgnoreCase)
             ? "COALESCE(sm.Billed, 0)"
-            : "CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END";
+            : BillingSql.Earned("sm");
         var byWbs = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var chunk in ExecutiveSummaryLoaderSupport.Chunk(wbs1, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))

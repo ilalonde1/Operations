@@ -346,7 +346,6 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
 
             // 2-10) All independent of each other — run on separate connections in parallel
             var t2  = Task.Run(() => LoadFeeBilledSync(factory, catalog, wbs1List, ct), ct);
-            var t2c = Task.Run(() => LoadUnpostedFeeBilledSync(factory, catalog, wbs1List, ct), ct);
             var t2b = Task.Run(() => LoadHourlyRevenueSync(factory, catalog, wbs1List, ct), ct);
             var t2d = Task.Run(() => LoadFeeSplitSync(factory, catalog, wbs1List, ct), ct);
             var t3  = Task.Run(() => LoadHoursByLaborSync(factory, catalog, wbs1List, ct), ct);
@@ -363,10 +362,9 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
             var t10 = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
 
-            await Task.WhenAll(t2, t2c, t2b, t2d, t3, t3b, t5, t6, t7, t8, t9, t10).ConfigureAwait(false);
+            await Task.WhenAll(t2, t2b, t2d, t3, t3b, t5, t6, t7, t8, t9, t10).ConfigureAwait(false);
 
             var feeBilledByWbs1    = t2.Result;
-            var unpostedFeeBilledByWbs1 = t2c.Result;
             var hourlyRevByWbs1    = t2b.Result;
             var feeSplitByWbs1     = t2d.Result;
             var hrsByWbs1AndLabor  = t3.Result;
@@ -388,7 +386,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             {
                 ct.ThrowIfCancellationRequested();
 
-                var feeBilled = feeBilledByWbs1.TryGetValue(p.Wbs1, out var fb) ? fb : 0.0;
+                var (feeBilled, unpostedFeeBilled) = feeBilledByWbs1.TryGetValue(p.Wbs1, out var fb) ? fb : (0.0, 0.0);
                 var hourlyRev = hourlyRevByWbs1.TryGetValue(p.Wbs1, out var hr) ? hr : 0.0;
                 var totalFee = p.Fee + hourlyRev;
 
@@ -470,7 +468,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                     ExtraFee         = feeSplitByWbs1.TryGetValue(p.Wbs1, out var fs) ? fs.ExtraFee : 0.0,
                     EarnedFee        = feeSplitByWbs1.TryGetValue(p.Wbs1, out var fe) ? fe.Earned : 0.0,
                     FeeBilled        = feeBilled,
-                    UnpostedFeeBilled = unpostedFeeBilledByWbs1.TryGetValue(p.Wbs1, out var ufb) ? ufb : 0.0,
+                    UnpostedFeeBilled = unpostedFeeBilled,
                     SubconsultantCost = apByWbs1.TryGetValue(p.Wbs1, out var ap) ? ap : 0.0,
                     PercentBilled    = SafeDiv(feeBilled, totalFee),
 
@@ -496,7 +494,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
 
                     FeePerHours    = feeHoursDen > 0 ? (totalFee / feeHoursDen) : 0.0,
                     BilledPerHours = SafeDiv(feeBilled, billedHoursDen),
-                    BilledPerHoursWithUnposted = SafeDiv(feeBilled + (unpostedFeeBilledByWbs1.TryGetValue(p.Wbs1, out var ufb2) ? ufb2 : 0.0), billedHoursDen),
+                    BilledPerHoursWithUnposted = SafeDiv(feeBilled + unpostedFeeBilled, billedHoursDen),
                     OverheadRate = overheadRate,
                 };
                 row.BudgetPeerCount = peerCount;
@@ -635,10 +633,12 @@ LEFT JOIN [{catalog}].dbo.EMMain em3
             return kept;
         }
 
-        private static Dictionary<string, double> LoadFeeBilledSync(
+        /// <summary>BILLED to date per job (<see cref="BillingSql"/>): invoices in months Deltek has posted for the job, and
+        /// invoices in months it has not. The two add up to every invoice of the job, once.</summary>
+        private static Dictionary<string, (double Posted, double Unposted)> LoadFeeBilledSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
-            var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var result = new Dictionary<string, (double Posted, double Unposted)>(StringComparer.OrdinalIgnoreCase);
             using var cn = factory.Create();
             try { cn.Open(); }
             catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (fee billed).", ex); }
@@ -646,71 +646,7 @@ LEFT JOIN [{catalog}].dbo.EMMain em3
             {
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
-                cmd.CommandText = $@"
-SELECT WBS1, SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE Revenue END) AS FeeBilled
-FROM [{catalog}].dbo.PRSummaryMain
-WHERE WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
-GROUP BY WBS1;";
-                AddInListParameters(cmd, chunk);
-                using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-                using var r = cmd.ExecuteReader();
-                while (r.Read())
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var wbs1 = GetTrimmed(r, 0);
-                    if (!string.IsNullOrWhiteSpace(wbs1))
-                        result[wbs1] = GetDouble(r, 1);
-                }
-            }
-            return result;
-        }
-
-        private static Dictionary<string, double> LoadUnpostedFeeBilledSync(
-            VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
-        {
-            var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            using var cn = factory.Create();
-            try { cn.Open(); }
-            catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (unposted fee billed).", ex); }
-            foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
-            {
-                using var cmd = cn.CreateCommand();
-                cmd.CommandTimeout = SqlTimeouts.Batch;
-                var phInv = MakeInListPlaceholders(chunk.Count);
-                var phPr  = MakeInListPlaceholders(chunk.Count);
-                // "Unposted billings" = invoices that have been issued but haven't yet
-                // rolled up to PRSummaryMain. The invoiced side MUST come from
-                // LedgerAR (TransType='IN', Daler's canonical 4001/4003/4210/4220/4240
-                // account list), NOT from AR.InvBalanceSourceCurrency: AR's open balance
-                // goes to 0 once an invoice is collected, so at KOR's ~3-month posting
-                // lag — where most invoices are paid before they post — using AR
-                // silently drops the bulk of legitimately unposted billings.
-                cmd.CommandText = $@"
-SELECT WBS1, SUM(UnpostedAmt) AS UnpostedFeeBilled
-FROM (
-    SELECT
-        invP.WBS1,
-        invP.Period,
-        invP.InvAmt - COALESCE(prP.PostedAmt, 0) AS UnpostedAmt
-    FROM (
-        SELECT WBS1, Period, SUM(-Amount) AS InvAmt
-        FROM [{catalog}].dbo.LedgerAR
-        WHERE WBS1 IN ({phInv})
-          AND TransType = 'IN'
-          AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
-        GROUP BY WBS1, Period
-    ) invP
-    LEFT JOIN (
-        SELECT WBS1, Period,
-               SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE COALESCE(Revenue, 0) END) AS PostedAmt
-        FROM [{catalog}].dbo.PRSummaryMain
-        WHERE WBS1 IN ({phPr})
-        GROUP BY WBS1, Period
-    ) prP
-        ON prP.WBS1 = invP.WBS1 AND prP.Period = invP.Period
-    WHERE invP.InvAmt - COALESCE(prP.PostedAmt, 0) > 0
-) gap
-GROUP BY WBS1;";
+                cmd.CommandText = BillingSql.BilledPerWbs1(catalog, MakeInListPlaceholders(chunk.Count)) + ";";
                 AddInListParameters(cmd, chunk);
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -720,7 +656,7 @@ GROUP BY WBS1;";
                     ct.ThrowIfCancellationRequested();
                     var wbs1 = GetTrimmed(r, 0);
                     if (!string.IsNullOrWhiteSpace(wbs1))
-                        result[wbs1] = GetDouble(r, 1);
+                        result[wbs1] = (GetDouble(r, 1), GetDouble(r, 2));
                 }
             }
             return result;
@@ -738,7 +674,7 @@ GROUP BY WBS1;";
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
                 cmd.CommandText = $@"
-SELECT sm.WBS1, SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS HourlyRevenue
+SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
 FROM [{catalog}].dbo.PRSummaryMain sm
 INNER JOIN [{catalog}].dbo.PR pr
     ON pr.WBS1 = sm.WBS1 AND pr.WBS2 = sm.WBS2 AND pr.WBS3 = sm.WBS3
@@ -747,7 +683,7 @@ WHERE sm.WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
   AND pr.WBS2 IS NOT NULL AND LTRIM(RTRIM(pr.WBS2)) <> ''
   AND pr.WBS3 IS NOT NULL AND LTRIM(RTRIM(pr.WBS3)) <> ''
 GROUP BY sm.WBS1
-HAVING SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) > 0;";
+HAVING SUM({BillingSql.Earned("sm")}) > 0;";
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();
@@ -791,7 +727,7 @@ SELECT x.WBS1, SUM(x.Amt) FROM (
       AND LTRIM(pr.WBS2) LIKE 'X%'
       AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
     UNION ALL
-    SELECT sm.WBS1, CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END
+    SELECT sm.WBS1, {BillingSql.Earned("sm")}
     FROM [{catalog}].dbo.PRSummaryMain sm
     INNER JOIN [{catalog}].dbo.PR pr ON pr.WBS1 = sm.WBS1 AND pr.WBS2 = sm.WBS2 AND pr.WBS3 = sm.WBS3
     WHERE sm.WBS1 IN ({inList})
@@ -1155,7 +1091,7 @@ SELECT
     pr.OpenDate,
     pr.CloseDate,
     ISNULL(billed.FeeBilled, 0) AS FeeBilled,
-    ISNULL(unposted.UnpostedFeeBilled, 0) AS UnpostedFeeBilled,
+    ISNULL(billed.UnpostedFeeBilled, 0) AS UnpostedFeeBilled,
     COALESCE(latest.ClientID, NULLIF(LTRIM(RTRIM(pr.ClientID)), '')) AS ClientID,
     COALESCE(cc.Name, '') AS ClientName,
     ISNULL(hourly.HourlyRevenue, 0) AS HourlyRevenue,
@@ -1179,41 +1115,10 @@ LEFT JOIN [{catalog}].dbo.ProjectCustomTabFields pctf
    AND (pctf.WBS2 IS NULL OR LTRIM(RTRIM(pctf.WBS2)) = '')
    AND (pctf.WBS3 IS NULL OR LTRIM(RTRIM(pctf.WBS3)) = '')
 LEFT JOIN (
-    SELECT WBS1, SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE Revenue END) AS FeeBilled
-    FROM [{catalog}].dbo.PRSummaryMain
-    GROUP BY WBS1
+{BillingSql.BilledPerWbs1(catalog)}
 ) billed ON billed.WBS1 = pr.WBS1
 LEFT JOIN (
-    -- Per-period unposted-billings reconciliation for client portfolio.
-    -- Per (WBS1, Period): unposted = MAX(0, LedgerAR_invoiced - PRSummaryMain_billed).
-    -- Invoiced side from LedgerAR (TransType='IN', Daler's canonical revenue accounts)
-    -- so paid-but-not-yet-posted invoices stay visible — see LoadUnpostedFeeBilledSync.
-    SELECT WBS1, SUM(UnpostedAmt) AS UnpostedFeeBilled
-    FROM (
-        SELECT
-            invP.WBS1,
-            invP.Period,
-            invP.InvAmt - COALESCE(prP.PostedAmt, 0) AS UnpostedAmt
-        FROM (
-            SELECT WBS1, Period, SUM(-Amount) AS InvAmt
-            FROM [{catalog}].dbo.LedgerAR
-            WHERE TransType = 'IN'
-              AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
-            GROUP BY WBS1, Period
-        ) invP
-        LEFT JOIN (
-            SELECT WBS1, Period,
-                   SUM(CASE WHEN BilledFee <> 0 THEN BilledFee ELSE COALESCE(Revenue, 0) END) AS PostedAmt
-            FROM [{catalog}].dbo.PRSummaryMain
-            GROUP BY WBS1, Period
-        ) prP
-            ON prP.WBS1 = invP.WBS1 AND prP.Period = invP.Period
-        WHERE invP.InvAmt - COALESCE(prP.PostedAmt, 0) > 0
-    ) gap
-    GROUP BY WBS1
-) unposted ON unposted.WBS1 = pr.WBS1
-LEFT JOIN (
-    SELECT sm.WBS1, SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS HourlyRevenue
+    SELECT sm.WBS1, SUM({BillingSql.Earned("sm")}) AS HourlyRevenue
     FROM [{catalog}].dbo.PRSummaryMain sm
     INNER JOIN [{catalog}].dbo.PR prInner
         ON prInner.WBS1 = sm.WBS1 AND prInner.WBS2 = sm.WBS2 AND prInner.WBS3 = sm.WBS3
@@ -1221,7 +1126,7 @@ LEFT JOIN (
       AND prInner.WBS2 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS2)) <> ''
       AND prInner.WBS3 IS NOT NULL AND LTRIM(RTRIM(prInner.WBS3)) <> ''
     GROUP BY sm.WBS1
-    HAVING SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) > 0
+    HAVING SUM({BillingSql.Earned("sm")}) > 0
 ) hourly ON hourly.WBS1 = pr.WBS1
 LEFT JOIN (
     -- Lifetime labor at cost per WBS1. PRSummaryMain.LaborCost (verified
@@ -1497,10 +1402,9 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
         }
 
         /// <summary>
-        /// Loads firm-wide monthly revenue actuals for the trailing 24 months from PRSummaryMain.
-        /// Period column is YYYYMM (string). We resolve Period → month via CFGAcctngCalendarData
-        /// when available, falling back to YYYYMM parsing. endMonth uses the max posted period
-        /// in PRSummaryMain, not the calendar previous-month, to avoid reading across empty periods.
+        /// Loads the clients' billing per month for the trailing 24 months: the invoices (<see cref="BillingSql"/>), by
+        /// accounting period. Period (YYYYMM) becomes a month via CFGAcctngCalendarData when available, else by its number.
+        /// The history ends at the latest month with a client invoice, whether or not Deltek has posted that month.
         /// Months with no entry are returned as zero so the forecast chart has a continuous timeline.
         /// </summary>
         private static (List<RevenueMonthRow> Months, string? Note) LoadRevenueHistorySync(
@@ -1539,21 +1443,22 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
                 Serilog.Log.ForContext<FinancialsService>().Warning(ex, "Accounting calendar read failed; revenue periods placed by their YYYYMM number.");
             }
 
-            // 2) Sum revenue by period and Org bucket across all projects, then FX-convert USA
+            // 2) Sum the invoices by period and Org bucket across all projects, then FX-convert USA
             //    rows to CAD-equivalent before adding to the period total. Without this, the
             //    forecast trailing-12 / baseline / slope / seasonality all run on a CAD+USD mix.
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
             cmd.CommandText = $@"
 SELECT
-    sm.Period,
-    sm.WBS1,
+    inv.Period,
+    inv.WBS1,
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
-    SUM(CASE WHEN sm.BilledFee <> 0 THEN sm.BilledFee ELSE COALESCE(sm.Revenue, 0) END) AS Revenue
-FROM [{catalog}].dbo.PRSummaryMain sm
+    inv.InvAmt AS Revenue
+FROM (
+{BillingSql.BilledPerPeriodAndWbs1(catalog)}
+) inv
 LEFT JOIN [{catalog}].dbo.PR pr
-  ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
-GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
+  ON pr.WBS1 = inv.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '');";
 
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
             using var r = cmd.ExecuteReader();
@@ -1587,47 +1492,12 @@ GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) 
                     monthlyTotals[monthStart] = revenue;
             }
 
-            // 3) Build a continuous 24-month timeline ending at the max posted PRSummaryMain period.
-            //    If that probe fails, fall back to the previous full calendar month.
-            var fallbackEndMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
-            var endMonth = fallbackEndMonth;
-            try
+            // 3) Build a continuous 24-month timeline ending at the latest month with a client invoice.
+            var endMonth = HistoryEnd(monthlyTotals);
+            if (endMonth == default)
             {
-                using var maxCmd = cn.CreateCommand();
-                maxCmd.CommandTimeout = SqlTimeouts.Batch;
-                maxCmd.CommandText = global::Kor.Operations.Financials.PrSummaryPeriod.MaxPostedPeriodSql(catalog);
-                using var maxReg = ct.Register(() => { try { maxCmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
-                var maxPeriodObj = maxCmd.ExecuteScalar();
-                if (maxPeriodObj != null && maxPeriodObj != DBNull.Value)
-                {
-                    var maxPeriod = Convert.ToString(maxPeriodObj, CultureInfo.InvariantCulture)?.Trim();
-                    if (TryParseDeltekPeriod(maxPeriod, out var parsedPeriod))
-                    {
-                        endMonth = parsedPeriod;
-                    }
-                    else
-                    {
-                        throw new InvalidOperationException($"Unexpected MAX(Period) value '{maxPeriod ?? "<null>"}'.");
-                    }
-                }
-                else
-                {
-                    throw new InvalidOperationException("MAX(Period) returned NULL.");
-                }
-            }
-            catch (Exception ex)
-            {
-                var logger = global::Kor.Operations.Services.AppServices.GetOptional<global::Microsoft.Extensions.Logging.ILoggerFactory>()
-                    ?.CreateLogger(nameof(FinancialsService));
-                if (logger != null)
-                {
-                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
-                        logger,
-                        ex,
-                        "Revenue history max-period probe failed; falling back to previous full calendar month.");
-                }
-                endMonth = fallbackEndMonth;
-                fallbackEndUsed = fallbackEndMonth;
+                endMonth = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
+                fallbackEndUsed = endMonth;
             }
 
             var note = RevenueHistoryNote(calendarRead, unmapped, fallbackEndUsed);
@@ -1663,6 +1533,10 @@ GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) 
             return byPeriod;
         }
 
+        /// <summary>The latest month with billing, or default when there is none.</summary>
+        internal static DateTime HistoryEnd(IReadOnlyDictionary<DateTime, double> billedByMonth)
+            => billedByMonth.Where(m => Math.Abs(m.Value) > AnalyticsThresholds.RoundingDollarFloor).Select(m => m.Key).DefaultIfEmpty().Max();
+
         /// <summary>D16 (Codex 20 Dec): what the revenue history could not place, for the chart; null when nothing.</summary>
         /// <remarks>Period 0 is Deltek's opening balance, not a month that went missing, so it is not reported (row 10464).</remarks>
         internal static string? RevenueHistoryNote(bool calendarRead, IReadOnlyDictionary<string, double> unplaced, DateTime? fallbackEnd)
@@ -1676,7 +1550,7 @@ GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) 
                     + string.Join(", ", unmapped.OrderBy(kv => kv.Key, StringComparer.Ordinal)
                         .Select(kv => $"{kv.Key} ({kv.Value.ToString("C0", CultureInfo.CurrentCulture)})")));
             if (fallbackEnd is DateTime end)
-                parts.Add($"the latest posted period could not be read, so the chart ends at {end.ToString("MMM yyyy", CultureInfo.CurrentCulture)} (last calendar month); recent months at 0 may not be posted yet");
+                parts.Add($"no month with a client invoice was found, so the chart ends at {end.ToString("MMM yyyy", CultureInfo.CurrentCulture)} (last calendar month)");
             return parts.Count == 0 ? null : "Revenue history: " + string.Join("; ", parts) + ".";
         }
 
