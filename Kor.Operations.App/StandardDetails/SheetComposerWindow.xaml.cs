@@ -1961,7 +1961,9 @@ public partial class SheetComposerWindow : Window
         ShellSheetNumberBox.Text = string.Empty; // a job's sheet number is given later, if at all (Griffin 3.1)
         (_newSheetStarted, _notesSkipped, _placedByHand, _savedSheet) = (false, false, true, null);
         SummaryText.Text = $"A copy of {sheet.SheetNumber} {sheet.SheetName} ({office.Name}): {rows.Count} detail(s). Take off what the job does not need (x) "
-            + "and add what it does; Add to set keeps it in the job's set. The office sheet and the MASTER are not changed.";
+            + (ProjectSetPanel.Visibility == Visibility.Visible
+                ? "and add what it does; Add to set keeps it in the job's set. The office sheet and the MASTER are not changed."
+                : "and add what it does; Create PDF sheet makes it your PDF. The office sheet and the MASTER are not changed."); // cold look: no set rights, no Add to set
         RefreshActionStates();
     }
 
