@@ -99,7 +99,8 @@ namespace Kor.Operations.PMTools
                 var path = sfd.FileName;
                 var engRows = exportEng ? _vm.UtilizationView.Cast<UtilizationRow>().ToList() : null;
                 var draftingRows = !exportEng ? _vm.DraftUtilizationView.Cast<DraftUtilizationRow>().ToList() : null;
-                await Task.Run(() => PmToolsExportService.ExportUtilization(path, label, exportEng, engRows, draftingRows)).ConfigureAwait(true);
+                var usdToCadRate = _vm.UsdToCadRate;
+                await Task.Run(() => PmToolsExportService.ExportUtilization(path, label, exportEng, engRows, draftingRows, usdToCadRate)).ConfigureAwait(true);
                 MessageBox.Show(this, "Export completed.", "PM Capacity & Risk — Export to Excel", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)

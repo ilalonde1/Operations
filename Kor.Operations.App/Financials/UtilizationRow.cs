@@ -64,21 +64,39 @@ namespace Kor.Operations.Financials
         }
 
         /// <summary>The utilization tabs' PM list, held once (row 10464): "All" then every PM of the rows, A to Z, without
-        /// repeats. Returns the selection to keep: the current one if it is still listed, else "All".</summary>
-        internal static string RebuildPmOptions(ObservableCollection<string> options, IEnumerable<FinancialsProjectRow> rows, string? keep)
+        /// repeats. <paramref name="select"/> gets the selection to keep: the current one if it is still listed, else "All".
+        /// The list is changed in place and a PM is taken off only after that: clearing it emptied the box, and a box told
+        /// its selection is still "All" does not select it again, so it showed blank after every load (row 10464).</summary>
+        internal static void RebuildPmOptions(ObservableCollection<string> options, IEnumerable<FinancialsProjectRow> rows, string? keep, Action<string> select)
         {
-            var pms = rows
+            var wanted = rows
                 .Select(r => (r.Pm ?? "").Trim())
                 .Where(s => s.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-
-            options.Clear();
-            options.Add("All");
-            foreach (var pm in pms) options.Add(pm);
-            return !string.IsNullOrWhiteSpace(keep) && options.Contains(keep) ? keep : "All";
+            SyncOptions(options, wanted, keep, select);
         }
+
+        /// <summary>The in-place change itself, for any filter list headed "All" (see <see cref="RebuildPmOptions"/>).</summary>
+        internal static void SyncOptions(ObservableCollection<string> options, IEnumerable<string> values, string? keep, Action<string> select)
+        {
+            var wanted = values.Prepend("All").ToList();
+            foreach (var name in wanted.Except(options).ToList()) options.Add(name);
+            select(!string.IsNullOrWhiteSpace(keep) && wanted.Contains(keep) ? keep : "All");
+            foreach (var gone in options.Except(wanted).ToList()) options.Remove(gone);
+            for (var i = 0; i < wanted.Count; i++)
+            {
+                var at = options.IndexOf(wanted[i]);
+                if (at != i) options.Move(at, i);
+            }
+        }
+
+        /// <summary>What a capacity grid's two signals each measure, said on screen: they are different rules, so a green row
+        /// can be marked Critical (row 10464; <see cref="RiskOf"/> and <see cref="DeliveryConfidenceCalculator"/>).</summary>
+        internal static string TwoSignalsNote(string discipline)
+            => $"Row colour = {discipline} hours against the {discipline} budget: red is over budget, amber has under {AnalyticsThresholds.WatchRemainingFraction:P0} left, green is within budget, none has no budget. "
+               + "Delivery Risk = the whole job's hours used against the share of its fee billed, so a green row can still be Critical.";
 
         public static UtilizationRow FromProject(FinancialsProjectRow p)
         {

@@ -227,6 +227,9 @@ namespace Kor.Operations.PMTools
             }
         }
 
+        /// <summary>The loaded snapshot's rate, for a figure still in its job's own currency (the capacity export).</summary>
+        internal double UsdToCadRate { get; private set; } = OrgFx.DefaultUsdToCadRate;
+
         public string SelectedUtilizationPm
         {
             get => _selectedUtilizationPm;
@@ -298,8 +301,8 @@ namespace Kor.Operations.PMTools
         public bool IsDraftingCapacitySelected => CapacityRiskViewIndex == 1;
         public string CapacityRiskTitle => IsEngineeringCapacitySelected ? "Engineering Capacity Risk" : "Drafting Capacity Risk";
         public string CapacityRiskSubtitle => IsEngineeringCapacitySelected
-            ? "Highlights projects consuming engineering hours faster than planned."
-            : "Highlights projects consuming drafting hours faster than planned.";
+            ? "Highlights projects consuming engineering hours faster than planned. " + UtilizationRow.TwoSignalsNote("engineering")
+            : "Highlights projects consuming drafting hours faster than planned. " + UtilizationRow.TwoSignalsNote("drafting");
         public int PmGroupSortMode
         {
             get => _pmGroupSortMode;
@@ -539,6 +542,7 @@ namespace Kor.Operations.PMTools
                 // Pass the snapshot's UsdToCadRate so PmTools rollups (PM groups, totals,
                 // remaining fee, sort order) are in CAD-equivalent dollars.
                 var fxRate = snap.UsdToCadRate;
+                UsdToCadRate = fxRate;
                 ProjectRows.ReplaceAll(snap.Rows.Select(p => PmProjectRow.FromProject(p, fxRate)));
                 UtilizationRows.ReplaceAll(snap.Rows.Select(UtilizationRow.FromProject));
                 DraftUtilizationRows.ReplaceAll(snap.Rows.Select(DraftUtilizationRow.FromProject));
@@ -684,7 +688,7 @@ namespace Kor.Operations.PMTools
         }
 
         private void BuildUtilizationPmOptions(List<FinancialsProjectRow> rows)
-            => SelectedUtilizationPm = UtilizationRow.RebuildPmOptions(UtilizationPmOptions, rows, SelectedUtilizationPm);
+            => UtilizationRow.RebuildPmOptions(UtilizationPmOptions, rows, SelectedUtilizationPm, pm => SelectedUtilizationPm = pm);
 
         private void BuildConstructionTypeOptions(List<FinancialsProjectRow> rows)
         {
@@ -696,13 +700,12 @@ namespace Kor.Operations.PMTools
                 .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            ConstructionTypeOptions.Clear();
-            ConstructionTypeOptions.Add("All");
-            foreach (var t in types)
-                ConstructionTypeOptions.Add(t);
-
-            _selectedConstructionType = ConstructionTypeOptions.Contains(keep) ? keep : "All";
-            OnPropertyChanged(nameof(SelectedConstructionType));
+            // In place, like the PM list: cleared and refilled, the Type box showed blank after a refresh (row 10464).
+            UtilizationRow.SyncOptions(ConstructionTypeOptions, types, keep, type =>
+            {
+                _selectedConstructionType = type;
+                OnPropertyChanged(nameof(SelectedConstructionType));
+            });
         }
 
         private void BuildPmGroups()

@@ -72,6 +72,51 @@ public sealed class PmToolsReloadTests
         Rows = wbs1s.Select(w => new FinancialsProjectRow { Wbs1 = w, Name = w, Pm = "PM " + w }).ToList(),
     };
 
+    /// <summary>Row 10464: after a load the PM and Type boxes showed blank instead of the filter in force. COVERS a real
+    /// ComboBox bound as the windows bind it, over two loads, with a PM that stays and one that goes; NOT the drawn text.</summary>
+    [Fact]
+    public void AFilterBox_ShowsTheFilterInForce_AfterALoad()
+    {
+        UiThread.Run(async _ =>
+        {
+            var (vm, calls) = Vm();
+            System.Windows.Controls.ComboBox Box(string items, string selected)
+            {
+                var box = new System.Windows.Controls.ComboBox { DataContext = vm };
+                box.SetBinding(System.Windows.Controls.ItemsControl.ItemsSourceProperty, items);
+                box.SetBinding(System.Windows.Controls.Primitives.Selector.SelectedItemProperty, selected);
+                return box;
+            }
+            var pm = Box(nameof(vm.UtilizationPmOptions), nameof(vm.SelectedUtilizationPm));
+            var type = Box(nameof(vm.ConstructionTypeOptions), nameof(vm.SelectedConstructionType));
+            async Task Load(params string[] jobs)
+            {
+                var load = vm.ReloadAsync(forceRefresh: true);
+                await Until(() => calls.Count > 0 && !calls[^1].Answer.Task.IsCompleted);
+                calls[^1].Answer.SetResult(Snapshot(jobs));
+                await load;
+            }
+
+            // The index, not only SelectedItem: the blank box still answered "All" for its item, with nothing selected.
+            Assert.Equal(0, pm.SelectedIndex);
+            await Load("1", "2");
+            Assert.Equal((0, 0), (pm.SelectedIndex, type.SelectedIndex));
+            Assert.Equal(("All", "All"), (pm.SelectedItem, type.SelectedItem));
+            Assert.Equal(new[] { "All", "PM 1", "PM 2" }, vm.UtilizationPmOptions);
+
+            pm.SelectedItem = "PM 2";
+            await Load("0", "2", "3");
+            Assert.Equal(2, pm.SelectedIndex);
+            Assert.Equal(("PM 2", "PM 2"), (pm.SelectedItem, vm.SelectedUtilizationPm));
+            Assert.Equal(new[] { "All", "PM 0", "PM 2", "PM 3" }, vm.UtilizationPmOptions);
+
+            await Load("1");
+            Assert.Equal(0, pm.SelectedIndex);
+            Assert.Equal(("All", "All"), (pm.SelectedItem, vm.SelectedUtilizationPm));
+            Assert.Equal(new[] { "All", "PM 1" }, vm.UtilizationPmOptions);
+        });
+    }
+
     private sealed record Call(bool Force, bool WatchlistOnly, TaskCompletionSource<FinancialsSnapshot> Answer);
 
     private static (PmToolsViewModel Vm, List<Call> Calls) Vm()

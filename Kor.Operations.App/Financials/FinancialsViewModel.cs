@@ -199,7 +199,9 @@ namespace Kor.Operations.Financials
         public string? ForecastHistoryNote { get; private set; }
         public bool ForecastHistoryNoteVisible => !string.IsNullOrEmpty(ForecastHistoryNote);
         public string ForecastBacklogTitle => ForecastBacklogIsFirmWide ? "CURRENT BACKLOG" : "HOT-LIST BACKLOG";
-        public string ForecastBacklogNote => ForecastBacklogIsFirmWide ? "unbilled fee, all active projects" : "unbilled fee, hot-list jobs only";
+        // The Overview's backlog adds an over-billed job as a minus, so the two figures differ; the tile says why (row 10464).
+        public string ForecastBacklogNote => (ForecastBacklogIsFirmWide ? "unbilled fee, all active projects" : "unbilled fee, hot-list jobs only")
+            + "; over-billed jobs count as zero";
         public string ForecastMonthsOfBacklogDisplay => ForecastBacklogIsFirmWide
             ? ForecastMonthsOfBacklog.ToString("N1", CultureInfo.CurrentCulture) : "—";
         public string ForecastRunwayNote => ForecastBacklogIsFirmWide
@@ -632,8 +634,8 @@ namespace Kor.Operations.Financials
         public string CapacityRiskTitle => IsEngineeringCapacitySelected ? "Engineering Capacity Risk" : "Drafting Capacity Risk";
         public string CapacityRiskSubtitle =>
             IsEngineeringCapacitySelected
-                ? "Highlights projects consuming engineering hours faster than planned."
-                : "Highlights projects consuming drafting hours faster than planned.";
+                ? "Highlights projects consuming engineering hours faster than planned. " + UtilizationRow.TwoSignalsNote("engineering")
+                : "Highlights projects consuming drafting hours faster than planned. " + UtilizationRow.TwoSignalsNote("drafting");
 
         public string SelectedUtilizationPm
         {
@@ -1089,7 +1091,7 @@ namespace Kor.Operations.Financials
             => UtilizationRow.MatchesFilters(SelectedUtilizationPm, SelectedUtilizationRisk, UtilizationSearchText, pmValue, riskValue, projectName, wbs1);
 
         private void BuildUtilizationPmOptions(List<FinancialsProjectRow> rows)
-            => SelectedUtilizationPm = UtilizationRow.RebuildPmOptions(UtilizationPmOptions, rows, SelectedUtilizationPm);
+            => UtilizationRow.RebuildPmOptions(UtilizationPmOptions, rows, SelectedUtilizationPm, pm => SelectedUtilizationPm = pm);
 
         // ── IAiContextProvider ──────────────────────────────────────────
 

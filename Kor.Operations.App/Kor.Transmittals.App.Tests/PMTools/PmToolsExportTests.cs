@@ -70,8 +70,8 @@ public sealed class PmToolsExportTests
             ["eng"] = Path.Combine(dir, "eng.xlsx"), ["draft"] = Path.Combine(dir, "draft.xlsx"),
             ["groups"] = Path.Combine(dir, "groups.xlsx"), ["meeting"] = Path.Combine(dir, "meeting.xlsx"),
         };
-        PmToolsExportService.ExportUtilization(paths["eng"], "Engineering", true, Projects.Select(UtilizationRow.FromProject).ToList(), null);
-        PmToolsExportService.ExportUtilization(paths["draft"], "Drafting", false, null, Projects.Select(DraftUtilizationRow.FromProject).ToList());
+        PmToolsExportService.ExportUtilization(paths["eng"], "Engineering", true, Projects.Select(UtilizationRow.FromProject).ToList(), null, 1.36);
+        PmToolsExportService.ExportUtilization(paths["draft"], "Drafting", false, null, Projects.Select(DraftUtilizationRow.FromProject).ToList(), 1.36);
         PmToolsExportService.ExportPmGroups(paths["groups"], groups);
         PmToolsExportService.ExportMeeting(paths["meeting"], "Nov 30, 2026", groups, priority, "overall");
         // The title row carries today's date; take it out of the comparison.
@@ -132,8 +132,8 @@ public sealed class PmToolsExportTests
             var groups = new[] { new PmGroupViewModel("Conor", new[] { PmProjectRow.FromProject(job, 1.36) }) };
             switch (workbook)
             {
-                case "eng": PmToolsExportService.ExportUtilization(path, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null); break;
-                case "draft": PmToolsExportService.ExportUtilization(path, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }); break;
+                case "eng": PmToolsExportService.ExportUtilization(path, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null, 1.36); break;
+                case "draft": PmToolsExportService.ExportUtilization(path, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }, 1.36); break;
                 case "groups": PmToolsExportService.ExportPmGroups(path, groups); break;
                 default: PmToolsExportService.ExportMeeting(path, "Dec 21, 2026", groups, new Dictionary<string, WorkloadMeetingProjectRow>(), null); break;
             }
@@ -159,6 +159,37 @@ public sealed class PmToolsExportTests
         Assert.Equal(150 * 1.36, row.FeePerHours, 6);
         Assert.Equal(90 * 1.36, row.BilledPerHours, 6);
         Assert.Equal(90 * 1.36, row.BilledPerHoursWithUnposted, 6);
+    }
+
+    /// <summary>Row 10464: the capacity export wrote a USA job's dollars in unlabelled USD while the PM-group export wrote
+    /// CAD. COVERS the Fee, Fee/Hrs and Billed/Hrs cells of both disciplines against the PM-group sheet; NOT the rate itself.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheCapacityExport_WritesAUsaJobInCad_LikeThePmGroupExport(bool engineering)
+    {
+        var job = Project("90001-01", "Conor", 100_000, 40_000, 100, 60, 50, 20);
+        job.Org = "USA";
+        var dir = Directory.CreateTempSubdirectory("pmtools-export-").FullName;
+        try
+        {
+            var (capacity, groups) = (Path.Combine(dir, "capacity.xlsx"), Path.Combine(dir, "groups.xlsx"));
+            if (engineering) PmToolsExportService.ExportUtilization(capacity, "Engineering", true, new[] { UtilizationRow.FromProject(job) }, null, 1.36);
+            else PmToolsExportService.ExportUtilization(capacity, "Drafting", false, null, new[] { DraftUtilizationRow.FromProject(job) }, 1.36);
+            PmToolsExportService.ExportPmGroups(groups, new[] { new PmGroupViewModel("Conor", new[] { PmProjectRow.FromProject(job, 1.36) }) });
+
+            double Cell(string path, string header)
+            {
+                using var wb = new XLWorkbook(path);
+                var ws = wb.Worksheet(1);
+                var row = ws.CellsUsed().Single(c => c.GetString() == "90001-01").Address.RowNumber;
+                return ws.Cell(row, ws.Row(3).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber).GetDouble();
+            }
+            Assert.Equal(136_000, Cell(capacity, "Fee"), 6);
+            foreach (var header in new[] { "Fee", "Fee/Hrs", "Billed/Hrs" })
+                Assert.Equal(Cell(groups, header), Cell(capacity, header), 6);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     [Theory]

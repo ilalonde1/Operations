@@ -16,7 +16,7 @@ namespace Kor.Operations.PMTools
         // where by its header list. Pinned against the workbooks the copies wrote: PmToolsExportTests.
 
         internal static void ExportUtilization(string path, string label, bool isEngineering,
-            IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows)
+            IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate)
         {
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add($"{label} Utilization");
@@ -35,13 +35,13 @@ namespace Kor.Operations.PMTools
             {
                 foreach (var r in engRows)
                     WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilledWithUnposted,
-                        r.EngBudget, r.EngHours, r.RemainingEngHours, r.PercentEngUsed, r.Project, r.DeliveryConfidence);
+                        r.EngBudget, r.EngHours, r.RemainingEngHours, r.PercentEngUsed, r.Project, r.DeliveryConfidence, usdToCadRate);
             }
             else if (draftRows is not null)
             {
                 foreach (var r in draftRows)
                     WriteUtilizationRow(ws, ri++, r.ProjectName, r.Wbs1, r.Pm, r.Phase, r.ConstructionType, r.Fee, r.PercentBilledWithUnposted,
-                        r.DraftBudget, r.DraftHours, r.RemainingDraftHours, r.PercentDraftUsed, r.Project, r.DeliveryConfidence);
+                        r.DraftBudget, r.DraftHours, r.RemainingDraftHours, r.PercentDraftUsed, r.Project, r.DeliveryConfidence, usdToCadRate);
             }
 
             Finalize(ws, 3, headers.Length);
@@ -49,23 +49,25 @@ namespace Kor.Operations.PMTools
         }
 
         /// <summary>One utilization row; engineering and drafting differ only in which budget, hours,
-        /// remaining and burn they pass.</summary>
+        /// remaining and burn they pass. The three dollar figures are in CAD, a USA job's converted at the snapshot's rate,
+        /// as <see cref="PmProjectRow.FromProject"/> does for the PM-group and meeting sheets.</summary>
         private static void WriteUtilizationRow(IXLWorksheet ws, int ri, string name, string wbs1, string pm, string phase, string constructionType,
-            double fee, double pctBilled, double budget, double hours, double remaining, double pctUsed, FinancialsProjectRow project, string risk)
+            double fee, double pctBilled, double budget, double hours, double remaining, double pctUsed, FinancialsProjectRow project, string risk, double usdToCadRate)
         {
+            var fx = OrgFx.IsUsaOrg(project.Org) ? usdToCadRate : 1.0;
             ws.Cell(ri, 1).Value = name;
             ws.Cell(ri, 2).Value = wbs1;
             ws.Cell(ri, 3).Value = pm;
             ws.Cell(ri, 4).Value = phase;
             ws.Cell(ri, 5).Value = constructionType;
-            WriteNumber(ws.Cell(ri, 6), fee, Money);
+            WriteNumber(ws.Cell(ri, 6), fee * fx, Money);
             WritePctCell(ws.Cell(ri, 7), pctBilled, pctBilled.ToString("P0"));
             WriteBudgetCell(ws.Cell(ri, 8), budget, true);
             WriteNumber(ws.Cell(ri, 9), hours, Hours);
             WriteNumber(ws.Cell(ri, 10), remaining, Hours, redWhenNegative: true);
             WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
-            WriteNumber(ws.Cell(ri, 12), project.FeePerHours, Money);
-            WriteNumber(ws.Cell(ri, 13), project.BilledPerHoursWithUnposted, Money);
+            WriteNumber(ws.Cell(ri, 12), project.FeePerHours * fx, Money);
+            WriteNumber(ws.Cell(ri, 13), project.BilledPerHoursWithUnposted * fx, Money);
             WriteRiskCell(ws.Cell(ri, 14), risk);
         }
 
