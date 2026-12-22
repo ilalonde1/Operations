@@ -73,35 +73,35 @@ WPF clients on the KOR LAN.
 
 ## Ongoing redeploy
 
-Run from KOR-1001 in an admin PowerShell:
+One step, a C# verb, run from KOR-1001 in an admin PowerShell, in the worktree of the commit being released
+(row 10473; Ian, 21 Dec 2026: "I want this to be unimpeachable data. It HAS to be."):
 
 ```powershell
-# 1. Build + publish to local staging.
-$src = 'C:\Publish\Kor.Operations.Mcp'
-dotnet publish "C:\VIsual Studio Projects\Operations\Kor.Operations.Mcp\Kor.Operations.Mcp.csproj" `
-    -c Release -r win-x64 --self-contained false -o $src
-
-# 2. Stop the service on KOR-APP01.
-sc.exe \\KOR-APP01 stop Kor.Operations.Mcp
-
-# 3. Snapshot the current install for rollback (dated _prev_<yyyymmdd_hhmmss>),
-#    matching the FileSync_prev_* convention already on the host.
-$stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-robocopy "\\KOR-APP01\C$\Program Files\KorOperations\Mcp" `
-         "\\KOR-APP01\C$\Program Files\KorOperations\Mcp_prev_$stamp" /MIR /XF appsettings.Production.json /XD Logs | Out-Null
-
-# 4. Mirror the new bits over. /XF protects the production secrets file —
-#    without this, the empty in-repo template would overwrite real secrets.
-#    /XD Logs preserves server logs during snapshot, copy and rollback.
-robocopy $src "\\KOR-APP01\C$\Program Files\KorOperations\Mcp" /MIR /XF appsettings.Production.json /XD Logs
-
-# 5. Start the service.
-sc.exe \\KOR-APP01 start Kor.Operations.Mcp
-
-# 6. Verify the new version is live.
-curl http://kor-app01:5500/health
-# Expect: { "status":"ok", "service":"Kor.Operations.Mcp", "version":"<new>", ... }
+$env:KOR_FINANCIALS_RENDER_LIVE = '1'   # the live Deltek proof is opt-in; the verb never sets it, and refuses without it
+Set-Location "C:\VIsual Studio Projects\Operations"   # or the worktree being released: the verb releases the folder it is run in
+dotnet run --project .\Kor.Operations.Framework.Cli -c Release -- mcp-deploy
 ```
+
+`kor mcp-deploy` (`Kor.Operations.Framework.Cli\Program.McpDeploy.cs`) runs `kor release-gate` first: the live Deltek
+proof of every Financials figure, for this commit, on a clean tree. If the gate refuses, the verb stops there and
+nothing is published, stopped, copied or started. There is no switch to skip the gate, and the hand copy that used to
+be listed here is gone on purpose: do not redeploy with robocopy by hand. Run it from the source as above, not from
+the installed `kor.exe`, so the gate is this commit's.
+
+After a pass it does what the hand copy did, stopping at the first failure and saying what state the server is in:
+
+1. Publish (`-c Release -r win-x64 --self-contained false`) to `C:\Publish\Kor.Operations.Mcp`, from the commit the
+   gate proved (read again just before the publish).
+2. Stop the service on KOR-APP01 and wait until it reports STOPPED.
+3. Snapshot the current install for rollback to `Mcp_prev_<yyyyMMdd_HHmmss>`, matching the FileSync_prev_*
+   convention already on the host.
+4. Mirror the new files over. `/XF appsettings.Production.json` protects the production secrets file (without it the
+   empty in-repo template would overwrite real secrets); `/XD Logs` preserves the server logs.
+5. Start the service.
+6. Read `http://kor-app01:5500/health`. Expect: `{ "status":"ok", "service":"Kor.Operations.Mcp", "version":"<new>", ... }`
+
+As of 21 Dec 2026 the verb has only been run to its refusal (the proof was red that day): steps 1 to 6 have not yet
+been run from it. Read the output of its first real run line by line.
 
 ## Smoke test after redeploy
 
