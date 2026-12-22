@@ -1174,7 +1174,7 @@
                                                 ToolTipService.ToolTip="Engineering hours spent as % of engineering budget"/>
 
                             <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHoursCad, StringFormat={}{0:$#,##0.00;-$#,##0.00;—}}" Width="110"
-                                                ToolTipService.ToolTip="Fee ÷ engineering and drafting hours. Inspection and other hours are not in it."/>
+                                                ToolTipService.ToolTip="Fee ÷ engineering and drafting hours. Inspection and other hours are not in it. A dash: no such hours, or a job with labour before 1 January 2019, because its hours from before that date are not in Deltek."/>
                             <DataGridTextColumn x:Name="ColBilledPerHours" Header="Billed/Hours" Binding="{Binding BilledPerHoursCad, StringFormat={}{0:$#,##0.00;-$#,##0.00;—}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_BilledPerHours}">
                                 <DataGridTextColumn.ElementStyle>

@@ -59,8 +59,11 @@ namespace Kor.Operations.PMTools
                 $"Billed fee credited to this person's hours: {r.AttributedFee.ToString("$#,##0", CultureInfo.InvariantCulture)}.",
             };
             var worked = r.WorkedLines;
-            evidence.AddRange(worked.Take(8).Select(w =>
-                $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h; the job earns {w.ProjectIndex.ToString("0.00", CultureInfo.InvariantCulture)} × the typical rate for its size ({w.FeeBand})."));
+            evidence.AddRange(worked.Take(8).Select(w => w.HoursIncomplete
+                ? $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h, not rated."
+                : $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h; the job earns {w.ProjectIndex.ToString("0.00", CultureInfo.InvariantCulture)} × the typical rate for its size ({w.FeeBand})."));
+            // The panel's rule, once, when a job listed is not rated (its placeholder index of 1.00 was printed as a rate).
+            if (worked.Take(8).Any(w => w.HoursIncomplete)) evidence.Add("Not rated: " + HistoricalProjectRow.HoursIncompleteRule);
             // D38: no promise the app does not keep (its detail lists the 25 largest).
             if (worked.Count > 8) evidence.Add($"…and {worked.Count - 8} more projects ({worked.Skip(8).Sum(w => w.Hours):N0} h).");
             if (r.NetCorrectionLines is { Count: > 0 } net)

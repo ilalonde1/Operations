@@ -43,4 +43,26 @@ public sealed class LastPassWordsTests
         foreach (var label in new[] { "Delivery Health", "Estimation Accuracy", "Eng Estimate Error" })
             Assert.EndsWith(HistoricalProjectRow.HoursIncompleteRule, vm.DetailMetrics.Single(m => m.Label == label).Tooltip);
     }
+
+    /// <summary>22 Dec 2026, items 13, 15 and 17: the places that show a rate or an accuracy and did not say what the rule leaves out.</summary>
+    [Fact]
+    public void TheWaitingRule_IsSaidToTheAssistant_OnFeePerHours_AndForEveryAccuracyInTheHelp()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SelectedRow = new HistoricalProjectRow { Wbs1 = "20001-01", Name = "Old job", Pm = "A", Status = "C", Fee = 100_000, EngHrs = 100, LaborRowsBeforeTimesheets = 2 };
+        var told = ((Kor.Operations.Services.IAiContextProvider)vm).BuildLocalContext();
+        Assert.Contains("$/Hr: —,", told);
+        Assert.DoesNotContain("$/Hr: $0", told);
+        vm.SelectedRow = new HistoricalProjectRow { Wbs1 = "30001-01", Name = "New job", Pm = "A", Status = "C", Fee = 100_000, EngHrs = 100 };
+        Assert.Contains("$/Hr: $1,000,", ((Kor.Operations.Services.IAiContextProvider)vm).BuildLocalContext());
+
+        var tip = System.Xml.Linq.XDocument.Load(Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Financials", "FinancialsWindow.xaml")).Descendants()
+            .Single(e => e.Attributes().Any(a => a.Name.LocalName == "Name" && a.Value == "ColFeePerHours")).Attributes().Single(a => a.Name.LocalName == "ToolTipService.ToolTip").Value;
+        Assert.Contains("labour before 1 January 2019", tip);
+
+        Assert.Contains("the accuracy of the Fee Bands and Construction Type tables", HistoricalProjectRow.HoursIncompleteRule);
+        var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml").Split('\n');
+        foreach (var start in new[] { "Budget accuracy is only measured against", "Of closed projects with 50+ production hours, what % had" })
+            Assert.Contains("labour before 1 January 2019 is left out too", help.Single(l => l.Contains(start)));
+    }
 }

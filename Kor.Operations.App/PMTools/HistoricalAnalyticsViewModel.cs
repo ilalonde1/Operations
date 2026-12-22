@@ -1346,7 +1346,7 @@ namespace Kor.Operations.PMTools
             if (SelectedRow is { } sel)
             {
                 return $"Selected project: {sel.Wbs1} — {sel.Name}, PM: {sel.Pm}, Fee: ${sel.TotalFee:N0}, " +
-                       $"Supplier %: {sel.SubPctOfFee:P0}, $/Hr: ${sel.FeePerHr:N0}, Eng: {sel.EngHrs:N0}hrs, Draft: {sel.DraftHrs:N0}hrs";
+                       $"Supplier %: {sel.SubPctOfFee:P0}, $/Hr: {RateText(sel.FeePerHr)}, Eng: {sel.EngHrs:N0}hrs, Draft: {sel.DraftHrs:N0}hrs";
             }
             if (!string.IsNullOrWhiteSpace(DetailTitle))
             {

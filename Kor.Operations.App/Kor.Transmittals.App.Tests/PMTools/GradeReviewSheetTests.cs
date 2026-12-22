@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Kor.Operations.PMTools;
 using Xunit;
@@ -14,7 +15,7 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// </summary>
 public sealed class GradeReviewSheetTests
 {
-    private static EmployeeSummaryRow Kevin() => new()
+    private static EmployeeSummaryRow Kevin(List<GradeWorkingLine>? working = null) => new()
     {
         EmployeeId = "E0099", EmployeeName = "Kevin <Test> & Co", GradeRole = "Engineering", RoleGroupSize = 13,
         TotalEngHrs = 2500, TotalDraftHrs = 64, TotalAllHrs = 3852, LeaveHrs = 488, ProjectCount = 75, AttributedFee = 398154,
@@ -24,7 +25,7 @@ public sealed class GradeReviewSheetTests
         Reasoning = "• Score 60 (C-), below typical for an engineer.\n• Weaker on billable time: 68% of available hours.",
         Actions = "• Billable time: about 35 more project hours a month would bring it to the typical 90%.",
         BillableTrend = EmployeeTrend.Improving, BillableEarlierVsTypical = 71, BillableRecentVsTypical = 83, TrendBand = 3.1,
-        Working = Enumerable.Range(1, 10).Select(i => new GradeWorkingLine($"3000{i}-01", $"Job {i}", "A", 100 - i, 150, 15000, "$25K - $50K", 160, 0.9)).ToList(),
+        Working = working ?? Enumerable.Range(1, 10).Select(i => new GradeWorkingLine($"3000{i}-01", $"Job {i}", "A", 100 - i, 150, 15000, "$25K - $50K", 160, 0.9)).ToList(),
     };
 
     [Fact]
@@ -46,6 +47,22 @@ public sealed class GradeReviewSheetTests
         Assert.All(GradeTrust.Points, p => Assert.Contains(System.Net.WebUtility.HtmlEncode(p), html));
         Assert.Contains("…and 2 more projects", html);                    // 8 jobs listed, the rest counted
         Assert.Contains("Work done in the last 24 months to 20 Dec 2026", html);
+    }
+
+    /// <summary>22 Dec 2026: a job with labour before 2019 has no rate; its placeholder index of 1 was printed as "1.00 × the typical rate".</summary>
+    [Fact]
+    public void AJobWithLabourBefore2019_IsNotRated_OnTheSheetAsInThePanel()
+    {
+        var r = Kevin(new()
+        {
+            new GradeWorkingLine("20001-01", "Old job", "A", 120, 0, 0, "$25K - $50K", 0, 1.0, HoursIncomplete: true),
+            new GradeWorkingLine("30001-01", "New job", "A", 80, 150, 12000, "$25K - $50K", 160, 0.94),
+        });
+        var html = System.Net.WebUtility.HtmlDecode(GradeReviewSheet.Html(r, new DateTime(2026, 12, 20)));
+        Assert.Contains("20001-01 Old job: 120 h, not rated", html);
+        Assert.DoesNotContain("1.00 × the typical rate", html);
+        Assert.Contains("30001-01 New job: 80 h; the job earns 0.94 × the typical rate for its size ($25K - $50K).", html);
+        Assert.Contains(HistoricalProjectRow.HoursIncompleteRule, html);   // what "not rated" means, once
     }
 
     [Fact]
