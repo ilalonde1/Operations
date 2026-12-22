@@ -47,7 +47,7 @@ public sealed class Prove1OfflineTests
         Assert.Equal(1, f.Groups[t + "PMs shown [n]"][""]);
         Assert.Equal(0, f.Groups[t + "DMs shown [n]"][""]);
         Assert.Equal(5, f.Groups[t + "Projects shown with no open date [n]"][""]);
-        Assert.Equal(4, f.Groups["9 Analytics / similar jobs / Peers [n]"]["1"]);
+        Assert.Equal(3, f.Groups["9 Analytics / similar jobs / Peers [n]"]["1"]);   // jobs 2, 3 and 5; job 4 has labour before 2019 and is no peer (row 10574, item 6)
         Assert.Equal(100, f.Groups["9 Analytics / similar jobs / Peer Median Total [h]"]["1"], 6);
         Assert.Null(vm.SelectedRow);
         Assert.Equal("Projects", vm.ViewMode);

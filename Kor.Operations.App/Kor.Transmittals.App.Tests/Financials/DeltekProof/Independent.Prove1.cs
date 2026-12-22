@@ -230,7 +230,7 @@ internal sealed partial class Independent
         // "Closed projects with 50+ production hours and a fee within 15% (30% when fewer than 3 are that close), matched by
         // construction type, category and phase when possible; the 8 closest in fee."
         const string s = "9 Analytics / similar jobs / ";
-        var pool = past.Values.Where(x => !x.J.M.Active && x.Production >= 50)
+        var pool = past.Values.Where(x => !x.J.M.Active && x.Production >= 50 && !LeftOut(x))   // "A job with labour before 1 January 2019 is left out" (row 10574, item 6; a rule that waits for Ian's yes)
             .Select(x => (X: x, Fee: Math.Round((decimal)x.Fee, 4), Type: Field(x.J.W1, 6), Cat: Field(x.J.W1, 9), Phase: PhaseOf(x.J.W1))).ToList();
         int none = 0, early = 0, tied = 0; var tiedJobs = new List<string>();
         var edge = new List<string>();   // jobs whose peers change when the limits are worked in binary fractions: a fee exactly 15% or 30% away

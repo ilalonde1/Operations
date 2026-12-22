@@ -1445,7 +1445,7 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="SIMILAR COMPLETED PROJECTS" Style="{StaticResource SectionHeader}"/>
                                     <TextBlock Style="{StaticResource MetricLabel}" Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center"
-                                               ToolTip="Closed projects with 50+ production hours and a fee within ±15% (±30% when fewer than 3 are that close), matched by construction type, category and phase when possible; the 8 closest in fee, the lower job number first when two are equally close. A fee exactly 15% or 30% away is within the limit.">
+                                               ToolTip="Closed projects with 50+ production hours and a fee within ±15% (±30% when fewer than 3 are that close), matched by construction type, category and phase when possible; the 8 closest in fee, the lower job number first when two are equally close. A fee exactly 15% or 30% away is within the limit. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                                         <Run Text="Based on"/>
                                         <Run Text="{Binding DataContext.PeerCount, RelativeSource={RelativeSource AncestorType=Window}, Mode=OneWay}" FontWeight="SemiBold"/>
                                         <Run Text="peers"/>
@@ -1476,7 +1476,7 @@
 
                             <!-- Peer estimate summary -->
                             <Border Background="#F0FDF4" CornerRadius="6" Padding="10,8" Margin="0,0,0,6"
-                                    ToolTip="Median hours from similar completed projects. This is what projects like this one actually took.">
+                                    ToolTip="Median hours from similar completed projects. This is what projects like this one actually took. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>

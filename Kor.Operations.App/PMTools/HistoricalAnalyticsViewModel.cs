@@ -1166,7 +1166,10 @@ namespace Kor.Operations.PMTools
             var peers = Kor.Operations.Shared.PeerBudgetEstimator.Choose(
                 _allRows.Where(r => r.Wbs1 != sel.Wbs1
                     && !ProjectStatus.IsActive(r.Status)
-                    && r.TotalEngDraft >= 50),
+                    && r.TotalEngDraft >= 50
+                    // [RULE, waits for Ian's yes with the other pre-2019 rules] row 10574, item 6: a job with labour before 2019 has
+                    // incomplete hours, so it is no measure of what a similar job took (697 of the 1,032 jobs with peers used one).
+                    && !r.HoursIncomplete),
                 sel.TotalFee, sel.Phase, sel.ConstructionType, sel.ProjectCategory,
                 r => r.TotalFee, r => r.Phase, r => r.ConstructionType, r => r.ProjectCategory, r => r.Wbs1);
 
