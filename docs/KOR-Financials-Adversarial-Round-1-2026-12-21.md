@@ -1,6 +1,6 @@
 # Financials adversarial round 1, 21 Dec 2026 (row 10464, #158115)
 
-Code tested: 2b78a111. Reviewers: A = hostile accountant (done), P = sceptical partner (done), B = breaker (see below). Checked = by the lead in the raw Deltek copy.
+Code tested: 2b78a111. Reviewers: A = hostile accountant (done), P = sceptical partner (done), B = breaker (done). Checked = by the lead in the raw Deltek copy.
 Raw evidence is in the lead's scratchpad\evidence. One fix batch follows; then round 2 with fresh reviewers.
 
 | # | From | Severity | Fault | Right | Fix |
@@ -21,6 +21,20 @@ Raw evidence is in the lead's scratchpad\evidence. One fix batch follows; then r
 | 14 | P | MISLEADS | Partner Financials includes internal STAFF and PRTNR recharges (Daler Singh); credits every year to today's principal without saying so | | Client jobs only; state the attribution |
 | 15 | P | MINOR | Billable % 82% and 68% on two screens; "running low (-693 left)" when 37% over; "Billed 0% past the fixed fee" | | Wording |
 | 16 | A | MINOR | Net Service Revenue includes about 45,700 of reimbursables; 1.36 against about 1.43 in late 2026 timesheets | | State it |
+
+| 17 | B | WRONG | Billed P&L margin on negative revenue: Dec 2026 CAD shows 7,321.4% on a loss; % Rev column and export too (PnlPresenterParts.cs:166) | blank | No margin or % of revenue when revenue is zero or less |
+| 18 | B | WRONG | PM Capacity "Active Projects 60, Fee Remaining 3,185,236" is the hot list only; the window does not say so | 781 and 13,820,083 | State the scope in the window and exports |
+| 19 | B | WRONG | Workload Meeting, Drafters grouping: a failed read lists every job under "(No drafting hours in 4 weeks)" (WorkloadMeetingWindow.xaml.cs:241) | | Say it could not be read |
+| 20 | B | WRONG | Workload Meeting email: a failed deadlines read drafts "no deadline in Deltek" and asks PMs to enter one (:354) | | Do not draft it; say why |
+| 21 | B | WRONG | PM Tools and Meeting: after a failed switch to All Active the button says All Active over hot-list rows; Export loses its warning (PmToolsViewModel.cs:574) | | Put the button back, as Financials does |
+| 22 | B | MISLEADS | Workload Meeting, Watchlist: at least 30 of 75 prioritised jobs show a number as the name and no PM; Deltek has both | | Read name and PM for every prioritised job |
+| 23 | B | MISLEADS | Executive: 5-9 s after a scope switch it says All Active over hot-list figures (FinancialsViewModel.cs:776) | | Clear or label figures until the new scope is in |
+| 24 | B | MISLEADS | PM and DM Summary: jobs with no manager are dropped without a note (DM 432 of 2,239 jobs) | | A line for jobs with no manager, not graded |
+| 25 | B | MISLEADS | Project detail: a failed fee read is only logged; the breakdown looks as if there were no extras (ProjectFinancialDetailWindow.xaml.cs:253) | | Say it could not be read |
+| 26 | B | MISLEADS | Workload Meeting: a past meeting that fails to load shows its date over the previous meeting's notes | | Clear them |
+| 27 | B | MINOR | Analytics shows $0 and 0% after a failed load; Partner totals $0 before the first load; "Team-Days Remaining" and Partner INFO cut off; PM Tools exports state no currency or scope | | Dash, widths, headings |
+
+Breaker's grid: 37 of 84 cells tried, 29 not reached, 18 not applicable. Round 2 owes: failed reads on Overview, Clients and Forecast; empty results; a scope change during a load on Overview, Billed and GL P&L, Clients, Forecast, Partner, PM Capacity, Staff and Analytics; filters on Clients, Forecast, PM Capacity and Staff; staff hours detail and the P&L drill windows.
 
 Held up: Total Fee on 781 of 781 active jobs; billed to date; GL P&L by account; partner billings 324 of 324 months; client receivables 154 of 154; receivables 12,163 of 12,229 invoices since 2019 (66, net 86,499, open in the ledger only: for Daler).
 Not reached: 11 of the 14 proof items; moved-job dates (Deltek does not keep them).
