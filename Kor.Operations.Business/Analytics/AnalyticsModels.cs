@@ -187,7 +187,7 @@ public sealed class HistoricalProjectRow
     /// timesheets begin, so its hours are short and no dollars-per-hour rate of a grade is taken from it.</summary>
     public bool HoursIncomplete => LaborRowsBeforeTimesheets > 0;
     /// <summary>The one sentence shown wherever a rate leaves such a job out.</summary>
-    public const string HoursIncompleteRule = "A job with labour before 1 January 2019 is left out of the dollars-per-hour rates of the PM, drafting manager and staff grades, because its hours from before that date are not in Deltek; it still counts in the other parts of the grade.";
+    public const string HoursIncompleteRule = "A job with labour before 1 January 2019 is left out of the dollars-per-hour rates of the PM, drafting manager and staff grades, and of the delivery and estimation parts of the PM and drafting manager grades and the Budget Accuracy card, because its hours from before that date are not in Deltek; it still counts in the totals, in AR and in billable time.";
     public double OverheadRate { get; init; } = FinancialsOverheadRate.Default;
     public double AllocatedOverhead => LaborCost * OverheadRate;
     /// <summary>Labour, suppliers and overhead: billed less this is the margin.</summary>
