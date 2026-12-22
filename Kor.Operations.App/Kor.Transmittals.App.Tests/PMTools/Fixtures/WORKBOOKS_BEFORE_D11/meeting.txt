@@ -103,9 +103,9 @@ H8 [25%] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
 I8 [15000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 J8 [DM Rory] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 K8 [—] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
-L8 [-10] fmt=0.0 font=FFDC2626 b=True i=False fill=Color Index: 64 merged=False
+L8 [no budget] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 M8 [—] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
-N8 [0] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
+N8 [no budget] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 O8 [150] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 P8 [90] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 Q8 [No budget] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False

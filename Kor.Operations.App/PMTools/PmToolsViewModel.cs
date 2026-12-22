@@ -691,8 +691,8 @@ namespace Kor.Operations.PMTools
             var total = ProjectRows.Count;
             TotalProjects            = total;
             AtRiskOrCriticalCount    = atRiskOrCritical;
-            var engHours = HoursLeftOver.Of(ProjectRows.Select(r => (r.EngBudget, r.EngHrs)));
-            var draftHours = HoursLeftOver.Of(ProjectRows.Select(r => (r.DraftBudget, r.DraftHrs)));
+            var engHours = HoursLeftOver.Total(ProjectRows.Select(r => (r.EngBudget, r.EngHrs)));
+            var draftHours = HoursLeftOver.Total(ProjectRows.Select(r => (r.DraftBudget, r.DraftHrs)));
             TotalEngHoursRemaining   = engHours.Left;
             TotalEngHoursOver        = engHours.Over;
             EngHoursLeftOverNote     = engHours.Note("engineering");

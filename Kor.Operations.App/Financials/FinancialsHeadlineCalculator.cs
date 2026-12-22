@@ -55,7 +55,7 @@ internal static class FinancialsHeadlineCalculator
         var avgFeePerFt2 = gfaWhereGfa > 0 ? (feeWhereGfa / gfaWhereGfa) : 0.0;
         var hoursRemaining = hoursBudgeted - hoursSpent;
         var percentHoursSpent = SafeDiv(hoursSpentOnBudgetedJobs, hoursBudgeted);
-        var hours = HoursLeftOver.Of(perJob);
+        var hours = HoursLeftOver.Total(perJob);
         // C5: hours left only. An overrun on one job is not capacity taken off another (it read 248 days where the hours left give 482).
         var teamDaysRemaining = productionHeadcount > 0 ? hours.Left / AnalyticsThresholds.HoursPerDay / productionHeadcount : 0.0;
 
@@ -168,7 +168,7 @@ public readonly record struct HoursLeftOver(double Left, double Over, int JobsLe
 {
     public const string NoBudgetText = "no budget";
 
-    public static HoursLeftOver Of(IEnumerable<(double Budget, double Hours)> jobs)
+    public static HoursLeftOver Total(IEnumerable<(double Budget, double Hours)> jobs)
     {
         double left = 0, over = 0;
         int jobsLeft = 0, jobsOver = 0, none = 0;
