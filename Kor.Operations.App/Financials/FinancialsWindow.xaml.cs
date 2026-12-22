@@ -166,19 +166,8 @@ namespace Kor.Operations.Financials
 
         private void ShowExecutiveSummary_Click(object sender, RoutedEventArgs e)
         {
-            _vm.SectionIndex = 1;
-            // D03 (Codex 20 Dec): the summary is built from the rows on screen and labelled with THEIR scope. It used
-            // to pass no snapshot, so after five minutes it loaded its own default (the hot list) under "All Active".
-            // With nothing loaded there is no count to state, so the scope line is left out (it read "Watchlist 0 projects").
-            if (_vm.LastSnapshot is null) _vm.ExecutiveSummary.SetScope("", 0);
-            else _vm.ExecutiveSummary.SetScope(_vm.ShownScopeLabel, _vm.Rows.Count);
-            _ = _vm.ExecutiveSummary.RefreshAsync(
-                forceRefresh: false,
-                existingSnapshot: _vm.LastSnapshot,
-                existingTrend: _vm.LastSnapshot is null ? null : _vm.PortfolioTrend.ToArray(),
-                existingUtilRows: _vm.LastSnapshot is null ? null : _vm.UtilizationRows.ToArray(),
-                ct: CancellationToken.None,
-                trendScope: _vm.ShownScopeKey);
+            // B8 (row 10464): the view model decides; during a scope switch it shows nothing of the scope before.
+            _ = _vm.ShowExecutiveSummaryAsync();
         }
 
         private void UtilizationGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -331,7 +320,7 @@ namespace Kor.Operations.Financials
                 var engRows = exportEngineering ? _vm.UtilizationView.Cast<UtilizationRow>().ToList() : null;
                 var draftRows = exportEngineering ? null : _vm.DraftUtilizationView.Cast<DraftUtilizationRow>().ToList();
                 var usdToCadRate = _vm.LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate;
-                var basis = _vm.ExportBasis;
+                var basis = _vm.ExportBasisFor(engRows?.Count ?? draftRows!.Count);
                 await Task.Run(() => WriteUtilizationWorkbook(path, engRows, draftRows, usdToCadRate, basis)).ConfigureAwait(true);
 
                 MessageBox.Show(this, "Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);

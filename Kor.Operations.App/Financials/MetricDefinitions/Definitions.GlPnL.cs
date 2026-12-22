@@ -18,7 +18,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Sets which months and executive rollups (current, YTD, trailing) are shown.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Whole months: every month from the From date's month through the To date's month, whatever the days picked. A month with nothing posted (or billed) shows $0.",
+                "Every month from the From date's month through the To date's month, whatever the days picked. \"Whole months\" is said only when every month in the range has ended; a range that reaches the month in progress names it as not finished, with the date its figures run to, beside the totals and in the workbook. A finished month with nothing posted (or billed) shows $0.",
             Formula = ""
         };
         d["GlPnL_Table"] = new FinancialMetricDefinition

@@ -35,7 +35,7 @@ namespace Kor.Operations.Financials
                 billingsRows: kpi.BillingsRows,
                 budgetBurnRows: kpi.BudgetBurnRows,
                 deliveryRiskRows: kpi.DeliveryRiskRows,
-                utilizationRows: kpi.UtilizationRows), Kor.Operations.Services.AppServices.Get<FinancialsService>())
+                utilizationRows: kpi.UtilizationRows) { ScopeLine = ScopeLineOf(kpi.ScopeBadgeText) }, Kor.Operations.Services.AppServices.Get<FinancialsService>())
             {
                 Owner = owner
             };
@@ -58,19 +58,27 @@ namespace Kor.Operations.Financials
                 lastUpdatedDisplay: lastUpdated,
                 trendValues: t.Values,
                 trendPayerRows: t.TrendPayerRows,
-                deliveryRiskRows: t.DeliveryRiskRows), Kor.Operations.Services.AppServices.Get<FinancialsService>())
+                deliveryRiskRows: t.DeliveryRiskRows) { ScopeLine = ScopeLineOf(t.ScopeBadgeText) }, Kor.Operations.Services.AppServices.Get<FinancialsService>())
             {
                 Owner = owner
             };
             dlg.ShowDialog();
         }
 
+        /// <summary>B4 (row 10464): the scope a scoped tile's figure covers, for its Copy summary text.</summary>
+        private string ScopeLineOf(string scopeBadgeText) => (DataContext as ExecutiveSummaryViewModel)?.ScopeLineFor(scopeBadgeText) ?? "";
+
         private void CopySummaryBtn_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not ExecutiveSummaryViewModel vm) return;
             try
             {
-                var md = vm.BuildMarkdownSummary();
+                // B4 (row 10464): while a scope switch is running (or the read failed) there are no figures to copy.
+                if (vm.MarkdownSummaryToCopy() is not { } md)
+                {
+                    MessageBox.Show(Window.GetWindow(this), "Nothing was copied. " + vm.FiguresMessage, "Financials — Copy Summary", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
                 Clipboard.SetText(md);
                 MessageBox.Show(
                     Window.GetWindow(this),

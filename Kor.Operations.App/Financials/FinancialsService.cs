@@ -74,6 +74,15 @@ namespace Kor.Operations.Financials
 
         private bool? _cacheWatchlistOnly;
         private bool? _cacheTargetMode;
+        // B1/B5 (row 10464): the rates the cached budgets were built with; a snapshot at other rates is never reused.
+        private (double Eng, double Draft, double Target, bool TargetMode)? _cacheRates;
+
+        /// <summary>The budget rates and method a read made now would use (the shared options).</summary>
+        internal (double Eng, double Draft, double Target, bool TargetMode) BudgetRates
+            => (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate, _odbcOptions.UseTargetRateBudget);
+
+        /// <summary>The shared options: Recalculate in the Financials window says on them when the rates are settled.</summary>
+        internal DeltekOdbcOptions RateOptions => _odbcOptions;
 
         /// <summary>D04 (Codex 20 Dec): a cached snapshot is reused for this long, then read again from Deltek.</summary>
         internal static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(15);
@@ -85,17 +94,20 @@ namespace Kor.Operations.Financials
                 // The cache is reused only for the same scope and budget method, and only while it is fresh (D04).
                 if (!forceRefresh && _cache != null && _cacheWatchlistOnly == watchlistOnly
                     && _cacheTargetMode == _odbcOptions.UseTargetRateBudget
+                    && _cacheRates == BudgetRates
                     && DateTimeOffset.Now - _cache.RefreshedAt < CacheLifetime)
                     return _cache;
             }
 
             ct.ThrowIfCancellationRequested();
+            var rates = BudgetRates;
             var snap = await LoadSnapshotAsync(ct, watchlistOnly).ConfigureAwait(false);
             lock (_cacheLock)
             {
                 _cache = snap;
                 _cacheWatchlistOnly = watchlistOnly;
                 _cacheTargetMode = _odbcOptions.UseTargetRateBudget;
+                _cacheRates = rates == BudgetRates ? rates : null;   // rates changed during the read: not reusable
             }
             return snap;
         }

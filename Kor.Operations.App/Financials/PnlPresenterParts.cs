@@ -37,11 +37,34 @@ namespace Kor.Operations.Financials
         internal static (DateTime First, DateTime Last) WholeMonths(DateTime from, DateTime to)
             => (new DateTime(from.Year, from.Month, 1), new DateTime(to.Year, to.Month, 1).AddMonths(1).AddDays(-1));
 
-        /// <summary>"Whole months Jan 2026 - Apr 2026." for a result's months (yyyymm); blank when it has none.</summary>
-        internal static string MonthsLabel(int[] periods)
-            => periods.Length == 0 ? "" : $"Whole months {Month(periods[0])} - {Month(periods[^1])}.";
+        /// <summary>"Whole months Jan 2026 - Apr 2026." for a result's months (yyyymm); blank when it has none.
+        /// B6 (row 10464, 21 Dec 2026): "Whole months" is said only of finished months. A range that reaches the month in
+        /// progress reads "Months Oct 2026 - Dec 2026. Dec 2026 is not finished: its figures run to 21 Dec 2026 and will change."</summary>
+        internal static string MonthsLabel(int[] periods, DateTime? today = null)
+        {
+            if (periods.Length == 0) return "";
+            var note = UnfinishedMonthNote(periods, today);
+            return $"{(note.Length == 0 ? "Whole months" : "Months")} {Month(periods[0])} - {Month(periods[^1])}.{(note.Length == 0 ? "" : " " + note)}";
+        }
+
+        /// <summary>B6: what to say of a range that is not all finished months, with the date the figures run to; blank when
+        /// every month has ended. The one wording for the label beside the totals, the Excel workbook and the Ask-AI lines.</summary>
+        internal static string UnfinishedMonthNote(int[] periods, DateTime? today = null)
+        {
+            if (periods.Length == 0) return "";
+            var day = (today ?? DateTime.Today).Date;
+            var now = (day.Year * 100) + day.Month;
+            if (periods[^1] < now) return "";
+            if (periods[0] > now) return "These months have not begun.";
+            var running = string.Create(CultureInfo.InvariantCulture, $"{Month(now)} is not finished: its figures run to {day:d MMM yyyy} and will change.");
+            return periods[^1] > now ? $"{running} The months after it have not begun." : running;
+        }
 
         private static string Month(int period) => PrSummaryPeriod.Label(period.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>B6: the workbook's filter row says so when the range is not all finished months (no cell when it is).</summary>
+        internal static IEnumerable<(string, string)> UnfinishedMonthFilter(int[] periods, DateTime? today = null)
+            => UnfinishedMonthNote(periods, today) is { Length: > 0 } note ? new[] { ("Not whole months", note) } : Array.Empty<(string, string)>();
 
         /// <summary>The org a result was built with; no org is the three orgs together.</summary>
         internal static string OrgName(string? org) => string.IsNullOrWhiteSpace(org) ? "All (CAD, USA, BCC)" : org.Trim();
@@ -64,7 +87,8 @@ namespace Kor.Operations.Financials
             sb.AppendLine($"Org filter: {(string.IsNullOrWhiteSpace(org) ? "all orgs (CAD, USA, BCC)" : org.Trim())}. Amounts in {Currency(org, usdToCadRateSetting)}.");
             if (periods.Length == 0) return;
             var (first, last) = WholeMonths(new DateTime(periods[0] / 100, periods[0] % 100, 1), new DateTime(periods[^1] / 100, periods[^1] % 100, 1));
-            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Range: {first:yyyy-MM-dd} to {last:yyyy-MM-dd} (whole months)."));
+            var note = UnfinishedMonthNote(periods);
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Range: {first:yyyy-MM-dd} to {last:yyyy-MM-dd} ({(note.Length == 0 ? "whole months" : note)})."));
         }
 
         // ── the grid ────────────────────────────────────────────────────────────────────────────────────────────
@@ -96,7 +120,7 @@ namespace Kor.Operations.Financials
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
             foreach (var p in periodColumns)
-                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 120));
+                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 120, NoFigure));   // B9: a month with no figure is a dash
 
             grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120));
             grid.Columns.Add(MakeNumericTemplateColumn(header("Prior", "GlPnL_Prior"), "[Prior]", "{0:C0}", 120));
@@ -134,12 +158,17 @@ namespace Kor.Operations.Financials
             };
         }
 
-        private static DataGridTemplateColumn MakeNumericTemplateColumn(object header, string bindingPath, string format, double width)
+        /// <summary>B9 (row 10464): what a month cell with no figure shows, on screen and in the workbook (a month that has not begun).</summary>
+        internal const string NoFigure = "—";
+
+        private static DataGridTemplateColumn MakeNumericTemplateColumn(object header, string bindingPath, string format, double width, string? nullText = null)
         {
             var text = new FrameworkElementFactory(typeof(TextBlock));
             text.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
             text.SetValue(TextBlock.MarginProperty, new Thickness(0, 0, 6, 0));
-            text.SetBinding(TextBlock.TextProperty, new Binding(bindingPath) { StringFormat = format });
+            var value = new Binding(bindingPath) { StringFormat = format };
+            if (nullText != null) value.TargetNullValue = nullText;
+            text.SetBinding(TextBlock.TextProperty, value);
             text.SetBinding(TextBlock.ForegroundProperty, new Binding(bindingPath) { Converter = SignToBrush });
 
             return new DataGridTemplateColumn
@@ -220,6 +249,8 @@ namespace Kor.Operations.Financials
             public string LineItem { get; init; } = "";
             public string RowKind { get; init; } = "";
             public decimal[] PeriodValues { get; init; } = Array.Empty<decimal>();
+            /// <summary>B9: true where the month has no figure (it has not begun); the workbook shows a dash there.</summary>
+            public bool[] PeriodBlank { get; init; } = Array.Empty<bool>();
             public decimal Current { get; init; }
             public decimal? Prior { get; init; }
             public decimal? MoM { get; init; }
@@ -248,6 +279,7 @@ namespace Kor.Operations.Financials
                     LineItem = Convert.ToString(r["LineItem"], CultureInfo.InvariantCulture) ?? "",
                     RowKind = Convert.ToString(r["RowKind"], CultureInfo.InvariantCulture) ?? "",
                     PeriodValues = periodValues,
+                    PeriodBlank = periodHeaders.Select(h => r[h] is not decimal).ToArray(),
                     Current = r["Current"] is decimal cur ? cur : 0m,
                     Prior = r["Prior"] is decimal prior ? prior : (decimal?)null,
                     MoM = r["MoM"] is decimal mom ? mom : (decimal?)null,
@@ -309,7 +341,8 @@ namespace Kor.Operations.Financials
 
                 var colIndex = 3;
                 for (var i = 0; i < r.PeriodValues.Length; i++)
-                    ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
+                    if (i < r.PeriodBlank.Length && r.PeriodBlank[i]) ws.Cell(row, colIndex++).Value = NoFigure;
+                    else ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
 
                 ws.Cell(row, colIndex++).Value = r.Current;
                 BilledFinancialsPresenter.SetNullable(ws.Cell(row, colIndex++), r.Prior);

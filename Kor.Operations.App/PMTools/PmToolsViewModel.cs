@@ -129,15 +129,17 @@ namespace Kor.Operations.PMTools
         public Visibility DataStateVisibility => DataStateMessage.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         /// <summary>Round 1, 18: which jobs the figures cover, said in both windows and in every export.</summary>
-        public string ScopeText => _shownWatchlistOnly switch
-        {
-            null => "",
-            true => $"Deltek hot list only: {ProjectRows.Count:N0} job{(ProjectRows.Count == 1 ? "" : "s")}, not every active job.",
-            false => $"All active jobs: {ProjectRows.Count:N0}.",
-        };
+        public string ScopeText => PmToolsExportService.ScopeLine(_shownWatchlistOnly, ProjectRows.Count);
         public string ProjectCountLabel => _shownWatchlistOnly == true ? "Hot-List Projects" : "Active Projects";
         /// <summary>The line under the title of the PM Tools workbooks: the scope and the currency.</summary>
         internal string ExportBasis => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate);
+        /// <summary>B3 (row 10464): the line for a workbook of a filtered list: the filter, the jobs listed and the jobs in scope.</summary>
+        internal string ExportBasisFor(int listed, string filter) => PmToolsExportService.Basis(_shownWatchlistOnly, ProjectRows.Count, UsdToCadRate, listed, filter);
+        internal string UtilizationFilterWords => PmToolsExportService.FilterWords(("PM", _selectedUtilizationPm), ("risk", _selectedUtilizationRisk), ("search", _utilizationSearchText));
+        internal string GroupsFilterWords => PmToolsExportService.FilterWords(("phase", _selectedPhase), ("construction type", _selectedConstructionType),
+            ("my projects only, PM", _showMyProjectsOnly && !string.IsNullOrEmpty(_currentUserName) ? _currentUserName : null), ("search", _projectSearchText));
+        /// <summary>The PM Groups and meeting workbooks: the jobs in the groups shown (a job under two drafters counts once).</summary>
+        internal string GroupsExportBasis => ExportBasisFor(PmGroups.SelectMany(g => g.Projects).Select(p => p.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).Count(), GroupsFilterWords);
 
         private void NotifyDataState()
         {
@@ -482,6 +484,8 @@ namespace Kor.Operations.PMTools
         {
             _svc = svc ?? throw new ArgumentNullException(nameof(svc));
             _loadSnapshot = loadSnapshot ?? ((force, watchlistOnly, ct) => _svc.GetSnapshotAsync(force, ct, watchlistOnly: watchlistOnly));
+            // B1/B5 (row 10464): when the Financials window's Recalculate has settled the rates, the rows here are reread.
+            _svc.RateOptions.BudgetRatesSettled += () => { if (HasData && RatesChanged) _ = ReloadAsync(forceRefresh: false); };
             ProjectView = CollectionViewSource.GetDefaultView(ProjectRows);
             ProjectView.Filter = ProjectFilter;
 
@@ -514,6 +518,10 @@ namespace Kor.Operations.PMTools
         private readonly LatestWinsRunner _reloads = new();
         private readonly List<IPmToolsReloadParticipant> _reloadParticipants = new();
         private bool _forceOwed;
+        // B1/B5: the rates the rows on screen were budgeted with. Recalculate in the Financials window changes the shared rates;
+        // rows at other rates are reread on the next reload (an open or reopened window), not kept for 90 minutes.
+        private (double Eng, double Draft, double Target, bool TargetMode)? _rowsRates;
+        internal bool RatesChanged => _rowsRates is { } r && r != _svc.BudgetRates;
 
         /// <summary>A window that must re-apply its own state to the rows after every reload, whichever
         /// window asked for it (the Workload Meeting's priorities and deadlines; PM Capacity's Refresh
@@ -542,7 +550,7 @@ namespace Kor.Operations.PMTools
             return _reloads.RunAsync(async ct =>
             {
                 var force = _forceOwed;
-                if (force || !HasData || IsDataStale)
+                if (force || !HasData || IsDataStale || RatesChanged)
                 {
                     if (await LoadSnapshotAsync(force, ct).ConfigureAwait(true))
                         _forceOwed = false;
@@ -570,6 +578,7 @@ namespace Kor.Operations.PMTools
             _isLoading = true;
             ErrorMessage = "";
             var watchlistOnly = _showWatchlistOnly;
+            var rates = _svc.BudgetRates;
             NotifyDataState();
             OnPropertyChanged(nameof(CanRefresh));
             OnPropertyChanged(nameof(StatusHint));
@@ -590,6 +599,9 @@ namespace Kor.Operations.PMTools
                 UtilizationRows.ReplaceAll(snap.Rows.Select(UtilizationRow.FromProject));
                 DraftUtilizationRows.ReplaceAll(snap.Rows.Select(DraftUtilizationRow.FromProject));
                 _shownWatchlistOnly = watchlistOnly;
+                // The box shows the rates these rows were built with (it was filled once, at start-up: B1).
+                _rowsRates = rates;
+                (EngRate, DraftRate, TargetBilling) = (rates.Eng, rates.Draft, rates.Target);
 
                 _lastRefreshed = snap.RefreshedAt;
                 RecalcKpis();

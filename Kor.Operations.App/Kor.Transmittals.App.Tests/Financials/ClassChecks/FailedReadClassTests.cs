@@ -959,6 +959,8 @@ public sealed class FailedReadScreenClassTests
         Set("_cache", snap);
         Set("_cacheWatchlistOnly", (bool?)watchlistOnly);
         Set("_cacheTargetMode", (bool?)vm._odbcOptions!.UseTargetRateBudget);
+        // B1/B5 (row 10464): the cache is reused only at the rates it was built with.
+        Set("_cacheRates", (vm._odbcOptions.EngRate, vm._odbcOptions.DraftRate, vm._odbcOptions.TargetBillingRate, vm._odbcOptions.UseTargetRateBudget));
     }
 
     /// <summary>The Financials window's real view model with no Deltek source and no trend database. The trend store fails on its

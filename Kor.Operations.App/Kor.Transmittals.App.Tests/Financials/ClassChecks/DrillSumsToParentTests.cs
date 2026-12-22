@@ -783,6 +783,51 @@ public sealed class DrillSumsToParentLiveTests
         Assert.True(failures.Count == 0, $"{failures.Count} of {checkedLines} GL P&L lines do not equal their month drill (D81 class):\n" + string.Join("\n", failures));
     }
 
+    /// <summary>
+    /// B7 (row 10464, round 2, 21 Dec 2026): the month in progress and the two before it, flip sign on, as the screen opens.
+    /// Every non-zero cell is its ledger rows, or its ledger rows up to a posting run with the later rows named
+    /// (<see cref="GlProfitLossService.TieToPostedLine"/>): on 21 Dec GLSummary 202612 was the ledgers' posting runs to 96 for
+    /// 85 of 85 account-orgs, and the ledgers ran to 103. A cell no posting run explains fails.
+    /// DOES NOT COMPARE: cells of 0 whose ledger rows are all in later runs (nothing to click), flip sign off, BCC.
+    /// </summary>
+    [LiveFinancialsFact]
+    public async System.Threading.Tasks.Task LiveGlPnl_TheRunningMonth_EveryCellIsItsLedgerRowsUpToAPostingRun()
+    {
+        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromMinutes(10));
+        using var sp = Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests.BuiltAppServices();
+        var svc = Service<GlProfitLossService>(sp);
+        var table = GlProfitLossService.DefaultTable(await svc.GetTablesAsync(cts.Token))!;
+        var first = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+        var running = (first.Year * 100) + first.Month;
+        var failures = new List<string>();
+        foreach (var org in new[] { null, "CAD", "USA" })
+        {
+            var r = await svc.BuildProfitLossAsync(table.TableNo, first.AddMonths(-2), first.AddMonths(1).AddDays(-1), org, flipSign: true, forceRefresh: true, cts.Token);
+            int outright = 0, named = 0, cells = 0, runningCells = 0, runningTied = 0;
+            foreach (var row in r.Table.Rows.Cast<DataRow>().Where(x => (string)x["RowKind"] == "Detail" && x["LineGroupCode"] is short))
+                for (var i = 0; i < r.Periods.Length; i++)
+                {
+                    if (row[r.PeriodColumnNames[i]] is not decimal figure || figure == 0m) continue;
+                    cells++;
+                    var tie = GlProfitLossService.TieToPostedLine(
+                        await svc.LoadLineItemTransactionsAsync(table.TableNo, (short)row["LineGroupCode"], r.Periods[i], org, true, cts.Token), figure);
+                    if (r.Periods[i] == running) { runningCells++; if (tie.Explained) runningTied++; }
+                    if (!tie.Explained)
+                        failures.Add($"{org ?? "all orgs"} {r.Periods[i]} {row["LineItem"]}: cell {figure:N2}, ledger rows {tie.LedgerTotal:N2}, no posting run explains the {figure - tie.LedgerTotal:N2}");
+                    else if (tie.NotYetPostedRows == 0) outright++;
+                    else
+                    {
+                        named++;
+                        var later = tie.Rows.Where(x => x.Posted.Length > 0).ToList();
+                        _out.WriteLine($"  {org ?? "all orgs"} {r.Periods[i]} {row["LineItem"]}: cell {figure:N2} = posted rows; {later.Count} later entries {tie.NotYetPosted:N2} named (posting runs {later.Min(x => x.PostSeq)}-{later.Max(x => x.PostSeq)}: {string.Join(", ", later.Select(x => x.DocumentNo).Distinct().Take(6))})");
+                    }
+                }
+            _out.WriteLine($"LIVE GL P&L {org ?? "all orgs"} {r.Periods.First()}-{r.Periods.Last()}: {outright + named} of {cells} cells tie ({outright} outright, {named} with the later ledger rows named); month in progress {running}: {runningTied} of {runningCells}. Run {DateTime.Now:yyyy-MM-dd HH:mm}.");
+        }
+        failures.ForEach(_out.WriteLine);
+        Assert.True(failures.Count == 0, $"{failures.Count} GL P&L cells are not their ledger rows up to a posting run:\n" + string.Join("\n", failures));
+    }
+
     [LiveFinancialsFact]
     public async System.Threading.Tasks.Task D84_LiveBilledReconciliation_CoversTheMonthsSelected()
     {

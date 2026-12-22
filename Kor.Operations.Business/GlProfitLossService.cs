@@ -180,7 +180,53 @@ namespace Kor.Operations.Financials
             string TransType,
             string Description,
             decimal Amount,
-            int EntryCount);
+            int EntryCount)
+        {
+            /// <summary>Deltek's posting run of the row (ledger PostSeq), in the order it posts.</summary>
+            [System.ComponentModel.Browsable(false)]
+            public int PostSeq { get; init; }
+
+            /// <summary>Blank for a row the posted GL line holds; <see cref="NotYetInPostedGl"/> for one it does not hold yet.</summary>
+            public string Posted { get; init; } = "";
+        }
+
+        public const string NotYetInPostedGl = "In the ledgers, not yet in the posted GL";
+
+        /// <summary>A posted GL line beside its ledger rows (B7, row 10464, 21 Dec 2026).</summary>
+        public sealed record PostedTie(IReadOnlyList<LedgerTransactionDrilldownRow> Rows, decimal PostedLine, decimal LedgerTotal,
+            decimal NotYetPosted, int NotYetPostedRows, bool Explained)
+        {
+            /// <summary>The words under the drill's title: the posted line, the ledger rows, and the named difference.</summary>
+            public string Summary => NotYetPostedRows == 0 && Explained
+                ? $"{Rows.Count:N0} grouped entries | Total {LedgerTotal:C0}"
+                : Explained
+                    ? $"Posted GL line {PostedLine:C0} = {Rows.Count - NotYetPostedRows:N0} grouped entries in it | {NotYetInPostedGl}: {NotYetPosted:C0} in {NotYetPostedRows:N0} entries, marked in the Posted column (Deltek has not yet added these posting runs to its GL summary) | All ledger rows {LedgerTotal:C0}"
+                    : $"Posted GL line {PostedLine:C0} | Ledger rows {LedgerTotal:C0} in {Rows.Count:N0} grouped entries | Difference {PostedLine - LedgerTotal:C0} NOT EXPLAINED by posting order: the rows below are not the rows of the line";
+        }
+
+        /// <summary>
+        /// B7 (row 10464, 21 Dec 2026): the GL P&amp;L cell is Deltek's GL summary and its drill is the ledger rows. In the running
+        /// month Deltek's ledgers hold posting runs its GL summary does not hold yet: on 21 Dec, GLSummary 202612 was the ledger
+        /// rows of PostSeq 96 and earlier for 85 of 85 account-orgs, and the ledgers ran to PostSeq 103 (Revenue CAD: cell 21,100,
+        /// ledger rows -2,400, the 23,500 between them one credit of PostSeq 101). So the rows are split at the latest posting
+        /// run up to which they add up to the posted line; the later rows are marked and totalled, and the cell stays posted.
+        /// When no posting run splits them so, the difference is said to be unexplained, never hidden.
+        /// DOES NOT CHECK: a line whose later rows happen to net to zero (it reads as fully posted, and the totals agree).
+        /// </summary>
+        public static PostedTie TieToPostedLine(IReadOnlyList<LedgerTransactionDrilldownRow> rows, decimal postedLine)
+        {
+            var total = rows.Sum(r => r.Amount);
+            if (Math.Abs(total - postedLine) < 0.01m) return new PostedTie(rows, postedLine, total, 0m, 0, true);
+            foreach (var cut in rows.Select(r => r.PostSeq).Distinct().OrderByDescending(s => s))
+            {
+                var posted = rows.Where(r => r.PostSeq < cut).Sum(r => r.Amount);
+                if (Math.Abs(posted - postedLine) >= 0.01m) continue;
+                var marked = rows.Select(r => r.PostSeq >= cut ? r with { Posted = NotYetInPostedGl } : r)
+                    .OrderBy(r => r.Posted.Length > 0).ToList();
+                return new PostedTie(marked, postedLine, total, total - posted, marked.Count(r => r.Posted.Length > 0), true);
+            }
+            return new PostedTie(rows, postedLine, total, total - postedLine, 0, false);
+        }
 
         public async Task<BuildResult> BuildProfitLossAsync(
             short tableNo,
@@ -1082,10 +1128,11 @@ SELECT
     l.TransType,
     MAX(COALESCE(NULLIF(l.Desc1, ''), NULLIF(l.Desc2, ''), '')) AS Description,
     SUM(l.Amount) AS Amount,
-    COUNT(*) AS EntryCount
+    COUNT(*) AS EntryCount,
+    l.PostSeq
 FROM
 (
-{LedgerSql.AllPostingLines(catalog, "'{Source}' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate, l.Desc1, l.Desc2, l.Amount, l.Invoice, l.Voucher, l.Employee, l.Vendor", "l.Period = ?" + whereOrg)}
+{LedgerSql.AllPostingLines(catalog, "'{Source}' AS Source, l.Period, l.WBS1, l.Account, l.Org, l.TransType, l.RefNo, l.TransDate, l.Desc1, l.Desc2, l.Amount, l.Invoice, l.Voucher, l.Employee, l.Vendor, l.PostSeq", "l.Period = ?" + whereOrg)}
 ) l
 LEFT JOIN
 (
@@ -1123,7 +1170,8 @@ GROUP BY
         '(unmapped)'),
     l.Account,
     l.Org,
-    l.TransType
+    l.TransType,
+    l.PostSeq
 ORDER BY ABS(SUM(l.Amount)) DESC, MAX(l.TransDate) DESC;";
 
                 for (var i = 0; i < LedgerSql.SubLedgers.Count; i++)
@@ -1168,7 +1216,8 @@ ORDER BY ABS(SUM(l.Amount)) DESC, MAX(l.TransDate) DESC;";
                         TransType: r.IsDBNull(7) ? "" : Convert.ToString(r.GetValue(7), CultureInfo.InvariantCulture) ?? "",
                         Description: r.IsDBNull(8) ? "" : Convert.ToString(r.GetValue(8), CultureInfo.InvariantCulture) ?? "",
                         Amount: amount,
-                        EntryCount: r.IsDBNull(10) ? 0 : Convert.ToInt32(r.GetValue(10), CultureInfo.InvariantCulture)));
+                        EntryCount: r.IsDBNull(10) ? 0 : Convert.ToInt32(r.GetValue(10), CultureInfo.InvariantCulture))
+                    { PostSeq = r.IsDBNull(11) ? 0 : Convert.ToInt32(r.GetValue(11), CultureInfo.InvariantCulture) });
                 }
 
                 return (IReadOnlyList<LedgerTransactionDrilldownRow>)rows;

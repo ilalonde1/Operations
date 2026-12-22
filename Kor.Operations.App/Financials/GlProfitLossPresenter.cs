@@ -326,7 +326,7 @@ namespace Kor.Operations.Financials
                 ("Org", PnlPresenterParts.OrgName(applied.Org)),
                 ("Flip Sign", applied.FlipSign ? "On" : "Off"),
                 ("Currency", PnlPresenterParts.Currency(applied.Org, _financialsOptions.BilledUsdToCadRate)),
-            };
+            }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
             return path => PnlPresenterParts.ExportToExcel(path, export, "GL", filters);
         }
 

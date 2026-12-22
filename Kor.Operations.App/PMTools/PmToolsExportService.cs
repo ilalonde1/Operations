@@ -254,16 +254,29 @@ namespace Kor.Operations.PMTools
 
         /// <summary>The line under the title of a jobs workbook: which jobs and which currency. One wording for the PM Tools and the
         /// Financials exports.</summary>
-        internal static string Basis(bool? hotList, int jobs, double usdToCadRate)
+        internal static string Basis(bool? hotList, int jobs, double usdToCadRate, int? listed = null, string filter = "")
         {
-            var scope = hotList switch
-            {
-                null => "",
-                true => $"Deltek hot list only: {jobs:N0} job{(jobs == 1 ? "" : "s")}, not every active job. ",
-                false => $"All active jobs: {jobs:N0}. ",
-            };
+            var scope = ScopeLine(hotList, jobs);
+            if (scope.Length > 0) scope += " ";
+            // B3 (row 10464, 21 Dec): a filtered list said "All active jobs: 4" over one row. It now says the filter and both counts.
+            if (scope.Length > 0 && listed is int n && (filter.Length > 0 || n != jobs))
+                scope += $"Filtered{(filter.Length > 0 ? $" ({filter})" : "")}: {n:N0} of the {jobs:N0} job{(jobs == 1 ? "" : "s")} in scope listed here. ";
             return $"{scope}Amounts in CAD; US jobs converted at {usdToCadRate.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} CAD per USD.";
         }
+
+        /// <summary>Round 1, 18: which jobs the figures cover. The one wording for both PM Tools windows, the Financials window's
+        /// exports and every PM Tools workbook.</summary>
+        internal static string ScopeLine(bool? hotList, int jobs) => hotList switch
+        {
+            null => "",
+            true => $"Deltek hot list only: {jobs:N0} job{(jobs == 1 ? "" : "s")}, not every active job.",
+            false => $"All active jobs: {jobs:N0}.",
+        };
+
+        /// <summary>B3: the filters in force, in words ("PM Sam, risk Critical"); empty when none. "All" and blank are no filter.</summary>
+        internal static string FilterWords(params (string Name, string? Value)[] filters)
+            => string.Join(", ", filters.Where(f => !string.IsNullOrWhiteSpace(f.Value) && !string.Equals(f.Value!.Trim(), "All", StringComparison.OrdinalIgnoreCase))
+                .Select(f => $"{f.Name} {f.Value!.Trim()}"));
 
         internal static void WriteTitle(IXLWorksheet ws, string title, int mergeColumns, string basis)
         {

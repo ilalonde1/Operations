@@ -622,10 +622,15 @@ public sealed class MetricDetailVm : ObservableObject
         _trendPayerGrid.Load(trendPayerRows ?? Array.Empty<TrendPayerRow>());
     }
 
+    /// <summary>B4 (row 10464): the scope the figure was built for, when the tile is scoped; said in the copied text.</summary>
+    public string ScopeLine { get; init; } = "";
+
     public string ToClipboardText()
     {
         var lines = new List<string>(64);
         lines.Add($"{KindLabel}: {Title}".Trim());
+        if (ScopeLine.Length > 0)
+            lines.Add(ScopeLine);
         if (!string.IsNullOrWhiteSpace(ValueText))
             lines.Add(ValueText.Trim());
         if (TrendStatusVisibility == Visibility.Visible)

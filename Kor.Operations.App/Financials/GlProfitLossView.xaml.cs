@@ -507,6 +507,7 @@ namespace Kor.Operations.Financials
                 AmountRaw = amount;
                 Period = periodLabel ?? string.Empty;
                 Amount = amount.ToString("C0", CultureInfo.CurrentCulture);
+                AmountRaw = amount;
             }
         }
 
@@ -776,10 +777,11 @@ namespace Kor.Operations.Financials
                     return;
                 }
 
-                var total = detail.Sum(d => d.Amount);
+                // B7 (row 10464): the cell is the posted GL line; the ledger rows it does not hold yet are marked and totalled.
+                var tie = GlProfitLossService.TieToPostedLine(detail, row.AmountRaw);
                 var title = $"{row.LineItem} - {row.PeriodLabel}";
-                var subtitle = $"{detail.Count:N0} grouped entries | Total {total:C0} | {basis}";
-                ShowDrilldownWindow(title, subtitle, detail);
+                var subtitle = $"{tie.Summary} | {basis}";
+                ShowDrilldownWindow(title, subtitle, tie.Rows);
             }
             catch (Exception ex)
             {
@@ -830,6 +832,8 @@ namespace Kor.Operations.Financials
             public int Period { get; }
             [Browsable(false)]
             public short? LineGroupCode { get; }
+            [Browsable(false)]
+            public decimal AmountRaw { get; }
 
             public PnLPeriodAmountRow(string lineItem, string periodLabel, int period, short? lineGroupCode, decimal amount)
             {
