@@ -199,10 +199,18 @@ public partial class DetailsBrowser : UserControl
     // Two decode sizes, so moving the slider does not read every drawing again at each step.
     private int ThumbnailPixels => View.TileWidth <= 240 ? 320 : 640;
 
-    /// <summary>This person's last view (List or Thumbnails, and the size), read from their view file into the session.</summary>
+    /// <summary>This person's last view (List or Thumbnails, and the size), read from their view file into the session. For the
+    /// session's owner (the window), once: a second host handed that session calls <see cref="ShowSessionView"/> instead, so the
+    /// view and sheet groups the window holds are never swapped for a fresh read.</summary>
     internal void RestoreView()
     {
         _session.View = StandardDetailsView.Load();
+        ShowSessionView();
+    }
+
+    /// <summary>Sets the switch and the size to the session's view, as it is now. Before <see cref="IsReady"/>: nothing is saved.</summary>
+    internal void ShowSessionView()
+    {
         ThumbnailSizeSlider.Value = View.TileWidth;
         (View.Thumbnails ? ThumbnailsSwitch : ListSwitch).IsChecked = true;
     }

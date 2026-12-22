@@ -359,7 +359,7 @@ public partial class StandardDetailsWindow
             }
 
             foreach (var number in gone)
-                if (Picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) { Picks.Set(number, row, false); row.PickChanged(); }
+                if (Picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) { Picks.Set(number, row, false); }
             ShowPickBar();
             if (gone.Count > 0)
             {

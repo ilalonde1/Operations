@@ -92,7 +92,10 @@ public sealed class StandardDetailsPicksTests
 
     /// <summary>Row 10472 (W2 item 0): two browsers of one session (the window's list and the composer's Find details) hold their own
     /// rows of the same detail. A tick on either is a tick on both, the window hears of a person's tick (Ticked) but not of its own
-    /// bookkeeping (Set, Clear), and every change says which number changed (Changed) so a browser re-reads that box.</summary>
+    /// bookkeeping (Set, Clear), and every change says which number changed (Changed) so a browser re-reads that box. Covers the
+    /// shared store only: no DetailsBrowser is built, so the boxes re-read on Changed (DetailsBrowser.Watch) are not covered here -
+    /// StandardDetailsEngineerWalkTests.Tick_and_go clears the ticks on the real window and finds no box still ticked. A same-class
+    /// fault it would NOT catch: a browser that is never shown (no Loaded) and so never watches the session.</summary>
     [Fact]
     public void Two_browsers_of_one_session_share_their_ticks()
     {
