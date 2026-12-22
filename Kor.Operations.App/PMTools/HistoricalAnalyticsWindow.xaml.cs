@@ -20,6 +20,10 @@ namespace Kor.Operations.PMTools
             DataContext = _vm;
             _vm.SetOptions(odbcOptions);
             _vm.PropertyChanged += OnVmPropertyChanged;
+            // Item 4 (row 10464, 21 Dec): when the Financials window's Recalculate has settled the rates, this window rereads, as PM
+            // Tools does (B1). It used to keep the budgets of the earlier rates until it was closed and opened again.
+            _rateOptions = odbcOptions;
+            _rateOptions.BudgetRatesSettled += OnBudgetRatesSettled;
 
             var contextBuilder = Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>();
             contextBuilder.Register(_vm);
@@ -79,11 +83,27 @@ namespace Kor.Operations.PMTools
                 ex => Serilog.Log.Warning(ex, "Approved employee ID links did not load."),
                 System.Threading.CancellationToken.None);
 
-        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        private readonly DeltekOdbcOptions _rateOptions;
+        /// <summary>The rates and method the rows on screen were budgeted with; null before the first load.</summary>
+        private (double Eng, double Draft, double Target, bool TargetMode)? _rowsRates;
+        internal static (double Eng, double Draft, double Target, bool TargetMode) RatesOf(DeltekOdbcOptions o) => (o.EngRate, o.DraftRate, o.TargetBillingRate, o.UseTargetRateBudget);
+        /// <summary>True when the rows on screen were budgeted at other rates than the ones now in use.</summary>
+        internal static bool RatesChanged((double Eng, double Draft, double Target, bool TargetMode)? rows, DeltekOdbcOptions now) => rows is { } r && r != RatesOf(now);
+
+        private void OnBudgetRatesSettled()
+        {
+            if (!RatesChanged(_rowsRates, _rateOptions)) return;
+            _ = Dispatcher.InvokeAsync(async () => { if (!_vm.IsLoading && RatesChanged(_rowsRates, _rateOptions)) await LoadAsync(reread: true); });
+        }
+
+        private async void Window_Loaded(object sender, RoutedEventArgs e) => await LoadAsync(reread: false);
+
+        private async Task LoadAsync(bool reread)
         {
             _vm.IsLoading = true;
             _vm.ErrorMessage = "";
-            StatusText.Text = "Loading historical data from Deltek...";
+            StatusText.Text = reread ? "The budget rates changed: reading again from Deltek at the new rates..." : "Loading historical data from Deltek...";
+            var rates = RatesOf(_rateOptions);
             try
             {
                 // D29 (Codex 20 Dec; Ian #157824): earlier Deltek IDs are combined with a current one only through the
@@ -96,10 +116,11 @@ namespace Kor.Operations.PMTools
                 _vm.SetEmployeeHours(employeeHours);
                 _vm.SetEmployeeWeeklyHours(weeklyHours);
                 _vm.SetRows(rows);
+                _rowsRates = rates;   // the rates read before the load: a change during it is seen as changed, and read again
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
-                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (links.ListUnread ? " " + links.Status + " These grades are not saved." : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
+                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (reread ? " Read again at the new budget rates." : "") + (links.ListUnread ? " " + links.Status + " These grades are not saved." : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
                 // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
                 // is up so it does not slow the first view; a failure leaves the trend at "loading", never a wrong figure.
                 try
@@ -209,6 +230,12 @@ namespace Kor.Operations.PMTools
         private void ClearAllFilters_Click(object sender, RoutedEventArgs e) => _vm.ClearAllFilters();
 
         protected override void OnClosed(EventArgs e)
+        {
+            _rateOptions.BudgetRatesSettled -= OnBudgetRatesSettled;
+            OnClosedCore(e);
+        }
+
+        private void OnClosedCore(EventArgs e)
         {
             Kor.Operations.Services.AppServices.Get<Kor.Operations.Services.AppAiContextBuilder>().Unregister(_vm);
             base.OnClosed(e);

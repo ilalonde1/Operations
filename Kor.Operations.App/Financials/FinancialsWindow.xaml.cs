@@ -94,11 +94,8 @@ namespace Kor.Operations.Financials
             _cts?.Cancel();
             var cts = _cts = new CancellationTokenSource();
             await _vm.RefreshAsync(forceRefresh: true, cts.Token);
-            // Analytics reads the rates when it loads; a window opened before this keeps the earlier budgets.
-            if (!cts.IsCancellationRequested && string.IsNullOrEmpty(_vm.ErrorMessage) && OwnedWindows.OfType<Kor.Operations.PMTools.HistoricalAnalyticsWindow>().Any())
-                MessageBox.Show(this,
-                    "The Analytics & Insights window that is open still shows budgets at the earlier rates. Close it and open it again to see the new ones.",
-                    "Financials — Budget assumptions", MessageBoxButton.OK, MessageBoxImage.Information);
+            // Item 4 (row 10464): an open Analytics window rereads on its own when the rates settle (BudgetRatesSettled, raised at the
+            // end of the refresh above), as PM Tools does; it used to be told to close and reopen.
         }
 
         internal static bool IsUsableRate(double rate) => double.IsFinite(rate) && rate > 0;
