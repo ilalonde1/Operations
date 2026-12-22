@@ -1,0 +1,352 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="a390a9a3-c7cd-4234-8970-fbc1b4a128f8" name="ilalonde@KOR-1001 2026-12-22 11:27:50" runUser="kor\ilalonde" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-22T11:27:50.9961169-07:00" queuing="2026-12-22T11:27:50.9961174-07:00" start="2026-12-22T11:27:42.9863298-07:00" finish="2026-12-22T11:28:00.1997894-07:00" />
+  <TestSettings name="default" id="601e13c2-524e-49d7-b8f9-1dc256e30d77">
+    <Deployment runDeploymentRoot="ilalonde_KOR-1001_2026-12-22_11_27_50" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="6af6426a-3c76-4c5f-8b9e-9b4e4b69d3df" testId="c182f754-4700-6697-283f-d0e7d1dcedb3" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_ACachedSnapshot_IsNotReusedAtOtherRates" computerName="KOR-1001" duration="00:00:00.0030683" startTime="2026-12-22T11:28:00.1190872-07:00" endTime="2026-12-22T11:28:00.1190874-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="6af6426a-3c76-4c5f-8b9e-9b4e4b69d3df">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.ThrowsAny() Failure: No exception was thrown&#xD;
+Expected: typeof(System.Exception)</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_ACachedSnapshot_IsNotReusedAtOtherRates() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 184&#xD;
+--- End of stack trace from previous location ---</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a82f70f7-9d96-425b-bc72-3eec7cb2f298" testId="de9dfc7d-7282-8360-e47e-ee59d72af9e6" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B9_BilledPnl_AMonthNotBegunIsBlank_AndNoPercentOnAPriorMonthOfZeroOrLess" computerName="KOR-1001" duration="00:00:00.0942675" startTime="2026-12-22T11:27:49.6920683-07:00" endTime="2026-12-22T11:27:49.6920686-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a82f70f7-9d96-425b-bc72-3eec7cb2f298">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.All() Failure: 3 out of 3 items in the collection did not pass.&#xD;
+[0]: Item:  DataRow { HasErrors = False, Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), ··· }&#xD;
+     Error: Assert.Equal() Failure: Values differ&#xD;
+            Expected: &#xD;
+            Actual:   0&#xD;
+[1]: Item:  DataRow { HasErrors = False, Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), ··· }&#xD;
+     Error: Assert.Equal() Failure: Values differ&#xD;
+            Expected: &#xD;
+            Actual:   0&#xD;
+[2]: Item:  DataRow { HasErrors = False, Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), ··· }&#xD;
+     Error: Assert.Equal() Failure: Values differ&#xD;
+            Expected: &#xD;
+            Actual:   0</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B9_BilledPnl_AMonthNotBegunIsBlank_AndNoPercentOnAPriorMonthOfZeroOrLess() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 346&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="437691cb-099e-44ab-bd23-68627f86912e" testId="cdf02e2e-a40a-44c5-81bf-424d40c6db83" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts" computerName="KOR-1001" duration="00:00:00.1011271" startTime="2026-12-22T11:27:49.5897338-07:00" endTime="2026-12-22T11:27:49.5897342-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="437691cb-099e-44ab-bd23-68627f86912e">
+      <Output>
+        <ErrorInfo>
+          <Message>PmToolsExportService.ScopeLine(2 arguments) is not there</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Call(Object target, String name, Object[] args) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 37&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;&gt;c.&lt;&lt;B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts&gt;b__18_0&gt;d.MoveNext() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 251&#xD;
+--- End of stack trace from previous location ---&#xD;
+   at Kor.Operations.App.Tests.PMTools.UiThread.&lt;&gt;c__DisplayClass0_1.&lt;&lt;Run&gt;b__2&gt;d.MoveNext() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 32&#xD;
+--- End of stack trace from previous location ---&#xD;
+   at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 45&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 245&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="a1b74729-a0f3-4f01-8897-9e33b324ad56" testId="36f6be7e-b286-db2d-1d2e-aa0422f92bf4" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B4_ACopiedScopedTile_NamesTheScopeOfItsFigure" computerName="KOR-1001" duration="00:00:00.0115464" startTime="2026-12-22T11:27:49.7031166-07:00" endTime="2026-12-22T11:27:49.7031168-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a1b74729-a0f3-4f01-8897-9e33b324ad56">
+      <Output>
+        <ErrorInfo>
+          <Message>ExecutiveSummaryViewModel.ScopeLineFor(1 arguments) is not there</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Call(Object target, String name, Object[] args) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 37&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B4_ACopiedScopedTile_NamesTheScopeOfItsFigure() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 228&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="68dbdc3e-f26b-4173-82ba-a045c4e5532a" testId="60bbe3d0-6fe8-0f19-e158-6ec66d730559" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths" computerName="KOR-1001" duration="00:00:00.0012068" startTime="2026-12-22T11:27:59.0462753-07:00" endTime="2026-12-22T11:27:59.0462754-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="68dbdc3e-f26b-4173-82ba-a045c4e5532a">
+      <Output>
+        <ErrorInfo>
+          <Message>PnlPresenterParts.MonthsLabel(2 arguments) is not there</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Call(Object target, String name, Object[] args) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 37&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths&gt;g__Label|19_0(Int32[] periods, &lt;&gt;c__DisplayClass19_0&amp;) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 286&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 287&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="455a16fd-d1d7-4731-9e11-8f5a1bf5262c" testId="8faa3aa3-1f21-167f-4002-abe7118db6d9" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B7_TheGlDrill_NamesTheLedgerRowsThePostedLineDoesNotHoldYet" computerName="KOR-1001" duration="00:00:00.0010360" startTime="2026-12-22T11:28:00.1206090-07:00" endTime="2026-12-22T11:28:00.1206091-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="455a16fd-d1d7-4731-9e11-8f5a1bf5262c">
+      <Output>
+        <ErrorInfo>
+          <Message>LedgerTransactionDrilldownRow.PostSeq is not there</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Init(Object target, String name, Object value) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 51&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Ledger(String document, Decimal amount, Int32 postSeq) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 86&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B7_TheGlDrill_NamesTheLedgerRowsThePostedLineDoesNotHoldYet() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 96&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="5d1e8c78-1c61-4e19-a710-7eb68b30d07e" testId="24c2aa38-1d99-b2e8-6cd3-87df37e3353a" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse" computerName="KOR-1001" duration="00:00:00.0064512" startTime="2026-12-22T11:27:49.5964834-07:00" endTime="2026-12-22T11:27:49.5964835-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="5d1e8c78-1c61-4e19-a710-7eb68b30d07e">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ&#xD;
+Expected: 2&#xD;
+Actual:   1</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;&gt;c.&lt;&lt;B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse&gt;b__13_0&gt;d.MoveNext() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 143&#xD;
+--- End of stack trace from previous location ---&#xD;
+   at Kor.Operations.App.Tests.PMTools.UiThread.&lt;&gt;c__DisplayClass0_1.&lt;&lt;Run&gt;b__2&gt;d.MoveNext() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 32&#xD;
+--- End of stack trace from previous location ---&#xD;
+   at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 45&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 131&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="56dee142-e6c5-44fa-92c6-0ad9297e8a98" testId="729273b9-5c23-762c-2a78-afa2ca659887" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: &quot;PmTools_DraftHoursRemaining&quot;)" computerName="KOR-1001" duration="00:00:00.0003325" startTime="2026-12-22T11:27:49.4953098-07:00" endTime="2026-12-22T11:27:49.4953099-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="56dee142-e6c5-44fa-92c6-0ad9297e8a98">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.DoesNotContain() Failure: Sub-string found&#xD;
+                                ↓ (pos 38)&#xD;
+String: ···"ning drafting hours across all active pro"···&#xD;
+Found:  "across all active projects"</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(String key) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 319&#xD;
+   at InvokeStub_Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(Object, Span`1)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="2d573ae0-f330-4d79-8920-8178800456ac" testId="09670031-6f9b-52be-fc36-9235d415c6fa" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied" computerName="KOR-1001" duration="00:00:01.0672877" startTime="2026-12-22T11:28:00.1141811-07:00" endTime="2026-12-22T11:28:00.1141812-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2d573ae0-f330-4d79-8920-8178800456ac">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Values differ&#xD;
+Expected: Collapsed&#xD;
+Actual:   Visible</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;&gt;c.&lt;&lt;B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied&gt;b__16_0&gt;d.MoveNext() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 210&#xD;
+--- End of stack trace from previous location ---&#xD;
+   at Kor.Operations.App.Tests.PMTools.UiThread.&lt;&gt;c__DisplayClass0_1.&lt;&lt;Run&gt;b__2&gt;d.MoveNext() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 32&#xD;
+--- End of stack trace from previous location ---&#xD;
+   at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs:line 45&#xD;
+   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied() in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 190&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="6ac88a72-530a-4c46-bdf3-433d1817b9c2" testId="a15d60d5-f07f-1a8c-2977-10337be3ca7a" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: &quot;PmTools_EngHoursRemaining&quot;)" computerName="KOR-1001" duration="00:00:00.0318709" startTime="2026-12-22T11:27:49.4918748-07:00" endTime="2026-12-22T11:27:49.4918964-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="6ac88a72-530a-4c46-bdf3-433d1817b9c2">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.DoesNotContain() Failure: Sub-string found&#xD;
+                                ↓ (pos 41)&#xD;
+String: ···"g engineering hours across all active pro"···&#xD;
+Found:  "across all active projects"</Message>
+          <StackTrace>   at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(String key) in C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs:line 319&#xD;
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="014cc28d-bfcf-4e86-8084-3f6adb2627e0" testId="16a91e0f-ef4f-bb70-9650-f4fd7d505507" testName="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AFailedRecalculate_LeavesPmToolsAtTheEarlierRates" computerName="KOR-1001" duration="00:00:09.3408898" startTime="2026-12-22T11:27:59.0443935-07:00" endTime="2026-12-22T11:27:59.0443943-07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="014cc28d-bfcf-4e86-8084-3f6adb2627e0" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="60bbe3d0-6fe8-0f19-e158-6ec66d730559">
+      <Execution id="68dbdc3e-f26b-4173-82ba-a045c4e5532a" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_ACachedSnapshot_IsNotReusedAtOtherRates" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="c182f754-4700-6697-283f-d0e7d1dcedb3">
+      <Execution id="6af6426a-3c76-4c5f-8b9e-9b4e4b69d3df" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B1B5_ACachedSnapshot_IsNotReusedAtOtherRates" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B4_ACopiedScopedTile_NamesTheScopeOfItsFigure" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="36f6be7e-b286-db2d-1d2e-aa0422f92bf4">
+      <Execution id="a1b74729-a0f3-4f01-8897-9e33b324ad56" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B4_ACopiedScopedTile_NamesTheScopeOfItsFigure" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: &quot;PmTools_EngHoursRemaining&quot;)" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="a15d60d5-f07f-1a8c-2977-10337be3ca7a">
+      <Execution id="6ac88a72-530a-4c46-bdf3-433d1817b9c2" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: &quot;PmTools_DraftHoursRemaining&quot;)" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="729273b9-5c23-762c-2a78-afa2ca659887">
+      <Execution id="56dee142-e6c5-44fa-92c6-0ad9297e8a98" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="cdf02e2e-a40a-44c5-81bf-424d40c6db83">
+      <Execution id="437691cb-099e-44ab-bd23-68627f86912e" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="09670031-6f9b-52be-fc36-9235d415c6fa">
+      <Execution id="2d573ae0-f330-4d79-8920-8178800456ac" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B7_TheGlDrill_NamesTheLedgerRowsThePostedLineDoesNotHoldYet" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="8faa3aa3-1f21-167f-4002-abe7118db6d9">
+      <Execution id="455a16fd-d1d7-4731-9e11-8f5a1bf5262c" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B7_TheGlDrill_NamesTheLedgerRowsThePostedLineDoesNotHoldYet" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AFailedRecalculate_LeavesPmToolsAtTheEarlierRates" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="16a91e0f-ef4f-bb70-9650-f4fd7d505507">
+      <Execution id="014cc28d-bfcf-4e86-8084-3f6adb2627e0" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B1B5_AFailedRecalculate_LeavesPmToolsAtTheEarlierRates" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B9_BilledPnl_AMonthNotBegunIsBlank_AndNoPercentOnAPriorMonthOfZeroOrLess" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="de9dfc7d-7282-8360-e47e-ee59d72af9e6">
+      <Execution id="a82f70f7-9d96-425b-bc72-3eec7cb2f298" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B9_BilledPnl_AMonthNotBegunIsBlank_AndNoPercentOnAPriorMonthOfZeroOrLess" />
+    </UnitTest>
+    <UnitTest name="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse" storage="c:\visual studio projects\operations-rev4red\kor.operations.app\kor.transmittals.app.tests\bin\debug\net8.0-windows10.0.19041.0\kor.operations.app.tests.dll" id="24c2aa38-1d99-b2e8-6cd3-87df37e3353a">
+      <Execution id="5d1e8c78-1c61-4e19-a710-7eb68b30d07e" />
+      <TestMethod codeBase="C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kor.Operations.App.Tests.Financials.Round2BreakerFixTests" name="B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="c182f754-4700-6697-283f-d0e7d1dcedb3" executionId="6af6426a-3c76-4c5f-8b9e-9b4e4b69d3df" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="de9dfc7d-7282-8360-e47e-ee59d72af9e6" executionId="a82f70f7-9d96-425b-bc72-3eec7cb2f298" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="cdf02e2e-a40a-44c5-81bf-424d40c6db83" executionId="437691cb-099e-44ab-bd23-68627f86912e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="36f6be7e-b286-db2d-1d2e-aa0422f92bf4" executionId="a1b74729-a0f3-4f01-8897-9e33b324ad56" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="60bbe3d0-6fe8-0f19-e158-6ec66d730559" executionId="68dbdc3e-f26b-4173-82ba-a045c4e5532a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="8faa3aa3-1f21-167f-4002-abe7118db6d9" executionId="455a16fd-d1d7-4731-9e11-8f5a1bf5262c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="24c2aa38-1d99-b2e8-6cd3-87df37e3353a" executionId="5d1e8c78-1c61-4e19-a710-7eb68b30d07e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="729273b9-5c23-762c-2a78-afa2ca659887" executionId="56dee142-e6c5-44fa-92c6-0ad9297e8a98" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="09670031-6f9b-52be-fc36-9235d415c6fa" executionId="2d573ae0-f330-4d79-8920-8178800456ac" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="a15d60d5-f07f-1a8c-2977-10337be3ca7a" executionId="6ac88a72-530a-4c46-bdf3-433d1817b9c2" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="16a91e0f-ef4f-bb70-9650-f4fd7d505507" executionId="014cc28d-bfcf-4e86-8084-3f6adb2627e0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="11" executed="11" passed="1" failed="10" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)&#xD;
+[xUnit.net 00:00:05.47]   Discovering: Kor.Operations.App.Tests&#xD;
+[xUnit.net 00:00:05.85]   Discovered:  Kor.Operations.App.Tests&#xD;
+[xUnit.net 00:00:05.86]   Starting:    Kor.Operations.App.Tests&#xD;
+[xUnit.net 00:00:05.94]       Assert.DoesNotContain() Failure: Sub-string found&#xD;
+[xUnit.net 00:00:05.94]                                       ↓ (pos 41)&#xD;
+[xUnit.net 00:00:05.94]       String: ···"g engineering hours across all active pro"···&#xD;
+[xUnit.net 00:00:05.94]       Found:  "across all active projects"&#xD;
+[xUnit.net 00:00:05.94]       Stack Trace:&#xD;
+[xUnit.net 00:00:05.94]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(319,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(String key)&#xD;
+[xUnit.net 00:00:05.94]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:05.94]            at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:05.95]       Assert.DoesNotContain() Failure: Sub-string found&#xD;
+[xUnit.net 00:00:05.95]                                       ↓ (pos 38)&#xD;
+[xUnit.net 00:00:05.95]       String: ···"ning drafting hours across all active pro"···&#xD;
+[xUnit.net 00:00:05.95]       Found:  "across all active projects"&#xD;
+[xUnit.net 00:00:05.95]       Stack Trace:&#xD;
+[xUnit.net 00:00:05.95]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(319,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(String key)&#xD;
+[xUnit.net 00:00:05.95]            at InvokeStub_Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(Object, Span`1)&#xD;
+[xUnit.net 00:00:05.95]            at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)&#xD;
+[xUnit.net 00:00:06.04]       PmToolsExportService.ScopeLine(2 arguments) is not there&#xD;
+[xUnit.net 00:00:06.04]       Stack Trace:&#xD;
+[xUnit.net 00:00:06.04]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(37,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Call(Object target, String name, Object[] args)&#xD;
+[xUnit.net 00:00:06.04]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(251,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;&gt;c.&lt;&lt;B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts&gt;b__18_0&gt;d.MoveNext()&#xD;
+[xUnit.net 00:00:06.04]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:06.04]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(32,0): at Kor.Operations.App.Tests.PMTools.UiThread.&lt;&gt;c__DisplayClass0_1.&lt;&lt;Run&gt;b__2&gt;d.MoveNext()&#xD;
+[xUnit.net 00:00:06.04]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:06.04]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(45,0): at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds)&#xD;
+[xUnit.net 00:00:06.04]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(245,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts()&#xD;
+[xUnit.net 00:00:06.04]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:06.04]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:06.05]       Assert.Equal() Failure: Values differ&#xD;
+[xUnit.net 00:00:06.05]       Expected: 2&#xD;
+[xUnit.net 00:00:06.05]       Actual:   1&#xD;
+[xUnit.net 00:00:06.05]       Stack Trace:&#xD;
+[xUnit.net 00:00:06.05]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(143,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;&gt;c.&lt;&lt;B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse&gt;b__13_0&gt;d.MoveNext()&#xD;
+[xUnit.net 00:00:06.05]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:06.05]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(32,0): at Kor.Operations.App.Tests.PMTools.UiThread.&lt;&gt;c__DisplayClass0_1.&lt;&lt;Run&gt;b__2&gt;d.MoveNext()&#xD;
+[xUnit.net 00:00:06.05]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:06.05]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(45,0): at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds)&#xD;
+[xUnit.net 00:00:06.05]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(131,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse()&#xD;
+[xUnit.net 00:00:06.05]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:06.05]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:06.14]       Assert.All() Failure: 3 out of 3 items in the collection did not pass.&#xD;
+[xUnit.net 00:00:06.14]       [0]: Item:  DataRow { HasErrors = False, Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), ··· }&#xD;
+[xUnit.net 00:00:06.14]            Error: Assert.Equal() Failure: Values differ&#xD;
+[xUnit.net 00:00:06.14]                   Expected: &#xD;
+[xUnit.net 00:00:06.14]                   Actual:   0&#xD;
+[xUnit.net 00:00:06.14]       [1]: Item:  DataRow { HasErrors = False, Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), ··· }&#xD;
+[xUnit.net 00:00:06.14]            Error: Assert.Equal() Failure: Values differ&#xD;
+[xUnit.net 00:00:06.14]                   Expected: &#xD;
+[xUnit.net 00:00:06.14]                   Actual:   0&#xD;
+[xUnit.net 00:00:06.14]       [2]: Item:  DataRow { HasErrors = False, Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), Item = (throws TargetParameterCountException), ··· }&#xD;
+[xUnit.net 00:00:06.14]            Error: Assert.Equal() Failure: Values differ&#xD;
+[xUnit.net 00:00:06.14]                   Expected: &#xD;
+[xUnit.net 00:00:06.14]                   Actual:   0&#xD;
+[xUnit.net 00:00:06.14]       Stack Trace:&#xD;
+[xUnit.net 00:00:06.14]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(346,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B9_BilledPnl_AMonthNotBegunIsBlank_AndNoPercentOnAPriorMonthOfZeroOrLess()&#xD;
+[xUnit.net 00:00:06.14]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:06.14]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:06.16]       ExecutiveSummaryViewModel.ScopeLineFor(1 arguments) is not there&#xD;
+[xUnit.net 00:00:06.16]       Stack Trace:&#xD;
+[xUnit.net 00:00:06.16]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(37,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Call(Object target, String name, Object[] args)&#xD;
+[xUnit.net 00:00:06.16]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(228,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B4_ACopiedScopedTile_NamesTheScopeOfItsFigure()&#xD;
+[xUnit.net 00:00:06.16]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:06.16]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:15.50]       PnlPresenterParts.MonthsLabel(2 arguments) is not there&#xD;
+[xUnit.net 00:00:15.50]       Stack Trace:&#xD;
+[xUnit.net 00:00:15.50]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(37,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Call(Object target, String name, Object[] args)&#xD;
+[xUnit.net 00:00:15.50]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(286,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths&gt;g__Label|19_0(Int32[] periods, &lt;&gt;c__DisplayClass19_0&amp;)&#xD;
+[xUnit.net 00:00:15.50]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(287,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths()&#xD;
+[xUnit.net 00:00:15.50]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:15.50]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:16.57]       Assert.Equal() Failure: Values differ&#xD;
+[xUnit.net 00:00:16.57]       Expected: Collapsed&#xD;
+[xUnit.net 00:00:16.57]       Actual:   Visible&#xD;
+[xUnit.net 00:00:16.57]       Stack Trace:&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(210,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.&lt;&gt;c.&lt;&lt;B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied&gt;b__16_0&gt;d.MoveNext()&#xD;
+[xUnit.net 00:00:16.57]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(32,0): at Kor.Operations.App.Tests.PMTools.UiThread.&lt;&gt;c__DisplayClass0_1.&lt;&lt;Run&gt;b__2&gt;d.MoveNext()&#xD;
+[xUnit.net 00:00:16.57]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\PMTools\UiThread.cs(45,0): at Kor.Operations.App.Tests.PMTools.UiThread.Run(Func`2 body, Int32 timeoutSeconds)&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(190,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied()&#xD;
+[xUnit.net 00:00:16.57]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:16.57]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:16.57]       Assert.ThrowsAny() Failure: No exception was thrown&#xD;
+[xUnit.net 00:00:16.57]       Expected: typeof(System.Exception)&#xD;
+[xUnit.net 00:00:16.57]       Stack Trace:&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(184,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_ACachedSnapshot_IsNotReusedAtOtherRates()&#xD;
+[xUnit.net 00:00:16.57]         --- End of stack trace from previous location ---&#xD;
+[xUnit.net 00:00:16.57]       LedgerTransactionDrilldownRow.PostSeq is not there&#xD;
+[xUnit.net 00:00:16.57]       Stack Trace:&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(51,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Init(Object target, String name, Object value)&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(86,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.Ledger(String document, Decimal amount, Int32 postSeq)&#xD;
+[xUnit.net 00:00:16.57]         C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Round2BreakerFixTests.cs(96,0): at Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B7_TheGlDrill_NamesTheLedgerRowsThePostedLineDoesNotHoldYet()&#xD;
+[xUnit.net 00:00:16.57]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)&#xD;
+[xUnit.net 00:00:16.57]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+[xUnit.net 00:00:16.58]   Finished:    Kor.Operations.App.Tests&#xD;
+</StdOut>
+    </Output>
+    <RunInfos>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:27:49.4893257-07:00">
+        <Text>[xUnit.net 00:00:05.94]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: "PmTools_EngHoursRemaining") [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:27:49.4950752-07:00">
+        <Text>[xUnit.net 00:00:05.95]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: "PmTools_DraftHoursRemaining") [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:27:49.5896903-07:00">
+        <Text>[xUnit.net 00:00:06.04]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:27:49.5965451-07:00">
+        <Text>[xUnit.net 00:00:06.05]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:27:49.6911309-07:00">
+        <Text>[xUnit.net 00:00:06.14]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B9_BilledPnl_AMonthNotBegunIsBlank_AndNoPercentOnAPriorMonthOfZeroOrLess [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:27:49.7029666-07:00">
+        <Text>[xUnit.net 00:00:06.16]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B4_ACopiedScopedTile_NamesTheScopeOfItsFigure [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:27:59.0474618-07:00">
+        <Text>[xUnit.net 00:00:15.50]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:28:00.1139617-07:00">
+        <Text>[xUnit.net 00:00:16.57]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:28:00.1191393-07:00">
+        <Text>[xUnit.net 00:00:16.57]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_ACachedSnapshot_IsNotReusedAtOtherRates [FAIL]</Text>
+      </RunInfo>
+      <RunInfo computerName="KOR-1001" outcome="Error" timestamp="2026-12-22T11:28:00.1203462-07:00">
+        <Text>[xUnit.net 00:00:16.57]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B7_TheGlDrill_NamesTheLedgerRowsThePostedLineDoesNotHoldYet [FAIL]</Text>
+      </RunInfo>
+    </RunInfos>
+  </ResultSummary>
+</TestRun>

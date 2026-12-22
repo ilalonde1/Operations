@@ -1,0 +1,18 @@
+waiting 11:27:02
+start 11:27:02 slot -2 head fdf25f99
+Test run for C:\VIsual Studio Projects\Operations-rev4red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:05.94]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: "PmTools_EngHoursRemaining") [FAIL]
+[xUnit.net 00:00:05.95]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B2_HoursRemaining_NamesTheScopeInForce_NotAllActiveProjects(key: "PmTools_DraftHoursRemaining") [FAIL]
+[xUnit.net 00:00:06.04]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B3_AnExportOfAFilteredList_SaysTheFilterAndBothCounts [FAIL]
+[xUnit.net 00:00:06.05]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_AfterRecalculate_PmToolsRereads_AndTheRatesBoxShowsTheRatesInUse [FAIL]
+[xUnit.net 00:00:06.14]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B9_BilledPnl_AMonthNotBegunIsBlank_AndNoPercentOnAPriorMonthOfZeroOrLess [FAIL]
+[xUnit.net 00:00:06.16]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B4_ACopiedScopedTile_NamesTheScopeOfItsFigure [FAIL]
+[xUnit.net 00:00:15.50]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B6_ARangeWithTheUnfinishedMonth_SaysSo_WithTheDate_AndIsNeverCalledWholeMonths [FAIL]
+[xUnit.net 00:00:16.57]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B8B4_DuringAScopeSwitch_TheSummaryTabShowsNothingOfTheScopeBefore_AndNothingIsCopied [FAIL]
+[xUnit.net 00:00:16.57]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B1B5_ACachedSnapshot_IsNotReusedAtOtherRates [FAIL]
+[xUnit.net 00:00:16.57]     Kor.Operations.App.Tests.Financials.Round2BreakerFixTests.B7_TheGlDrill_NamesTheLedgerRowsThePostedLineDoesNotHoldYet [FAIL]
+Results File: C:\Users\ilalonde\AppData\Local\Temp\claude\s\320447719854\scratchpad\rev4-red-trx\rev4-red-c1266aea.trx
+
+Failed!  - Failed:    10, Passed:     1, Skipped:     0, Total:    11, Duration: 10 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 1 11:28:00 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~Round2BreakerFixTests --logger trx;LogFileName=rev4-red-c1266aea.trx --results-directory /c/Users/ilalonde/AppData/Local/Temp/claude/s/320447719854/scratchpad/rev4-red-trx
