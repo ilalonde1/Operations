@@ -42,7 +42,7 @@ public sealed class ClientJobsAndGlTableTests
             ("202605", "60067-01", "USA", 10_000.0),
             ("202605", "XICRV-CA", "CAD", 200_000.0),
             ("202604", "STAFF-01", "CAD", 500.0),
-        }, usdToCadRate: 1.36);
+        }, rates: Kor.Operations.Financials.FxRates.FixedForTests(1.36));
 
         Assert.Equal(313_600, byPeriod["202605"], 6);
         Assert.False(byPeriod.ContainsKey("202604"));

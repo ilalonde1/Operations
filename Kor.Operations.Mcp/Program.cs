@@ -40,6 +40,7 @@ public static class Program
         // Deltek ODBC + Financials options - mirrors WPF FinancialsModule.cs.
         var deltekOdbcSection = builder.Configuration.GetSection("DeltekOdbc");
         var financialsSection = builder.Configuration.GetSection("Financials");
+        var mcpSqlConnectionForFx = builder.Configuration.GetSection("Mcp")["SqlConnectionString"] ?? "";
         var deltekOdbcOptions = new Kor.Operations.App.Options.DeltekOdbcOptions
         {
             Dsn = deltekOdbcSection["Dsn"] ?? "Deltek",
@@ -68,6 +69,9 @@ public static class Program
             CashUsdToCadRate = financialsSection["CashUsdToCadRate"] ?? "",
             PnLOverheadRate = financialsSection["PnLOverheadRate"] ?? "",
             FiscalYearStartMonth = financialsSection["FiscalYearStartMonth"] ?? "",
+            // The US dollar rate tables (KorTransmittals migration 017), on this server's own login with the catalogue switched,
+            // as the approved-ID list is read (EmployeePerformanceTool.KorTransmittalsConnection).
+            FxRatesConnection = Kor.Operations.Mcp.Tools.EmployeePerformanceTool.KorTransmittalsConnection(mcpSqlConnectionForFx),
         };
         builder.Services.AddSingleton(deltekOdbcOptions);
         builder.Services.AddSingleton(financialsOptions);

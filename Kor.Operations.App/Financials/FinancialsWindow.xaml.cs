@@ -316,7 +316,7 @@ namespace Kor.Operations.Financials
                 var path = sfd.FileName;
                 var engRows = exportEngineering ? _vm.UtilizationView.Cast<UtilizationRow>().ToList() : null;
                 var draftRows = exportEngineering ? null : _vm.DraftUtilizationView.Cast<DraftUtilizationRow>().ToList();
-                var usdToCadRate = _vm.LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate;
+                var usdToCadRate = _vm.LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate;
                 var basis = _vm.ExportBasisFor(engRows?.Count ?? draftRows!.Count);
                 await Task.Run(() => WriteUtilizationWorkbook(path, engRows, draftRows, usdToCadRate, basis)).ConfigureAwait(true);
 

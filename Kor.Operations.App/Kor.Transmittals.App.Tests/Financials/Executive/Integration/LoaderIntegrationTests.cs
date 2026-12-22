@@ -130,7 +130,7 @@ public sealed class LoaderIntegrationTests
         var wbs1 = LoadActiveWbs1(cn, take: 50);
         Assert.NotEmpty(wbs1);
 
-        var result = RevenueLoader.Load(cn, wbs1, DefaultUsdToCadRate, CancellationToken.None);
+        var result = RevenueLoader.Load(cn, wbs1, Kor.Operations.Financials.FxRates.FixedForTests(DefaultUsdToCadRate), CancellationToken.None);
 
         Assert.NotNull(result);
         Assert.NotNull(result.Series);

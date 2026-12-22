@@ -28,6 +28,9 @@ namespace Kor.Operations.Financials
         private readonly FrameworkElement _host;
         private readonly GlProfitLossService _service;
         private readonly FinancialsOptions _financialsOptions;
+        // The US dollar rule as read for this presenter (FxRates; row 10572): the words beside the figures come from it.
+        private FxRates? _pnlFx;
+        private FxRates PnlFx => _pnlFx ??= FxRates.Load(_financialsOptions);
         private readonly DataGrid _pnlGrid;
         private readonly PnlCharts _charts;
 
@@ -69,7 +72,7 @@ namespace Kor.Operations.Financials
 
         /// <summary>The org, currency and sign of the result on screen, for the drill captions.</summary>
         public string AppliedBasis => AppliedFilters is { } a
-            ? $"{PnlPresenterParts.Basis(a.Org, _financialsOptions.BilledUsdToCadRate)}, Flip Sign {(a.FlipSign ? "on" : "off")}"
+            ? $"{PnlPresenterParts.Basis(a.Org, PnlFx)}, Flip Sign {(a.FlipSign ? "on" : "off")}"
             : "";
 
         public GlProfitLossViewModel ViewModel { get; }
@@ -325,7 +328,7 @@ namespace Kor.Operations.Financials
                 ("Table", applied.TableDisplay),
                 ("Org", PnlPresenterParts.OrgName(applied.Org)),
                 ("Flip Sign", applied.FlipSign ? "On" : "Off"),
-                ("Currency", PnlPresenterParts.Currency(applied.Org, _financialsOptions.BilledUsdToCadRate)),
+                ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
             return path => PnlPresenterParts.ExportToExcel(path, export, "GL", filters);
         }
@@ -355,6 +358,9 @@ namespace Kor.Operations.Financials
     internal sealed class GlProfitLossViewModel : ObservableObject, IAiContextProvider
     {
         private readonly FinancialsOptions _financialsOptions;
+        // The US dollar rule as read for this presenter (FxRates; row 10572): the words beside the figures come from it.
+        private FxRates? _pnlFx;
+        private FxRates PnlFx => _pnlFx ??= FxRates.Load(_financialsOptions);
         private DateTime? _fromDate;
         private DateTime? _toDate;
         private string _orgFilter = "";
@@ -598,7 +604,7 @@ namespace Kor.Operations.Financials
                     : GlProfitLossService.OwnDividendIncludedText(own.Dividend, own.OtherNet)
                 : "";
             SetMaxPostedPeriod(result.MaxPostedPeriod);
-            AsOfLabel = $"{PnlPresenterParts.MonthsLabel(result.Periods)} {PnlPresenterParts.Basis(org, _financialsOptions.BilledUsdToCadRate)}.";
+            AsOfLabel = $"{PnlPresenterParts.MonthsLabel(result.Periods)} {PnlPresenterParts.Basis(org, PnlFx, result.Periods)}.";
         }
 
         private void SetMaxPostedPeriod(int? maxPostedPeriod)
@@ -620,7 +626,7 @@ namespace Kor.Operations.Financials
                 return "";
 
             var sb = new StringBuilder();
-            PnlPresenterParts.AppendFilters(sb, result.Periods, _appliedOrg, _financialsOptions.BilledUsdToCadRate);
+            PnlPresenterParts.AppendFilters(sb, result.Periods, _appliedOrg, PnlFx);
             sb.AppendLine($"Revenue (range): {SummaryRevenue}; Expenses (range): {SummaryExpenses}; Net (range): {SummaryNet}; Margin: {SummaryMargin}.");
             if (result.MaxPostedPeriod.HasValue)
                 sb.AppendLine($"Max posted GL period: {result.MaxPostedPeriod.Value}.");

@@ -59,7 +59,7 @@ namespace Kor.Operations.Financials
                 ct.ThrowIfCancellationRequested();
                 using var cn = CreateConnection();
                 cn.Open();
-                var usdToCadRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
+                var usdToCadRate = FxRates.Load(_financialsOptions).PositionRate(); // a balance today: the rate of today's year
                 return LoadCore(cn, new List<string>(), usdToCadRate, activeCaseInvoices, ct);
             }, ct).ConfigureAwait(false);
         }
@@ -508,6 +508,6 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
             0.0, 0.0,
             Array.Empty<ArProjectOutstandingRow>(),
             Array.Empty<ArInvoiceOutstandingRow>(),
-            0.0, 0.0, 0.0, 0.0, 1.36, 0.0, 0.0);
+            0.0, 0.0, 0.0, 0.0, FxRates.UnloadedRate, 0.0, 0.0);
     }
 }

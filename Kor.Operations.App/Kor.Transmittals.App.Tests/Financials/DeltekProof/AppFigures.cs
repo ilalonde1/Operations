@@ -485,7 +485,7 @@ internal static partial class AppFigures
     private static void StaffUtilization(Figures f, ServiceProvider sp, DeltekOdbcOptions odbc, FinancialsOptions fin, List<StaffUtilizationRow> twelveWeeks)
     {
         var today = DateTime.Today;
-        var fx = OrgFx.ParseUsdToCadRate(fin.BilledUsdToCadRate);
+        var fx = FxRates.Load(fin);
         using var cn = sp.GetRequiredService<VpOdbcDsnFactory>().Create();
         cn.Open();
         foreach (var period in StaffUtilizationPeriod.Options(today))
@@ -493,12 +493,11 @@ internal static partial class AppFigures
             var p = $"8 Staff Utilization / {period.Label} / ";
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = 300;
-            cmd.CommandText = StaffUtilizationWindow.UtilizationSql(DeltekCatalogValidator.ResolveCatalog(odbc.Catalog));
+            cmd.CommandText = StaffUtilizationWindow.UtilizationSql(DeltekCatalogValidator.ResolveCatalog(odbc.Catalog),
+                fx.RateByYearSql("YEAR(t.TransDate)", period.StartFrom(today).Year, StaffUtilizationPeriod.EndBefore(today).AddDays(-1).Year));
             void Dt(DateTime d) => cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = d });
             Dt(StaffUtilizationPeriod.ThisWeekStart(today));
             Dt(StaffUtilizationPeriod.FourWeekStart(today));
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fx });
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fx });
             Dt(period.StartFrom(today));
             Dt(StaffUtilizationPeriod.EndBefore(today));
             using var r = cmd.ExecuteReader();

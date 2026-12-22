@@ -32,8 +32,8 @@ namespace Kor.Operations.Financials
             _catalog = DeltekCatalogValidator.ResolveCatalog(odbcOptions.Catalog);
         }
 
-        public RecentBilledResult Load(OdbcConnection cn, double usdToCadRate, CancellationToken ct)
-            => LoadCore(cn, usdToCadRate, ct);
+        public RecentBilledResult Load(OdbcConnection cn, FxRates fx, CancellationToken ct)
+            => LoadCore(cn, fx, ct);
 
         public async Task<RecentBilledResult> LoadAsync(CancellationToken ct)
         {
@@ -42,12 +42,12 @@ namespace Kor.Operations.Financials
                 ct.ThrowIfCancellationRequested();
                 using var cn = CreateConnection();
                 cn.Open();
-                var usdToCadRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
-                return LoadCore(cn, usdToCadRate, ct);
+                var fx = FxRates.Load(_financialsOptions);
+                return LoadCore(cn, fx, ct);
             }, ct).ConfigureAwait(false);
         }
 
-        private RecentBilledResult LoadCore(OdbcConnection cn, double usdToCadRate, CancellationToken ct)
+        private RecentBilledResult LoadCore(OdbcConnection cn, FxRates fx, CancellationToken ct)
         {
             // D56 (Codex 20 Dec): a cancellation is not "no data"; it used to come back as Empty like a failure.
             List<string> periods;
@@ -80,8 +80,8 @@ namespace Kor.Operations.Financials
                 var period = periods[i];
                 perPeriod.TryGetValue((period, "CAD"), out var cad);
                 perPeriod.TryGetValue((period, "USA"), out var usa);
-                var billedTotal = cad.Billed + (usa.Billed * usdToCadRate);
-                var earnedTotal = cad.Earned + (usa.Earned * usdToCadRate);
+                var billedTotal = cad.Billed + (usa.Billed * fx.RateForPeriod(period));
+                var earnedTotal = cad.Earned + (usa.Earned * fx.RateForPeriod(period));
                 if (i == 0)
                 {
                     billed30 = billedTotal;
@@ -96,7 +96,7 @@ namespace Kor.Operations.Financials
                 Periods: periods,
                 Billed30: billed30,
                 Billed90: billed90,
-                UsdToCadRate: usdToCadRate,
+                UsdToCadRate: fx.RateForPeriod(periods[0]),
                 DataLoaded: true,
                 Earned30: earned30,
                 Earned90: earned90);
@@ -217,6 +217,6 @@ GROUP BY sm.Period, sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) 
         double Earned90 = 0.0)
     {
         public static readonly RecentBilledResult Empty = new(
-            "n/a", Array.Empty<string>(), 0.0, 0.0, 1.36, DataLoaded: false);
+            "n/a", Array.Empty<string>(), 0.0, 0.0, FxRates.UnloadedRate, DataLoaded: false);
     }
 }

@@ -21,7 +21,7 @@ namespace Kor.Operations.PMTools
     public partial class StaffUtilizationWindow : Window
     {
         private readonly DeltekOdbcOptions _odbcOptions;
-        private readonly double _usdToCadRate;
+        private readonly FinancialsOptions? _fxOptions; // the US dollar rule is read per load (FxRates; row 10572)
         private readonly List<StaffUtilizationRow> _rows = new();
         /// <summary>The Deltek read; tests put a double here.</summary>
         internal Func<StaffUtilizationPeriod, DateTime, List<StaffUtilizationRow>> ReadFromDeltek { get; set; }
@@ -44,7 +44,7 @@ namespace Kor.Operations.PMTools
         public StaffUtilizationWindow(DeltekOdbcOptions odbcOptions, FinancialsOptions financialsOptions)
         {
             _odbcOptions = odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions));
-            _usdToCadRate = OrgFx.ParseUsdToCadRate(financialsOptions?.BilledUsdToCadRate);
+            _fxOptions = financialsOptions;
             ReadFromDeltek = ReadRows;
             InitializeComponent();
 
@@ -193,15 +193,14 @@ namespace Kor.Operations.PMTools
             // against KOR's catalog), so we LEFT JOIN PR for the master
             // row's Org and CASE-FX USA-org rows. Hours columns are
             // currency-agnostic and stay raw.
-            var fxRate = _usdToCadRate;
-            cmd.CommandText = UtilizationSql(catalog);
+            // Each labour row converts at the rate of the year it is dated in (the shared SQL shape, FxRates.RateByYearSql).
+            var fxByYear = FxRates.Load(_fxOptions).RateByYearSql("YEAR(t.TransDate)", period.StartFrom(asOf).Year, StaffUtilizationPeriod.EndBefore(asOf).AddDays(-1).Year);
+            cmd.CommandText = UtilizationSql(catalog, fxByYear);
 
-            // Parameters in positional order (UtilizationSql): WeekHrs start, FourWkHrs start, the two FX rates,
+            // Parameters in positional order (UtilizationSql): WeekHrs start, FourWkHrs start,
             // period start, period end (exclusive: tomorrow). D40: all from the one as-of date.
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = StaffUtilizationPeriod.ThisWeekStart(asOf) });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = StaffUtilizationPeriod.FourWeekStart(asOf) });
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fxRate });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = period.StartFrom(asOf) });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = StaffUtilizationPeriod.EndBefore(asOf) });
 
@@ -254,7 +253,7 @@ namespace Kor.Operations.PMTools
         /// the hours and cost. D41: the active roster comes first, so a person with no time in the period is listed
         /// ("No time") instead of vanishing; Projects counts real jobs only (the billable-WBS test), and leave
         /// (EmployeePerformanceService.LeaveWbs1) is read so it can come out of the target.</summary>
-        internal static string UtilizationSql(string catalog)
+        internal static string UtilizationSql(string catalog, string fxByYear)
         {
             var leave = string.Join(", ", EmployeePerformanceService.LeaveWbs1.Select(w => $"'{w}'"));
             const string hrs = "COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)";
@@ -287,13 +286,13 @@ LEFT JOIN (
         COUNT(DISTINCT CASE WHEN {realJob} THEN t.WBS1 END) AS ProjectCount,
         SUM(
             CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
-                 THEN (COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
+                 THEN (COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * {fxByYear}
                  ELSE  COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
             END
         ) AS PeriodLaborCost,
         SUM(
             CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
-                 THEN (COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * ?
+                 THEN (COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * {fxByYear}
                  ELSE  COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
             END
         ) AS PeriodOvertimeCost,

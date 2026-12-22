@@ -63,22 +63,26 @@ namespace Kor.Operations.Financials
         /// <summary>The org a result was built with; no org is the three orgs together.</summary>
         internal static string OrgName(string? org) => string.IsNullOrWhiteSpace(org) ? "All (CAD, USA, BCC)" : org.Trim();
 
-        /// <summary>The currency a result is in: one org in its own; all orgs in CAD, USA converted at the rate the services use.</summary>
-        internal static string Currency(string? org, string usdToCadRateSetting)
+        /// <summary>The currency a result is in: one org in its own; all orgs in CAD, US dollars at each year's average rate
+        /// (the rule, FxRates; row 10572). With the months of the result, the rate of each of its years is named, and for a
+        /// provisional one the days it rests on and the last date.</summary>
+        internal static string Currency(string? org, FxRates fx, int[]? periods = null)
             => string.IsNullOrWhiteSpace(org)
-                ? $"CAD (USA converted at {OrgFx.ParseUsdToCadRate(usdToCadRateSetting).ToString("0.######", CultureInfo.InvariantCulture)} CAD per USD)"
+                ? (periods is { Length: > 0 }
+                    ? "CAD (" + fx.Basis(periods[0] / 100, periods[^1] / 100).TrimEnd('.') + ")"
+                    : "CAD (US dollars at each year's average rate)")
                 : OrgFx.IsUsaOrg(org) ? "USD" : "CAD";
 
         /// <summary>The org and currency in one phrase, for the labels and the drill captions.</summary>
-        internal static string Basis(string? org, string usdToCadRateSetting)
-            => $"Org {OrgName(org)}, amounts in {Currency(org, usdToCadRateSetting)}";
+        internal static string Basis(string? org, FxRates fx, int[]? periods = null)
+            => "Org " + OrgName(org) + ", amounts in " + Currency(org, fx, periods);
 
         /// <summary>The two Ask-AI lines naming the filters the numbers were built with (not the pickers, which may have
         /// been edited since).</summary>
-        internal static void AppendFilters(StringBuilder sb, int[] periods, string? org, string usdToCadRateSetting)
+        internal static void AppendFilters(StringBuilder sb, int[] periods, string? org, FxRates fx)
         {
             // "all orgs" word for word: Ask's instructions ask the P&L tools for every org only when this line says so.
-            sb.AppendLine($"Org filter: {(string.IsNullOrWhiteSpace(org) ? "all orgs (CAD, USA, BCC)" : org.Trim())}. Amounts in {Currency(org, usdToCadRateSetting)}.");
+            sb.AppendLine($"Org filter: {(string.IsNullOrWhiteSpace(org) ? "all orgs (CAD, USA, BCC)" : org.Trim())}. Amounts in {Currency(org, fx, periods)}.");
             if (periods.Length == 0) return;
             var (first, last) = WholeMonths(new DateTime(periods[0] / 100, periods[0] % 100, 1), new DateTime(periods[^1] / 100, periods[^1] % 100, 1));
             var note = UnfinishedMonthNote(periods);

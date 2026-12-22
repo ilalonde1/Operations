@@ -123,7 +123,8 @@ public sealed class CashTool
                 cad = h.Cad,
                 usa = h.Usa,
                 bcc = h.Bcc,
-                totalCadEquivalent = h.Cad + (h.Usa * result.UsdToCadRate) + h.Bcc,
+                usdToCadRate = h.UsdToCadRate,
+                totalCadEquivalent = h.CadEquivalent,
             }),
             methodology =
                 (result.OverlayLoaded ? "" : "The ledgers could not be read, so the balances hold only what the GL summary holds and are NOT real-time: say so. When they are read: ") +

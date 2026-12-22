@@ -32,8 +32,8 @@ namespace Kor.Operations.Financials
             _catalog = DeltekCatalogValidator.ResolveCatalog(odbcOptions.Catalog);
         }
 
-        public CashFinancialsResult Load(OdbcConnection cn, CancellationToken ct)
-            => LoadCore(cn, ct);
+        public CashFinancialsResult Load(OdbcConnection cn, CancellationToken ct, FxRates? rates = null)
+            => LoadCore(cn, ct, rates);
 
         public async Task<CashFinancialsResult> LoadAsync(CancellationToken ct)
         {
@@ -46,10 +46,12 @@ namespace Kor.Operations.Financials
             }, ct).ConfigureAwait(false);
         }
 
-        private CashFinancialsResult LoadCore(OdbcConnection cn, CancellationToken ct)
+        private CashFinancialsResult LoadCore(OdbcConnection cn, CancellationToken ct, FxRates? rates = null)
         {
             ct.ThrowIfCancellationRequested();
-            var fxRate = OrgFx.ParseUsdToCadRate(_financialsOptions.CashUsdToCadRate);
+            // A cash balance is a balance at a date: it converts at the rate of the year its date is in (FxRates; row 10572).
+            var fx = rates ?? FxRates.Load(_financialsOptions); // the caller's one read when it has one
+            var fxRate = fx.PositionRate(FxConfiguredUse.Cash);
             var usdAccounts = ParseAccountSet(_financialsOptions.CashUsdAccounts);
             var whitelist = ParseAccountSet(_financialsOptions.CashAccountWhitelist);
 
@@ -98,6 +100,7 @@ namespace Kor.Operations.Financials
 
             (perAccount, var overlayBuckets) = ApplyOverlay(perAccount, overlay, usdAccounts);
 
+            history = history.Select(h => h with { UsdToCadRate = fx.RateForPeriod(h.Period, FxConfiguredUse.Cash) }).ToList();
             if (history.Count == 0)
             {
                 var combinedNoHistory = overlayBuckets.Cad + (overlayBuckets.Usa * fxRate) + overlayBuckets.Bcc;
@@ -106,6 +109,7 @@ namespace Kor.Operations.Financials
             }
 
             var latestPosted = history[^1];
+            fxRate = latestPosted.UsdToCadRate;
             var cad = latestPosted.Cad + overlayBuckets.Cad;
             var usa = latestPosted.Usa + overlayBuckets.Usa;
             var bcc = latestPosted.Bcc + overlayBuckets.Bcc;
@@ -563,7 +567,7 @@ WHERE Period <= ? AND ({clauses});";
         public double Total => Cad + Usa + Bcc;
 
         public static readonly CashFinancialsResult Empty = new(
-            "n/a", 0.0, 0.0, 0.0, 0.0, 1.36,
+            "n/a", 0.0, 0.0, 0.0, 0.0, FxRates.UnloadedRate,
             Array.Empty<CashAccountBalanceRow>(),
             Array.Empty<CashHistoryPoint>(),
             CashUnpostedOverlay.Zero);
@@ -587,5 +591,11 @@ WHERE Period <= ? AND ({clauses});";
     public sealed record CashHistoryPoint(string Period, double Cad, double Usa, double Bcc)
     {
         public double Total => Cad + Usa + Bcc;
+
+        /// <summary>The CAD-per-USD rate of this month's balance: the rate of the year the month is in (FxRates). 0 when not set.</summary>
+        public double UsdToCadRate { get; init; }
+
+        /// <summary>The month's balance in CAD-equivalent, US dollars at this month's own rate.</summary>
+        public double CadEquivalent => Cad + (Usa * UsdToCadRate) + Bcc;
     }
 }

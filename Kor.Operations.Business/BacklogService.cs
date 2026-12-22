@@ -41,7 +41,7 @@ namespace Kor.Operations.Financials
                 ct.ThrowIfCancellationRequested();
                 using var cn = CreateConnection();
                 cn.Open();
-                var usdToCadRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
+                var usdToCadRate = FxRates.Load(_financialsOptions).PositionRate(); // a balance today: the rate of today's year
                 return LoadCore(cn, usdToCadRate, ct);
             }, ct).ConfigureAwait(false);
         }

@@ -107,22 +107,22 @@ namespace Kor.Operations.Financials
         /// </summary>
         public static (double Income, double Expense, double Net, double OwnDividend) LoadTotals(
             OdbcConnection cn, string catalog, short tableNo, int fromPeriod, int toPeriod,
-            HashSet<short> incomeGroupTypes, HashSet<short> expenseGroupTypes, bool flipSign, double usdToCadRate, CancellationToken cancelToken)
+            HashSet<short> incomeGroupTypes, HashSet<short> expenseGroupTypes, bool flipSign, FxRates fx, CancellationToken cancelToken)
         {
             var sections = LoadSections(cn, tableNo, catalog, cancelToken);
             var lines = LoadLineGroups(cn, tableNo, catalog, cancelToken);
-            var amounts = LoadAmountsByGroupAndPeriod(catalog, cn, tableNo, fromPeriod, toPeriod, null, flipSign, convertUsaToCad: true, (decimal)usdToCadRate, cancelToken);
+            var amounts = LoadAmountsByGroupAndPeriod(catalog, cn, tableNo, fromPeriod, toPeriod, null, flipSign, convertUsaToCad: true, fx, cancelToken);
             var (income, expense) = SumShownSections(
                 sections.Select(s => (s.Code, s.GroupType)),
                 lines.Select(l => (l.Code, l.ParentSectionId)).ToList(),
                 amounts.GroupBy(a => a.Key.GlGroup).ToDictionary(g => g.Key, g => g.Sum(a => a.Value)),
                 incomeGroupTypes, expenseGroupTypes);
-            foreach (var line in LoadOffStatement(cn, catalog, tableNo, fromPeriod, toPeriod, null, flipSign, convertUsaToCad: true, (decimal)usdToCadRate, cancelToken))
+            foreach (var line in LoadOffStatement(cn, catalog, tableNo, fromPeriod, toPeriod, null, flipSign, convertUsaToCad: true, fx, cancelToken))
             {
                 if (line.IsIncome) income += line.ByPeriod.Values.Sum();
                 else expense += line.ByPeriod.Values.Sum();
             }
-            var dividend = LoadOwnDividend(cn, catalog, fromPeriod, toPeriod, null, flipSign, (decimal)usdToCadRate, cancelToken).Sum(l => l.ByPeriod.Values.Sum());
+            var dividend = LoadOwnDividend(cn, catalog, fromPeriod, toPeriod, null, flipSign, fx, cancelToken).Sum(l => l.ByPeriod.Values.Sum());
             return ((double)income, (double)expense, (double)(income + expense), (double)dividend);
         }
 
@@ -286,8 +286,8 @@ namespace Kor.Operations.Financials
                 // Aggregate amounts per (GLGroup, Period) for the table, filtered by org if provided.
                 // When org filter is blank we consolidate USA-org rows to CAD using the configured FX rate.
                 var convertUsaToCad = string.IsNullOrWhiteSpace(orgFilter);
-                var usdToCadRate = (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
-                var amounts = LoadAmountsByGroupAndPeriod(catalog, cn, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, usdToCadRate, cancelToken);
+                var fx = FxRates.Load(_financialsOptions);
+                var amounts = LoadAmountsByGroupAndPeriod(catalog, cn, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, fx, cancelToken);
 
                 // Build output table.
                 var dt = new DataTable("PnL");
@@ -340,9 +340,9 @@ namespace Kor.Operations.Financials
 
                 var incomeTypes = ParseGroupTypeSet(_financialsOptions.PnLIncomeGroupTypes, DefaultIncomeGroupTypes);
                 var expenseTypes = ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes);
-                var offStatement = LoadOffStatement(cn, catalog, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, usdToCadRate, cancelToken);
+                var offStatement = LoadOffStatement(cn, catalog, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, fx, cancelToken);
                 // Q6 (round 3): the dividend is a named line under every org; one org's totals keep it, so it is marked as in them.
-                offStatement.AddRange(LoadOwnDividend(cn, catalog, minP, maxP, orgFilter, flipSign, usdToCadRate, cancelToken)
+                offStatement.AddRange(LoadOwnDividend(cn, catalog, minP, maxP, orgFilter, flipSign, fx, cancelToken)
                     .Where(d => !offStatement.Any(l => l.Code == d.Code)));
                 AddOffStatementLines(dt, offStatement, colByPeriod, incomeTypes, expenseTypes);
                 AddSectionTotals(dt, periodColumnNames);
@@ -900,7 +900,7 @@ ORDER BY gh.SortOrder, g.Description;";
             string? orgFilter,
             bool flipSign,
             bool convertUsaToCad,
-            decimal usdToCadRate,
+            FxRates fx,
             CancellationToken cancelToken)
         {
             // Join GLGroupDetail ranges to GLSummary and roll up per group + period.
@@ -954,7 +954,7 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
                 var amt = Convert.ToDecimal(r.GetValue(3), CultureInfo.InvariantCulture);
 
                 if (convertUsaToCad && string.Equals(org, "USA", StringComparison.OrdinalIgnoreCase))
-                    amt *= usdToCadRate;
+                    amt *= fx.ForYear(period / 100).Rate;
 
                 if (flipSign)
                     amt = -amt;
@@ -1061,7 +1061,7 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
 
         /// <summary>The dividend account over all orgs, as its own line: none when it has no money in the range.</summary>
         private static List<OffStatementLine> LoadOwnDividend(
-            OdbcConnection cn, string catalog, int minPeriod, int maxPeriod, string? orgFilter, bool flipSign, decimal usdToCadRate, CancellationToken cancelToken)
+            OdbcConnection cn, string catalog, int minPeriod, int maxPeriod, string? orgFilter, bool flipSign, FxRates fx, CancellationToken cancelToken)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -1076,15 +1076,15 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = maxPeriod });
             if (!string.IsNullOrWhiteSpace(orgFilter))
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter.Trim() });
-            return OwnDividendLines(ReadAccountRows(cmd, cancelToken), flipSign, allOrgs: string.IsNullOrWhiteSpace(orgFilter), usdToCadRate);
+            return OwnDividendLines(ReadAccountRows(cmd, cancelToken), flipSign, allOrgs: string.IsNullOrWhiteSpace(orgFilter), fx);
         }
 
         /// <summary>The dividend rows as its named line: over all orgs left out of the totals (USA in CAD); under one org a
         /// line that repeats what that org's statement line already counts, so it is of a type no total counts either.</summary>
         public static List<OffStatementLine> OwnDividendLines(
-            IEnumerable<(string Account, string Name, int Period, string Org, decimal Amount)> rows, bool flipSign, bool allOrgs, decimal usdToCadRate)
+            IEnumerable<(string Account, string Name, int Period, string Org, decimal Amount)> rows, bool flipSign, bool allOrgs, FxRates fx)
         {
-            return GroupOffStatement(rows, flipSign, convertUsaToCad: allOrgs, usdToCadRate)
+            return GroupOffStatement(rows, flipSign, convertUsaToCad: allOrgs, fx)
                 .Select(l => l with { Name = OwnDividendName, LeftOut = allOrgs, InTotals = !allOrgs }).ToList();
         }
 
@@ -1102,7 +1102,7 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
 
         private static List<OffStatementLine> LoadOffStatement(
             OdbcConnection cn, string catalog, short tableNo, int minPeriod, int maxPeriod, string? orgFilter,
-            bool flipSign, bool convertUsaToCad, decimal usdToCadRate, CancellationToken cancelToken)
+            bool flipSign, bool convertUsaToCad, FxRates fx, CancellationToken cancelToken)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -1121,7 +1121,7 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
             if (!string.IsNullOrWhiteSpace(orgFilter))
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter.Trim() });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
-            return GroupOffStatement(ReadAccountRows(cmd, cancelToken), flipSign, convertUsaToCad, usdToCadRate);
+            return GroupOffStatement(ReadAccountRows(cmd, cancelToken), flipSign, convertUsaToCad, fx);
         }
 
         /// <summary>The rows of a (Account, Name, Period, Org, Amount) query over GLSummary.</summary>
@@ -1146,13 +1146,13 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
 
         /// <summary>The rows above as lines: one per four-digit account number, USA in CAD when asked, all-zero lines left out.</summary>
         public static List<OffStatementLine> GroupOffStatement(
-            IEnumerable<(string Account, string Name, int Period, string Org, decimal Amount)> rows, bool flipSign, bool convertUsaToCad, decimal usdToCadRate)
+            IEnumerable<(string Account, string Name, int Period, string Org, decimal Amount)> rows, bool flipSign, bool convertUsaToCad, FxRates fx)
             => rows.GroupBy(r => r.Account.Length > 4 ? r.Account[..4] : r.Account)
                 .Select(g => new OffStatementLine(
                     string.Join(", ", g.Select(r => r.Account).Distinct().OrderBy(a => a, StringComparer.Ordinal)),
                     g.Select(r => r.Name).FirstOrDefault(n => n.Length > 0) ?? "",
                     g.GroupBy(r => r.Period).ToDictionary(p => p.Key, p => p.Sum(r =>
-                        r.Amount * (convertUsaToCad && OrgFx.IsUsaOrg(r.Org) ? usdToCadRate : 1m) * (flipSign ? -1m : 1m)))))
+                        r.Amount * (convertUsaToCad && OrgFx.IsUsaOrg(r.Org) ? fx.ForYear(r.Period / 100).Rate : 1m) * (flipSign ? -1m : 1m)))))
                 .Where(l => l.ByPeriod.Values.Any(v => v != 0m))
                 .OrderBy(l => l.Account, StringComparer.Ordinal)
                 .ToList();
@@ -1247,7 +1247,7 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
                 // drill 309,499.90; N1, row 10464, 21 Dec 2026).
                 var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND l.Org = ? ";
                 var convertUsaToCad = string.IsNullOrWhiteSpace(orgFilter);
-                var usdToCadRate = (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
+                var fx = FxRates.Load(_financialsOptions);
                 // An off-statement line (LoadOffStatement) has the negative of its account number as its code; so has the
                 // dividend line of All orgs, whose account IS on a statement line (that line's own drill leaves it out there).
                 // Q6 (round 3): under one org the dividend line is named too (its account stays in its statement line there).
@@ -1345,7 +1345,7 @@ ORDER BY ABS(SUM(l.Amount)) DESC, MAX(l.TransDate) DESC;";
                     var rowOrg = r.IsDBNull(6) ? "" : (Convert.ToString(r.GetValue(6), CultureInfo.InvariantCulture) ?? "").Trim();
                     var amount = r.IsDBNull(9) ? 0m : Convert.ToDecimal(r.GetValue(9), CultureInfo.InvariantCulture);
                     if (convertUsaToCad && string.Equals(rowOrg, "USA", StringComparison.OrdinalIgnoreCase))
-                        amount *= usdToCadRate;
+                        amount *= fx.ForYear(period / 100).Rate;
                     if (flipSign)
                         amount = -amount;
 

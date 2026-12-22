@@ -518,9 +518,9 @@ namespace Kor.Operations.Financials
                 trendScope: ShownScopeKey);
         }
         /// <summary>The line under the title of the utilization export: which jobs and which currency, as in PM Tools.</summary>
-        internal string ExportBasis => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate);
+        internal string ExportBasis => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate);
         /// <summary>B3 (row 10464): the line for a workbook of the filtered capacity list: the filter, the jobs listed and the jobs in scope.</summary>
-        internal string ExportBasisFor(int listed) => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate, listed,
+        internal string ExportBasisFor(int listed) => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate, listed,
             Kor.Operations.PMTools.PmToolsExportService.FilterWords(("PM", SelectedUtilizationPm), ("risk", SelectedUtilizationRisk), ("search", UtilizationSearchText)));
 
         /// <summary>D05: the method the rows on screen were built with, not the radio button's draft choice.</summary>
@@ -1027,7 +1027,7 @@ namespace Kor.Operations.Financials
             var noBudget = UtilizationRows.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget);
             PortfolioNoBudgetNote = PortfolioHealthCounts.NoBudgetNote(noBudget);
             OnPropertyChanged(nameof(PortfolioNoBudgetNote));
-            var usdToCad = LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate;
+            var usdToCad = LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate;
             var total = UtilizationRows.Count - noBudget;
             if (total <= 0)
             {

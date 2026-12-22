@@ -41,7 +41,7 @@ internal static class GlPnlT12moLoader
     public static GlPnlT12moLoadResult Load(
         OdbcConnection cn,
         FinancialsOptions financialsOptions,
-        double usdToCadRate,
+        FxRates fx,
         CancellationToken ct,
         // D69 (Codex 20 Dec): the calling loader's own catalog, not a process-wide static.
         string? catalog = null)
@@ -75,7 +75,7 @@ internal static class GlPnlT12moLoader
 
             // D82 (Codex 20 Dec): signed so the Executive caption "Revenue X - Expenses Y" reproduces Net: X = income, Y = -expense.
             var (rev, expense12, net, dividend) = GlProfitLossService.LoadTotals(
-                cn, catalog, tableNo, fromPeriod, toPeriod, income, expense, flipSign, usdToCadRate, ct);
+                cn, catalog, tableNo, fromPeriod, toPeriod, income, expense, flipSign, fx, ct);
             var exp = -expense12;
 
             return new GlPnlT12moLoadResult(

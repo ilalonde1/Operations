@@ -70,7 +70,7 @@ public sealed class DeltekProofFixesTests
         ("4999.00", "", 202605, "CAD", -50m),
         ("6999.00", "Nets to nothing", 202605, "CAD", 5m),
         ("6999.00", "Nets to nothing", 202605, "CAD", -5m),
-    }, flipSign: true, convertUsaToCad: true, usdToCadRate: 1.36m);
+    }, flipSign: true, convertUsaToCad: true, fx: Kor.Operations.Financials.FxRates.FixedForTests(1.36));
 
     [Fact]
     public void P3_AnAccountOnNoStatementLine_IsOneNamedLine_SignedAndConvertedAsTheGrid()

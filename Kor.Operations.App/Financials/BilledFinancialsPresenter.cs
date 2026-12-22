@@ -26,6 +26,9 @@ namespace Kor.Operations.Financials
     {
         private readonly BilledFinancialsService _service;
         private readonly FinancialsOptions _financialsOptions;
+        // The US dollar rule as read for this presenter (FxRates; row 10572): the words beside the figures come from it.
+        private FxRates? _pnlFx;
+        private FxRates PnlFx => _pnlFx ??= FxRates.Load(_financialsOptions);
         private readonly DataGrid _pnlGrid;
         private readonly PnlCharts _charts;
 
@@ -66,7 +69,7 @@ namespace Kor.Operations.Financials
         public (DateTime From, DateTime To, string? Org)? AppliedFilters { get; private set; }
 
         /// <summary>The org and currency of the result on screen, for the drill captions.</summary>
-        public string AppliedBasis => AppliedFilters is { } a ? PnlPresenterParts.Basis(a.Org, _financialsOptions.BilledUsdToCadRate) : "";
+        public string AppliedBasis => AppliedFilters is { } a ? PnlPresenterParts.Basis(a.Org, PnlFx) : "";
 
         public BilledFinancialsViewModel ViewModel { get; }
 
@@ -250,7 +253,7 @@ namespace Kor.Operations.Financials
                 ("From", first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("Org", PnlPresenterParts.OrgName(applied.Org)),
-                ("Currency", PnlPresenterParts.Currency(applied.Org, _financialsOptions.BilledUsdToCadRate)),
+                ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
             return path => PnlPresenterParts.ExportToExcel(path, export, "Billed", filters);
         }
@@ -407,6 +410,9 @@ namespace Kor.Operations.Financials
     internal sealed class BilledFinancialsViewModel : ObservableObject, IAiContextProvider
     {
         private readonly FinancialsOptions _financialsOptions;
+        // The US dollar rule as read for this presenter (FxRates; row 10572): the words beside the figures come from it.
+        private FxRates? _pnlFx;
+        private FxRates PnlFx => _pnlFx ??= FxRates.Load(_financialsOptions);
         private DateTime? _fromDate;
         private DateTime? _toDate;
         private string _orgFilter = "";
@@ -608,7 +614,7 @@ namespace Kor.Operations.Financials
             {
                 FinancialPostingPeriodLabels.BilledThrough(BilledThroughInRange(result)),
                 PnlPresenterParts.MonthsLabel(result.Periods),
-                PnlPresenterParts.Basis(org, _financialsOptions.BilledUsdToCadRate) + ".",
+                PnlPresenterParts.Basis(org, PnlFx) + ".",
             }.Where(p => p.Length > 0));
 
             var rec = result.Reconciliation;
@@ -634,7 +640,7 @@ namespace Kor.Operations.Financials
             // Methodology prose removed in Batch 93c - canonical methodology
             // lives in get_billed_pnl [Description] + system prompt KPI block
             // (both server-cached). BuildContext stays scope-only.
-            PnlPresenterParts.AppendFilters(sb, result.Periods, _appliedOrg, _financialsOptions.BilledUsdToCadRate);
+            PnlPresenterParts.AppendFilters(sb, result.Periods, _appliedOrg, PnlFx);
             sb.AppendLine($"Revenue (range): {SummaryRevenue}; Other Income (range): {SumLineRange(result, "Total Other Income"):C0}; Expenses (range): {SummaryExpenses}; Net (range): {SummaryNet} (Revenue + Other Income - Expenses); Margin: {SummaryMargin}.");
             sb.AppendLine($"Reconciliation: Billed (range) {result.Reconciliation.BilledRangeCad:C0}; Posted GL (range) {result.Reconciliation.PostedRangeCad:C0}; Delta {result.Reconciliation.DeltaCad:C0}.");
             if (result.MaxBilledPeriod.HasValue)

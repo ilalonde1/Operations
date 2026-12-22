@@ -270,7 +270,7 @@ namespace Kor.Operations.PMTools
         }
 
         /// <summary>The loaded snapshot's rate, for a figure still in its job's own currency (the capacity export).</summary>
-        internal double UsdToCadRate { get; private set; } = OrgFx.DefaultUsdToCadRate;
+        internal double UsdToCadRate { get; private set; } = FxRates.UnloadedRate;
 
         public string SelectedUtilizationPm
         {

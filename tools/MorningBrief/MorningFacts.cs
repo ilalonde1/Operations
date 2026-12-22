@@ -200,7 +200,7 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
         {
             var lastClosed = ImpactHistory.LastClosedPeriod(date.ToDateTime(TimeOnly.MinValue));
             var ledger = await ImpactHistory.LoadAsync(odbc, ImpactHistory.PeriodMonthsBefore(lastClosed, 23), ct);
-            months = ImpactHistory.Build(ledger, OrgFx.ParseUsdToCadRate(financialsOptions.BilledUsdToCadRate), arRows.Sum(r => r.Total), lastClosed);
+            months = ImpactHistory.Build(ledger, FxRates.Load(financialsOptions), arRows.Sum(r => r.Total), lastClosed);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -646,6 +646,8 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
                 CashUsdToCadRate = f["CashUsdToCadRate"] ?? "",
                 PnLOverheadRate = f["PnLOverheadRate"] ?? "",
                 FiscalYearStartMonth = f["FiscalYearStartMonth"] ?? "",
+                // The US dollar rate tables (KorTransmittals migration 017), on the connection the brief already reads for its trend.
+                FxRatesConnection = OptionalConnection("KOR_FILESYNC_KORTRANSMITTALSDB") ?? "",
             });
     }
 }

@@ -119,6 +119,16 @@ public sealed class FinancialsOptions
     public string BilledDefaultOrg { get; init; } = "";
     public string CashAccountWhitelist { get; init; } = "";
     public string CashUsdToCadRate { get; init; } = "";
+
+    /// <summary>
+    /// Where the US dollar rate tables are (KorTransmittals dbo.FxDailyRate and dbo.FxYearFinalRate, migration 017): the
+    /// connection the host already holds for that database. Empty: every conversion uses the configured rates above,
+    /// marked provisional (Kor.Operations.Financials.FxRates, the rule; board row 10572).
+    /// </summary>
+    public string FxRatesConnection { get; init; } = "";
+
+    /// <summary>Tests only: a fixed read of the rate tables in place of the connection.</summary>
+    public Kor.Operations.Financials.IFxRatesSource? FxRatesSource { get; init; }
     /// <summary>
     /// Comma-separated GL account numbers that should be classified as USD regardless of
     /// CFGBanks.Org. Lets the cash tile distinguish a USD-denominated bank account that

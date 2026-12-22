@@ -286,6 +286,137 @@ public sealed class FxRates
 
     public static string RateText(decimal rate) => rate.ToString("0.######", CultureInfo.InvariantCulture);
 
+    // ---- what every converting place calls (phase 2) --------------------------------------------------
+
+    /// <summary>
+    /// The one read for a load. The options carry where the tables are (<see cref="FinancialsOptions.FxRatesConnection"/>)
+    /// or, in tests, a fixed source. Neither set: configured rates, provisional (case f). Never throws.
+    /// </summary>
+    public static FxRates Load(FinancialsOptions? options)
+        => options?.FxRatesSource is { } source
+            ? source.Load()
+            : new FxRateStore(options?.FxRatesConnection, FxConfiguredRates.From(options)).Load();
+
+    /// <summary>
+    /// What a figure holder says before anything is loaded (an empty result, a screen with no snapshot yet): the rule's
+    /// case f on the built-in default, provisional. In place of a literal rate in a property default or a "?? 1.36".
+    /// </summary>
+    public static FxRates Unloaded => NotRead(FxConfiguredRates.From(null), DateOnly.FromDateTime(DateTime.Now), "No rate is loaded yet.");
+
+    /// <summary>
+    /// TESTS ONLY: every year at one given rate (the rule's case f on that rate). The class check
+    /// (EveryConversionGoesThroughTheRuleTests) refuses a call of this from product code.
+    /// </summary>
+    public static FxRates FixedForTests(double rate)
+        => NotRead(new FxConfiguredRates(rate, rate, new Dictionary<int, (double Rate, bool IsProvisional)>()), DateOnly.FromDateTime(DateTime.Now), "A fixed test rate.");
+
+    /// <summary>The position rate of <see cref="Unloaded"/>.</summary>
+    public static double UnloadedRate => Unloaded.PositionRate();
+
+    /// <summary>The CAD-per-USD rate of an amount that belongs to <paramref name="year"/>.</summary>
+    public double Rate(int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => ForYear(year, configuredUse).RateAsDouble;
+
+    /// <summary>The rate of an amount in a Deltek period (yyyymm): its year's rate.</summary>
+    public double RateForPeriod(int period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => Rate(period / 100, configuredUse);
+
+    /// <summary>The same for a period held as text ("202612"); text that does not start with a year gets today's year.</summary>
+    public double RateForPeriod(string? period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => Rate(YearOfPeriod(period) ?? Today.Year, configuredUse);
+
+    public static int? YearOfPeriod(string? period)
+    {
+        var p = (period ?? string.Empty).Trim();
+        return p.Length >= 4 && int.TryParse(p.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y is >= 1990 and <= 2100 ? y : null;
+    }
+
+    /// <summary>
+    /// The rate of a BALANCE or a to-date position as it stands at <see cref="Today"/> (receivables, cash, backlog, a
+    /// job's fee and totals to date): the rate of today's year.
+    /// </summary>
+    public FxYearRate Position(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => ForDate(Today, configuredUse);
+
+    public double PositionRate(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => Position(configuredUse).RateAsDouble;
+
+    /// <summary>1 for a row that is not US dollars; else the rate of the row's year.</summary>
+    public double Factor(string? orgBucket, int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => OrgFx.IsUsaOrg(orgBucket) ? Rate(year, configuredUse) : 1.0;
+
+    public decimal FactorDecimal(string? orgBucket, int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => OrgFx.IsUsaOrg(orgBucket) ? ForYear(year, configuredUse).Rate : 1m;
+
+    /// <summary>
+    /// THE ONE SQL SHAPE for a query that converts inside Deltek: a CASE over the row's year giving each year from
+    /// <paramref name="fromYear"/> to <paramref name="toYear"/> its own rate, so a total across years is the sum of
+    /// each year's converted amounts. <paramref name="yearSql"/> is the SQL expression for the row's year (e.g.
+    /// "YEAR(d.TransDate)" or "l.Period / 100"). A year outside the range gets the rate of the nearest end.
+    /// Rates are written as invariant decimal literals; nothing from a user reaches this text.
+    /// </summary>
+    public string RateByYearSql(string yearSql, int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+    {
+        if (toYear < fromYear) (fromYear, toYear) = (toYear, fromYear);
+        if (toYear - fromYear > 60) throw new ArgumentOutOfRangeException(nameof(fromYear), "More than 60 years in one conversion.");
+        string Lit(int y) => ForYear(y, configuredUse).Rate.ToString(CultureInfo.InvariantCulture);
+        if (fromYear == toYear)
+            return Lit(fromYear);
+        var sb = new System.Text.StringBuilder("CASE");
+        sb.Append(" WHEN ").Append(yearSql).Append(" <= ").Append(fromYear).Append(" THEN ").Append(Lit(fromYear));
+        for (var y = fromYear + 1; y < toYear; y++)
+            sb.Append(" WHEN ").Append(yearSql).Append(" = ").Append(y).Append(" THEN ").Append(Lit(y));
+        sb.Append(" ELSE ").Append(Lit(toYear)).Append(" END");
+        return sb.ToString();
+    }
+
+    /// <summary>The same shape for a US-dollar-or-not row: 1 unless <paramref name="orgSql"/> is 'USA'.</summary>
+    public string UsaFactorByYearSql(string orgSql, string yearSql, int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => $"CASE WHEN UPPER(LTRIM(RTRIM(COALESCE({orgSql}, '')))) = 'USA' THEN {RateByYearSql(yearSql, fromYear, toYear, configuredUse)} ELSE 1 END";
+
+    /// <summary>
+    /// The words a screen, an export or a tool puts beside converted figures of the years <paramref name="fromYear"/> to
+    /// <paramref name="toYear"/>: each year's rate, and for a provisional one the days it rests on and the last date.
+    /// "US dollars at each year's average rate: 2025 1.3985; 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)."
+    /// </summary>
+    public string Basis(int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+    {
+        if (toYear < fromYear) (fromYear, toYear) = (toYear, fromYear);
+        var parts = new List<string>();
+        for (var y = fromYear; y <= toYear; y++)
+            parts.Add(YearNote(ForYear(y, configuredUse)));
+        return fromYear == toYear
+            ? $"US dollars at the {fromYear} average rate: {parts[0].Substring(5)}."
+            : $"US dollars at each year's average rate: {string.Join("; ", parts)}.";
+    }
+
+    /// <summary>The words beside a balance or a to-date position: the rate of today's year.</summary>
+    public string PositionBasis(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+    {
+        var p = Position(configuredUse);
+        return $"US dollars at the {p.Year} average rate: {YearNote(p).Substring(5)}.";
+    }
+
+    /// <summary>"2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)" / "2025 1.3985" / "2026 1.36 (provisional: configured rate, ...)".</summary>
+    public static string YearNote(FxYearRate r)
+    {
+        var text = $"{r.Year:0000} {r.RateText}";
+        if (!r.IsProvisional)
+            return text;
+        return r.Basis == FxRateBasis.Configured
+            ? $"{text} (provisional: the configured rate; {FirstSentence(r.Reason)})"
+            : r.Days > 0 && r.LastDate is { } last
+                ? $"{text} (provisional: {r.Days} daily rates to {Day(last)})"
+                : $"{text} (provisional)";
+    }
+
+    private static string FirstSentence(string s)
+    {
+        var i = s.IndexOf(". ", StringComparison.Ordinal);
+        var first = i < 0 ? s.TrimEnd('.') : s.Substring(0, i);
+        return first.Length == 0 ? first : char.ToLowerInvariant(first[0]) + first.Substring(1);
+    }
+
     private static decimal Average(YearDays y)
         => Math.Round(y.Sum / y.Count, AverageDecimals, MidpointRounding.AwayFromZero);
 

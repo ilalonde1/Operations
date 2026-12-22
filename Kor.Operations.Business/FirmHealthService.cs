@@ -41,9 +41,9 @@ namespace Kor.Operations.Financials
         public FirmHealthResult Load(
             OdbcConnection cn,
             double arOutstandingCadEquiv,
-            double usdToCadRate,
+            FxRates fx,
             CancellationToken ct)
-            => LoadCore(cn, arOutstandingCadEquiv, usdToCadRate, ct);
+            => LoadCore(cn, arOutstandingCadEquiv, fx, ct);
 
         public async Task<FirmHealthResult> LoadAsync(CancellationToken ct)
         {
@@ -52,15 +52,15 @@ namespace Kor.Operations.Financials
                 ct.ThrowIfCancellationRequested();
                 using var cn = CreateConnection();
                 cn.Open();
-                var usdToCadRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
-                return LoadCore(cn, arOutstandingCadEquiv: 0.0, usdToCadRate, ct);
+                var fx = FxRates.Load(_financialsOptions);
+                return LoadCore(cn, arOutstandingCadEquiv: 0.0, fx, ct);
             }, ct).ConfigureAwait(false);
         }
 
         private FirmHealthResult LoadCore(
             OdbcConnection cn,
             double arOutstandingCadEquiv,
-            double usdToCadRate,
+            FxRates fx,
             CancellationToken ct)
         {
             // Anchor the trailing-12mo window to the first of the calendar month so
@@ -74,7 +74,7 @@ namespace Kor.Operations.Financials
             var window = Trailing12MonthWindow(DateTime.Today);
 
             double nsr;
-            try { nsr = LoadTrailing12MoBilled(cn, window.FromPeriod, window.ToPeriod, usdToCadRate, ct); }
+            try { nsr = LoadTrailing12MoBilled(cn, window.FromPeriod, window.ToPeriod, fx, ct); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -83,7 +83,7 @@ namespace Kor.Operations.Financials
             }
 
             double dlc;
-            try { dlc = LoadTrailing12MoDirectLaborCost(cn, window.Start, window.EndExclusive, usdToCadRate, ct); }
+            try { dlc = LoadTrailing12MoDirectLaborCost(cn, window.Start, window.EndExclusive, fx, ct); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -129,7 +129,7 @@ namespace Kor.Operations.Financials
         /// FX-converted to CAD-equivalent before summing.
         /// </summary>
         private double LoadTrailing12MoBilled(
-            OdbcConnection cn, int sincePeriodInt, int toPeriodInt, double usdToCadRate, CancellationToken ct)
+            OdbcConnection cn, int sincePeriodInt, int toPeriodInt, FxRates fx, CancellationToken ct)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -140,13 +140,14 @@ namespace Kor.Operations.Financials
             cmd.CommandText = $@"
 SELECT
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
-    SUM(-Amount) AS Invoiced
+    SUM(-Amount) AS Invoiced,
+    Period / 100 AS Yr
 FROM [{_catalog}].dbo.LedgerAR
 WHERE TransType = 'IN'
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
   AND Period >= ?
   AND Period <= ?
-GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
+GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END, Period / 100;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = sincePeriodInt });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = toPeriodInt });
 
@@ -159,11 +160,11 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE
                 var bucket = GetTrimmed(r, 0);
                 var amt = GetDouble(r, 1);
                 if (string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase))
-                    usaTotal += amt;
+                    usaTotal += amt * fx.Rate(Convert.ToInt32(r.GetValue(2), System.Globalization.CultureInfo.InvariantCulture));
                 else
                     cadTotal += amt;
             }
-            return cadTotal + (usaTotal * usdToCadRate);
+            return cadTotal + usaTotal; // each year of US dollars at its own rate (FxRates)
         }
 
         /// <summary>
@@ -182,7 +183,7 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE
         /// rest of the financials surface.
         /// </summary>
         private double LoadTrailing12MoDirectLaborCost(
-            OdbcConnection cn, DateTime since, DateTime endExclusive, double usdToCadRate, CancellationToken ct)
+            OdbcConnection cn, DateTime since, DateTime endExclusive, FxRates fx, CancellationToken ct)
         {
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -192,7 +193,8 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE
             cmd.CommandText = $@"
 SELECT
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
-    SUM(COALESCE(t.RegAmt,0) + COALESCE(t.OvtAmt,0) + COALESCE(t.SpecialOvtAmt,0)) AS LaborCost
+    SUM(COALESCE(t.RegAmt,0) + COALESCE(t.OvtAmt,0) + COALESCE(t.SpecialOvtAmt,0)) AS LaborCost,
+    YEAR(t.TransDate) AS Yr
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.PR pr
        ON pr.WBS1 = t.WBS1
@@ -207,7 +209,7 @@ WHERE t.TransDate >= ?
   AND t.Employee IS NOT NULL
   AND LTRIM(RTRIM(t.Employee)) <> ''
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
-GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
+GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END, YEAR(t.TransDate);";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = since });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endExclusive });
 
@@ -220,11 +222,11 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' E
                 var bucket = GetTrimmed(r, 0);
                 var amt = GetDouble(r, 1);
                 if (string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase))
-                    usaTotal += amt;
+                    usaTotal += amt * fx.Rate(Convert.ToInt32(r.GetValue(2), System.Globalization.CultureInfo.InvariantCulture));
                 else
                     cadTotal += amt;
             }
-            return cadTotal + (usaTotal * usdToCadRate);
+            return cadTotal + usaTotal; // each year of US dollars at its own rate (FxRates)
         }
 
         private OdbcConnection CreateConnection()

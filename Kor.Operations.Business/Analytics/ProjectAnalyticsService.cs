@@ -14,7 +14,11 @@ public sealed class ProjectAnalyticsService
 {
     private readonly DeltekOdbcOptions _opts;
     private readonly string _catalog;
-    private readonly double _usdToCadRate;
+    // One read of the US dollar rule for this service (FxRates; row 10572). A job's fee and totals to date are positions as of
+    // today and convert at the rate of today's year; its billing by month converts each month at its own year's rate.
+    private readonly FxRates _fx;
+
+    private double _usdToCadRate => _fx.PositionRate();
     private readonly double _overheadRate;
     private readonly HistoricalPeerBudgetEstimator? _peerBudgetEstimator;
 
@@ -25,7 +29,7 @@ public sealed class ProjectAnalyticsService
     {
         _opts = opts ?? throw new ArgumentNullException(nameof(opts));
         _catalog = DeltekCatalogValidator.ResolveCatalog(opts.Catalog);
-        _usdToCadRate = OrgFx.ParseUsdToCadRate(financialsOpts?.BilledUsdToCadRate);
+        _fx = FxRates.Load(financialsOpts);
         _overheadRate = FinancialsOverheadRate.ParseOrDefault(financialsOpts?.PnLOverheadRate);
         _peerBudgetEstimator = peerBudgetEstimator;
     }
@@ -289,11 +293,11 @@ ORDER BY pr.Fee DESC;";
         foreach (var row in rows)
         {
             if (!timeline.TryGetValue(row.Wbs1, out var periods)) continue;
-            if (OrgFx.IsUsaOrg(row.Org) && _usdToCadRate != 1.0)
+            if (OrgFx.IsUsaOrg(row.Org))
             {
-                var rate = _usdToCadRate;
+                var fx = _fx;
                 row.RevenueTimeline = periods
-                    .Select(p => new PeriodRevenue(p.Period, p.Billed * rate))
+                    .Select(p => new PeriodRevenue(p.Period, p.Billed * fx.RateForPeriod(p.Period)))
                     .ToList();
             }
             else

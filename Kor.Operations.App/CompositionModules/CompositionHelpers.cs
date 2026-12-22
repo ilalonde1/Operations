@@ -97,7 +97,9 @@ internal static class CompositionHelpers
         BilledDefaultOrg = ConfigurationManager.AppSettings[AppConfigKeys.FinancialsBilledDefaultOrg] ?? "",
         CashAccountWhitelist = ConfigurationManager.AppSettings[AppConfigKeys.FinancialsCashAccountWhitelist] ?? "",
         CashUsdToCadRate = ConfigurationManager.AppSettings[AppConfigKeys.FinancialsCashUsdToCadRate] ?? "",
-        CashUsdAccounts = ConfigurationManager.AppSettings[AppConfigKeys.FinancialsCashUsdAccounts] ?? ""
+        CashUsdAccounts = ConfigurationManager.AppSettings[AppConfigKeys.FinancialsCashUsdAccounts] ?? "",
+        // The US dollar rate tables live in KorTransmittals (migration 017); the app reads them on the connection it already holds.
+        FxRatesConnection = GetDatabaseOptions().KorTransmittalsDb
     };
 
     internal static CompensationOptions GetCompensationOptions() => _compensationOptions ??= new CompensationOptions

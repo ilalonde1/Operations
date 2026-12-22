@@ -65,14 +65,14 @@ GROUP BY Period, {Bucket};";
         /// Converts and walks the months. Months after <paramref name="lastClosedPeriod"/> (the open month) still count in the
         /// walk-back from <paramref name="arNowCadEquiv"/> but are not returned. DSO needs twelve months of invoicing behind it.
         /// </summary>
-        public static IReadOnlyList<ImpactMonth> Build(IEnumerable<ImpactLedgerRow> rows, double usdToCadRate, double arNowCadEquiv, int lastClosedPeriod)
+        public static IReadOnlyList<ImpactMonth> Build(IEnumerable<ImpactLedgerRow> rows, FxRates fx, double arNowCadEquiv, int lastClosedPeriod)
         {
             var byPeriod = rows
                 .GroupBy(r => r.Period)
                 .ToDictionary(g => g.Key, g => (
-                    Invoiced: g.Sum(r => r.Invoiced * Fx(r, usdToCadRate)),
-                    Collected: g.Sum(r => r.Collected * Fx(r, usdToCadRate)),
-                    Change: g.Sum(r => r.ArChange * Fx(r, usdToCadRate))));
+                    Invoiced: g.Sum(r => r.Invoiced * Fx(r, fx)),
+                    Collected: g.Sum(r => r.Collected * Fx(r, fx)),
+                    Change: g.Sum(r => r.ArChange * Fx(r, fx))));
             // D93 (Codex 20 Dec): every calendar month from the first to the last is present (a month with no ledger lines
             // is zero), so "the last twelve" are twelve calendar months; a skipped month used to pull in the thirteenth.
             // A period that is not a calendar month (LedgerAR has period 0 for opening lines) keeps its own place, as before.
@@ -122,7 +122,7 @@ GROUP BY Period, {Bucket};";
             return d.Year * 100 + d.Month;
         }
 
-        private static double Fx(ImpactLedgerRow r, double usdToCadRate) => r.Bucket == "USA" ? usdToCadRate : 1.0;
+        private static double Fx(ImpactLedgerRow r, FxRates fx) => r.Bucket == "USA" ? fx.RateForPeriod(r.Period) : 1.0; // each month at its year's rate
 
         private static double Num(OdbcDataReader r, int i) => r.IsDBNull(i) ? 0.0 : Convert.ToDouble(r.GetValue(i), System.Globalization.CultureInfo.InvariantCulture);
     }

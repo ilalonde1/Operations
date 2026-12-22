@@ -351,7 +351,7 @@ namespace Kor.Operations.Financials
             .Select(h => new KpiCashHistoryRow(
                 Period: h.Period,
                 // D59 (Codex 20 Dec): CAD-equivalent, like the tile. CAD 100 + USD 100 used to show 200 here against 236.
-                Total: h.Cad + (h.Usa * deltek.CashUsdToCadRate) + h.Bcc,
+                Total: h.CadEquivalent, // each month at the rate of its own year
                 Cad: h.Cad,
                 Usa: h.Usa,
                 Bcc: h.Bcc))
@@ -539,7 +539,7 @@ namespace Kor.Operations.Financials
             }, "Deltek/ODBC AR"));
 
             // Per-project FX so breakdown totals match the CAD-equivalent headline tile.
-            var fxRate = snap?.UsdToCadRate ?? 1.36;
+            var fxRate = snap?.UsdToCadRate ?? FxRates.UnloadedRate;
 
             kpis.Add(SafeKpi("Backlog", () =>
             {
@@ -1131,7 +1131,7 @@ namespace Kor.Operations.Financials
                     HasUnpostedBilling: u.HasUnpostedBilling))
                 .ToList();
 
-            var alertFxRate = snap?.UsdToCadRate ?? 1.36;
+            var alertFxRate = snap?.UsdToCadRate ?? FxRates.UnloadedRate;
             var backlogRows = rows
                 .Select(r =>
                 {

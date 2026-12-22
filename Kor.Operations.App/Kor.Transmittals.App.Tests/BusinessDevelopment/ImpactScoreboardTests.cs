@@ -29,7 +29,7 @@ public sealed class ImpactScoreboardTests
     {
         var rows = Year(202510, 13, 100_000, 90_000, 10_000).ToList(); // 202510..202610, AR rising 10k a month
 
-        var months = ImpactHistory.Build(rows, 1.36, arNowCadEquiv: 1_000_000, lastClosedPeriod: 202609);
+        var months = ImpactHistory.Build(rows, Kor.Operations.Financials.FxRates.FixedForTests(1.36), arNowCadEquiv: 1_000_000, lastClosedPeriod: 202609);
 
         Assert.Equal(12, months.Count);
         Assert.Equal(202609, months[^1].Period);
@@ -42,7 +42,7 @@ public sealed class ImpactScoreboardTests
     {
         var rows = Year(202510, 12, 100_000, 0, 0).Concat(new[] { new ImpactLedgerRow(202609, "USA", 10_000, 5_000, 0) }).ToList();
 
-        var months = ImpactHistory.Build(rows, 1.36, 1_200_000, 202609);
+        var months = ImpactHistory.Build(rows, Kor.Operations.Financials.FxRates.FixedForTests(1.36), 1_200_000, 202609);
 
         Assert.Equal(113_600, months[^1].Invoiced, 6);
         Assert.Equal(6_800, months[^1].Collected, 6);
