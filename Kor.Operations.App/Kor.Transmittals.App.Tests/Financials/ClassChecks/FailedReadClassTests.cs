@@ -99,7 +99,8 @@ public sealed class FailedReadExecutiveSummaryClassTests
     internal static readonly string[] Unguarded =
     {
         "ArDoubtfulAllowance",   // null when it could not be read, and the tile says so
-        "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "SchemaDriftMessages", "LoaderFailureMessages", "CollectionsSplitUnknownReason",
+        "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "Fx",   // Fx: the rate read; a failed one says so itself (provisional, with the reason)
+        "SchemaDriftMessages", "LoaderFailureMessages", "CollectionsSplitUnknownReason",
     };
 
     private static readonly Regex FailureWords = new("fail|unavailable|could not|not loaded", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -649,6 +650,8 @@ public sealed class FailedReadScreenClassTests
         [Bus + "Analytics/EmployeeAnalyticsService.cs::LoadQuarterlyEmployeeHoursSync"] = NotChecked + "D36, AnalyticsAuditW2Tests",
         [Bus + "Analytics/EmployeeAnalyticsService.cs::LoadEmployeeIds"] = NotChecked + "same-name suggestions, no figure",
         [Bus + "Analytics/EmployeeIdentityLinkStore.cs::LoadAsync"] = NotChecked + "says it on the status line; read in code",
+        [Bus + "FxRateStore.cs::LoadAsync"] = NotChecked + "a failed read is the configured rates, provisional, with the reason in the rate note; FxRatesTests, FxEverywhereTests",
+        [Bus + "FxRateStore.cs::Load"] = NotChecked + "a failed read is the configured rates, provisional, with the reason in the rate note; FxRatesTests, FxEverywhereTests",
         [Pm + "EmployeeScoreSnapshotStore.cs::LoadTrendAsync"] = NotChecked + "D36, the saved-quarters line",
         [Pm + "EmployeeScoreSnapshotStore.cs::SaveSnapshotsAsync"] = NotChecked + "a write",
         // Executive Summary: FailedReadExecutiveSummaryClassTests, tile by tile.

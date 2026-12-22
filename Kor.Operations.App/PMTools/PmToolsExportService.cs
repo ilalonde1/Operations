@@ -278,7 +278,7 @@ namespace Kor.Operations.PMTools
             // B3 (row 10464, 21 Dec): a filtered list said "All active jobs: 4" over one row. It now says the filter and both counts.
             if (scope.Length > 0 && listed is int n && (filter.Length > 0 || n != jobs))
                 scope += $"Filtered{(filter.Length > 0 ? $" ({filter})" : "")}: {n:N0} of the {jobs:N0} job{(jobs == 1 ? "" : "s")} in scope listed here. ";
-            return $"{scope}Amounts in CAD; US jobs converted at {usdToCadRate.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)} CAD per USD.";
+            return $"{scope}Amounts in CAD; US jobs converted at {usdToCadRate.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)} CAD per USD, the average rate of the current year (provisional until the year closes).";
         }
 
         /// <summary>Round 1, 18: which jobs the figures cover. The one wording for both PM Tools windows, the Financials window's

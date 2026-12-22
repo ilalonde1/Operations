@@ -321,8 +321,8 @@ namespace Kor.Operations.Financials
     var lines = new List<string>
     {
         string.Format(CultureInfo.CurrentCulture, "CAD bank balances: {0:C0}", deltek.CashCad),
-        string.Format(CultureInfo.CurrentCulture, "USD bank balances: {0:C0} (= {1:C0} CAD @ {2:0.00})",
-            deltek.CashUsa, usdCadEquivalent, deltek.CashUsdToCadRate)
+        string.Format(CultureInfo.CurrentCulture, "USD bank balances: {0:C0} (= {1:C0} CAD @ {2:0.00##}; the rate of the year of the balance date.{3})",
+            deltek.CashUsa, usdCadEquivalent, deltek.CashUsdToCadRate, deltek.FxPositionNote(FxConfiguredUse.Cash))
     };
     // D59 (Codex 20 Dec): a negative BCC balance is shown too (it is in the total); only a zero one is left out.
     if (Math.Abs(deltek.CashBcc) > AnalyticsThresholds.RoundingDollarFloor)
@@ -344,7 +344,7 @@ namespace Kor.Operations.Financials
     return new ExecutiveKpi(
         "Cash Position",
         deltek.CashCombinedCadEquivalent.ToString("C0"),
-        overlayText + CashUnmatchedText(deltek) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent at the same rate; the newest month may be unfinished.",
+        overlayText + CashUnmatchedText(deltek) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent, each month at the US dollar rate of its own year; the newest month may be unfinished.",
         "",
         null,
         deltek.CashHistory
@@ -377,11 +377,12 @@ namespace Kor.Operations.Financials
                 var arBreakdown = deltek.ArFirmwideOutstandingUsa > AnalyticsThresholds.UsaArBreakdownDisplayThreshold
                     ? string.Format(
                         CultureInfo.CurrentCulture,
-                        " (CAD AR {0:C0} + USA AR {1:C0} → {2:C0} CAD-equiv @ {3:0.00})",
+                        " (CAD AR {0:C0} + USA AR {1:C0} → {2:C0} CAD-equiv @ {3:0.00##}; a balance converts at the rate of the current year.{4})",
                         deltek.ArFirmwideOutstandingCad,
                         deltek.ArFirmwideOutstandingUsa,
                         deltek.ArFirmwideOutstandingUsa * deltek.ArFirmwideUsdToCadRate,
-                        deltek.ArFirmwideUsdToCadRate)
+                        deltek.ArFirmwideUsdToCadRate,
+                        deltek.FxPositionNote())
                     : string.Empty;
 
                 var subText = string.Format(
@@ -579,7 +580,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Backlog",
                     $"{headline.TotalUnbilled:C0}",
-                    "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
+                    "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + ", the average US dollar rate of the current year (a position to date; provisional until the year closes)." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
                     "",
                     null,
                     null,
@@ -626,7 +627,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Billings To Date",
                     $"{headline.TotalFeeBilledWithUnposted:C0}",
-                    "Lifetime fee billed across the current scope (watchlist or all-active per Scope toggle). It is the jobs' invoices in Deltek (LedgerAR), current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are FX-converted to CAD-equivalent at " + fxRate.ToString("0.00", CultureInfo.InvariantCulture) + ".",
+                    "Lifetime fee billed across the current scope (watchlist or all-active per Scope toggle). It is the jobs' invoices in Deltek (LedgerAR), current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + ", the average US dollar rate of the current year (a position to date; provisional until the year closes)." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
                     "",
                     null,
                     null,

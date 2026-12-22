@@ -108,10 +108,10 @@ internal sealed partial class Independent
     {
         foreach (var year in new[] { _today.Year, _today.Year - 1 })
         {
-            var rate = PartnerUsd[year];
+            var rate = PartnerYearRate(year);
             var q = $"6 Partner / {year} / ";
             var inv = Invoices.Where(e => ClientJob(e.W1) && e.Period / 100 >= year - 1 && e.Period / 100 <= year)
-                .Select(e => (e.W1, e.Period, Cad: -e.Amount * (_master.TryGetValue(e.W1, out var m) && IsUsa(m.Org) ? rate : 1m), Plain: -e.Amount, Usa: _master.TryGetValue(e.W1, out var n) && IsUsa(n.Org))).ToList();
+                .Select(e => (e.W1, e.Period, Cad: -e.Amount * (_master.TryGetValue(e.W1, out var m) && IsUsa(m.Org) ? PartnerYearRate(e.Period / 100) : 1m), Plain: -e.Amount, Usa: _master.TryGetValue(e.W1, out var n) && IsUsa(n.Org))).ToList();
             // The last complete month of the year with billing: the current month is not finished (finding 4).
             var last = inv.Where(e => e.Period / 100 == year && e.Period < P(_today)).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Plain)) > 0.004m).Max(g => g.Key.Period) % 100;
             var months = year >= _today.Year ? last : 12;
@@ -284,7 +284,7 @@ internal sealed partial class Independent
     private void ManagerDetails(string view, List<Past> shown, Func<Past, string> who, bool drafting)
     {
         var q = $"9 Analytics / {view} / ";
-        var invoiced = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.GroupBy(e => e.Period).Select(m => (Period: m.Key, V: (double)m.Sum(e => -e.Amount * JobFx(e.W1)))).OrderBy(m => m.Period).ToList(), Ic);
+        var invoiced = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.GroupBy(e => e.Period).Select(m => (Period: m.Key, V: (double)m.Sum(e => -e.Amount * JobFx(e.W1, e.Period)))).OrderBy(m => m.Period).ToList(), Ic);
         int undated = 0, before = 0, otherClient = 0;
         var later = new List<string>();
         foreach (var g in shown.GroupBy(x => who(x).Length == 0 ? "No manager named" : who(x), Ic))

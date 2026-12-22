@@ -379,7 +379,7 @@ public sealed class FxRates
     /// <paramref name="toYear"/>: each year's rate, and for a provisional one the days it rests on and the last date.
     /// "US dollars at each year's average rate: 2025 1.3985; 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)."
     /// </summary>
-    public string Basis(int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+    public string RatesNote(int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
     {
         if (toYear < fromYear) (fromYear, toYear) = (toYear, fromYear);
         var parts = new List<string>();
@@ -391,7 +391,7 @@ public sealed class FxRates
     }
 
     /// <summary>The words beside a balance or a to-date position: the rate of today's year.</summary>
-    public string PositionBasis(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+    public string PositionNote(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
     {
         var p = Position(configuredUse);
         return $"US dollars at the {p.Year} average rate: {YearNote(p).Substring(5)}.";

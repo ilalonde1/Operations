@@ -102,7 +102,15 @@ public sealed record ExecutiveSummaryDeltekData(
     // Finding 6 (row 10464): the allowance for doubtful accounts (GL account 1205), CAD-equivalent; null = not read.
     double? ArDoubtfulAllowance = null,
     // Finding 1: the dividend from KOR's own US company, left out of the three GL figures above.
-    double GlOwnDividend12Mo = 0.0);
+    double GlOwnDividend12Mo = 0.0)
+{
+    /// <summary>The one read of the US dollar rule this load converted on (FxRates; row 10572): the tiles take the words
+    /// beside their converted figures from it (the rate, and for a provisional one the days and the last date).</summary>
+    public FxRates? Fx { get; init; }
+
+    /// <summary>The words for a balance or a to-date position (FxRates.PositionNote), with a leading space; "" when no read is held.</summary>
+    public string FxPositionNote(FxConfiguredUse use = FxConfiguredUse.Billed) => Fx is null ? "" : " " + Fx.PositionNote(use);
+}
 
 public sealed record TrendPayerAmountRow(
     string Wbs1,
@@ -289,6 +297,7 @@ public sealed class ExecutiveSummaryDeltekLoader
                 with
                 {
                     ArLoaded = arOk,
+                    Fx = fx,
                     ArDoubtfulAllowance = allowance,
                     CashLoaded = cashOk,
                     // D56 (Codex 20 Dec)

@@ -69,7 +69,7 @@ namespace Kor.Operations.Financials
         internal static string Currency(string? org, FxRates fx, int[]? periods = null)
             => string.IsNullOrWhiteSpace(org)
                 ? (periods is { Length: > 0 }
-                    ? "CAD (" + fx.Basis(periods[0] / 100, periods[^1] / 100).TrimEnd('.') + ")"
+                    ? "CAD (" + fx.RatesNote(periods[0] / 100, periods[^1] / 100).TrimEnd('.') + ")"
                     : "CAD (US dollars at each year's average rate)")
                 : OrgFx.IsUsaOrg(org) ? "USD" : "CAD";
 

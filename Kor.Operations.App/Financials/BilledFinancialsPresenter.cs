@@ -253,7 +253,7 @@ namespace Kor.Operations.Financials
                 ("From", first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("Org", PnlPresenterParts.OrgName(applied.Org)),
-                ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx)),
+                ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx, result.Periods)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
             return path => PnlPresenterParts.ExportToExcel(path, export, "Billed", filters);
         }
@@ -614,7 +614,7 @@ namespace Kor.Operations.Financials
             {
                 FinancialPostingPeriodLabels.BilledThrough(BilledThroughInRange(result)),
                 PnlPresenterParts.MonthsLabel(result.Periods),
-                PnlPresenterParts.Basis(org, PnlFx) + ".",
+                PnlPresenterParts.Basis(org, PnlFx, result.Periods) + ".",
             }.Where(p => p.Length > 0));
 
             var rec = result.Reconciliation;

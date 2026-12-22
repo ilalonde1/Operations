@@ -307,7 +307,9 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
 
                 var rev = ExecutiveSummaryLoaderSupport.GetDouble(r, 2) * fx;
                 var billed = ExecutiveSummaryLoaderSupport.GetDouble(r, 3) * fx;
-                var ar = ExecutiveSummaryLoaderSupport.GetDouble(r, 4) * fx;
+                // Receivables are a balance: every month's change converts at the rate of today's year, so the trend adds up to the
+                // AR Outstanding tile beside it (a balance at a date, not a year's activity; FxRates.Position).
+                var ar = ExecutiveSummaryLoaderSupport.GetDouble(r, 4) * (string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? rates.PositionRate() : 1.0);
 
                 if (acc.TryGetValue(period, out var existing))
                 {

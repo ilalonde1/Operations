@@ -123,7 +123,7 @@ public sealed class BilledPnLTool
                     "Other Income = 8xxx (excluding 8200/8300 reclassified to Expenses) plus 7970, credit-positive (a gain raises net). " +
                     "Net = Revenue + Other Income - Expenses. " +
                     "Rows are taken by ledger accounting Period (each month from its first day; periodNote says when the last month is not finished or has not begun) and by the ledger row's own Org. " +
-                    "Org null is CAD + USA + BCC: USA-org rows are FX-converted to CAD. " +
+                    "Org null is CAD + USA + BCC: USA-org rows are converted to CAD, each month at the average US dollar rate of its own year (final for a closed year, provisional for the current one). " +
                     "One org is in its own currency (USA in USD, not converted). " +
                     "Margin = Net / Revenue, null when there is no revenue.",
                 durationMs = (int)sw.ElapsedMilliseconds,

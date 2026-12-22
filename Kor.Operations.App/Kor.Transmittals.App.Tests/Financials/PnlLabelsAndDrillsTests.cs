@@ -68,7 +68,7 @@ public sealed class PnlLabelsAndDrillsTests
         var usa = OnSta(() => FilterRow(NewBilled(Rate140), Billed(), new DateTime(2026, 3, 15), new DateTime(2026, 3, 15), "USA"));
         Assert.Equal("From=2026-03-01; To=2026-03-31; Org=USA; Currency=USD", usa);
         var all = OnSta(() => FilterRow(NewBilled(Rate140), Billed(), new DateTime(2026, 3, 1), new DateTime(2026, 3, 31), null));
-        Assert.Equal("From=2026-03-01; To=2026-03-31; Org=All (CAD, USA, BCC); Currency=CAD (USA converted at 1.4 CAD per USD)", all);
+        Assert.Equal("From=2026-03-01; To=2026-03-31; Org=All (CAD, USA, BCC); Currency=CAD (US dollars at the 2026 average rate: 1.4 (provisional: the configured rate; the US dollar rate tables cannot be read (no KorTransmittals connection)))", all);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class PnlLabelsAndDrillsTests
         string Row(string? org, bool flip) => OnSta(() => FilterRow(NewGl(Rate140), GlResult(GlTable("Mar-26 (202603)"), "Mar-26 (202603)"),
             (short)7, "Income Statement", new DateTime(2026, 3, 15), new DateTime(2026, 3, 15), org, flip));
         Assert.Equal("From=2026-03-01; To=2026-03-31; Table=Income Statement; Org=CAD; Flip Sign=On; Currency=CAD", Row("CAD", true));
-        Assert.Equal("From=2026-03-01; To=2026-03-31; Table=Income Statement; Org=All (CAD, USA, BCC); Flip Sign=Off; Currency=CAD (USA converted at 1.4 CAD per USD)", Row("", false));
+        Assert.Equal("From=2026-03-01; To=2026-03-31; Table=Income Statement; Org=All (CAD, USA, BCC); Flip Sign=Off; Currency=CAD (US dollars at the 2026 average rate: 1.4 (provisional: the configured rate; the US dollar rate tables cannot be read (no KorTransmittals connection)))", Row("", false));
     }
 
     // ── the labels and the Ask-AI text ──────────────────────────────────────────────────────────────────────────

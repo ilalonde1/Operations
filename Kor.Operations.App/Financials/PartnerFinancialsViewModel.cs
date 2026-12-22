@@ -401,7 +401,7 @@ namespace Kor.Operations.Financials
         public string FxBadgeText => $"FX provisional";
         // Row 10572: each year converts at its own rate, so the tooltip names the rate of both years of the YoY, and for a
         // provisional one the days it rests on and the last date.
-        public string FxTooltip => _fx is null ? "" : ("USD billings: " + _fx.Basis(SelectedYear - 1, SelectedYear, FxConfiguredUse.ByYear) + " " + (_fxYear?.Reason ?? "")).TrimEnd();
+        public string FxTooltip => _fx is null ? "" : ("USD billings: " + _fx.RatesNote(SelectedYear - 1, SelectedYear, FxConfiguredUse.ByYear) + " " + (_fxYear?.Reason ?? "")).TrimEnd();
         /// <summary>D90 (Codex 20 Dec): a configured USD to CAD rate or year-table entry that was not used, in the Financials
         /// window's own words (one rule: FinancialsViewModel.FxConfigProblems). The options are fixed for the window's life.</summary>
         public string? FxConfigWarning => FinancialsViewModel.FxConfigProblems(_financialsOptions);

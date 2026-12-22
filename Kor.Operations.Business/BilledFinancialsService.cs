@@ -14,7 +14,7 @@ namespace Kor.Operations.Financials
     /// <summary>
     /// Builds a billed P&amp;L directly from Vantagepoint sub-ledgers. When
     /// <c>orgFilter</c> is null, rows from Org="USA" are converted to CAD
-    /// equivalent using <c>Financials.Billed.UsdToCadRate</c>; single-org
+    /// equivalent, each month at the US dollar rate of its own year (FxRates); single-org
     /// calls return the ledger currency for that org so the presenter can show
     /// the CAD and USD views separately.
     /// </summary>

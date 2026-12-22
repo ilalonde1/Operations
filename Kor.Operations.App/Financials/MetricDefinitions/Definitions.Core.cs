@@ -19,7 +19,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "For each project: Fixed Fee (from Deltek contract) + hourly work (the invoices on tasks that carry no fee of their own), or the amount billed to date when that is higher. So a job with no fee counts what it has billed, and billing past the fee is part of the fee. Summed across all visible projects.\n\n" +
                 "CURRENCY:\n" +
-                "USA-org rows are FX-converted to CAD-equivalent at the rate in App.config (Financials.Billed.UsdToCadRate, default 1.36) before summing. CAD rows roll up unchanged.",
+                "USA-org rows are converted to CAD-equivalent before summing, at the average US dollar rate of the current year: a job's figures to date are a position as of today (the rate is provisional until the year closes; the screen names it). CAD rows roll up unchanged.",
             Formula = ""
         };
         d["TotalFeeBilled"] = new FinancialMetricDefinition
@@ -34,7 +34,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "Adds up the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240) to date, for each project in view.\n\n" +
                 "CURRENCY:\n" +
-                "USA-org rows are FX-converted to CAD-equivalent at the rate in App.config (Financials.Billed.UsdToCadRate, default 1.36) before summing. CAD rows roll up unchanged.\n\n" +
+                "USA-org rows are converted to CAD-equivalent before summing, at the average US dollar rate of the current year: a job's figures to date are a position as of today (the rate is provisional until the year closes; the screen names it). CAD rows roll up unchanged.\n\n" +
                 "NOTE:\n" +
                 "Italic + amber means some of these invoices are in a month Deltek has not posted for the job yet. They are already in the figure; nothing is added when the month is posted.",
             Formula = ""
@@ -51,7 +51,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "For each project: Total Fee minus amount billed to date; never below zero, because billing past the fee is part of the total fee. Summed across all visible projects.\n\n" +
                 "CURRENCY:\n" +
-                "USA-org rows are FX-converted to CAD-equivalent at the rate in App.config (Financials.Billed.UsdToCadRate, default 1.36) before summing. CAD rows roll up unchanged.",
+                "USA-org rows are converted to CAD-equivalent before summing, at the average US dollar rate of the current year: a job's figures to date are a position as of today (the rate is provisional until the year closes; the screen names it). CAD rows roll up unchanged.",
             Formula = ""
         };
         d["PercentFeeUnbilled"] = new FinancialMetricDefinition

@@ -134,6 +134,8 @@ public sealed class OneRowPerKeyQueryRegistryTests
         ["Kor.Operations.App/Financials/Loaders/GlPnlT12moLoader.cs::LoadMaxGlPeriod"] = "NOKEY: one period",
         ["Kor.Operations.App/Financials/Loaders/RevenueLoader.cs::LoadLedgerArInvoicedSince"] = "NOKEY: one firm-wide amount (not reference-checked)",
         ["Kor.Operations.Business/Analytics/EmployeeIdentityLinkStore.cs::LoadAsync"] = "NOKEY: app DB link list (Ian's approved links)",
+        ["Kor.Operations.Business/FxRateStore.cs::LoadAsync"] = "NOKEY: app DB rate tables, read whole (a date and a year are their keys, migration 017)",
+        ["Kor.Operations.Business/FxRateStore.cs::Load"] = "NOKEY: app DB rate tables, read whole (a date and a year are their keys, migration 017)",
         ["Kor.Operations.App/PMTools/EmployeeScoreSnapshotStore.cs::LoadTrendAsync"] = "NOKEY: app DB snapshots for one employee",
         ["Kor.Operations.App/PMTools/EmployeeScoreSnapshotStore.cs::SaveSnapshotsAsync"] = "NOKEY: write (app DB)",
         ["Kor.Operations.Business/Analytics/FirmAnalyticsService.cs::LoadFirmUtilizationSync"] = "NOKEY: firm-wide stats (not reference-checked)",

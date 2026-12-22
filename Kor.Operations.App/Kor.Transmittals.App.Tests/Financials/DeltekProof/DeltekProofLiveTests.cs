@@ -51,6 +51,7 @@ public sealed class ProofRun
         try
         {
             RawDeltek raw;
+            Independent.OwnRates ownRates;   // the proof's own read of the US dollar rate tables (row 10572)
             var meta = Path.Combine(dir, "meta.txt");
             if (keep && File.Exists(meta))
             {
@@ -60,6 +61,7 @@ public sealed class ProofRun
                 NotReached.AddRange(lines.Skip(2));
                 Log.Add($"REPLAY of the read kept in {dir}, taken {lines[0]}");
                 raw = RawDeltek.FromFolder(dir);
+                ownRates = Independent.OwnRates.FromFolder(dir);
                 App = Figures.Load(Path.Combine(dir, "app.txt"));
             }
             else
@@ -72,6 +74,7 @@ public sealed class ProofRun
                 cn.Open();
                 var before = RawDeltek.Fingerprint(cn, db);
                 raw = RawDeltek.Read(cn, db, dir, Log.Add);
+                ownRates = Independent.OwnRates.ReadLive(CompositionHelpers.GetDatabaseOptions().KorTransmittalsDb, keep ? dir : null);
                 await Prove2Raw.ReadAsync(cn, db, dir, Today, Log.Add);   // row 10574, groups 2 of 2
                 App = await AppFigures.CaptureAsync(sp, NotReached, Log.Add);
                 var after = RawDeltek.Fingerprint(cn, db);
@@ -83,7 +86,8 @@ public sealed class ProofRun
                     File.WriteAllLines(meta, new[] { Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Stability }.Concat(NotReached));
                 }
             }
-            var own = _independent = new Independent(raw, Today);
+            var own = _independent = new Independent(raw, Today) { UsdRates = ownRates };
+            Log.Add(own.RatesNote());
             Own = own.Calculate();
             DataQuality = own.DataQuality();
             Log.Add(Stability);

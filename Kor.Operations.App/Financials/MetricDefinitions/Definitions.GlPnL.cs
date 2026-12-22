@@ -45,7 +45,7 @@ internal static partial class FinancialMetricDefinitions
                 "Lets leadership view a specific legal entity or org rollup (e.g., CAD, USA).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Keeps only the rows of the selected Org before the lines are added up, in that org's own currency (USA in USD). " +
-                "(All) adds CAD, USA and BCC, with USA converted to CAD at the configured rate.",
+                "(All) adds CAD, USA and BCC, with USA converted to CAD, each month at the average US dollar rate of its own year.",
             Formula = ""
         };
         d["GlPnL_FlipSign"] = new FinancialMetricDefinition

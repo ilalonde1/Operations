@@ -60,7 +60,7 @@ public sealed class EarnedVsInvoicedTool
                     "Client jobs only: the intercompany, staff, partner and overhead jobs (WBS1 starting with a letter, 9 + a letter, or 99) are left out. " +
                     "No earned figure exists at KOR (Deltek Revenue = Billed), so none is returned. Invoiced = " +
                     "SUM(COALESCE(sm.Billed, 0)) per period, Org-bucketed via joined PR " +
-                    "(USA -> CAD at Financials.Billed.UsdToCadRate). 'latest1Period' = the latest " +
+                    "(USA -> CAD, each month at the average rate of its own year). 'latest1Period' = the latest " +
                     "closed PRSummaryMain period; 'last3Periods' = sum across the latest 3 closed " +
                     "periods. Whole accounting periods are used so that a part-month is never set against whole months.",
                 durationMs = (int)sw.ElapsedMilliseconds,

@@ -499,6 +499,12 @@
                             <TextBlock Text="{Binding FxConfigWarning}" FontSize="12" TextWrapping="Wrap" Foreground="#B45309"
                                        AutomationProperties.Name="Exchange rate setting warning"/>
                         </Border>
+                        <!-- Row 10572: the US dollar rate the figures on screen were converted at; says provisional, with the days and the last date. -->
+                        <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
+                                Visibility="{Binding FxRateNoteVisibility}">
+                            <TextBlock Text="{Binding FxRateNote}" FontSize="12" TextWrapping="Wrap" Foreground="#6B7280"
+                                       AutomationProperties.Name="US dollar rate note"/>
+                        </Border>
                         <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
                                 Visibility="{Binding TotalsVisibility}"
                                 ToolTipService.InitialShowDelay="250"
@@ -1802,7 +1808,7 @@
                                     <DataGridTemplateColumn Header="Client" Width="*" MinWidth="280" SortMemberPath="ClientName">
                                         <DataGridTemplateColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Client display name from Deltek Clendor table. ⭐ = repeat client (more than one job with a fee or a billing). Red badge = significant aged AR. Gray = cold (billed, and no time or invoice in the last 12 months)."/>
+                                                <Setter Property="ToolTip" Value="Client display name from Deltek Clendor table. A job is counted under the party last invoiced for it, not the client on Deltek's project record (the PM and DM analytics go by that record), so the two can count a job under different clients. ⭐ = repeat client (more than one job with a fee or a billing). Red badge = significant aged AR. Gray = cold (billed, and no time or invoice in the last 12 months)."/>
                                             </Style>
                                         </DataGridTemplateColumn.HeaderStyle>
                                         <DataGridTemplateColumn.CellTemplate>

@@ -43,7 +43,7 @@ internal static class SyntheticDeltekData
             CashPeriod: "202604",
             CashHistory: new[]
             {
-                new AppFin.CashHistoryPoint("202604", cashCad, cashUsa, cashBcc)
+                new AppFin.CashHistoryPoint("202604", cashCad, cashUsa, cashBcc) { UsdToCadRate = cashFx }
             },
             CashPerAccount: cashAccountRows,
             UtilizationPct30: 0.75,

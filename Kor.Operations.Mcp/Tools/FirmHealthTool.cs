@@ -65,7 +65,7 @@ public sealed class FirmHealthTool
                     "Canonical KOR firm-health per FirmHealthService. " +
                     "NSR = SUM(-LedgerAR.Amount) trailing 12mo where TransType='IN' and Account prefix in " +
                     "{4001, 4003, 4210, 4220, 4240} (Daler's canonical revenue accounts), bucketed by Org " +
-                    "(USA -> CAD at Financials.Billed.UsdToCadRate). DLC = SUM(tkDetail.RegAmt + OvtAmt + " +
+                    "(USA -> CAD, each month at the average rate of its own year). DLC = SUM(tkDetail.RegAmt + OvtAmt + " +
                     "SpecialOvtAmt) trailing 12mo on direct projects (LaborCode NOT IN (70 Admin, 80 NonBillable); " +
                     "WBS1 NOT LIKE '[A-Z]%' or '9[A-Z]%' or '99%'; LineItemApprovalStatus <> 'R'), " +
                     "bucketed by pr.Org; every employee's hours count, leavers included. NetMultiplier = NSR / DLC. LaborMargin = NSR - DLC (pre-overhead, NOT " +

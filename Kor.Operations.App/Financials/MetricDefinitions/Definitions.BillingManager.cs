@@ -56,7 +56,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "This is the primary partner-production number from Daler's deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums LedgerAR.Amount with sign flipped for TransType='IN' and revenue account prefixes 4001, 4003, 4210, 4220, and 4240, grouped by PR.Principal. The combined grid converts USA rows using the selected year's USD/CAD rate.",
+                "Sums LedgerAR.Amount with sign flipped for TransType='IN' and revenue account prefixes 4001, 4003, 4210, 4220, and 4240, grouped by PR.Principal. The combined grid converts USA rows at the average USD/CAD rate of the year each was invoiced in, on both pages.",
             Formula = "SUM(-LedgerAR.Amount) WHERE TransType='IN' AND LEFT(Account,4) IN (4001,4003,4210,4220,4240)"
         };
         d["BM_Trend"] = new FinancialMetricDefinition
@@ -173,8 +173,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Matches the deck's consolidated firmwide view while preserving source-currency auditability in the separate tabs.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "CAD rows are unconverted. USA rows are multiplied by the selected year's USD/CAD rate from Financials.Billed.UsdToCadRateByYear, falling back to Financials.Billed.UsdToCadRate when absent.",
-            Formula = "CAD + (USA * year USD/CAD rate)"
+                "CAD rows are unconverted. USA rows are multiplied by the average USD/CAD rate of the year they were invoiced in: the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's daily rates for that year; the current year uses the average of its daily rates so far and is provisional until it closes. A prior-year row in the year-over-year uses the prior year's rate.",
+            Formula = "CAD + SUM over years (USA of the year * that year's average USD/CAD rate)"
         };
         d["BM_CadGrid"] = new FinancialMetricDefinition
         {
@@ -221,11 +221,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "FX Provisional Badge",
             Description =
                 "WHAT:\n" +
-                "Warning that the selected year's USD/CAD rate is provisional or a fallback.\n\n" +
+                "The selected year's USD/CAD rate is provisional: the year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. The tooltip names the rate, the days it rests on and the last date.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "A provisional CAD-equivalent total should not be read as reconciled to Daler's final deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Shown when OrgFx.ResolveUsdToCadRate returns IsProvisional=true for the selected year.",
+                "Shown when the rule (FxRates.ForYear) marks the selected year's rate provisional.",
             Formula = "IsProvisional == true"
         };
     }

@@ -603,6 +603,15 @@ namespace Kor.Operations.Financials
         public string? FxConfigWarning => FxConfigProblems(_financialsOptions);
         public Visibility FxConfigWarningVisibility => string.IsNullOrEmpty(FxConfigWarning) ? Visibility.Collapsed : Visibility.Visible;
 
+        /// <summary>Row 10572: the rate the figures on screen were converted at, in words: the year, the rate, and for a
+        /// provisional one the days it rests on and the last date. Null before the first load.</summary>
+        public string? FxRateNote => LastSnapshot?.Fx is { } fx ? FxRateNoteFor(fx) : null;
+        public Visibility FxRateNoteVisibility => string.IsNullOrEmpty(FxRateNote) ? Visibility.Collapsed : Visibility.Visible;
+
+        internal static string FxRateNoteFor(FxRates fx)
+            => fx.PositionNote() + " Job totals, receivables and backlog are positions as of today and use this rate; billing by month uses the rate of each month's own year."
+               + (fx.Position().IsProvisional ? " " + fx.Position().Reason : "");
+
         internal static string? FxConfigProblems(FinancialsOptions? options)
         {
             if (options is null) return null;
@@ -828,6 +837,8 @@ namespace Kor.Operations.Financials
                 _shownWatchlistOnly = watchlistOnly;
                 _hasLoaded = true;
                 LastSnapshot = snap;
+                OnPropertyChanged(nameof(FxRateNote));
+                OnPropertyChanged(nameof(FxRateNoteVisibility));
                 _appliedTargetRateBudget = _odbcOptions?.UseTargetRateBudget ?? _useTargetRateBudget;
                 if (_odbcOptions is not null) _appliedRates = (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate);
                 OnPropertyChanged(nameof(IsAppliedTargetRateBudget));

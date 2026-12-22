@@ -81,7 +81,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nFully-burdened labor cost (regular + overtime + special overtime) over the chosen period (12 weeks unless changed) for this employee.\n\n" +
                 "WHY IT MATTERS:\nThe expense side of the utilization picture. Pair with billable hours and project margin to see whether this person's hours are paying for themselves at current rates.\n\n" +
-                "HOW IT IS CALCULATED:\nSUM(tkDetail.RegAmt + OvtAmt + SpecialOvtAmt) on the period's dates ending today (today included, nothing dated after it), excluding rejected timesheet lines. USA-org rows are FX-converted to CAD-equivalent at Financials.Billed.UsdToCadRate (default 1.36); the project master row's pr.Org determines the FX bucket.",
+                "HOW IT IS CALCULATED:\nSUM(tkDetail.RegAmt + OvtAmt + SpecialOvtAmt) on the period's dates ending today (today included, nothing dated after it), excluding rejected timesheet lines. USA-org rows are converted to CAD-equivalent at the average US dollar rate of the year each timesheet line is dated in; the project master row's pr.Org determines the FX bucket.",
             Formula = "SUM(RegAmt + OvtAmt + SpecialOvtAmt WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1 AND LineItemApprovalStatus <> 'R'), FX by master PR.Org"
         };
         d["StaffUtil_OvertimeCost"] = new FinancialMetricDefinition
