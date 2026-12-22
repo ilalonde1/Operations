@@ -135,7 +135,7 @@ public sealed class FinancialsWindowRenderTests
         }
     });
 
-    private static void WithTheApp(Action body)
+    internal static void WithTheApp(Action body)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
