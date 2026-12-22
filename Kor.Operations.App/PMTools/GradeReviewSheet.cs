@@ -22,7 +22,7 @@ namespace Kor.Operations.PMTools
             var doc = new HtmlBriefPdfGenerator.HtmlDoc($"Review sheet - {r.EmployeeName}");
             var facts = new List<(string, string)>
             {
-                ("Grade", r.HasGrade ? $"{r.ProductivityGrade} ({r.ProductivityScore:0})" : "n/a"),
+                (Kor.Operations.Financials.FinancialCaveats.OwnWorkGrade, r.HasGrade ? $"{r.ProductivityGrade} ({r.ProductivityScore:0})" : "n/a"),
                 ("Likely range", r.HasGrade ? $"{r.ScoreLow:0} to {r.ScoreHigh:0}" : "-"),
                 ("Compared with", r.HasGrade ? $"Typical {(r.GradeRole == "Drafting" ? "drafter" : "engineer")} ({r.RoleGroupSize} graded)" : r.NoGradeReason),
                 ("Period", $"Work done in the last {EmployeePerformanceService.ReviewWindowMonths} months to {asOf:d MMM yyyy}"),

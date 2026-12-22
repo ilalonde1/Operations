@@ -31,6 +31,7 @@ public sealed class DmPerformanceTool
     [Description(
         "Get KOR-canonical per-Drafting-Manager performance ranking from Historical Analytics. Wraps " +
         "ProjectAnalyticsService + DmPerformanceService (same row construction and scoring as the WPF DM tab). " +
+        "This is the JOBS MANAGED grade (the jobs the person manages, whoever did the work); it is not the OWN WORK grade of get_employee_performance, and one person can have both: name which one you give. " +
         "PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
         "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20. Use this for drafting manager ranking, DM performance, " +
         "delivery health, estimation accuracy, revenue efficiency, AR management, and who is the top DM.")]

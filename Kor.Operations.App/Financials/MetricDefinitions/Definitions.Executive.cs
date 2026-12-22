@@ -58,7 +58,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "Sums AR.InvBalanceSourceCurrency across all open invoices firmwide. The " +
                 "breakdown table is also firmwide (every WBS1 with open AR), so Σ rows " +
-                "reconciles to the headline number regardless of the active Scope toggle.",
+                "reconciles to the headline number regardless of the active Scope toggle.\n\n" + FinancialCaveats.ArIncludesGst,
             Formula = "SUM(AR.InvBalanceSourceCurrency) firmwide"
         };
         d["Exec_ArOver60"] = new FinancialMetricDefinition
@@ -139,7 +139,7 @@ internal static partial class FinancialMetricDefinitions
                 "Trailing-12-month Net Service Revenue minus Direct Labor Cost. The dollar version of Net Multiplier: same numerator and denominator, expressed as money rather than a ratio.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Net Multiplier tells you the ratio (e.g. 2.84). This tile tells you the dollars behind that ratio. A 2.84 multiplier means very little without knowing the scale; the dollar amount shows whether a 'healthy' multiplier is on $5M of revenue or $20M of revenue.\n\n" +
-                "IMPORTANT: this is NOT bottom-line firm profit. It does NOT subtract firm overhead (rent, software, admin staff salaries, IT, marketing, principal compensation). The Net Multiplier industry threshold of 3.0 is calibrated so that the first roughly 2x of revenue covers labor + full overhead, leaving the third as actual profit. So a Labor Margin of $3M typically corresponds to bottom-line profit closer to $1M after overhead.\n\n" +
+                "IMPORTANT: this is NOT bottom-line firm profit. It does NOT subtract firm overhead (rent, software, admin staff salaries, IT, marketing, principal compensation) or supplier costs. How much of it is left after those is not something this figure says: Net Income (T12mo) is the bottom line.\n\n" +
                 "For the true bottom-line number including overhead, see the 'Net Income (T12mo)' tile (sourced from GLSummary, same as the GL P&L tab).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Same NSR and DLC inputs as Net Multiplier (see that entry for the full source), simply subtracted instead of divided.",
@@ -153,7 +153,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Firmwide Net Income of the last 12 complete months from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses already includes every overhead line in the chart of accounts (rent, software, admin salaries, IT, marketing, principal compensation, etc.). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "This is the bottom-line P&L number. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'did the firm actually make money this past year?' without any allocation games. It is the number that goes on a P&L report.\n\n" +
+                "This is the bottom-line P&L number. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'did the firm actually make money this past year?' without any allocation games. It is the number that goes on a P&L report. " + FinancialCaveats.BadDebtNote + "\n\n" +
                 "Read it alongside Labor Margin, but do not take the gap between the two as overhead. They cover different months (Labor Margin: the last 12 whole calendar months; this tile: the 12 months ending at the last posted GL month that is complete) and come from different records (Labor Margin: invoices and timesheet labor cost; this tile: the general ledger).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Aggregates GLSummary by GL group-type via the Income Statement table the GL P&L tab opens on (GLTable / GLParentGroup / GLParentDetail / GLGroupDetail). Income group types (default 4, 8) sum to Total Revenue; Expense group types (default 5, 6, 7) sum to Total Expenses; Net Income = Revenue + Expenses (both signed per GL convention, controlled by Financials.PnL.GlFlipSign). An income or expense account on no line of that table is counted too, so the total equals the general ledger; the GL P&L tab shows it as its own line. USA-org rows are FX-converted to CAD-equivalent at the configured Billed FX rate. Account 4500, the dividend KOR's Canadian books receive from KOR's own US company, is left out and named on the tile: that company's profit is already counted. The window is 12 complete months ending at the last posted month before the current one; the current month is not finished, so it is not in it.",
@@ -169,7 +169,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Velocity dimension that AR Outstanding alone cannot show. A growing DSO means collections are slowing — even when AR balance looks healthy. Industry rule of thumb for AEC: < 60 days strong, 60-90 days typical, > 90 days collection problems.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "DSO = (Firmwide AR Outstanding (CAD-equiv) / Trailing-12-month firmwide billed) × 365.",
+                "DSO = (Firmwide AR Outstanding (CAD-equiv) / Trailing-12-month firmwide billed) × 365.\n\n" + FinancialCaveats.ArIncludesGst,
             Formula = "DSO = (ArFirmwideOutstandingCadEquiv / NetServiceRevenue12Mo) * 365"
         };
         d["Exec_Utilization30"] = new FinancialMetricDefinition

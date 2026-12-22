@@ -28,6 +28,9 @@ internal static class AppFigures
     private static object? Call(object o, string method, params object?[] args) => o.GetType().GetMethod(method, Any)!.Invoke(o, args);
     private static void Set(object o, string property, object? value) => o.GetType().GetProperty(property, Any)!.SetValue(o, value);
 
+    /// <summary>P9 (round 2): the staff reasons, before and after, from the last capture (printed by the live run).</summary>
+    internal static readonly List<string> P9Reasons = new();
+
     internal static async Task<Figures> CaptureAsync(ServiceProvider sp, List<string> notReached, Action<string> log)
     {
         var f = new Figures();
@@ -568,6 +571,8 @@ internal static class AppFigures
         {
             var k = r.Wbs1;
             f.Put(p + "every job, Total Fee [$]", k, r.TotalFee);
+            // P1 (round 2): first to last timesheet or invoice date, in months; -1 = the job has neither (a dash on screen).
+            f.Put(p + "every job, Duration [r]", k, r.DurationMonths ?? -1);
             f.Put(p + "every job, Billed [$]", k, r.FeeBilledWithUnposted);
             f.Put(p + "every job, Labour cost [$]", k, r.LaborCost);
             f.Put(p + "every job, Margin [$]", k, r.Margin);
@@ -601,6 +606,29 @@ internal static class AppFigures
                 f.Put(q + "Score part Revenue, KOR method [r]", k, r.RevenueEfficiencyScore);
                 f.Put(q + "Score part AR, KOR method [r]", k, r.ArManagementScore);
                 f.Put(q + "Score, KOR method [n]", k, r.PerformanceScore);
+            }
+        }
+        // P9 (round 2), a differential on the live rows: each graded person's written reasons with the jobs outside the
+        // typical pool compared with typical (as before) and left out (as now). The scores are not read here; they are the
+        // "Score, KOR method" figures above, proved against the raw rows.
+        P9Reasons.Clear();
+        var working = typeof(EmployeeSummaryRow).GetProperty(nameof(EmployeeSummaryRow.Working))!;
+        foreach (var role in vm.EmployeeSummaryRows.Where(r => r.HasGrade).GroupBy(r => r.GradeRole ?? ""))
+        {
+            var typicalBillable = PerformanceScoring.Median(role.Select(r => r.BillablePct).ToList());
+            var typicalValue = PerformanceScoring.Median(role.Select(r => r.ValueIndex).ToList());
+            foreach (var r in role)
+            {
+                var now = GradeReasoning.Write(r, typicalBillable, typicalValue) + "\n" + GradeReasoning.WriteActions(r, typicalBillable);
+                var kept = r.Working;
+                working.SetValue(r, kept.Select(w => w with { InTypicalPool = true }).ToList());
+                var before = GradeReasoning.Write(r, typicalBillable, typicalValue) + "\n" + GradeReasoning.WriteActions(r, typicalBillable);
+                working.SetValue(r, kept);
+                var outside = kept.Count(w => w.Hours > 0 && !w.InTypicalPool);
+                if (before == now) { P9Reasons.Add($"SAME | {r.EmployeeName} | score {r.ProductivityScore:0} | {outside} of {kept.Count(w => w.Hours > 0)} jobs outside the pool"); continue; }
+                P9Reasons.Add($"CHANGED | {r.EmployeeName} | score {r.ProductivityScore:0} | {outside} of {kept.Count(w => w.Hours > 0)} jobs outside the pool");
+                foreach (var l in before.Split('\n').Except(now.Split('\n'))) P9Reasons.Add("    was: " + l);
+                foreach (var l in now.Split('\n').Except(before.Split('\n'))) P9Reasons.Add("    now: " + l);
             }
         }
         const string e = "9 Analytics / Performance Summary / ";

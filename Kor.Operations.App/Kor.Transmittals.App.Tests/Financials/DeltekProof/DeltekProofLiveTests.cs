@@ -34,6 +34,7 @@ public sealed class ProofRun
 
     /// <summary>GLSummary balance of one cash account (its first four digits) at the end of a period, in the account's own currency.</summary>
     internal decimal CashMonthEnd(int period, string account) => _independent!.CashMonthEnd(period, account);
+    internal IReadOnlyList<(int Period, string Org, decimal Amount)> GlAccount(string account) => _independent!.GlAccount(account);
     private Independent? _independent;
 
     internal Task ReadyAsync() { lock (_gate) return _ready ??= Task.Run(LoadAsync); }
@@ -118,6 +119,44 @@ public sealed class DeltekProofLiveTests
     [LiveFinancialsFact] public Task S7_Collections() => Prove("7 Collections", 4);
     [LiveFinancialsFact] public Task S8_StaffAndPmTools() => Prove("8 ", 80);
     [LiveFinancialsFact] public Task S9_Analytics() => Prove("9 Analytics", 40);
+
+    /// <summary>P9 (round 2): prints which staff reasons the typical-pool rule changed, on the live rows. A report, never a
+    /// failure; the scores are held by S9_Analytics ("Score, KOR method").</summary>
+    [LiveFinancialsFact]
+    [Trait("Kind", "Report")]
+    public async Task P9_StaffReasonsThatChanged()
+    {
+        await _run.ReadyAsync();
+        var lines = AppFigures.P9Reasons.ToList();
+        var people = lines.Count(l => l.StartsWith("SAME", StringComparison.Ordinal) || l.StartsWith("CHANGED", StringComparison.Ordinal));
+        lines.Insert(0, $"P9: reasons changed for {lines.Count(l => l.StartsWith("CHANGED", StringComparison.Ordinal))} of {people} graded people");
+        foreach (var l in lines) _out.WriteLine(l);
+        if (Environment.GetEnvironmentVariable("KOR_R2P_OUT") is { Length: > 0 } path) File.WriteAllLines(path, lines);
+    }
+
+    /// <summary>
+    /// P10 (round 2): the bad debt note on the P&amp;L, its export and the Net Income tile is a sentence with a date and two
+    /// amounts in it, so it is held to raw GLSummary here: the account's last month with an entry, its amount in each
+    /// currency to the dollar, and that every month with an entry since 2020 is a December. It fails at the next year-end
+    /// entry, which is when the words must change. Does NOT check that 6930 is the only account bad debt is booked to.
+    /// </summary>
+    [LiveFinancialsFact]
+    public async Task P10_TheBadDebtNote_IsWhatTheLedgerHolds()
+    {
+        await _run.ReadyAsync();
+        var months = _run.GlAccount(FinancialCaveats.BadDebtAccount)
+            .GroupBy(r => (r.Period, Usa: OrgFx.IsUsaOrg(r.Org)))
+            .Select(g => (g.Key.Period, g.Key.Usa, Amount: g.Sum(x => x.Amount)))
+            .Where(m => m.Amount != 0).OrderBy(m => m.Period).ToList();
+        foreach (var m in months) _out.WriteLine($"GLSummary {FinancialCaveats.BadDebtAccount} {m.Period} {(m.Usa ? "USA" : "CAD")} {m.Amount.ToString("N2", CultureInfo.InvariantCulture)}");
+        Assert.NotEmpty(months);
+        var last = months.Max(m => m.Period);
+        Assert.Equal(FinancialCaveats.BadDebtLastPeriod, last);
+        Assert.Equal(FinancialCaveats.BadDebtLastCad, Math.Round(Math.Abs(months.Where(m => m.Period == last && !m.Usa).Sum(m => m.Amount)), 0, MidpointRounding.AwayFromZero));
+        Assert.Equal(FinancialCaveats.BadDebtLastUsd, Math.Round(Math.Abs(months.Where(m => m.Period == last && m.Usa).Sum(m => m.Amount)), 0, MidpointRounding.AwayFromZero));
+        var notDecember = months.Where(m => m.Period >= 202001 && m.Period % 100 != 12).Select(m => m.Period).Distinct().ToList();
+        Assert.True(notDecember.Count == 0, "bad debt entries outside December since 2020: " + string.Join(", ", notDecember));
+    }
 
     /// <summary>What in Deltek itself looks wrong and moves a figure: printed for Daler, never a failure of the app.</summary>
     [LiveFinancialsFact]

@@ -31,6 +31,7 @@ public sealed class PmPerformanceTool
     [Description(
         "Get KOR-canonical per-PM performance ranking from Historical Analytics. Wraps " +
         "ProjectAnalyticsService + PmPerformanceService (same row construction and scoring as the WPF PM tab). " +
+        "This is the JOBS MANAGED grade (the jobs the person manages, whoever did the work); it is not the OWN WORK grade of get_employee_performance, and one person can have both: name which one you give. " +
         "PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
         "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20. Use this for PM ranking, PM performance, " +
         "delivery health, estimation accuracy, PM revenue efficiency, AR management, and who is the top PM.")]
