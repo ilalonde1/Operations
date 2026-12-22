@@ -240,7 +240,7 @@ internal sealed partial class Independent
                 _f.Put(p + "column Current [$]", key, v[at]);
                 _f.Put(p + "column Prior [$]", key, prior);
                 _f.Put(p + "column MoM [$]", key, v[at] - prior);
-                _f.Put(p + "column MoMPct [r]", key, prior is decimal q && q != 0 ? (v[at] - q) / q : null);
+                _f.Put(p + "column MoMPct [r]", key, prior is decimal q && q > 0 ? (v[at] - q) / q : null);   // B9 (row 10464): the Billed P&L gives no percent on a prior month of zero or less
                 _f.Put(p + "column YTD [$]", key, v.Take(at + 1).Sum());
                 _f.Put(p + "column TTM [$]", key, at >= 11 ? v.Skip(at - 11).Take(12).Sum() : null);
                 _f.Put(p + "column PctOfRevenue [r]", key, totals["Revenue"][at] > 0.01m ? v[at] / totals["Revenue"][at] : null);
