@@ -488,10 +488,11 @@
                             </Border>
                             <!-- Polish item 17: the empty sheet said nothing (a white box). One line over it until a detail is on it. Beside the ring, not
                                  in it: the guide finds the ring as the canvas's parent. -->
+                            <!-- Short, and a little left of the middle (Margin): on the page's drawing area, clear of the title block at its right, at
+                                 the window's least size too (cold look: a longer line ran over the title block). -->
                             <Border x:Name="SheetEmptyHint" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
-                                    Background="#F2FFFFFF" CornerRadius="6" Padding="10,5">
-                                <TextBlock Text="Tick a detail on the left, or pick one and click Add." FontSize="12.5"
-                                           Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="440"/>
+                                    Margin="0,0,64,0" Padding="6,3">
+                                <TextBlock Text="Tick a detail, or click Add" FontSize="12.5" Foreground="{StaticResource Text.Secondary}"/>
                             </Border>
                         </Grid>
                     </Border>

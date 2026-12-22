@@ -301,7 +301,9 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel VerticalAlignment="Center" Margin="0,4">
-                                        <Border CornerRadius="11" Padding="10,4" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                        <!-- One width for every status pill, as wide as "Approved" needs (polish item 2): a row reused by the list (recycling)
+                                             kept the width of the word it showed before, so "Approved" was cut to "Approve" and "Pending" stood in a wide pill. -->
+                                        <Border CornerRadius="11" Padding="10,4" HorizontalAlignment="Left" VerticalAlignment="Center" Width="94">
                                             <Border.Style>
                                                 <Style TargetType="Border">
                                                     <Setter Property="Background" Value="#FFEFF1F3"/>
@@ -316,7 +318,7 @@
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <StackPanel Orientation="Horizontal">
+                                            <Grid> <!-- not a StackPanel: the word is laid out in the room the pill gives it, not the width measured for the word a reused row showed before --><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                                 <Ellipse Width="7" Height="7" VerticalAlignment="Center">
                                                     <Ellipse.Style>
                                                         <Style TargetType="Ellipse">
@@ -331,7 +333,7 @@
                                                         </Style>
                                                     </Ellipse.Style>
                                                 </Ellipse>
-                                                <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Grid.Column="1" Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Foreground" Value="#FF5B636D"/>
@@ -345,7 +347,7 @@
                                                         </Style>
                                                     </TextBlock.Style>
                                                 </TextBlock>
-                                            </StackPanel>
+                                            </Grid>
                                         </Border>
                                         <!-- For those who do not see the status above (NotReady). -->
                                         <Border CornerRadius="11" Padding="10,4" HorizontalAlignment="Left" Background="#FFFBF3E2" ToolTip="No gatekeeper has cleared this detail for drafters to place.">

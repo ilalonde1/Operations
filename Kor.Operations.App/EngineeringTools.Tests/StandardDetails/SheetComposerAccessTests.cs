@@ -45,9 +45,9 @@ public sealed class SheetComposerAccessTests
     [Theory]
     [InlineData(1, null, false, "1 detail", "1 approved detail loaded.")]
     [InlineData(572, null, false, "572 details", "572 approved details loaded.")]
-    [InlineData(1, 572, true, "1 detail", "1 of 572 approved details matches.")]
-    [InlineData(3, 572, true, "3 details", "3 of 572 approved details match.")]
-    [InlineData(1, null, true, "1 detail", "1 approved detail matches.")]
+    [InlineData(1, 572, true, "1 detail", "Matches: 1 of 572 approved details.")]
+    [InlineData(3, 572, true, "3 details", "Matches: 3 of 572 approved details.")]
+    [InlineData(1, null, true, "1 detail", "Matches: 1 approved detail.")]
     public void Counts_say_one_detail_or_n_details_and_a_search_says_how_many_match(int n, int? loaded, bool filtered, string onSheet, string listed)
     {
         Assert.Equal(onSheet, SheetComposerWindow.PlacementSummary(n));

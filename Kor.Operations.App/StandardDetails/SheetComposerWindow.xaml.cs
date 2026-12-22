@@ -363,10 +363,10 @@ public partial class SheetComposerWindow : Window
     internal static string ListedSummary(int listed, int? loaded, bool filtered)
     {
         if (!filtered) return $"{StandardDetailsWindow.Plural(listed, "approved detail")} loaded.";
-        var verb = listed == 1 ? "matches" : "match";
+        // One form for any count (cold look: "1 of 572 ... matches" beside "21 of 572 ... match").
         return loaded is { } all
-            ? $"{listed} of {StandardDetailsWindow.Plural(all, "approved detail")} {verb}."
-            : $"{StandardDetailsWindow.Plural(listed, "approved detail")} {verb}.";
+            ? $"Matches: {listed} of {StandardDetailsWindow.Plural(all, "approved detail")}."
+            : $"Matches: {StandardDetailsWindow.Plural(listed, "approved detail")}.";
     }
 
     private async void MasterAssignments_Checked(object sender, RoutedEventArgs e)
@@ -1446,7 +1446,7 @@ public partial class SheetComposerWindow : Window
             ApplySetChoices(sets, selectId);
             SummaryText.Text = sets.Count == 0
                 ? OfficeMode ? $"No sets saved for {job} yet. Name a new set to start one." : $"No sets saved for {job} yet. Add to set starts a new set (named on the Job set line)."
-                : $"{sets.Count} set(s) saved for {job}. Picked \"{ChosenSet?.Name}\": choose another in the Set list, or New set to name one.";
+                : $"{StandardDetailsWindow.Plural(sets.Count, "set")} saved for {job}. Picked \"{ChosenSet?.Name}\": choose another in the Set list, or New set to name one.";
         }
         catch (Exception ex)
         {
@@ -2235,7 +2235,7 @@ public partial class SheetComposerWindow : Window
             }
 
             await File.WriteAllBytesAsync(dialog.FileName, result.Pdf);
-            SummaryText.Text = $"Combined {content.Sheets.Count} sheet(s) of {set.Name}: {dialog.FileName}";
+            SummaryText.Text = $"Combined {StandardDetailsWindow.Plural(content.Sheets.Count, "sheet")} of {set.Name}: {dialog.FileName}";
             try { Kor.Operations.Shared.ShellOpen.Path(dialog.FileName); }
             catch (Exception openEx)
             {

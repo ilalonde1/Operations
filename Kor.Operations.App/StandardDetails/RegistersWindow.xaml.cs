@@ -406,18 +406,28 @@ public partial class RegistersWindow : Window
                 SortMemberPath = e.PropertyName
             };
         }
-        else if (SharesTheRoom(e.PropertyName) && e.Column is System.Windows.Controls.DataGridTextColumn text)
-        {
-            // Polish item 21: From and To sized to their longest value ran the grid past its right edge ("To" cut, Changed by off screen). The
-            // free text shares the room the other columns leave; a long value is trimmed and whole in its tooltip.
-            text.Width = new System.Windows.Controls.DataGridLength(1, System.Windows.Controls.DataGridLengthUnitType.Star);
-            text.MinWidth = 110;
-            text.ElementStyle = (Style)FindResource("TrimmedCell");
-        }
+        // Polish item 21: From and To sized to their longest value ran the grid past its right edge ("To" cut, Changed by off screen). The free
+        // text shares the room the other columns leave; every other column has a width of its own it is never squeezed below (in a narrow window
+        // the auto-sized ones were squeezed to "Di", "W"); a long value is trimmed and whole in its tooltip. Too narrow for all: it scrolls.
+        if (e.Column is not System.Windows.Controls.DataGridTextColumn column) return;
+        var width = HistoryColumnWidth(e.PropertyName);
+        column.Width = width is { } fixedWidth
+            ? new System.Windows.Controls.DataGridLength(fixedWidth)
+            : new System.Windows.Controls.DataGridLength(1, System.Windows.Controls.DataGridLengthUnitType.Star);
+        column.MinWidth = width ?? 110;
+        if (column.Binding is System.Windows.Data.Binding { Converter: null }) column.ElementStyle = (Style)FindResource("TrimmedCell");
     }
 
-    /// <summary>The history's free-text columns: they share the width left, so the grid never runs past its edge.</summary>
-    internal static bool SharesTheRoom(string column) => column is "FromValue" or "ToValue" or "Basis" or "Title";
+    /// <summary>A history column's own width, never squeezed; null for the free text (From, To, Why, Title), which shares the rest.</summary>
+    internal static double? HistoryColumnWidth(string column) => column switch
+    {
+        "DetailNumber" => 100,
+        "Field" => 210,
+        "ToConfidence" => 110,
+        "ChangedBy" => 170,
+        "ChangedAtUtc" => 125,
+        _ => null,
+    };
 
     private sealed class HistoryTimeConverter : System.Windows.Data.IValueConverter
     {
