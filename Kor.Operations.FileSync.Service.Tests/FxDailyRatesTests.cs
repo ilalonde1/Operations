@@ -11,7 +11,8 @@ namespace Kor.Operations.FileSync.Service.Tests;
 
 // The US dollar rate fetch (board row 10572; Ian 22 Dec 2026): the Bank of Canada's daily USD to CAD rates into
 // KorTransmittals dbo.FxDailyRate. No network and no database: the Bank of Canada is a canned HTTP handler serving
-// Fixtures/boc-valet-FXUSDCAD.json (ONE real response, 22 Dec 2026 11:01, HTTP 200, 2,487 days from 2017-01-03 to
+// Fixtures/boc-valet-FXUSDCAD.json (ONE real response, 22 Dec 2026 11:01, HTTP 200, kept with its white space removed
+// so that it is under the review tool's size limit; every value as received: 2,487 days from 2017-01-03 to
 // 2026-12-21), and the table is an in-memory store with the table's one rule (a date is stored once).
 //
 // WHAT THIS COVERS:

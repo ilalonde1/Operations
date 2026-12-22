@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 namespace Kor.Operations.FileSync.Service.Jobs.FxDailyRates;
 
 // Board row 10572: the scheduled side of the US dollar rate. Every day at 15:00 (FileSyncSchedulingCatalog; the Bank
-// of Canada publishes a day's rate by 16:30 Eastern, 13:30 here) it runs FxDailyRatesFetcher once. No knobs.
+// of Canada publishes a day's rate by 16:30 Eastern; the server's own time zone was not checked, so the margin is not stated) it runs FxDailyRatesFetcher once. No knobs.
 // Mode 'Shadow' asks and stores nothing; any other mode stores. Its FileSync.Jobs row is added by
 // db/KorTransmittals/017_FxRates.sql; without the row the cron shim skips with a warning.
 internal sealed class FxDailyRatesRunner : IJobRunner
@@ -106,7 +106,8 @@ internal sealed class SqlFxDailyRateStore : IFxDailyRateStore
 // It needs only the KorTransmittals connection string (appsettings or KOR_FILESYNC_KORTRANSMITTALSDB), not the Graph
 // settings the service validates at start, and it does not need the FxDailyRates row in FileSync.Jobs.
 // --dry-run asks the Bank of Canada and says what it would add; it stores nothing. Exit code 0 on success, 1 on a
-// failed pass, 2 when there is no connection string.
+// failed pass (a failed read of the bank or of the table included), 2 when there is no connection string or an argument
+// is not known. The service's log lines are printed too (the console sink), then the one OK or FAILED line.
 internal static class FxRatesConsole
 {
     public const string Verb = "fx-rates";
@@ -142,8 +143,17 @@ internal static class FxRatesConsole
         var logger = factory.CreateLogger("FxRates");
         using var http = HttpFxRateFeed.CreateClient();
         var fetcher = new FxDailyRatesFetcher(new HttpFxRateFeed(http, logger), new SqlFxDailyRateStore(cs), logger);
-        var result = await RunAsync(fetcher, dryRun, Console.Out, CancellationToken.None).ConfigureAwait(false);
-        return result;
+        try
+        {
+            return await RunAsync(fetcher, dryRun, Console.Out, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // A login failure, an unreachable server, a timeout or a failed INSERT: a failed pass, said in one line, exit code 1.
+            logger.LogError(ex, "The pass failed.");
+            Console.Out.WriteLine("FAILED: " + ex.GetType().Name + ": " + ex.Message);
+            return 1;
+        }
     }
 
     internal static async Task<int> RunAsync(FxDailyRatesFetcher fetcher, bool dryRun, TextWriter output, CancellationToken ct)

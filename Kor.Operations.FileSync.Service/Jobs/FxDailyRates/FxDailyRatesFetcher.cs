@@ -114,7 +114,10 @@ internal sealed class FxDailyRatesFetcher
             : fresh.Count == 0
                 ? "No new day is published"
                 : $"Added {added} of {fresh.Count} day(s){span}";
-        var summary = $"{what}. Asked the Bank of Canada {asked}. Stored to {(storedTo is { } s ? Day(s) : "nothing yet")}.";
+        // A day the bank lists without a rate is not stored, and once a later day is stored it is never asked for again:
+        // the run says how many there were, so a hole in a year is seen in the run history and not only in the log.
+        var noRate = withoutRate > 0 ? $" {withoutRate} day(s) were listed without a rate and are not stored." : string.Empty;
+        var summary = $"{what}. Asked the Bank of Canada {asked}. Stored to {(storedTo is { } s ? Day(s) : "nothing yet")}.{noRate}";
 
         // A table that has stopped moving is a fault the screens cannot see: say so here.
         var newest = write ? storedTo : (fresh.Count > 0 ? fresh[^1].Date : last);

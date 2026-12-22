@@ -13,17 +13,22 @@ The published rate is the Bank of Canada's daily USD to CAD rate (its public Val
 CHANGES, all in KorTransmittals:
   creates  dbo.FxDailyRate        one row per published day: RateDate, UsdToCad, Source, FetchedAtUtc.
                                   Filled by the FxDailyRates job of Kor.Operations.FileSync.Service (KOR-APP01),
-                                  which adds the days it does not hold yet and never changes a stored day.
+                                  which adds the days published after the last stored day and never changes a stored
+                                  day (a day missing earlier in the table is not filled in by the job).
   creates  dbo.FxYearFinalRate    one row per year the accountants have closed: RateYear, UsdToCad, EnteredBy,
                                   EnteredAtUtc, Note. Entered by hand, here, as sa. The job never writes it.
   adds     dbo.FxYearFinalRate    2025 = 1.3985, when the year has no row yet. It is the rate behind Daler's 2025
                                   Financial Performance figures (DMCL's whole-year average; brain record
                                   reference_daler_financial_deck_reconciliation, #118321, checked to the cent on
                                   2025 Feb). 2024 and 2026 are NOT entered: the published averages apply, as Ian ruled.
-  adds     FileSync.Jobs          'FxDailyRates', Mode 'Live', every day at 15:00, when it is missing.
+  adds     FileSync.Jobs          'FxDailyRates', Mode 'Live', every day at 15:00, when it is missing. The cron
+                                  Quartz actually fires on is the one in FileSyncSchedulingCatalog.cs; the
+                                  CronExpression column is what the Command Center shows (as migration 014 says).
   lets     mcp_app                into KorTransmittals when it is not a user there yet, and gives it SELECT on the
                                   two tables and nothing else.
-No existing row is changed: a second run creates nothing and inserts nothing.
+No existing row is changed: a second run creates nothing and inserts nothing, with ONE exception to know: the 2025
+seed is guarded only by "no row for 2025", so if 2025 is withdrawn with the DELETE below, running this script again
+puts 1.3985 back as final.
 
 WHICH LOGIN NEEDS WHICH RIGHT:
   transmittals_app  (the desktop app's KorTransmittalsDb connection, and the FileSync service's
@@ -104,11 +109,20 @@ IF NOT EXISTS (SELECT 1 FROM FileSync.Jobs WHERE JobName = 'FxDailyRates')
 COMMIT TRANSACTION;
 GO
 
+-- This batch runs even if the one above failed (SSMS carries on after GO): never create the user anywhere but here.
+IF DB_NAME() <> N'KorTransmittals' OR OBJECT_ID(N'dbo.FxDailyRate', N'U') IS NULL
+BEGIN
+    RAISERROR('017: not in KorTransmittals, or the tables were not created above; no user or right is added.', 16, 1);
+    SET NOEXEC ON;
+END
+GO
 IF DATABASE_PRINCIPAL_ID(N'mcp_app') IS NULL
     CREATE USER mcp_app FOR LOGIN mcp_app;
 GO
 GRANT SELECT ON dbo.FxDailyRate TO mcp_app;
 GRANT SELECT ON dbo.FxYearFinalRate TO mcp_app;
+GO
+SET NOEXEC OFF;
 GO
 
 SELECT OBJECT_NAME(c.object_id) AS TableName, c.name AS ColumnName, t.name AS TypeName
