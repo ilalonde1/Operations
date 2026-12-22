@@ -121,7 +121,9 @@ LEFT JOIN (
              THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs,
         SUM(CASE WHEN LaborCode IN ({Engineering}, {Checking}, {Drafting}, {Inspection}, {DocPrep}, {General})
              THEN COALESCE(RegAmt,0)+COALESCE(OvtAmt,0)+COALESCE(SpecialOvtAmt,0) ELSE 0 END) AS LaborCost,
-        MIN(TransDate) AS FirstTime, MAX(TransDate) AS LastTime -- P1: the job's first and last timesheet date
+        -- P1: the job's first and last timesheet date. Round 3, C4: of the lines that hold hours (54,279 of 287,609 lines hold none).
+        MIN(CASE WHEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) <> 0 THEN TransDate END) AS FirstTime,
+        MAX(CASE WHEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) <> 0 THEN TransDate END) AS LastTime
     FROM [{_catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
       AND {JobCostSql.NotAfterToday(DateTime.Today)} -- D31: nothing dated after today, as in the person's hours

@@ -572,7 +572,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Duration" Binding="{Binding DurationDisplay}" Width="62">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Months from the job&apos;s first to its last timesheet or invoice date in Deltek. A dash when it has neither. Not Deltek&apos;s open and close dates."/></Style>
+                            <Setter Property="ToolTip" Value="Months from the job&apos;s first to its last timesheet or invoice date in Deltek (timesheet lines with no hours are not counted). A dash when it has neither. Not Deltek&apos;s open and close dates."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>

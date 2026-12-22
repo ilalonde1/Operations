@@ -214,12 +214,12 @@ public sealed class HistoricalProjectRow
     public double NetFeePerHr => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? NetFee / TotalEngDraft : 0;
 
     /// <summary>P1 (round 2): the job's first and last day of work on record, the earliest and latest of its timesheet
-    /// dates (tkDetail) and invoice dates (LedgerAR, the BillingSql invoice rule). Null when it has neither.</summary>
+    /// dates that hold hours (tkDetail; round 3, C4) and invoice dates (LedgerAR, the BillingSql invoice rule). Null when it has neither.</summary>
     public DateTime? FirstWorkDate { get; init; }
     public DateTime? LastWorkDate { get; init; }
     public static DateTime? Earliest(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : (a < b ? a : b);
     public static DateTime? Latest(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : (a > b ? a : b);
-    public const string DurationRule = "Months from the job's first to its last timesheet or invoice date in Deltek. A dash when it has neither. Not Deltek's open and close dates, which are the same day on about half of the jobs.";
+    public const string DurationRule = "Months from the job's first to its last timesheet or invoice date in Deltek; a timesheet date with hours (a line that holds no hours is not work). A dash when it has neither. Not Deltek's open and close dates, which are the same day on about half of the jobs.";
 
     /// <summary>P1: first to last timesheet or invoice date. It was Deltek's open to close date, which are the same day on
     /// 1,066 of 2,239 jobs, so a job with 2,924 hours over 29 months (31030-01) read "0 mo".</summary>
