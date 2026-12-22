@@ -164,4 +164,36 @@ public sealed class YearTrendServiceTests
     [InlineData(null, false)]
     public void ProjectStatusIsActiveReadsDeltekCodes(string? status, bool expected) =>
         Assert.Equal(expected, ProjectStatus.IsActive(status));
+
+    /// <summary>C6 (round 3, row 10464): Deltek holds an opening date only from a first month, so the first year is part
+    /// of a year; the row says how many months and the note says why, from ALL the jobs.</summary>
+    [Fact]
+    public void Build_MarksTheFirstYearAsPartOfAYear_AndTheNoteSaysWhy()
+    {
+        var rows = new[]
+        {
+            new HistoricalProjectRow { Wbs1 = "A", Fee = 1000, OpenDate = new DateTime(2021, 11, 9) },
+            new HistoricalProjectRow { Wbs1 = "A2", Fee = 1000, OpenDate = new DateTime(2021, 11, 10) },
+            new HistoricalProjectRow { Wbs1 = "A3", Fee = 1000, OpenDate = new DateTime(2021, 11, 11) },
+            new HistoricalProjectRow { Wbs1 = "A4", Fee = 1000, OpenDate = new DateTime(2021, 11, 12) },
+            new HistoricalProjectRow { Wbs1 = "A5", Fee = 1000, OpenDate = new DateTime(2021, 11, 30) },
+            new HistoricalProjectRow { Wbs1 = "S", Fee = 1000, OpenDate = new DateTime(2014, 7, 30) },   // a stray dated job, as live
+            new HistoricalProjectRow { Wbs1 = "B", Fee = 2000, OpenDate = new DateTime(2022, 6, 1) },
+            new HistoricalProjectRow { Wbs1 = "C", Fee = 2000, OpenDate = null },
+        };
+        var coverage = YearTrendService.OpenDateCoverage(rows);
+        Assert.Equal((new DateTime(2021, 11, 1), 1, 8, 1), (coverage.Begin!.Value, coverage.Undated, coverage.Total, coverage.Earlier));
+        Assert.Equal((0, true, "2014 (stray)"), (YearTrendService.Build(rows, null, coverage.Begin).Single(r => r.Year == 2014).MonthsCovered, YearTrendService.Build(rows, null, coverage.Begin).Single(r => r.Year == 2014).IsPartYear, YearTrendService.Build(rows, null, coverage.Begin).Single(r => r.Year == 2014).YearText));
+
+        var result = YearTrendService.Build(rows, null, coverage.Begin);
+        Assert.Equal((2, true, "2021 (2 mo)"), (result.Single(r => r.Year == 2021).MonthsCovered, result.Single(r => r.Year == 2021).IsPartYear, result.Single(r => r.Year == 2021).YearText));
+        Assert.Equal((12, false, "2022"), (result.Single(r => r.Year == 2022).MonthsCovered, result.Single(r => r.Year == 2022).IsPartYear, result.Single(r => r.Year == 2022).YearText));
+        Assert.Equal(
+            "Deltek holds an opening date only from November 2021: it is empty on 1 of 8 client jobs, which are in no year row. " +
+            "So the 2021 row is 2 months of jobs, not a year: do not compare it with the years after it. A row before 2021 is not that year's jobs: 1 job carries an earlier date.",
+            YearTrendService.OpenDateCoverageNote(rows));
+        Assert.Equal("", YearTrendService.OpenDateCoverageNote(new[] { new HistoricalProjectRow { Wbs1 = "C", OpenDate = null } }));
+        // Without the first month (a caller that does not know it) no year is marked.
+        Assert.All(YearTrendService.Build(rows), r => Assert.False(r.IsPartYear));
+    }
 }

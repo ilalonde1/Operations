@@ -68,7 +68,7 @@ namespace Kor.Operations.Financials
         /// <summary>Finding 1 (row 10464): the dividend from KOR's own US company, named where it is left out.</summary>
         internal static string OwnDividendText(ExecutiveSummaryDeltekData d)
             => Math.Abs(d.GlOwnDividend12Mo) <= AnalyticsThresholds.RoundingDollarFloor ? ""
-                : string.Format(CultureInfo.CurrentCulture, " Left out: the dividend of {0:C0} from KOR's own US company (account 4500), whose profit is already counted.", d.GlOwnDividend12Mo);
+                : " " + GlProfitLossService.OwnDividendLeftOutText((decimal)d.GlOwnDividend12Mo, GlProfitLossService.OwnDividendAlreadyCounted);
 
         /// <summary>
         /// Finding 6 (row 10464): how much of the AR is old, and what the books already allow for not being paid. The caption said
@@ -711,7 +711,9 @@ namespace Kor.Operations.Financials
                     deltek.GlNetIncome12Mo.ToString("C0", CultureInfo.CurrentCulture),
                     caption,
                     "",
-                    Scope: ScopeKind.Firmwide);
+                    Scope: ScopeKind.Firmwide,
+                    // Q6 (round 3): the caption is read only in the drill-in; the tile says it under the figure.
+                    InlineSubText: OwnDividendText(deltek).Trim());
             }, "Deltek/ODBC GLSummary"));
 
             kpis.Add(SafeKpi("Days Sales Outstanding", () =>

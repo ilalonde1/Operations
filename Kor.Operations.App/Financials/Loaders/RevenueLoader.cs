@@ -133,7 +133,8 @@ internal static class RevenueLoader
         }
 
         // Real-time invoiced from LedgerAR for periods after the latest closed
-        // PRSummaryMain period. PRSummaryMain has a ~3-month posting lag at KOR;
+        // PRSummaryMain period. (C9, round 3: there is no 3-month posting lag; on 21 Dec 2026 the posted GL summary ran
+        // behind its ledgers only inside the running month.)
         // LedgerAR captures invoices the moment they're cut. This fills the gap.
         var ledgerArSinceLatestPosted = 0.0;
         var ledgerArSincePeriodInt = 0;

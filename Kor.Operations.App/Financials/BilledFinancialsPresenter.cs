@@ -483,6 +483,17 @@ namespace Kor.Operations.Financials
             private set { _summaryExpenses = value ?? ""; OnPropertyChanged(); }
         }
 
+        /// <summary>Q6 (round 3): under the Net Income card, what the figure holds of the dividend from KOR's own US company
+        /// (account 4500), with the amount. Blank when the range has none.</summary>
+        public string SummaryNetNote
+        {
+            get => _summaryNetNote;
+            private set { _summaryNetNote = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(SummaryNetNoteVisibility)); }
+        }
+
+        private string _summaryNetNote = "";
+        public Visibility SummaryNetNoteVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(SummaryNetNote);
+
         public string SummaryNet
         {
             get => _summaryNet;
@@ -527,7 +538,15 @@ namespace Kor.Operations.Financials
         public Visibility AsOfVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(AsOfLabel);
 
         public string ReconciliationTooltip =>
-            "Billed = invoices issued (LedgerAR). Posted = transactions GL-posted by accounting (GLSummary). The lag is normal; Billed matches the accounting team's invoice register.";
+            "Billed = invoices issued (LedgerAR), which matches the accounting team's invoice register. The second figure is the same five billing accounts (4001, 4003, 4210, 4220, 4240) in Deltek's posted GL summary (GLSummary). " +
+            "It is NOT the GL P&L tab's Total Revenue, which is larger: that also holds the income accounts that are not billing (" + GlIncomeNotBilling + "). " +
+            FinancialPostingPeriodLabels.PostedSummaryRunsBehind;
+
+        /// <summary>The banner's name for its second figure.</summary>
+        public const string PostedBillingAccountsLabel = "Same 5 billing accounts posted to GL";
+
+        /// <summary>The GL income accounts that the Billed P&L does not hold (read live 21 Dec 2026, see the round 3 report).</summary>
+        public const string GlIncomeNotBilling = "read live 21 Dec 2026: the Job Cost Variance line, which Deltek's statement table puts under Revenue and which nets labour costing accounts in the 6000s and 7000s; Dividend Income, account 4500, from KOR's own US company; Unrealized Gain and Loss, 7970.01; Interest Revenue, 8310";
 
         public void ClearMessages()
         {
@@ -543,6 +562,7 @@ namespace Kor.Operations.Financials
             SummaryRevenue = "";
             SummaryExpenses = "";
             SummaryNet = "";
+            SummaryNetNote = "";
             SummaryMargin = "";
             ReconciliationBanner = "";
             AsOfLabel = "";
@@ -572,6 +592,8 @@ namespace Kor.Operations.Financials
                 PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: false);
             var otherIncome = SumLineRange(result, "Total Other Income");
             SummaryOtherIncome = Math.Round(otherIncome) == 0m ? "" : $"includes Other Income {otherIncome:C0}";
+            // Q6 (round 3): the Billed Net Income never holds the dividend; the amount of the same months and org is named.
+            SummaryNetNote = GlProfitLossService.OwnDividendLeftOutText(result.Reconciliation.OwnDividend, GlProfitLossService.OwnDividendNotBilling);
             // D84 (Codex 20 Dec): the label says which whole months the report covers (a one-day range is its whole
             // month), the org and the currency; "billed through" is the last month in the range with billing.
             AsOfLabel = string.Join(" ", new[]
@@ -585,7 +607,8 @@ namespace Kor.Operations.Financials
             var recWindow = rec.FromPeriod > 0 && rec.ToPeriod > 0
                 ? $" ({PrSummaryPeriod.Label(rec.FromPeriod.ToString(CultureInfo.InvariantCulture))} - {PrSummaryPeriod.Label(rec.ToPeriod.ToString(CultureInfo.InvariantCulture))})"
                 : "";
-            ReconciliationBanner = $"Billed (range){recWindow}: {rec.BilledRangeCad:C0} | Posted to GL: {rec.PostedRangeCad:C0} | Δ {rec.DeltaCad:C0}";
+            // Q6 (round 3): "Posted to GL" read as the GL P&L's Total Revenue, which it is not: it is the five billing accounts.
+            ReconciliationBanner = $"Billed (range){recWindow}: {rec.BilledRangeCad:C0} | {PostedBillingAccountsLabel}: {rec.PostedRangeCad:C0} | Δ {rec.DeltaCad:C0}";
             ReconciliationBrush = PnlPresenterParts.FrozenBrush(rec.PostedRangeCad > rec.BilledRangeCad ? "#FFB91C1C" : "#FF065F46");
         }
 

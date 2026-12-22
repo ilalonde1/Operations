@@ -300,6 +300,9 @@ public sealed class Round2PartnerTests
         Assert.Contains("AR includes GST and billed does not, so this reads higher by the tax.", exec);
         Assert.Contains("Header=\"AR/Invoiced\" Binding=\"{Binding ArVsBilledText}\" Width=\"105\" ToolTipService.ToolTip=\"{x:Static finb:FinancialCaveats.ArIncludesGst}\"", Src("Kor.Operations.App", "Financials", "MetricDetailWindow.xaml"));
         Assert.Contains("AR INCLUDES GST", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"));
+        // Q8 (round 3): and on the Clients page's receivables tooltips, the short form of the same sentence.
+        foreach (var tip in new[] { ArWording.HeadlineTip, ArWording.ClientColumnTip, ArWording.ClientTip, ArWording.AgedTip, ArWording.ProjectColumnTip })
+            Assert.EndsWith("The balances include the GST on the invoices; billings do not.", tip);
         // Why it is so, in code: billings read the five revenue accounts, which leaves the tax line out.
         Assert.Equal("'4001', '4003', '4210', '4220', '4240'", BillingSql.InvoiceAccountList);
     }

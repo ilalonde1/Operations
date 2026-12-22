@@ -572,7 +572,7 @@ WHERE Period <= ? AND ({clauses});";
     /// <summary>
     /// Sub-ledger overlay applied on top of the GLSummary cumulative cash
     /// balance. Captures transactions with TransDate beyond the latest closed
-    /// GL period — Deltek runs ~3 months of posting lag at KOR, so without
+    /// GL period (C9, round 3: Deltek's posted GL summary runs behind its ledgers only inside the running month), so without
     /// this overlay the cash tile lags the accountant's balance sheet by
     /// roughly that window.
     /// </summary>

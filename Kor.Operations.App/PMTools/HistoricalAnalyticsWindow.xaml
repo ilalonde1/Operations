@@ -342,7 +342,7 @@
                                 <Run Text="Supplier costs:"/><Run Text="{Binding TotalSubCost, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
                             </TextBlock>
                             <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,0,14,0"
-                                       ToolTip="Total unpaid invoices across visible projects. Money clients owe us that hasn't been collected yet.">
+                                       ToolTip="Total unpaid invoices across visible projects. Money clients owe us that hasn't been collected yet. The balances include the GST on the invoices; billings do not.">
                                 <Run Text="Unpaid Invoices:"/><Run Text="{Binding TotalArOutstanding, Mode=OneWay, StringFormat='$\{0:N0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
                             </TextBlock>
                         </StackPanel>
@@ -659,7 +659,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
-                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this PM's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
+                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this PM's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). The balances include the GST on the invoices; billings do not.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                 </DataGrid.Columns>
@@ -729,7 +729,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR 90+" Binding="{Binding TotalAr90Plus, StringFormat='$\{0:#,##0\}'}" Width="75"
-                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this drafting manager's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
+                                        ToolTipService.ToolTip="Open invoices more than 90 days old on this drafting manager's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). The balances include the GST on the invoices; billings do not.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                 </DataGrid.Columns>
@@ -891,7 +891,7 @@
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="AR" Binding="{Binding TotalArOutstanding, StringFormat='$\{0:#,##0\}'}" Width="80"
-                                        ToolTipService.ToolTip="Total outstanding unpaid invoices">
+                                        ToolTipService.ToolTip="Total outstanding unpaid invoices. The balances include the GST on the invoices; billings do not.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Med $/Hr" Binding="{Binding MedianFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="68"
@@ -1053,8 +1053,11 @@
                     <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource YoYHeader}"/>
                 </DataGrid.ColumnHeaderStyle>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Year" Binding="{Binding Year}" Width="55"
-                                        ToolTipService.ToolTip="Year the project was opened"/>
+                    <!-- C6 (round 3): the first year Deltek holds opening dates for is marked as part of a year. -->
+                    <DataGridTextColumn Header="Year" Binding="{Binding YearText}" SortMemberPath="Year" Width="95"
+                                        ToolTipService.ToolTip="Year the project was opened. Deltek holds opening dates only from a first month, so the first row is part of a year (marked with its months).">
+                        <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding YearNote}"/></Style></DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="Projects" Binding="{Binding ProjectCount}" Width="65"
                                         ToolTipService.ToolTip="Number of projects in this group">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
@@ -1421,7 +1424,7 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="AR Outstanding" Style="{StaticResource MetricLabel}" FontWeight="SemiBold" ToolTip="Total unpaid invoice balances for this project."/>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="AR Outstanding" Style="{StaticResource MetricLabel}" FontWeight="SemiBold" ToolTip="Total unpaid invoice balances for this project. The balances include the GST on the invoices; billings do not."/>
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ArTotal, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}" FontWeight="Bold"/>
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Current (0-30d)" Style="{StaticResource MetricLabel}" ToolTip="Invoices up to 30 days old. Normal. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ArCurrent, StringFormat='$\{0:#,##0\}', Mode=OneWay}" Style="{StaticResource MetricValue}"/>

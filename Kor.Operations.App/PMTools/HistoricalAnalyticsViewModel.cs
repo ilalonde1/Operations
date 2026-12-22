@@ -1126,7 +1126,8 @@ namespace Kor.Operations.PMTools
 
         private void RecomputeYearTrend(List<HistoricalProjectRow> visible)
         {
-            YearTrendRows.ReplaceAll(YearTrendService.Build(visible, _firmUtilization));
+            // C6 (round 3): the first month Deltek holds an opening date for is read from ALL the jobs, so a filter cannot move it.
+            YearTrendRows.ReplaceAll(YearTrendService.Build(visible, _firmUtilization, YearTrendService.OpenDateCoverage(_allRows).Begin));
             // D25 (Codex 20 Dec): YearTrendService groups by the year opened, so a job with no open date is in no row;
             // the count line says how many, so the year rows reconcile with the jobs shown.
             _noOpenYearCount = visible.Count(r => !r.OpenYear.HasValue);

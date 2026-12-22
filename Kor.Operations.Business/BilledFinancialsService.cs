@@ -374,8 +374,19 @@ GROUP BY Account, Period, Org;";
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = prefix });
             AddNullableOrgParameters(cmd, orgFilter);
 
-            var posted = ReadAmountRows(cmd, ct).Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate));
-            return new BilledPostedReconciliation(billedRange, posted, billedRange - posted, maxPostedPeriod, rangeStartPeriod, rangeEndPeriod);
+            var postedRows = ReadAmountRows(cmd, ct);
+            var posted = postedRows.Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate));
+            // Q6 (round 3): the dividend from KOR's own US company (4500) is not billing; its amount over the same months and
+            // org is read so the Net Income card can name what it leaves out.
+            using var div = cn.CreateCommand();
+            div.CommandTimeout = SqlTimeouts.Batch;
+            div.CommandText = cmd.CommandText.Replace($"IN ({MakePlaceholders(prefixes.Count)})", "IN (?)", StringComparison.Ordinal);
+            div.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = rangeStartPeriod });
+            div.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = rangeEndPeriod });
+            div.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = GlProfitLossService.OwnDividendAccount });
+            AddNullableOrgParameters(div, orgFilter);
+            var ownDividend = ReadAmountRows(div, ct).Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate));
+            return new BilledPostedReconciliation(billedRange, posted, billedRange - posted, maxPostedPeriod, rangeStartPeriod, rangeEndPeriod, ownDividend);
         }
 
         private static IReadOnlyList<BilledLine> BuildLines(
@@ -906,5 +917,8 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
         int? MaxPostedPeriod,
         // D84 (Codex 20 Dec): the months the reconciliation compares (yyyyMM, inclusive).
         int FromPeriod = 0,
-        int ToPeriod = 0);
+        int ToPeriod = 0,
+        // Q6 (round 3): the dividend from KOR's own US company (GLSummary account 4500) over the same months and org,
+        // revenue-positive, in the currency of the view. The Billed P&L leaves it out and says so.
+        decimal OwnDividend = 0m);
 }

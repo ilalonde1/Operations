@@ -171,7 +171,7 @@
                     <Run FontWeight="SemiBold">Construction Type</Run> — groups projects by structural system, with jobs that have none recorded in a "(No type)" row. Shows how $/hr, the eng/draft split and estimate accuracy differ between systems.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,16">
-                    <Run FontWeight="SemiBold">YoY Trend</Run> — groups projects by the year they were opened. Shows how the firm's metrics are changing over time. Are we getting more efficient? Is $/hr going up or down?
+                    <Run FontWeight="SemiBold">YoY Trend</Run> — groups projects by the year they were opened. Shows how the firm's metrics are changing over time. Are we getting more efficient? Is $/hr going up or down? Deltek holds an opening date only from a first month (November 2021 when this was written) and none on most older jobs, so the 2021 row is part of a year (it is marked with its months), a row before it is a stray dated job or two (marked stray), and the count line says how many jobs are in no row.
                 </TextBlock>
 
                 <!-- DATA QUALITY -->

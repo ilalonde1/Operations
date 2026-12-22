@@ -8,14 +8,20 @@ public static class ArWording
     private const string FromInvoiceDate = " Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).";
 
     public static string HeadlineLabel => HeadlineLabelWhen(PausedFeatures.Collections);
-    public static string HeadlineTip => HeadlineTipWhen(PausedFeatures.Collections);
+    public static string HeadlineTip => HeadlineTipWhen(PausedFeatures.Collections) + Gst;
     public static string ColumnHeader => ColumnHeaderWhen(PausedFeatures.Collections);
-    public static string ClientColumnTip => ClientColumnTipWhen(PausedFeatures.Collections);
+    public static string ClientColumnTip => ClientColumnTipWhen(PausedFeatures.Collections) + Gst;
     public static string ClientLabel => ClientLabelWhen(PausedFeatures.Collections);
-    public static string ClientTip => ClientTipWhen(PausedFeatures.Collections);
+    public static string ClientTip => ClientTipWhen(PausedFeatures.Collections) + Gst;
     public static string AgedLabel => AgedLabelWhen(PausedFeatures.Collections);
-    public static string AgedTip => AgedTipWhen(PausedFeatures.Collections);
-    public static string ProjectColumnTip => ProjectColumnTipWhen(PausedFeatures.Collections);
+    public static string AgedTip => AgedTipWhen(PausedFeatures.Collections) + Gst;
+    public static string ProjectColumnTip => ProjectColumnTipWhen(PausedFeatures.Collections) + Gst;
+
+    /// <summary>Q8 (round 3): on every Clients receivables tooltip, since the page sets AR beside billed amounts.</summary>
+    private const string Gst = " " + Kor.Operations.Financials.FinancialCaveats.ArIncludesGstShort;
+
+    /// <summary>The 90+ columns of the Clients page (client list and the client's jobs).</summary>
+    public static string Aged90ColumnTip => "Open AR more than 90 days old: collection risk." + FromInvoiceDate + Gst;
 
     internal static string HeadlineLabelWhen(bool paused) => paused ? "AR OUTSTANDING, CLIENT JOBS" : "ACTIVE AR, CLIENT JOBS";
     internal static string HeadlineTipWhen(bool paused) => "Client jobs only (the Executive Summary's AR Outstanding is every job). " + (paused

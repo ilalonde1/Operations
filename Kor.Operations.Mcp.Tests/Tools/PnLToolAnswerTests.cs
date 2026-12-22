@@ -89,6 +89,35 @@ public sealed class PnLToolAnswerTests
         Assert.Equal("Fees 1000", Top("topRevenueAccounts"));
     }
 
+
+    /// <summary>Q6 (round 3, row 10464): get_gl_pnl says what its net holds of the dividend from KOR's own US company
+    /// (account 4500) and gives the net both ways, from the second net row the service adds to the grid.</summary>
+    [Theory]
+    [InlineData(null, "Net Income with the dividend from KOR's own US company (account 4500)", 920, false, 920, 620)]
+    [InlineData("CAD", "Net Income without the dividend from KOR's own US company (account 4500)", 320, true, 620, 320)]
+    public async Task GetGlPnl_GivesNetIncomeWithAndWithoutTheOwnDividend(string? org, string secondRow, int secondNet, bool inNet, int with, int without)
+    {
+        var result = GlResult(1000m, 380m);
+        result.Table.Rows.Add("Summary", secondRow, "GrandTotal", DBNull.Value, (decimal)secondNet);
+        var audit = new AuditLogger(Microsoft.Extensions.Options.Options.Create(new McpOptions()), NullLogger<AuditLogger>.Instance);
+        Func<short, DateTime, DateTime, string?, CancellationToken, Task<GlProfitLossService.BuildResult>> read = (_, _, _, _, _) => Task.FromResult(result);
+        var json = await Create<GlPnLTool>(read, audit, NullLogger<GlPnLTool>.Instance).GetGlPnLAsync("2026-03-15", "2026-03-15", org, null, 7, default);
+        var answer = JsonDocument.Parse(json).RootElement;
+        Assert.Equal(620m, answer.GetProperty("totals").GetProperty("net").GetDecimal());
+        Assert.True(answer.TryGetProperty("ownDividend", out var own) && own.ValueKind == JsonValueKind.Object, "the answer does not say what its net holds of the dividend");
+        Assert.Equal("4500", own.GetProperty("account").GetString());
+        Assert.Equal(300m, own.GetProperty("amount").GetDecimal());
+        Assert.Equal(inNet, own.GetProperty("inNet").GetBoolean());
+        Assert.Equal((decimal)with, own.GetProperty("netWithDividend").GetDecimal());
+        Assert.Equal((decimal)without, own.GetProperty("netWithoutDividend").GetDecimal());
+        Assert.Contains("say which of the two it is", answer.GetProperty("methodology").GetString());
+
+        // A range with no dividend: null, and the totals as before.
+        var plain = await Create<GlPnLTool>((Func<short, DateTime, DateTime, string?, CancellationToken, Task<GlProfitLossService.BuildResult>>)((_, _, _, _, _) => Task.FromResult(GlResult(1000m, 380m))),
+            audit, NullLogger<GlPnLTool>.Instance).GetGlPnLAsync("2026-03-15", "2026-03-15", org, null, 7, default);
+        Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(plain).RootElement.GetProperty("ownDividend").ValueKind);
+    }
+
     private const string NotRead = "(not read)";
 
     /// <summary>The tool's answer for 15 March 2026, and the org its read was given.</summary>

@@ -114,6 +114,10 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "Sums the Net Income Summary row across all displayed period columns. " +
                 "On Billed that row is Revenue + Other Income - Expenses; Other Income is named under the figure when there is any. " +
+                "The dividend from KOR's own US company (account 4500) is said under the figure with its amount: Billed never holds it; " +
+                "Posted GL over All orgs leaves it out (that company's profit is already counted) and shows it as its own line; Posted GL " +
+                "for one org holds it, names it again as its own line and gives a second row, Net Income without the dividend. " +
+                "So the three Net Incomes (this card on Billed, this card on Posted GL, and the Executive Summary tile) are different figures. " +
                 "For Posted GL the sign depends on Flip Sign; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
                 "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote,

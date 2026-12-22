@@ -58,8 +58,8 @@ public sealed class AdversarialRound1FiguresTests
     {
         var line = typeof(GlProfitLossService).GetNestedType("OffStatementLine")!;
         var ctor = line.GetConstructors().Single(c => c.GetParameters().Length >= 3);
-        Assert.True(ctor.GetParameters().Length == 4, "a line that is shown but not counted cannot be made");
-        var dividend = (GlProfitLossService.OffStatementLine)ctor.Invoke(new object[] { "4500.00", "Dividend from KOR's own US company", new Dictionary<int, decimal> { [202605] = 204_651m }, true });
+        Assert.True(ctor.GetParameters().Length == 5, "a line that is shown but not counted cannot be made");   // Q6 (round 3): and InTotals, for one org
+        var dividend = (GlProfitLossService.OffStatementLine)ctor.Invoke(new object[] { "4500.00", "Dividend from KOR's own US company", new Dictionary<int, decimal> { [202605] = 204_651m }, true, false });
 
         var dt = new DataTable();
         foreach (var (name, type) in new[] { ("Section", typeof(string)), ("LineItem", typeof(string)), ("RowKind", typeof(string)), ("LineGroupCode", typeof(short)),
@@ -82,9 +82,12 @@ public sealed class AdversarialRound1FiguresTests
     {
         var gl = Source("Kor.Operations.Business", "GlProfitLossService.cs");
         // The statement lines, the lines on no statement line, and the drill of a line.
-        Assert.Equal(3, Regex.Matches(gl, @"convertUsaToCad \? .{0,12}IsNotOwnDividend\(").Count);
+        Assert.Equal(3, Regex.Matches(gl, @"(convertUsaToCad|allOrgs) \? .{0,12}IsNotOwnDividend\(").Count);
         var d = With(SyntheticDeltekData.Default() with { GlPnlDataLoaded = true, GlPnlFromPeriod = 202512, GlPnlToPeriod = 202611, GlNetIncome12Mo = 414_955 }, "GlOwnDividend12Mo", 386_592.0);
         Assert.Contains("386,592 from KOR's own US company", T.Kpi(T.Build(deltek: d), "Net Income (T12mo)").SubText, StringComparison.Ordinal);
+        // Q6 (round 3): the caption is read only in the drill-in; the tile itself says it under the figure.
+        Assert.Equal("Left out: the dividend of " + 386_592.ToString("C0", System.Globalization.CultureInfo.CurrentCulture) + " from KOR's own US company (account 4500), whose profit is already counted.",
+            T.Kpi(T.Build(deltek: d), "Net Income (T12mo)").InlineSubText);
     }
 
     // ---- 2: supplier costs ----

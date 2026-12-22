@@ -4,6 +4,23 @@ namespace Kor.Operations.PMTools;
 public sealed class YearTrendRow
 {
     public int Year { get; init; }
+    /// <summary>C6 (round 3): months of the year that Deltek holds opening dates for: 12, fewer for the first year it
+    /// holds them, 0 for a year before that (the row is then a stray dated job or two).</summary>
+    public int MonthsCovered { get; init; } = 12;
+    public bool IsPartYear => MonthsCovered < 12;
+    /// <summary>The Year cell: "2021 (2 mo)" for a part year, "2014 (stray)" for a year before the dates begin.</summary>
+    public string YearText => MonthsCovered switch
+    {
+        >= 12 => Year.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        0 => $"{Year} (stray)",
+        _ => $"{Year} ({MonthsCovered} mo)",
+    };
+    public string YearNote => MonthsCovered switch
+    {
+        >= 12 => "Year the project was opened",
+        0 => $"Deltek holds no opening dates for {Year}: this row is only the {ProjectCount} {(ProjectCount == 1 ? "job that happens" : "jobs that happen")} to carry one, not that year's jobs. Do not compare it with any year.",
+        _ => $"Only {MonthsCovered} {(MonthsCovered == 1 ? "month" : "months")} of {Year}: Deltek holds no opening date before then. Not a full year: do not compare its totals with later years.",
+    };
     public int ProjectCount { get; init; }
     public double TotalFee { get; init; }
     public double AvgFee { get; init; }

@@ -2034,7 +2034,7 @@
                                     <DataGridTextColumn Header="90+ AR" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="90">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Open AR more than 90 days old — collection risk. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
+                                                <Setter Property="ToolTip" Value="{x:Static fin:ArWording.Aged90ColumnTip}"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                         <DataGridTextColumn.ElementStyle>
@@ -2219,7 +2219,7 @@
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
                                         <DataGridTextColumn Header="90+" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="80"
-                                                            ToolTipService.ToolTip="AR more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
+                                                            ToolTipService.ToolTip="{x:Static fin:ArWording.Aged90ColumnTip}"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </Grid>
@@ -2457,7 +2457,7 @@
                                     <TextBlock Text="Forecast — Next 3 Months" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). Posting runs behind, so some of them may already be over."/>
+                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). When that month is before the current one, some of the 3 are already over. (Deltek's posted GL summary runs behind its ledgers only inside the running month.)"/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>

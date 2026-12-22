@@ -309,6 +309,13 @@ internal sealed partial class Independent
             if (org.Length == 0)
                 foreach (var m in Enumerable.Range(0, 400).Select(i => AddMonths(P(from), i)).TakeWhile(m => m <= P(to)))
                     lines.Add(new GlLine("Left out of All orgs (already counted as the US company's own profit)", 0, "-4500", m, _gl.Where(g => g.Period == m && IsDividend(g.Account)).Sum(g => -g.Amount * Fx(g.Org))));
+            // Q6 (round 3): under one org the dividend stays in its statement line and is named again, of a type no total counts.
+            decimal Dividend(int m) => _gl.Where(g => g.Period == m && IsDividend(g.Account) && (org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase))).Sum(g => -g.Amount * (org.Length == 0 ? Fx(g.Org) : 1m));
+            var dividendMonths = Enumerable.Range(0, 400).Select(i => AddMonths(P(from), i)).TakeWhile(m => m <= P(to)).ToList();
+            var hasDividend = dividendMonths.Any(m => Dividend(m) != 0);
+            if (org.Length > 0 && hasDividend && !lines.Any(l => l.Group == "-4500"))
+                foreach (var m in dividendMonths)
+                    lines.Add(new GlLine("Named again, already in the totals above (account 4500)", 0, "-4500", m, Dividend(m)));
             var months = lines.Select(l => l.Period).Distinct().OrderBy(m => m).ToList();
             var posted = _gl.Where(g => org.Length == 0 || g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)).Max(g => g.Period);
             var current = months.Last(m => m <= posted);
@@ -331,7 +338,11 @@ internal sealed partial class Independent
                 _f.Put(p + "column PctOfRevenue [r]", key, income[at] > 0.01m ? v[at] / income[at] : null);
             }
             foreach (var g in lines.GroupBy(l => (l.Section, l.Group))) Columns($"{g.Key.Section}/{g.Key.Group}", months.Select(m => g.Where(l => l.Period == m).Sum(l => l.Amount)).ToArray());
-            foreach (var (name, v) in new[] { ("Total Revenue", income), ("Total Expenses", spend), ("Net Income", net) })
+            // The second net row: over all orgs the net WITH the dividend, under one org the net WITHOUT it; none when there is no dividend.
+            var otherNet = months.Select((m, i) => net[i] + (org.Length == 0 ? 1 : -1) * Dividend(m)).ToArray();
+            var totalRows = new List<(string, decimal[])> { ("Total Revenue", income), ("Total Expenses", spend), ("Net Income", net) };
+            if (hasDividend) totalRows.Add((org.Length == 0 ? "Net Income with the dividend from KOR's own US company (account 4500)" : "Net Income without the dividend from KOR's own US company (account 4500)", otherNet));
+            foreach (var (name, v) in totalRows)
             {
                 Columns(name, v);
                 for (var i = 0; i < months.Count; i++) _f.Put(p + $"{name} by month [$]", months[i].ToString(CultureInfo.InvariantCulture), v[i]);

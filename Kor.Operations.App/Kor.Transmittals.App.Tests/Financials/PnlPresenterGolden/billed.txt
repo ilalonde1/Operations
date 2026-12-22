@@ -5,7 +5,7 @@ vm.SummaryNet = $60
 vm.SummaryMargin = 28.6%
 vm.AsOfLabel = Billed through Mar 2026. Whole months Jan 2026 - Apr 2026. Org CAD, amounts in CAD.
 vm.AsOfVisibility = Visible
-vm.ReconciliationBanner = Billed (range) (Jan 2026 - Apr 2026): $210 | Posted to GL: $200 | Δ $10
+vm.ReconciliationBanner = Billed (range) (Jan 2026 - Apr 2026): $210 | Same 5 billing accounts posted to GL: $200 | Δ $10
 vm.ReconciliationBrush = #FF065F46@1
 vm.ReconciliationVisibility = Visible
 context:
@@ -142,7 +142,7 @@ vm.SummaryNet = $0
 vm.SummaryMargin = 0.0%
 vm.AsOfLabel = Whole months Jan 2026 - Jan 2026. Org CAD, amounts in CAD.
 vm.AsOfVisibility = Visible
-vm.ReconciliationBanner = Billed (range): $0 | Posted to GL: $0 | Δ $0
+vm.ReconciliationBanner = Billed (range): $0 | Same 5 billing accounts posted to GL: $0 | Δ $0
 vm.ReconciliationBrush = #FF065F46@1
 vm.ReconciliationVisibility = Visible
 context:
@@ -203,7 +203,7 @@ vm.SummaryNet = $0
 vm.SummaryMargin = 0.0%
 vm.AsOfLabel = Whole months Jan 2026 - Jan 2026. Org CAD, amounts in CAD.
 vm.AsOfVisibility = Visible
-vm.ReconciliationBanner = Billed (range): $0 | Posted to GL: $0 | Δ $0
+vm.ReconciliationBanner = Billed (range): $0 | Same 5 billing accounts posted to GL: $0 | Δ $0
 vm.ReconciliationBrush = #FF065F46@1
 vm.ReconciliationVisibility = Visible
 context:

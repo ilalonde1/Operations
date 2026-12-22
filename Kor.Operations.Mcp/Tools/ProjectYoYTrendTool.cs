@@ -46,14 +46,18 @@ public sealed class ProjectYoYTrendTool
         try
         {
             var projectRows = await Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken).ConfigureAwait(false);
-            var years = YearTrendService.Build(projectRows, firmUtilization: null);
+            // C6 (round 3): the first year Deltek holds opening dates for is part of a year; the answer says so.
+            var years = YearTrendService.Build(projectRows, firmUtilization: null, YearTrendService.OpenDateCoverage(projectRows).Begin);
 
             var payload = new
             {
                 yearCount = years.Count,
+                openDateCoverage = YearTrendService.OpenDateCoverageNote(projectRows),
                 rows = years.Take(n).Select(r => new
                 {
                     year = r.Year,
+                    monthsCovered = r.MonthsCovered,
+                    partYear = r.IsPartYear,
                     projectCount = r.ProjectCount,
                     totalFee = r.TotalFee,
                     avgFee = r.AvgFee,
@@ -70,6 +74,8 @@ public sealed class ProjectYoYTrendTool
                 }),
                 methodology =
                     "Canonical KOR YoY aggregation per YearTrendService. Groups projects by OpenYear. " +
+                    "Deltek holds an opening date only from a first month (`openDateCoverage` names it and counts the jobs with none, which are in no row): " +
+                    "a row with `partYear` true covers only `monthsCovered` months (0 = a year before the dates begin: the row is a stray dated job or two, not that year), so never compare its counts or totals with a full year, and say so whenever you quote it. " +
                     "TotalFee = sum over jobs of Fee + HourlyRevenue, or billed to date when higher, per year. AvgFeePerHr = TotalFee / (EngHrs + DraftHrs) over the year's rated jobs: " + HistoricalProjectRow.RateRule + " unratedJobs counts them per year; null = every job of the year is left out. " +
                     "AvgNetFeePerHr deducts SubCost before dividing. WeightedEngPct, WeightedBillablePct, " +
                     "AvgSubPct, and WeightedOverheadRatio are hours- or fee-weighted not row-averaged. " +
