@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
+using Kor.Operations.Framework.Records;
 
 namespace Kor.Operations.Framework.Cli;
 
@@ -86,16 +87,16 @@ internal static class ReleaseGate
 
         /// <summary>The record of what was proved, beside the package (never inside it: the package is what ships).</summary>
         internal string? RecordPath => Package is null ? null : Package.TrimEnd('\\', '/') + ".proved.json";
-        /// <summary>A package that is there and is to be shipped as it is, not published again.</summary>
-        internal bool Reuses => SkipPublish && Package is not null && File.Exists(Path.Combine(Package, AppExe));
+        /// <summary>A package that is to be shipped as it is, not published again. Whether it is THERE is judged, never assumed: a missing one refuses (H3).</summary>
+        internal bool Reuses => SkipPublish && Package is not null;
         internal string PassPath => Path.Combine(Repo, "TestResults", "release-gate", "passed.json");
     }
 
     /// <summary>What one run of the proof left: its exit code, its tests by outcome, and the result file's text (null: none from this run).</summary>
     internal sealed record ProofOutcome(int ExitCode, int Passed, int Skipped, IReadOnlyList<(string Test, string Message)> Failed, string? ResultJson, DateTimeOffset Started, string Log);
 
-    /// <summary>The package being reused: its record's text (null: none) and the hashes of the app's dll in the folder and in the zip (null: not there).</summary>
-    internal sealed record PackageFacts(string RecordPath, string? RecordJson, string? FolderDllSha256, bool HasZip, string? ZipDllSha256);
+    /// <summary>The package being reused: its folder, whether the app's exe is in it, its record's text (null: none) and the hashes of the app's dll in the folder and in the zip (null: not there).</summary>
+    internal sealed record PackageFacts(string Folder, bool HasExe, string RecordPath, string? RecordJson, string? FolderDllSha256, bool HasZip, string? ZipDllSha256);
 
     internal sealed record Facts(string Commit, string DirtyFiles, string? Live, string? Seam, ProofOutcome? Proof, PackageFacts? Reused);
 
@@ -197,6 +198,7 @@ internal static class ReleaseGate
     private static void JudgePackage(Facts f, PackageFacts p, List<string> why, List<string> lines)
     {
         lines.Add($"package reused, not published again: its record is {p.RecordPath}");
+        if (!p.HasExe) why.Add($"the package to be reused is not there: no {AppExe} in {p.Folder} (publish again; an old zip beside it is not a substitute)");
         if (p.RecordJson is null) { why.Add($"the package being reused has no record of the commit it was published from ({p.RecordPath})"); return; }
         string commit = "", sha = "";
         var dirty = true;
@@ -252,15 +254,7 @@ internal static class ReleaseGate
             output.WriteLine($"proof run: exit code {proof.ExitCode}, {proof.Passed} passed, {proof.Failed.Count} failed, {proof.Skipped} skipped; its output: {proof.Log}");
         }
 
-        PackageFacts? reused = null;
-        if (request.Reuses)
-        {
-            var record = request.RecordPath!;
-            var zipThere = request.PackageZip is not null && File.Exists(request.PackageZip);
-            reused = new PackageFacts(record, File.Exists(record) ? File.ReadAllText(record) : null, Sha256(Path.Combine(request.Package!, AppDll)), zipThere, zipThere ? ZipSha256(request.PackageZip!) : null);
-        }
-
-        var verdict = Judge(new Facts(commit, dirty, live, seam, proof, reused));
+        var verdict = Judge(new Facts(commit, dirty, live, seam, proof, ReadPackage(request)));
         foreach (var l in verdict.Lines) output.WriteLine(l);
         if (verdict.Pass)
         {
@@ -276,6 +270,15 @@ internal static class ReleaseGate
             foreach (var r in verdict.Reasons) output.WriteLine($"  - {r}");
         }
         return verdict;
+    }
+
+    /// <summary>The package a request reuses, as it is on disk; null when the request reuses none.</summary>
+    internal static PackageFacts? ReadPackage(Request request)
+    {
+        if (!request.Reuses) return null;
+        var record = request.RecordPath!;
+        var zipThere = request.PackageZip is not null && File.Exists(request.PackageZip);
+        return new PackageFacts(request.Package!, File.Exists(Path.Combine(request.Package!, AppExe)), record, File.Exists(record) ? File.ReadAllText(record) : null, Sha256(Path.Combine(request.Package!, AppDll)), zipThere, zipThere ? ZipSha256(request.PackageZip!) : null);
     }
 
     /// <summary>
@@ -394,12 +397,8 @@ internal static class ReleaseGate
         return new ProofOutcome(1, unreachable ? 0 : 1, 0, failed, json, DateTimeOffset.Now.AddSeconds(-1), "(none: test seam)");
     }
 
-    internal static string? Sha256(string path)
-    {
-        if (!File.Exists(path)) return null;
-        using var s = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(s));
-    }
+    /// <summary>The shared file hash (<see cref="Freshness.FileSha256"/>), in the upper case the package records are written in; null when the file is not there.</summary>
+    internal static string? Sha256(string path) => File.Exists(path) ? Freshness.FileSha256(path).ToUpperInvariant() : null;
 
     /// <summary>The app's dll as the zip holds it: at the root, or under the one V&lt;N&gt;/ wrapper folder.</summary>
     internal static string? ZipSha256(string zipPath)

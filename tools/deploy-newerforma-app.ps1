@@ -94,7 +94,9 @@ if (-not $prevZip) { throw "No previous V<N>.zip found on the share to graft the
 Write-Host "Previous package (graft source + rollback): $($prevZip.Name)" -ForegroundColor DarkCyan
 
 # --- 1. Publish ---
-if ($SkipPublish -and (Test-Path (Join-Path $stageDir 'Kor.Operations.App.exe'))) {
+if ($SkipPublish) {
+    # The gate has already refused this; a fresh publish here would not be what ships, because step 3b/4 reuses the old zip.
+    if (-not (Test-Path (Join-Path $stageDir 'Kor.Operations.App.exe'))) { throw "SkipPublish: no Kor.Operations.App.exe in $stageDir. Run again without -SkipPublish." }
     Write-Host "SkipPublish: reusing $stageDir" -ForegroundColor Yellow
 } else {
     if (Get-Process Kor.Operations.App -EA SilentlyContinue) { throw "KOR Operations is open on this PC. Close it, then run this again." }

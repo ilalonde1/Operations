@@ -150,7 +150,7 @@ public class ReleaseGateTests
     {
         static string Record(string commit, bool dirty = false, string sha = "AB12") => JsonSerializer.Serialize(new { commit, dirty, appDllSha256 = sha });
         ReleaseGate.Verdict With(string? record, string? folder = "AB12", bool zip = false, string? zipSha = null) =>
-            Judge(Ran(Result()), package: new ReleaseGate.PackageFacts(@"C:\x\V99.proved.json", record, folder, zip, zipSha));
+            Judge(Ran(Result()), package: new ReleaseGate.PackageFacts(@"C:\x\V99", true, @"C:\x\V99.proved.json", record, folder, zip, zipSha));
 
         Assert.True(With(Record(Head)).Pass);
         Assert.True(With(Record(Head), zip: true, zipSha: "ab12").Pass);
@@ -163,6 +163,47 @@ public class ReleaseGateTests
         Refuses(With(Record(Head), folder: null), "in the package folder is not the one");
         Refuses(With(Record(Head), zip: true, zipSha: "FFFF"), "in the package zip is not the one");
         Refuses(With(Record(Head), zip: true, zipSha: null), "in the package zip is not the one");
+    }
+
+    /// <summary>
+    /// H3: tools/deploy-newerforma-app.ps1 -SkipPublish with the staged folder gone and an old V&lt;N&gt;.zip beside it. That script's
+    /// own arguments. Before, the package was not judged at all, the gate passed, and the script shipped the old zip.
+    /// </summary>
+    [Fact]
+    public void ASkipPublishWhosePackageOrRecordIsMissingRefuses_WithAnOldZipBesideIt()
+    {
+        static string Record(string sha) => JsonSerializer.Serialize(new { commit = Head, dirty = false, appDllSha256 = sha });
+        var root = Directory.CreateTempSubdirectory("kor-release-gate-h3").FullName;
+        try
+        {
+            var package = Path.Combine(root, "V99");
+            var zip = Path.Combine(root, "V99.zip");
+            Directory.CreateDirectory(package);
+            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "the dll");
+            File.WriteAllText(Path.Combine(package, ReleaseGate.AppExe), "the exe");
+            System.IO.Compression.ZipFile.CreateFromDirectory(package, zip, System.IO.Compression.CompressionLevel.Fastest, includeBaseDirectory: true);
+            var sha = ReleaseGate.Sha256(Path.Combine(package, ReleaseGate.AppDll))!;
+            var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", root, "--package", package, "--package-zip", zip, "--skip-publish" });
+            ReleaseGate.Verdict Verdict() => Judge(Ran(Result()), package: ReleaseGate.ReadPackage(request));
+
+            File.WriteAllText(request.RecordPath!, Record(sha));
+            Assert.True(Verdict().Pass);                             // everything there: it may be reused
+            File.Delete(zip);
+            Assert.True(Verdict().Pass);                             // no zip yet: the recorded folder is zipped again
+            System.IO.Compression.ZipFile.CreateFromDirectory(package, zip, System.IO.Compression.CompressionLevel.Fastest, includeBaseDirectory: true);
+
+            File.Delete(Path.Combine(package, ReleaseGate.AppExe));
+            Refuses(Verdict(), "is not there");                      // the exe alone gone, the record and the dll still right
+            Directory.Delete(package, recursive: true);
+            Refuses(Verdict(), "is not there");                      // the folder gone, the record and the old zip there
+            File.Delete(request.RecordPath!);
+            Refuses(Verdict(), "is not there");
+            Refuses(Verdict(), "has no record of the commit it was published from");
+
+            // a publish that is not skipped has no package to judge yet
+            Assert.Null(ReleaseGate.ReadPackage(request with { SkipPublish = false }));
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]
