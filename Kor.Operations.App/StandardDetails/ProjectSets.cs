@@ -194,7 +194,7 @@ internal static class ProjectSetAccess
 }
 
 /// <summary>The steps of composing a sheet, in order. An office sheet uses Set, Name ("Sheet"), Details ("Change it") and Save
-/// ("Update in set"); someone who may not save sets uses Name, Details, Notes and Pdf (ProjectSetUiState.Steps).</summary>
+/// ("Update in set"); someone who may not save sets uses Job, Name, Details, Notes and Pdf (ProjectSetUiState.Steps).</summary>
 internal enum ComposeStep { Job, Set, Name, Details, Notes, Save, Pdf }
 
 /// <summary>The one field or button the guide lights up (SheetComposerWindow maps each to its control).</summary>
@@ -252,7 +252,8 @@ internal sealed record ProjectSetUiState(
     /// <summary>The step to do now: the first one still missing. Busy does not move it (the window keeps what it drew).</summary>
     internal ComposeStep CurrentStep()
     {
-        if (CanSaveSets && !Office && !HasJobNumber) return ComposeStep.Job;
+        // Every sheet an engineer makes names its job (Ian 22 Dec, Griffin 3.1): also for someone who may only make a PDF.
+        if (!Office && !HasJobNumber) return ComposeStep.Job;
         if (CanSaveSets && !HasSet) return ComposeStep.Set;
         if (CanSaveSets && !Office && OnlySavedWork) return ComposeStep.Pdf;
         if (!HasSheetName || (Office && !HasShellNumber)) return ComposeStep.Name;
@@ -274,7 +275,11 @@ internal sealed record ProjectSetUiState(
                     (ComposeStep.Job, "Job"), (ComposeStep.Set, "Set"), (ComposeStep.Name, "Name the sheet"), (ComposeStep.Details, "Add details"),
                     (ComposeStep.Notes, "Notes"), (ComposeStep.Save, "Save"), (ComposeStep.Pdf, "PDF"),
                 }
-                : new[] { (ComposeStep.Name, "Name the sheet"), (ComposeStep.Details, "Add details"), (ComposeStep.Notes, "Notes"), (ComposeStep.Pdf, "PDF") };
+                : new[]
+                {
+                    (ComposeStep.Job, "Job"), (ComposeStep.Name, "Name the sheet"), (ComposeStep.Details, "Add details"), (ComposeStep.Notes, "Notes"),
+                    (ComposeStep.Pdf, "PDF"),
+                };
         var current = CurrentStep();
         // Only a sheet on the canvas without a note has skipped Notes; with just saved work listed, nothing is known of its notes.
         return steps.Select((s, i) => new GuideStep(s.Step, i + 1, s.Label,
@@ -322,7 +327,7 @@ internal sealed record ProjectSetUiState(
         if (Office) return string.Empty;
         return CurrentStep() switch
         {
-            ComposeStep.Job => "No job? Leave it empty: Create PDF sheet makes a page of your own.",
+            ComposeStep.Job => "Every sheet needs it: it is printed on the PDF.",
             ComposeStep.Notes => "Type it under Project changes. More details to add? Keep adding them.",
             ComposeStep.Pdf when OnlySavedWork => "To change a saved sheet, pick it in the list and click Edit sheet.",
             _ => string.Empty,

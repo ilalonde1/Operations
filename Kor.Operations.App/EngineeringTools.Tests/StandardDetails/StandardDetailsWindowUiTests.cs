@@ -153,9 +153,10 @@ public sealed class StandardDetailsWindowUiTests
     // menus of a BUILT window (the xaml, set through ShowMenusFor). They do not cover the rights themselves (StandardDetailsAccessPolicy
     // reads the security groups; the engineer walk sets them live) or what each handler does. A same-class fault they would NOT catch:
     // a line shown to the right role whose Click is wired to the wrong handler.
-    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "-", "Propose a detail" };
-    private static readonly string[] ApproverGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" };
-    private static readonly string[] PublisherGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" };
+    // Ian 22 Dec (Griffin 4): Registers and catalogue history is the gatekeeper's; Tools keeps the one part of it that is everyone's, My proposals.
+    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Propose a detail", "My proposals" };
+    private static readonly string[] ApproverGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Registers and catalogue history" };
+    private static readonly string[] PublisherGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Registers and catalogue history", "-", "Publish to Master", "Save layout from Master" };
 
     [Fact]
     public void A_contributor_sees_tools_and_no_gatekeeper_button()
@@ -226,6 +227,10 @@ public sealed class StandardDetailsWindowUiTests
             "Add KOR details to my Bluebeam", "Registers and catalogue history" };
         Assert.DoesNotContain("Refresh", seen["publisher"].AllLines);
         Assert.Empty(kept.Except(seen["publisher"].Tools.Concat(seen["publisher"].Gatekeeper)));
+        // The registers are in the Gatekeeper menu and nowhere in Tools; someone with no Gatekeeper button (asserted above) has no line that opens them.
+        Assert.DoesNotContain("Registers and catalogue history", seen["contributor"].Tools);
+        Assert.Contains("Registers and catalogue history", seen["approver"].Gatekeeper);
+        Assert.Contains("My proposals", seen["contributor"].Tools);
         Assert.DoesNotContain("Update Bluebeam tool sets", seen["publisher"].AllLines);
         Assert.DoesNotContain("Sync Part Images", seen["publisher"].AllLines);
     }
@@ -487,6 +492,59 @@ public sealed class StandardDetailsWindowUiTests
             + "|Suggest a change|Suggest a change to KOR-D-01001|Collapsed|Visible|KOR-D-01001|Sill angle|What should change?|Attach a markup (optional)"
             + "|Gatekeeper (2)  \u25BE|2 open|Gatekeeper  \u25BE|"
             + "|True|open|Visible|Visible|True|mine|Collapsed|Collapsed", seen);
+    }
+
+    /// <summary>Ian 22 Dec (Griffin 4): the three registers are the gatekeeper's. COMPARES, on built windows, for a gatekeeper and for
+    /// anyone else, opened as the registers, as Gatekeeper > Proposals and as Tools > My proposals: the title and heading, which tab
+    /// headers are shown, the tab selected, what the Proposals list starts on, whether the Show box is there, and the subtitle.
+    /// DOES NOT: read a database (what the proposals-only view loads is in the live walk: the three register lists stay empty), or look
+    /// at the window (pictured in the live walk). Same-class fault it would miss: a fifth tab added later and not collapsed in this view.</summary>
+    [Fact]
+    public void The_registers_are_the_gatekeepers_and_everyone_else_gets_their_proposals_alone()
+    {
+        var seen = new List<string>();
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                foreach (var (who, gatekeeper, showProposals, proposalsOnly) in new[]
+                {
+                    ("gatekeeper, registers", true, false, false), ("gatekeeper, proposals", true, true, false), ("gatekeeper, my proposals", true, true, true),
+                    ("engineer, registers", false, false, false), ("engineer, my proposals", false, true, true),
+                })
+                {
+                    var registers = new RegistersWindow(new KorStandardsReadRepository("Server=none;Database=none"), new StandardDetailsRepository("Server=none;Database=none"),
+                        new KorStandardsPromoterRepository("Server=none;Database=none"), gatekeeper, "jd@korstructural.com", showProposals: showProposals, proposalsOnly: proposalsOnly);
+                    var tabs = ((System.Windows.Controls.TabControl)registers.ProposalsTab.Parent).Items.Cast<System.Windows.Controls.TabItem>().ToList();
+                    seen.Add($"{who}: {registers.Title} / {registers.TitleText.Text}; tabs {string.Join(", ", tabs.Where(t => t.Visibility == Visibility.Visible).Select(t => t.Header))}"
+                        + $"; selected {tabs.FirstOrDefault(t => t.IsSelected)?.Header ?? "none yet (the first, once shown)"}; lists {registers.ProposalsShowing}; Show box {registers.ProposalsShowCombo.Visibility}; {registers.SubtitleText.Text}");
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The windows were not built within a minute.");
+        Assert.True(failure is null, $"A window failed: {failure}");
+        const string Four = "Details Register, Components Register, Catalogue history, Proposals";
+        Assert.Equal(new[]
+        {
+            $"gatekeeper, registers: Standards Registers / Standards Registers; tabs {Four}; selected none yet (the first, once shown); lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
+            $"gatekeeper, proposals: Standards Registers / Standards Registers; tabs {Four}; selected Proposals; lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
+            "gatekeeper, my proposals: Proposals / Proposals; tabs ; selected Proposals; lists mine; Show box Visible; "
+                + "What people proposed for the catalogue. It opens on your own; Show lists the open ones to decide, or all of them.",
+            "engineer, registers: My proposals / My proposals; tabs ; selected Proposals; lists mine; Show box Collapsed; What you proposed for the catalogue. The gatekeeper decides each one.",
+            "engineer, my proposals: My proposals / My proposals; tabs ; selected Proposals; lists mine; Show box Collapsed; What you proposed for the catalogue. The gatekeeper decides each one.",
+        }, seen);
     }
 
     /// <summary>Lead 20 Dec (#157055, Ian "please fix if something is broken"): every Proposals column cuts with "..." and shows its whole

@@ -247,12 +247,28 @@ public sealed class ComposeGuideWindowTests
                 $"{w.ProjectSetPanel.Visibility}|{w.FindSetsButton.Visibility}|{w.ProjectNumberBox.IsEnabled}",
                 string.Join(",", w.GuideBar.Items.Cast<GuideStep>().Select(s => s.Label)),
             };
+            log.Add($"{w.GuideText.Text} {w.GuideAsideText.Text} | job line: {w.JobSetLine()} | box shown {w.JobSetOverlay.Visibility}");
             world.Type(w.SheetNameBox, "My page");
             world.Leave(w.SheetNameBox);
             world.Add(0);
-            log.Add(world.Guide());
+            // Ian 22 Dec (Griffin 3.1): a PDF needs the Project # too. The guide stays on the job, the line beside the button says what it
+            // needs, and the button refuses with the save's own words and makes nothing.
+            log.Add($"{world.Guide()} | {w.ActionHintText.Text}");
+            world.Click(w.CreatePdfSheetButton);
+            log.Add($"told: {string.Join(" / ", world.Told)} | {world.Guide()}");
+            var refused = w.BuildCanvasPdfSpecAsync(DateTime.UtcNow);
+            world.Pump(refused);
+            log.Add($"no spec without a job: {(refused.Exception?.InnerException as InvalidOperationException)?.Message}");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            log.Add($"{world.Guide()} | {w.ActionHintText.Text} | job line: {w.JobSetLine()}");
             w.GoToStep(ComposeStep.Pdf);
             log.Add(world.Guide());
+            // What they then make is the job's PDF: the Project # in the right-side panel, the instruction pages after the sheet.
+            var build = w.BuildCanvasPdfSpecAsync(DateTime.UtcNow);
+            world.Pump(build);
+            using (var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(build.Result)))
+                log.Add($"pdf: {pdf.NumberOfPages} pages, panel {string.Join(" ", pdf.GetPage(1).GetWords().Select(x => x.Text)).Contains("PROJECT 31180-01")}, told {world.Told.Count}");
 
             // More shows the sizes to everyone and the master check to the gatekeeper only.
             log.Add(More(w));
@@ -267,12 +283,17 @@ public sealed class ComposeGuideWindowTests
 
         Assert.Equal(new[]
         {
-            "Name>SheetNameBox",
+            "Job>ProjectNumberBox",
             "Project detail sets need the Standard Details contributor role or higher.",
             "Collapsed|Collapsed|True",
-            "Name the sheet,Add details,Notes,PDF",
-            "Notes>PlacementsGrid",
+            "Job,Name the sheet,Add details,Notes,PDF",
+            "Type the job number. Every sheet needs it: it is printed on the PDF. | job line: no job yet | box shown Visible",
+            "Job>ProjectNumberBox | Create PDF sheet needs the project number.",
+            "told: Enter the project number first. | Job>ProjectNumberBox",
+            "no spec without a job: Enter the project number first.",
+            "Notes>PlacementsGrid | Create PDF sheet: this page only, no set needed. | job line: job 31180-01: a PDF only",
             "Pdf>CreatePdfSheetButton",
+            "pdf: 2 pages, panel True, told 1",
             "panel Collapsed, master Collapsed, snap True, X mm Collapsed, Y mm Collapsed, Size Collapsed",
             "panel Visible, master Collapsed, snap True, X mm Visible, Y mm Visible, Size Visible",
             "panel Collapsed, master Visible, snap True, X mm Collapsed, Y mm Collapsed, Size Collapsed",
@@ -381,7 +402,16 @@ public sealed class ComposeGuideWindowTests
             world = new World(canPublish: false, canContribute: false, live);
             w = world.Window;
             world.Search("");
-            Look("no-right");
+            Look("no-right"); // the job is their first step too (Ian 22 Dec): the job line is open on the Project # box
+            world.Type(w.SheetNameBox, "Foundations");
+            world.Leave(w.SheetNameBox);
+            world.Search(live ? "01287" : "");
+            world.Add(0);
+            Look("no-right-2-no-job"); // a sheet ready but for its job: the guide is still on the job, the line by the button says what it needs
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            w.GoToStep(ComposeStep.Pdf);
+            Look("no-right-3-pdf");
             return found;
         });
         Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
@@ -1348,7 +1378,7 @@ public sealed class ComposeGuideWindowTests
 
     /// <summary>Row 10472's rulings, pictured to be LOOKED at (lanes/2026-12-22): four real details on a job sheet, numbered, one titled for
     /// the job, at three screen sizes with the shared layout check (nothing cut or covered); then the PDF of that canvas, built by the
-    /// window's own Create PDF code - as a job sheet, and as a one-off sheet with a typed note - and read back as text: every number the
+    /// window's own Create PDF code - refused with no Project #, then as a job sheet with a typed note - and read back as text: every number the
     /// list shows is under its detail's KOR number in the PDF, in the same order. Passes doing nothing where the app is not installed.</summary>
     [Fact]
     public void The_numbers_the_job_title_and_the_pdf_are_pictured_and_the_pdf_matches_the_list()
@@ -1375,8 +1405,13 @@ public sealed class ComposeGuideWindowTests
                 found.AddRange(world.Arrange(screen, Path.Combine(Pictures, $"rulings-numbers-{label}.png")).Select(f => $"{label}: {f}"));
 
             var list = w.PlacementsGrid.Items.Cast<object>().Select(r => $"{World.Of(r, "SheetNumberText")} {World.Of(r, "DetailNumber")}").ToList();
-            foreach (var (job, name) in new[] { ("31180-01", "rulings-job.pdf"), ("", "rulings-one-off.pdf") })
+            // No Project #: no PDF (Ian 22 Dec, Griffin 3.1 - the one-off sheet is gone); with it, the job's PDF.
+            w.ProjectNumberBox.Text = "";
+            var refused = w.BuildCanvasPdfSpecAsync(DateTime.UtcNow);
+            world.Pump(refused);
+            if ((refused.Exception?.InnerException as InvalidOperationException)?.Message != CustomPdfSheetComposer.ProjectNumberFirst) found.Add("a sheet with no Project # was not refused");
             {
+                var (job, name) = ("31180-01", "rulings-job.pdf");
                 w.ProjectNumberBox.Text = job;
                 var build = w.BuildCanvasPdfSpecAsync(new DateTime(2026, 12, 22, 18, 0, 0, DateTimeKind.Utc));
                 world.Pump(build);

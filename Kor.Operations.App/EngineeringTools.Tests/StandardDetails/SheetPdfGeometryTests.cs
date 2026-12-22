@@ -8,7 +8,10 @@ using Xunit;
 
 namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 
-public class PersonalPdfGeometryTests
+/// <summary>Where a drawing lands on a composed sheet's PDF page, on the print with no Project # (an office standard sheet's own print:
+/// no strips, no panel, no layout refusal). Until 22 Dec this was also the one-off "personal" PDF, which is gone: every sheet an engineer
+/// makes names its job. Does not cover a job sheet's page (CustomPdfSheetComposerTests).</summary>
+public class SheetPdfGeometryTests
 {
     [Theory]
     [InlineData(-653.22, -293.10, 155)]
