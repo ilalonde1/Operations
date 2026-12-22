@@ -11,11 +11,14 @@ namespace Kor.Operations.PMTools
     {
         private readonly HistoricalAnalyticsViewModel _vm = new();
         private readonly HistoricalAnalyticsService _svc;
+        /// <summary>The Deltek read behind the screen. Tests put a held one here.</summary>
+        internal Func<System.Collections.Generic.IReadOnlyDictionary<string, string>?, Task<(System.Collections.Generic.List<HistoricalProjectRow> Rows, FirmUtilizationStats Utilization, System.Collections.Generic.List<EmployeeProjectHours> EmployeeHours, System.Collections.Generic.List<EmployeeWeeklyHours> WeeklyUtilization, System.Collections.Generic.List<EmployeeRate> EmployeeRates)>> ReadDeltek { get; set; }
 
         public HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions)
         {
             var financialsOptions = Kor.Operations.Services.AppServices.GetOptional<FinancialsOptions>();
             _svc = new HistoricalAnalyticsService(odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions)), financialsOptions);
+            ReadDeltek = links => _svc.LoadAsync(approvedLinks: links);
             InitializeComponent();
             DataContext = _vm;
             _vm.SetOptions(odbcOptions);
@@ -92,31 +95,33 @@ namespace Kor.Operations.PMTools
 
         private void OnBudgetRatesSettled()
         {
+            // A load in flight is left to finish: LoadAsync itself reads again when the rates moved during it (V1).
             if (!RatesChanged(_rowsRates, _rateOptions)) return;
             _ = Dispatcher.InvokeAsync(async () => { if (!_vm.IsLoading && RatesChanged(_rowsRates, _rateOptions)) await LoadAsync(reread: true); });
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e) => await LoadAsync(reread: false);
 
-        private async Task LoadAsync(bool reread)
+        internal async Task LoadAsync(bool reread)
         {
             _vm.IsLoading = true;
             _vm.ErrorMessage = "";
             StatusText.Text = reread ? "The budget rates changed: reading again from Deltek at the new rates..." : "Loading historical data from Deltek...";
             var rates = RatesOf(_rateOptions);
+            var version = _rateOptions.RatesVersion;
             try
             {
                 // D29 (Codex 20 Dec; Ian #157824): earlier Deltek IDs are combined with a current one only through the
                 // list Ian approves; same-name pairs are shown on the person's details as suggestions, never applied.
                 var links = await LoadApprovedIdentityLinksAsync();
-                var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await _svc.LoadAsync(approvedLinks: links.Links);
+                var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await ReadDeltek(links.Links);
                 try { _vm.SetIdentityLinks(links.Links, links.Status, await _svc.SuggestIdentityLinksAsync(), links.ListUnread); }
                 catch (Exception sex) { Serilog.Log.Warning(sex, "Same-name ID suggestions did not load."); _vm.SetIdentityLinks(links.Links, links.Status, null, links.ListUnread); }
                 _vm.SetUtilization(utilization);
                 _vm.SetEmployeeHours(employeeHours);
                 _vm.SetEmployeeWeeklyHours(weeklyHours);
                 _vm.SetRows(rows);
-                _rowsRates = rates;   // the rates read before the load: a change during it is seen as changed, and read again
+                _rowsRates = rates;   // the rates read before the load: a change during it is read again below
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
@@ -150,7 +155,12 @@ namespace Kor.Operations.PMTools
             {
                 _vm.IsLoading = false;
             }
+            // V1 (second code review, 22 Dec 2026): a Recalculate that settled during this load was dropped, so the budgets, deltas
+            // and accuracy stayed at the earlier rates with no warning. One more read for each time the rates move during one.
+            if (!_closed && version != _rateOptions.RatesVersion) await LoadAsync(reread: true);
         }
+
+        private bool _closed;
 
         private void PmGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
@@ -231,6 +241,7 @@ namespace Kor.Operations.PMTools
 
         protected override void OnClosed(EventArgs e)
         {
+            _closed = true;
             _rateOptions.BudgetRatesSettled -= OnBudgetRatesSettled;
             OnClosedCore(e);
         }

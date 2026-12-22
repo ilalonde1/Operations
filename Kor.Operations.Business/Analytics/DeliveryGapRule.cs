@@ -9,8 +9,8 @@ namespace Kor.Operations.PMTools;
 /// 39 At Risk and 68 Critical. The rule: on an ACTIVE job with an hours budget, gap = hours used % - fee billed %;
 /// Critical above <see cref="AnalyticsThresholds.DeliveryCriticalGapThreshold"/>, At Risk above
 /// <see cref="AnalyticsThresholds.DeliveryGapThreshold"/>. A job with no hours budget is not rated.
-/// The app's DeliveryConfidenceCalculator states the same rule on its own rows; Round2AccountantTests runs both on the
-/// same numbers. The 1.35 over-budget rule stays where it is used: DeliveryHealthScore of the PM and DM grades.
+/// The app's DeliveryConfidenceCalculator (the Overview's badge) calls Gap and LevelOf; Round2AccountantTests holds the
+/// levels written out. The 1.35 over-budget rule stays where it is used: DeliveryHealthScore of the PM and DM grades.
 /// </summary>
 public static class DeliveryGapRule
 {

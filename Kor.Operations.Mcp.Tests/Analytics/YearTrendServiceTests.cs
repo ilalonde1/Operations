@@ -189,7 +189,7 @@ public sealed class YearTrendServiceTests
         Assert.Equal((2, true, "2021 (2 mo)"), (result.Single(r => r.Year == 2021).MonthsCovered, result.Single(r => r.Year == 2021).IsPartYear, result.Single(r => r.Year == 2021).YearText));
         Assert.Equal((12, false, "2022"), (result.Single(r => r.Year == 2022).MonthsCovered, result.Single(r => r.Year == 2022).IsPartYear, result.Single(r => r.Year == 2022).YearText));
         Assert.Equal(
-            "Deltek holds an opening date only from November 2021: it is empty on 1 of 8 client jobs, which are in no year row. " +
+            "Deltek holds an opening date only from November 2021: it is empty on 1 of all 8 client jobs, which are in no year row. " +
             "So the 2021 row is 2 months of jobs, not a year: do not compare it with the years after it. A row before 2021 is not that year's jobs: 1 job carries an earlier date.",
             YearTrendService.OpenDateCoverageNote(rows));
         Assert.Equal("", YearTrendService.OpenDateCoverageNote(new[] { new HistoricalProjectRow { Wbs1 = "C", OpenDate = null } }));

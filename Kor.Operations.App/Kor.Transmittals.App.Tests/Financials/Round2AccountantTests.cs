@@ -209,6 +209,27 @@ public sealed class Round2AccountantTests
         Assert.True(differences.Count == 0, string.Join("\n", differences));
     }
 
+    /// <summary>H2: the badge calls the rule now, so the comparison above is the rule with itself; the levels are written out here.
+    /// Budget 400 hours, fee 10,000.</summary>
+    [Theory]
+    [InlineData(50, 0, null)]            // 12.5% used, 0% billed
+    [InlineData(100, 1_000, null)]       // gap 15.0%: not above it
+    [InlineData(100.5, 1_000, "At Risk")]
+    [InlineData(200, 0, "At Risk")]      // gap 50.0%: not above it
+    [InlineData(200.5, 0, "Critical")]
+    [InlineData(400, 10_000, null)]
+    [InlineData(400, 5_000, "At Risk")]
+    [InlineData(400, 1_000, "Critical")]
+    [InlineData(600, 10_000, "At Risk")] // hours half over the budget, fee all billed: gap 50.0%
+    public void H2_TheLevelsThemselves_OnTheRuleAndOnTheBadge(double hours, double billed, string? level)
+    {
+        Assert.Equal(level, DeliveryGapRule.LevelOf(DeliveryGapRule.Gap(hours, 400, billed, 10_000)));
+        var badge = DeliveryConfidenceCalculator.Compute(new FinancialsProjectRow { Fee = 10_000, FeeBilled = billed, EngHrs = hours, EngBudget = 240, DraftBudget = 160 }).Status;
+        Assert.Equal(level, badge is "Critical" or "At Risk" ? badge : null);
+        Assert.Null(DeliveryGapRule.Gap(hours, 0, billed, 10_000));       // no hours budget: not rated
+        Assert.Equal(hours / 1e-9, DeliveryGapRule.Gap(hours, 1e-9, billed, 0));   // a tiny budget divides as it is, and no fee bills nothing
+    }
+
     [Fact]
     public void A7_TheAskList_IsActiveJobsOnly_WidestGapFirst()
     {

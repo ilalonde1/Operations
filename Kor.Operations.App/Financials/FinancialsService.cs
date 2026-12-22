@@ -101,13 +101,14 @@ namespace Kor.Operations.Financials
 
             ct.ThrowIfCancellationRequested();
             var rates = BudgetRates;
+            var version = _odbcOptions.RatesVersion;
             var snap = await LoadSnapshotAsync(ct, watchlistOnly).ConfigureAwait(false);
             lock (_cacheLock)
             {
                 _cache = snap;
                 _cacheWatchlistOnly = watchlistOnly;
                 _cacheTargetMode = _odbcOptions.UseTargetRateBudget;
-                _cacheRates = rates == BudgetRates ? rates : null;   // rates changed during the read: not reusable
+                _cacheRates = version == _odbcOptions.RatesVersion ? rates : null;   // rates changed during the read (put back or not): not reusable
             }
             return snap;
         }

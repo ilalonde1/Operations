@@ -57,9 +57,10 @@ namespace Kor.Operations.PMTools
         /// <summary>"1,183 of 10,019 projects shown".</summary>
         public string FilterCountText =>
             $"{VisibleCount.ToString("N0", CultureInfo.InvariantCulture)} of {LoadedCount.ToString("N0", CultureInfo.InvariantCulture)} projects shown"
-            // D25 (Codex 20 Dec): in the year view, jobs with no open date are in no year row; say how many.
+            // D25 (Codex 20 Dec): in the year view, jobs with no open date are in no year row; say how many
+            // of the projects shown (V10, second code review: the count after it is of all the jobs, whatever the filter).
             + (IsYoYTrendView && _noOpenYearCount > 0
-                ? $" ({_noOpenYearCount.ToString("N0", CultureInfo.InvariantCulture)} with no open date are in no year row)"
+                ? $" ({_noOpenYearCount.ToString("N0", CultureInfo.InvariantCulture)} of the projects shown {(_noOpenYearCount == 1 ? "has no open date and is" : "have no open date and are")} in no year row)"
                 : "")
             // C6 (round 3): and why, with what it does to the first year row.
             + (IsYoYTrendView && YearTrendService.OpenDateCoverageNote(_allRows) is { Length: > 0 } coverage

@@ -312,6 +312,7 @@ namespace Kor.Operations.Financials
             // P10 (round 2): the same note as on the screen, above the table.
             ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;
             ws.Cell(row, 1).Style.Font.Italic = true;
+            var noteRow = row;
             row += 2;
 
             var headers = new List<string> { "Section", "Line Item" };
@@ -383,13 +384,22 @@ namespace Kor.Operations.Financials
                 var pctRevCol = 2 + snap.PeriodHeaders.Length + 7;
                 ws.Column(pctRevCol).Style.NumberFormat.Format = "0.0%";
 
-                ws.Columns(1, 2).AdjustToContents();
+                // V3 (second code review): from the headings down; the title and the note above them do not set a column's width.
+                ws.Columns(1, 2).AdjustToContents(dataStart - 1, lastRow);
                 ws.Columns(3, headers.Count).Width = 14;
 
                 var rng = ws.Range(dataStart - 1, 1, lastRow, headers.Count);
                 var tbl = rng.CreateTable();
                 tbl.Theme = XLTableTheme.TableStyleLight9;
             }
+
+            // V3: the note runs over the table's columns, wrapped. Excel does not fit a merged row by itself, so its height is
+            // set here, with a line to spare for where the words break.
+            var note = ws.Range(noteRow, 1, noteRow, headers.Count).Merge();
+            note.Style.Alignment.WrapText = true;
+            note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            var noteWidth = Enumerable.Range(1, headers.Count).Sum(c => ws.Column(c).Width);
+            ws.Row(noteRow).Height = 15 * (Math.Ceiling(FinancialCaveats.BadDebtNote.Length / noteWidth) + 1);
 
             wb.SaveAs(path);
         }

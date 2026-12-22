@@ -593,7 +593,8 @@ namespace Kor.Operations.Financials
                 PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: true, revenueIsPositive: result.FlipSign);
             SummaryNetNote = GlProfitLossService.OwnDividendOf(table, periodColumns) is { } own
                 ? own.LeftOut
-                    ? GlProfitLossService.OwnDividendLeftOutText(own.Dividend, GlProfitLossService.OwnDividendAlreadyCounted) + $" With it: {own.OtherNet:C0}."
+                    // V5 (second code review): both sentences or neither; a dividend that rounds to $0 left " With it: $X." alone.
+                    ? GlProfitLossService.OwnDividendLeftOutText(own.Dividend, GlProfitLossService.OwnDividendAlreadyCounted) is { Length: > 0 } leftOut ? $"{leftOut} With it: {own.OtherNet:C0}." : ""
                     : GlProfitLossService.OwnDividendIncludedText(own.Dividend, own.OtherNet)
                 : "";
             SetMaxPostedPeriod(result.MaxPostedPeriod);

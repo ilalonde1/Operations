@@ -571,6 +571,16 @@ public sealed class OneDefinitionPerMetricTests
         Assert.True(faults.Count == 0, $"Row 10464 (C2 NEW INSTANCE 3), {members.Count} members read: " + string.Join("; ", faults));
     }
 
+    /// <summary>H2 (second code review, row 10464): the delivery gap and its Critical and At Risk levels are DeliveryGapRule's; the
+    /// Overview's badge calls it and holds no copy. Would NOT catch: a copy in a type other than the badge's.</summary>
+    [Fact]
+    public void TheDeliveryGap_IsHeldOnce_AndTheBadgeCallsIt()
+    {
+        var calls = Calls(typeof(DeliveryConfidenceCalculator).GetMethod("Compute", BindingFlags.Static | BindingFlags.NonPublic)!);
+        Assert.Contains("DeliveryGapRule.Gap", calls);
+        Assert.Contains("DeliveryGapRule.LevelOf", calls);
+    }
+
     [Fact]
     public void TheAnalyticsBudget_AndTheOverviewBudget_CallOneRule()
     {

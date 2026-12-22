@@ -137,7 +137,7 @@ internal static class TestCases
             sp => new ProjectDetailCalibrator((SmokeServices)sp)),
         new(
             "At-risk project count",
-            "How many projects are at risk (engineering hours over EstEngBudget * OverBudgetFactor)? Use the get_at_risk_projects tool and report the count.",
+            "How many projects are rated \"At Risk\", not counting the ones rated \"Critical\"? Use the get_at_risk_projects tool and report its atRiskCount.",
             null,
             ["get_at_risk_projects"],
             sp => new AtRiskProjectsCalibrator((SmokeServices)sp)),

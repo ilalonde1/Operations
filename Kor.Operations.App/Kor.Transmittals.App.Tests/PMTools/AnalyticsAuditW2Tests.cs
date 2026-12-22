@@ -357,7 +357,7 @@ public sealed class AnalyticsAuditW2Tests
 
         vm.ViewMode = "YoY Trend";
         Assert.Equal(2, vm.YearTrendRows.Sum(r => r.ProjectCount));
-        Assert.Contains("1 with no open date", vm.FilterCountText);                    // and the third is accounted for
+        Assert.Contains("1 of the projects shown has no open date", vm.FilterCountText);                    // and the third is accounted for
     }
 
     // ── D26: the filter bar says its default, and "Year before" is the calendar year before ───────

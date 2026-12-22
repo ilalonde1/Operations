@@ -11,9 +11,9 @@ public sealed class DeltekOdbcOptions
     public string Catalog { get; init; } = "";
     public string PrLaborIdEng { get; init; } = "ENG";
     public string PrLaborIdDraft { get; init; } = "DRAFT";
-    public double EngRate { get; set; } = 474;             // produces 58% eng share (calibrated Apr 2026)
-    public double DraftRate { get; set; } = 655;           // produces 42% draft share (calibrated Apr 2026)
-    public double TargetBillingRate { get; set; } = 185;   // portfolio median $/hr (calibrated Apr 2026)
+    public double EngRate { get => _engRate; set => SetRate(ref _engRate, value); }                       // produces 58% eng share (calibrated Apr 2026)
+    public double DraftRate { get => _draftRate; set => SetRate(ref _draftRate, value); }                 // produces 42% draft share (calibrated Apr 2026)
+    public double TargetBillingRate { get => _targetBillingRate; set => SetRate(ref _targetBillingRate, value); }   // portfolio median $/hr (calibrated Apr 2026)
     /// <summary>
     /// Imputed hourly cost rate applied to Partners (EmployeeId starting with 'P')
     /// in margin / profitability calculations.
@@ -36,7 +36,21 @@ public sealed class DeltekOdbcOptions
     // wildly different lifecycle stages (e.g. 11–3212 eng hrs for the same fee/construction type),
     // producing garbage-low budgets and false "Critical" delivery flags. The fee/Target formula
     // is calibrated and fee-proportionate. Toggle still available in the Financials window.
-    public bool UseTargetRateBudget { get; set; } = true;
+    public bool UseTargetRateBudget { get => _useTargetRateBudget; set => SetRate(ref _useTargetRateBudget, value); }
+
+    private double _engRate = 474, _draftRate = 655, _targetBillingRate = 185;
+    private bool _useTargetRateBudget = true;
+
+    /// <summary>V1 (second code review, 22 Dec 2026): goes up each time one of the four values above changes. A read that began
+    /// at one count and ended at another has budgets at rates nobody can name, even when the rates were put back in between.</summary>
+    public int RatesVersion { get; private set; }
+
+    private void SetRate<T>(ref T field, T value)
+    {
+        if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        RatesVersion++;
+    }
 
     /// <summary>B1/B5 (row 10464, 21 Dec 2026): raised by the Financials window when a Recalculate has ended and the rates above
     /// are the ones in use (the new ones after a success, the earlier ones put back after a failure). PM Tools and the

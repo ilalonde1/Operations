@@ -242,7 +242,7 @@
                             </StackPanel>
                             <StackPanel x:Name="TotalValueSummaryPanel" Margin="0,0,18,10" Visibility="Collapsed">
                                 <TextBlock Text="Total Value" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="The complete project value: fixed contract fee plus any hourly extras revenue. This is the number all metrics are measured against."/>
+                                           ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
                                 <TextBlock x:Name="TotalValueSummaryValue" FontWeight="Bold" FontSize="15" Foreground="#059669"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
