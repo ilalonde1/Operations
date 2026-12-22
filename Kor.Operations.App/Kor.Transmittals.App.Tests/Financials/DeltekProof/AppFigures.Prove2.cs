@@ -50,7 +50,7 @@ internal static partial class AppFigures
         f.Put(p + "budget rates, KOR settings [$]", "target fee per hour", vm.TargetBilling);
         f.One(p + "Jobs with hours left [n]", (double)snap.Headline.JobsWithHoursLeft);
         f.One(p + "Jobs over their hours [n]", (double)snap.Headline.JobsOverHours);
-        f.One(p + "Jobs with no budget, not rated [n]", Shown(vm.PortfolioNoBudgetNote) ?? 0);
+        f.One(p + "Jobs with no budget, not rated [n]", Shown(vm.PortfolioNoBudgetNote.Split(' ')[0]) ?? 0);
         var weeks = await new SqlFinancialPortfolioSnapshotStore(CompositionHelpers.GetDatabaseOptions().KorTransmittalsDb)
             .LoadSnapshotsAsync(DateTime.Today.AddDays(-7 * 12), scope == "Hot list" ? PortfolioSnapshotScope.Watchlist : PortfolioSnapshotScope.AllActive, ct);
         foreach (var w in weeks.TakeLast(12))   // the chart shows the last 12 (FinancialsViewModel)
@@ -99,11 +99,11 @@ internal static partial class AppFigures
         var apart = 0;
         UiThread.Run(async ui =>
         {
-            if (Application.Current is null) _ = new Application();
+            if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };   // closing the first page ended the application (live run 1)
             if (!Application.Current!.Resources.Contains("UnpostedBillingCellStyle")) Application.Current.Resources.MergedDictionaries.Add(ProjectFinancialDetailWindowRenderTests.AppXamlResources());
             var queue = new Queue<FinancialsProjectRow>(active.Rows);
             await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ => { while (queue.TryDequeue(out var r)) await PageAsync(r); }));
-        }, timeoutSeconds: 1500);
+        }, timeoutSeconds: 900);
         f.One(p + "pages whose breakdown could not be read [n]", (double)failed.Count);
         f.One(p + "pages whose total differs from the Overview [n]", (double)apart);
         foreach (var x in failed) log("    project page: " + x);
@@ -321,7 +321,6 @@ internal static partial class AppFigures
             var r = await svc.BuildAsync(from, to, org.Length == 0 ? null : org, true, ct);
             var asked = r.Lines.Where(l => l.RowKind == "Detail").SelectMany(l => months.Select(m => (l.Section, Account: l.Account!, Month: m))).ToList();
             var got = await Task.WhenAll(asked.Select(a => Gated(() => svc.LoadLedgerTransactionsAsync(a.Account, a.Month, org.Length == 0 ? null : org, a.Section, ct))));
-            foreach (var g in new[] { "total [$]", "entries [n]", "rows listed [n]", "by document [$]", "counterparty [n]" }) f.Declare(p + g);
             foreach (var (a, rows) in asked.Zip(got).Where(x => x.Second.Count > 0))
                 Drill(f, p, $"{a.Section}/{a.Account}/{a.Month}", rows.Select(t => (t.Source, t.DocumentNo, t.Account, t.TransType, t.Counterparty, t.Amount, t.EntryCount)));
         }

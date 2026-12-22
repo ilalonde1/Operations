@@ -396,7 +396,6 @@ internal sealed partial class Independent
         foreach (var org in new[] { "CAD", "USA", "BCC", "" })
         {
             var p = $"3 Billed P&L / {(org.Length == 0 ? "All orgs" : org)} / drill ";
-            foreach (var g in new[] { "total [$]", "entries [n]", "rows listed [n]", "by document [$]", "counterparty [n]" }) _f.Declare(p + g);
             bool InOrg(string o) => org.Length == 0 ? o.ToUpperInvariant() is "CAD" or "USA" or "BCC" : o.Equals(org, StringComparison.OrdinalIgnoreCase);
             string? Section(Line l) => l.Src == "AR" && l.Type == "IN" && RevenueAccounts.Contains(l.A4) ? "Revenue"
                 : l.NotInGl || l.A4.Length != 4 ? null
