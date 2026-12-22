@@ -114,6 +114,9 @@ namespace Kor.Operations.PMTools
         public double DraftPercent { get; private set; }
         public bool IsDraftBudgetEstimated { get; private set; }
 
+        /// <summary>Round 3 (Q4): what the row and the workbooks show for remaining hours: budget less hours, or "no budget" (it showed the hours as a negative).</summary>
+        public string RemainingEngText => HoursLeftOver.RemainingText(EngBudget, EngHrs);
+        public string RemainingDraftText => HoursLeftOver.RemainingText(DraftBudget, DraftHrs);
         public bool IsEngOverBudget => EngBudget > 0 && RemainingEngHours < 0;
         public bool IsDraftOverBudget => DraftBudget > 0 && RemainingDraftHours < 0;
 

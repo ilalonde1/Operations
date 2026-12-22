@@ -180,9 +180,9 @@ public sealed class Round2AccountantTests
         Assert.Equal(100, h.HoursLeft, 6);
         Assert.Equal(60, h.HoursOver, 6);
         Assert.Equal((1, 1, 1), (h.JobsWithHoursLeft, h.JobsOverHours, h.JobsWithNoBudget));
-        Assert.Contains("1 jobs have no budget and are in neither", h.HoursLeftOverNote);
+        Assert.Contains("1 job has no budget and is in neither", h.HoursLeftOverNote);
         Assert.Equal(15, h.HoursRemaining, 6);          // the old net: it also took off the 25 h of the job with no budget
-        Assert.Equal((100 - 60) / 7.5 / 4, FinancialsHeadlineCalculator.Compute(rows, 1.0, 4).TeamDaysRemaining, 6);
+        Assert.Equal(100 / 7.5 / 4, FinancialsHeadlineCalculator.Compute(rows, 1.0, 4).TeamDaysRemaining, 6);   // round 3, C5: hours left only; it was (100 - 60)
         var xaml = Source("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
         Assert.Contains("{Binding Headline.HoursLeftText}", xaml);
         Assert.Contains("{Binding Headline.HoursOverText}", xaml);

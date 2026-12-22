@@ -1177,7 +1177,7 @@
                                                         </DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Text="{Binding RemainingEngHours, StringFormat={}{0:N1}}"
+                                                                <TextBlock Text="{Binding RemainingEngText}"
                                                                            Padding="4,0"
                                                                            VerticalAlignment="Center">
                                                                     <TextBlock.Style>
@@ -1263,7 +1263,7 @@
                                                         </DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Text="{Binding RemainingDraftHours, StringFormat={}{0:N1}}"
+                                                                <TextBlock Text="{Binding RemainingDraftText}"
                                                                            Padding="4,0"
                                                                            VerticalAlignment="Center">
                                                                     <TextBlock.Style>

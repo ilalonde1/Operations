@@ -356,7 +356,7 @@ namespace Kor.Operations.Financials
                     "% Eng Used",
                     "Fee (CAD)",
                     "% Billed",
-                    "Risk",
+                    "Delivery Risk",
                     "SeverityScore"
                 }
                 : new[]
@@ -371,7 +371,7 @@ namespace Kor.Operations.Financials
                     "% Draft Used",
                     "Fee (CAD)",
                     "% Billed",
-                    "Risk",
+                    "Delivery Risk",
                     "SeverityScore"
                 };
 
@@ -404,7 +404,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 6).Value = r.EngHours;
                     ws.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.0";
 
-                    ws.Cell(rowIndex, 7).Value = r.RemainingEngHours;
+                    Kor.Operations.PMTools.PmToolsExportService.WriteRemaining(ws.Cell(rowIndex, 7), r.EngBudget, r.EngHours);   // Q4: "no budget", not the hours as a negative
                     ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
 
                     if (r.HasBudget) ws.Cell(rowIndex, 8).Value = r.PercentEngUsed; else ws.Cell(rowIndex, 8).Value = r.PercentEngUsedText;   // P2: a dash with no budget
@@ -416,7 +416,9 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
                     ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
-                    ws.Cell(rowIndex, 11).Value = r.RiskStatus;
+                    // Round 3, Q3: the Delivery Risk the screen shows, from the row (it wrote the hours-against-budget status under "Risk":
+                    // 33 jobs Critical, At Risk or Watch on screen read "Healthy" in the workbook).
+                    ws.Cell(rowIndex, 11).Value = r.ConfidenceDisplay;
                     ws.Cell(rowIndex, 12).Value = (int)r.ConfidenceLevel;
 
                     rowIndex++;
@@ -438,7 +440,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 6).Value = r.DraftHours;
                     ws.Cell(rowIndex, 6).Style.NumberFormat.Format = "0.0";
 
-                    ws.Cell(rowIndex, 7).Value = r.RemainingDraftHours;
+                    Kor.Operations.PMTools.PmToolsExportService.WriteRemaining(ws.Cell(rowIndex, 7), r.DraftBudget, r.DraftHours);   // Q4
                     ws.Cell(rowIndex, 7).Style.NumberFormat.Format = "0.0";
 
                     if (r.HasBudget) ws.Cell(rowIndex, 8).Value = r.PercentDraftUsed; else ws.Cell(rowIndex, 8).Value = r.PercentDraftUsedText;   // P2: a dash with no budget
@@ -450,7 +452,9 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
                     ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
-                    ws.Cell(rowIndex, 11).Value = r.RiskStatus;
+                    // Round 3, Q3: the Delivery Risk the screen shows, from the row (it wrote the hours-against-budget status under "Risk":
+                    // 33 jobs Critical, At Risk or Watch on screen read "Healthy" in the workbook).
+                    ws.Cell(rowIndex, 11).Value = r.ConfidenceDisplay;
                     ws.Cell(rowIndex, 12).Value = (int)r.ConfidenceLevel;
 
                     rowIndex++;

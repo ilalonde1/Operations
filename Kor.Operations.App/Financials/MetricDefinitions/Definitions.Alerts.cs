@@ -23,7 +23,7 @@ internal static partial class FinancialMetricDefinitions
         d["Alert_ProjectsOverBudget"] = new FinancialMetricDefinition
         {
             Key = "Alert_ProjectsOverBudget",
-            DisplayName = "Alert: Projects Over Budget",
+            DisplayName = "Alert: Projects Over Budget (engineering hours)",
             Description =
                 "WHAT:\n" +
                 "Alert when one or more projects have negative remaining engineering hours.\n\n" +

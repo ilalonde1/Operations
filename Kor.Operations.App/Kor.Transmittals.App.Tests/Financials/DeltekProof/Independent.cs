@@ -272,7 +272,7 @@ internal sealed partial class Independent
         _f.One(p + "Total Unbilled [$]", fees - billed);
         _f.One(p + "% Fee Unbilled [r]", (fees - billed) / fees);
         _f.One(p + "Hours Remaining [h]", budget - spent);
-        _f.One(p + "% Hours Spent [r]", spent / budget);
+        _f.One(p + "% Hours Spent [r]", jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / budget);   // Q5 (round 3): the hours of the jobs that have a budget
         // A6: the people with engineering, drafting or checking hours above zero in the last 84 days, from the raw time rows.
         var producers = _time.Where(t => !t.Rejected && t.Code is 10 or 20 or 30 && t.Date > _today.AddDays(-84) && t.Date <= _today)
             .GroupBy(t => t.Emp, Ic).Count(g => g.Sum(t => t.Hours) > 0);
@@ -284,7 +284,7 @@ internal sealed partial class Independent
         _f.One(p + "Hours left [h]", hoursLeft);
         _f.One(p + "Hours over [h]", hoursOver);
         _f.One(p + "Jobs with no hours budget [n]", (double)(jobs.Count - budgeted.Count));
-        _f.One(p + "Team Days Remaining [h]", (hoursLeft - hoursOver) / 7.5 / producers);
+        _f.One(p + "Team Days Remaining [h]", hoursLeft / 7.5 / producers);   // C5 (round 3): hours left only, never less the hours over
         // A4: what the active jobs are, by the master row's charge type and stage.
         _f.One(p + "Projects won [n]", (double)jobs.Count(j => j.M.ChargeType is not ("P" or "H") && j.M.Stage == "~WDEF~"));
         _f.One(p + "Projects in pursuit [n]", (double)jobs.Count(j => j.M.ChargeType is not ("P" or "H") && j.M.Stage == "InPursuit"));
@@ -379,8 +379,11 @@ internal sealed partial class Independent
     {
         var p = $"8 PM Capacity / {scope} / ";
         _f.One(p + "Active projects [n]", (double)jobs.Count);
-        _f.One(p + "Eng hours remaining [h]", jobs.Sum(j => j.EngBudget - j.Eng));
-        _f.One(p + "Draft hours remaining [h]", jobs.Sum(j => j.DraftBudget - j.Draft));
+        // Round 3 (C5, Q4): hours left on the jobs under their budget and hours over on the jobs past it, each discipline; a job with no budget is in neither.
+        _f.One(p + "Eng hours remaining [h]", jobs.Where(j => j.EngBudget > 0 && j.EngBudget > j.Eng).Sum(j => j.EngBudget - j.Eng));
+        _f.One(p + "Eng hours over [h]", jobs.Where(j => j.EngBudget > 0 && j.Eng > j.EngBudget).Sum(j => j.Eng - j.EngBudget));
+        _f.One(p + "Draft hours remaining [h]", jobs.Where(j => j.DraftBudget > 0 && j.DraftBudget > j.Draft).Sum(j => j.DraftBudget - j.Draft));
+        _f.One(p + "Draft hours over [h]", jobs.Where(j => j.DraftBudget > 0 && j.Draft > j.DraftBudget).Sum(j => j.Draft - j.DraftBudget));
         _f.One(p + "Over eng budget [n]", (double)jobs.Count(j => j.EngBudget > 0 && j.Eng > j.EngBudget));
         _f.One(p + "Over draft budget [n]", (double)jobs.Count(j => j.DraftBudget > 0 && j.Draft > j.DraftBudget));
         _f.One(p + "Fee remaining [$]", jobs.Sum(j => (j.Fee - j.Billed) * j.Fx));

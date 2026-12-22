@@ -102,7 +102,7 @@ internal static partial class FinancialMetricDefinitions
         d["Exec_ProjectsOverBudget"] = new FinancialMetricDefinition
         {
             Key = "Exec_ProjectsOverBudget",
-            DisplayName = "Projects Over Budget",
+            DisplayName = "Projects Over Budget (engineering hours)",
             Description =
                 "WHAT:\n" +
                 "Count of the projects in the current scope (the hot list or All active, as chosen on the Financials window) where engineering hours consumed are above the engineering budget.\n\n" +
@@ -112,7 +112,8 @@ internal static partial class FinancialMetricDefinitions
                 "For each project, Remaining Engineering Hours = Engineering Budget - Engineering Hours Spent.\n" +
                 "A project is marked Over Budget when Remaining Engineering Hours is below zero.\n" +
                 "Projects with no engineering budget are left out: there is nothing to be over.\n" +
-                "The KPI value is the count of those projects.",
+                "The KPI value is the count of those projects.\n" +
+                $"WHAT IT COUNTS, AGAINST THE OTHER SCREENS: jobs {OverBudgetNames.Engineering}, the same count as PM Capacity's Over Eng Budget. The Overview's \"over on N jobs\" under Hours Left and Hours Over counts another thing, {OverBudgetNames.EngineeringPlusDrafting} hours against the two budgets together, so it is a different number (87 against 95 on 21 Dec 2026).",
             Formula = "RemainingEngHours = EngBudget - EngHours; OverBudget when EngBudget > 0 and RemainingEngHours < 0; KPI = COUNT(OverBudget projects)"
         };
         d["Exec_NetMultiplier"] = new FinancialMetricDefinition

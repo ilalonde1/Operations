@@ -124,8 +124,8 @@ internal static class ProofRegistry
         // ---- PM Tools and the Workload Meeting ----
         ["PmTools_ActiveProjects"] = new[] { Pm + "Active projects [n]", Ov + "Projects [n]" },
         ["PmTools_AtRiskCritical"] = new[] { Pm + "At Risk [n]", Pm + "Critical [n]", Wm + "PM group at risk or critical [n]" },
-        ["PmTools_EngHoursRemaining"] = new[] { Pm + "Eng hours remaining [h]" },
-        ["PmTools_DraftHoursRemaining"] = new[] { Pm + "Draft hours remaining [h]" },
+        ["PmTools_EngHoursRemaining"] = new[] { Pm + "Eng hours remaining [h]", Pm + "Eng hours over [h]" },
+        ["PmTools_DraftHoursRemaining"] = new[] { Pm + "Draft hours remaining [h]", Pm + "Draft hours over [h]" },
         ["PmTools_OverEngBudget"] = new[] { Pm + "Over eng budget [n]" },
         ["PmTools_FeeRemaining"] = new[] { Pm + "Fee remaining [$]" },
         ["PmTools_EngBudget"] = new[] { Ov + "grid Eng Budget [h]", Wm + "PM group eng budget [h]" },

@@ -28,20 +28,20 @@ internal static partial class FinancialMetricDefinitions
         d["PmTools_EngHoursRemaining"] = new FinancialMetricDefinition
         {
             Key = "PmTools_EngHoursRemaining", Category = "PM",
-            DisplayName = "Eng Hours Remaining (Portfolio)",
+            DisplayName = "Eng Hours Left and Over (Portfolio)",
             Description =
-                "WHAT:\nSum of remaining engineering hours across the projects in the current scope: the Deltek hot-list jobs, or every active job when All active is chosen (the window says which, with the count).\n\n" +
-                "WHY IT MATTERS:\nShows total available engineering capacity before budgets are exhausted across the portfolio.\n\n" +
-                "HOW IT IS CALCULATED:\nFor each project: Engineering Budget - Engineering Hours Spent. Negative values indicate over-budget projects. Summed across the projects in the current scope."
+                "WHAT:\nTwo figures. Hours left: the engineering budget hours not yet used, on the jobs still under their engineering budget. Hours over: the engineering hours past the budget, on the jobs over it. Both across the projects in the current scope: the Deltek hot-list jobs, or every active job when All active is chosen (the window says which, with the count).\n\n" +
+                "WHY IT MATTERS:\nHours left is the budgeted engineering work still to do; hours over is what has already been spent past budgets. One job's overrun gives no hours back to another.\n\n" +
+                "HOW IT IS CALCULATED:\nFor each project with an engineering budget: Engineering Budget - Engineering Hours Spent. Hours left is the sum of the results above zero, hours over the sum of those below; the two are not netted, as on the Overview. A job with no engineering budget is in neither, whatever hours it holds; the line under the figures counts those jobs."
         };
         d["PmTools_DraftHoursRemaining"] = new FinancialMetricDefinition
         {
             Key = "PmTools_DraftHoursRemaining", Category = "PM",
-            DisplayName = "Draft Hours Remaining (Portfolio)",
+            DisplayName = "Draft Hours Left and Over (Portfolio)",
             Description =
-                "WHAT:\nSum of remaining drafting hours across the projects in the current scope: the Deltek hot-list jobs, or every active job when All active is chosen (the window says which, with the count).\n\n" +
-                "WHY IT MATTERS:\nShows total available drafting capacity before budgets are exhausted across the portfolio.\n\n" +
-                "HOW IT IS CALCULATED:\nFor each project: Drafting Budget - Drafting Hours Spent. Negative values indicate over-budget projects. Summed across the projects in the current scope."
+                "WHAT:\nTwo figures. Hours left: the drafting budget hours not yet used, on the jobs still under their drafting budget. Hours over: the drafting hours past the budget, on the jobs over it. Both across the projects in the current scope: the Deltek hot-list jobs, or every active job when All active is chosen (the window says which, with the count).\n\n" +
+                "WHY IT MATTERS:\nHours left is the budgeted drafting work still to do; hours over is what has already been spent past budgets. One job's overrun gives no hours back to another.\n\n" +
+                "HOW IT IS CALCULATED:\nFor each project with a drafting budget: Drafting Budget - Drafting Hours Spent. Hours left is the sum of the results above zero, hours over the sum of those below; the two are not netted, as on the Overview. A job with no drafting budget is in neither, whatever hours it holds; the line under the figures counts those jobs."
         };
         d["PmTools_OverEngBudget"] = new FinancialMetricDefinition
         {
@@ -100,7 +100,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nEngineering hours still available before the budget is exhausted.\n\n" +
                 "WHY IT MATTERS:\nA negative value means the project is already over its engineering budget. Values below 15% of budget trigger an At Risk flag.\n\n" +
-                "HOW IT IS CALCULATED:\nEngineering Budget - Engineering Hours Spent."
+                "HOW IT IS CALCULATED:\nEngineering Budget - Engineering Hours Spent. A job with no engineering budget shows \"no budget\": it has nothing remaining and is not over."
         };
         d["PmTools_DraftBudget"] = new FinancialMetricDefinition
         {
@@ -140,7 +140,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nDrafting hours still available before the budget is exhausted.\n\n" +
                 "WHY IT MATTERS:\nA negative value means the project is already over its drafting budget. Values below 15% of budget trigger an At Risk flag.\n\n" +
-                "HOW IT IS CALCULATED:\nDrafting Budget - Drafting Hours Spent."
+                "HOW IT IS CALCULATED:\nDrafting Budget - Drafting Hours Spent. A job with no drafting budget shows \"no budget\": it has nothing remaining and is not over."
         };
         // PmTools_ChkHrs removed — Checking merged into Engineering
         d["PmTools_InspHrs"] = new FinancialMetricDefinition

@@ -857,6 +857,7 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(ClientCountDisplay));
                 OnPropertyChanged(nameof(ClientsTotalCount));
                 OnPropertyChanged(nameof(ClientsRepeatCount));
+                OnPropertyChanged(nameof(ClientsWithValuedJobCount));   // Q1 (round 3): the base of the repeat share read 0 after the load
                 OnPropertyChanged(nameof(ClientsRepeatPercent));
                 OnPropertyChanged(nameof(ClientsLifetimeFee));
                 OnPropertyChanged(nameof(ClientsLifetimeBilled));
@@ -1181,7 +1182,7 @@ namespace Kor.Operations.Financials
                 : $"Billed: ${_headline.TotalFeeBilled:N0} ({_headline.PercentFeeUnbilled:P0} unbilled)";
             sb.AppendLine($"Projects shown ({(ShownScopeKey == PortfolioSnapshotScope.Watchlist ? "Watchlist: the Deltek hot list only, not every active project" : "all active projects")}): {rowsSnapshot.Length} projects, Total Fee: ${_headline.TotalFees:N0} CAD-equivalent, " +
                 $"{headlineBilled}, " +
-                $"Hours Spent: {_headline.HoursSpent:N0}/{_headline.HoursBudgeted:N0} ({_headline.PercentHoursSpent:P0})");
+                $"Hours Spent: {_headline.HoursSpent:N0} (every job); Hours Budgeted: {_headline.HoursBudgeted:N0}; {_headline.PercentHoursSpent:P0} of the budget spent ({_headline.HoursSpentOnBudgetedJobs:N0} engineering plus drafting hours on the jobs that have a budget); {_headline.HoursLeftText}, {_headline.HoursOverText} ({_headline.HoursLeftOverNote})");
             // Active vs In-Collections split — match the headline tile so AI
             // narrative + the dashboard agree. When there's no collections
             // exposure the call-out collapses to a single line.
