@@ -116,7 +116,7 @@ internal static partial class FinancialMetricDefinitions
                 "On Billed that row is Revenue + Other Income - Expenses; Other Income is named under the figure when there is any. " +
                 "For Posted GL the sign depends on Flip Sign; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
-                "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote,
+                "signed Net Income directly.",
             Formula = ""
         };
         d["GlPnL_NetMarginPeriod"] = new FinancialMetricDefinition

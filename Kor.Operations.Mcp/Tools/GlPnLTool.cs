@@ -163,7 +163,6 @@ public sealed class GlPnLTool
                 currency = PnLToolRules.Currency(orgFilter),
                 glTable = new { tableNo = resolvedTable, tableName },
                 totals = new { revenue, expenses, net, margin },
-                badDebtNote = FinancialCaveats.BadDebtNote,   // P10
                 topExpenseAccounts = TopDetails(IsExpenseSection, n, spend: true),
                 topRevenueAccounts = TopDetails(IsRevenueSection, n),
                 leftOut = TopDetails(s => string.Equals(s, GlProfitLossService.LeftOutSection, StringComparison.Ordinal), n),

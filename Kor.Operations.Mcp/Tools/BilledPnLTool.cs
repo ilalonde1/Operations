@@ -108,7 +108,6 @@ public sealed class BilledPnLTool
                 org = orgFilter,
                 currency = PnLToolRules.Currency(orgFilter),
                 totals = new { revenue, expenses, otherIncome, net, margin },
-                badDebtNote = FinancialCaveats.BadDebtNote,   // P10
                 topExpenseAccounts = TopN("Expenses", n),
                 topRevenueAccounts = TopN("Revenue", n),
                 topOtherIncomeAccounts = TopN("Other Income", n),
