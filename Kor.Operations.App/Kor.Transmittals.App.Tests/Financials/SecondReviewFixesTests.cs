@@ -572,6 +572,8 @@ public sealed class SecondReviewFixesTests
         InspectionsWindowRenderTests.Render(window, new Size(1300, 400), Png("pnl-names"));
         var cells = Drawn<DataGridCell>(grid).Where(c => c.Column.DisplayIndex == 0).ToList();
         Assert.Equal(names, cells.Select(c => Drawn<TextBlock>(c).Single().Text));
+        // Five months still fit a 1900 window without scrolling (the grid is 1778 wide there): at 140 a month, % Rev was cut.
+        Assert.True(grid.Columns.Sum(c => c.MinWidth) + 3 * grid.Columns[1].MinWidth <= 1778, "five months do not fit a 1900 window");
         var cut = cells.Select(c => Cut(Drawn<TextBlock>(c).Single(), c)).Where(f => f.Length > 0).ToList();
         foreach (var h in Drawn<DataGridColumnHeader>(grid).Where(h => h.Column is not null))
         {

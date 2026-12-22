@@ -114,7 +114,7 @@ namespace Kor.Operations.Financials
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
             foreach (var p in periodColumns)
-                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 140, NoFigure));   // B9: a month with no figure is a dash; 140: "Dec-26 (202612)" and the info icon
+                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: "Dec-26 (202612)" and the info icon
 
             grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120));
             grid.Columns.Add(MakeNumericTemplateColumn(header("Prior", "GlPnL_Prior"), "[Prior]", "{0:C0}", 120));

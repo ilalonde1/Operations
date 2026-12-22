@@ -22,13 +22,13 @@ Expense trend (oldest → newest): Jan=40, Feb=50, Mar=60, Apr=0 (Δ -100% start
 grid: 12 columns
   column DataGridTemplateColumn header='Line Item' width=1Star
     TextBlock align=Left trim=None text=[bind '[LineItem]' format='' converter=none] fg=[local unset] margin=[bind '[RowKind]' format='' converter=LineIndentConverter]
-  column DataGridTemplateColumn header='Jan-26 (202601)' width=140Pixel
+  column DataGridTemplateColumn header='Jan-26 (202601)' width=128Pixel
     TextBlock align=Right trim=None text=[bind '[Jan-26 (202601)]' format='{0:C0}' converter=none] fg=[bind '[Jan-26 (202601)]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
-  column DataGridTemplateColumn header='Feb-26 (202602)' width=140Pixel
+  column DataGridTemplateColumn header='Feb-26 (202602)' width=128Pixel
     TextBlock align=Right trim=None text=[bind '[Feb-26 (202602)]' format='{0:C0}' converter=none] fg=[bind '[Feb-26 (202602)]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
-  column DataGridTemplateColumn header='Mar-26 (202603)' width=140Pixel
+  column DataGridTemplateColumn header='Mar-26 (202603)' width=128Pixel
     TextBlock align=Right trim=None text=[bind '[Mar-26 (202603)]' format='{0:C0}' converter=none] fg=[bind '[Mar-26 (202603)]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
-  column DataGridTemplateColumn header='Apr-26 (202604)' width=140Pixel
+  column DataGridTemplateColumn header='Apr-26 (202604)' width=128Pixel
     TextBlock align=Right trim=None text=[bind '[Apr-26 (202604)]' format='{0:C0}' converter=none] fg=[bind '[Apr-26 (202604)]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header='Current' width=120Pixel
     TextBlock align=Right trim=None text=[bind '[Current]' format='{0:C0}' converter=none] fg=[bind '[Current]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
@@ -156,7 +156,7 @@ Expense trend (oldest → newest): A=0, B=0, C=0
 grid: 9 columns
   column DataGridTemplateColumn header='Line Item' width=1Star
     TextBlock align=Left trim=None text=[bind '[LineItem]' format='' converter=none] fg=[local unset] margin=[bind '[RowKind]' format='' converter=LineIndentConverter]
-  column DataGridTemplateColumn header='Jan-26 (202601)' width=140Pixel
+  column DataGridTemplateColumn header='Jan-26 (202601)' width=128Pixel
     TextBlock align=Right trim=None text=[bind '[Jan-26 (202601)]' format='{0:C0}' converter=none] fg=[bind '[Jan-26 (202601)]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header='Current' width=120Pixel
     TextBlock align=Right trim=None text=[bind '[Current]' format='{0:C0}' converter=none] fg=[bind '[Current]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
@@ -213,7 +213,7 @@ Reconciliation: Billed (range) $0; Posted GL (range) $0; Delta $0.
 grid: 9 columns
   column DataGridTemplateColumn header='Line Item' width=1Star
     TextBlock align=Left trim=None text=[bind '[LineItem]' format='' converter=none] fg=[local unset] margin=[bind '[RowKind]' format='' converter=LineIndentConverter]
-  column DataGridTemplateColumn header='Jan-26 (202601)' width=140Pixel
+  column DataGridTemplateColumn header='Jan-26 (202601)' width=128Pixel
     TextBlock align=Right trim=None text=[bind '[Jan-26 (202601)]' format='{0:C0}' converter=none] fg=[bind '[Jan-26 (202601)]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header='Current' width=120Pixel
     TextBlock align=Right trim=None text=[bind '[Current]' format='{0:C0}' converter=none] fg=[bind '[Current]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
