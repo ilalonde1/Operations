@@ -2412,7 +2412,8 @@ public partial class SheetComposerWindow : Window
     {
         var step = state.CurrentStep();
         if (_foldStep != step) (_foldOverride, _foldStep) = (null, step);
-        var open = _foldOverride ?? IsJobSetTarget(state.CurrentTarget);
+        // Also open with only saved work listed (the next thing is a saved sheet or Combine PDF, picked from the set's list): review 6103.
+        var open = _foldOverride ?? (IsJobSetTarget(state.CurrentTarget) || (state.CurrentTarget == GuideTarget.Combine && _placements.Count == 0 && _setSheets.Count > 0));
         JobSetOverlay.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         FindGroup.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
         JobSetFoldButton.Content = open ? "Hide" : "Show";
@@ -2506,6 +2507,11 @@ public partial class SheetComposerWindow : Window
         var target = state.TargetOf(step);
         // A button that cannot be pressed yet takes no cursor: go to what it is waiting for.
         if (!ControlOf(target).IsEnabled) target = state.CurrentTarget;
+        if (IsJobSetTarget(target) && JobSetOverlay.Visibility != Visibility.Visible)
+        {
+            _foldOverride = true; // review 6103: a step of the job set opens it before its box takes the cursor
+            UpdateJobSetFold(state);
+        }
         if (target is GuideTarget.Notes or GuideTarget.Canvas)
         {
             PlacementsGrid.Focus();
