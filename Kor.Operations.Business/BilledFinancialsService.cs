@@ -119,13 +119,16 @@ namespace Kor.Operations.Financials
                     ct);
 
                 var lines = BuildLines(periods, revenueRows, expenseRows, otherIncomeRows, convertUsaToCad, usdToCadRate, accountNames);
-                var revenueTrend = TrendFor(lines, "Total Revenue", periods);
-                var expenseTrend = TrendFor(lines, "Total Expenses", periods);
-                var otherIncomeTrend = TrendFor(lines, "Total Other Income", periods);
+                // Findings 4 and 5: the trends end at a complete month (a range of the current month alone has only itself).
+                var lastComplete = PrSummaryPeriod.LastComplete(DateTime.Today);
+                var trendPeriods = periods.Any(p => p <= lastComplete) ? periods.Where(p => p <= lastComplete).ToList() : periods;
+                var revenueTrend = TrendFor(lines, "Total Revenue", trendPeriods);
+                var expenseTrend = TrendFor(lines, "Total Expenses", trendPeriods);
+                var otherIncomeTrend = TrendFor(lines, "Total Other Income", trendPeriods);
                 var netTrend = revenueTrend
                     .Select((v, i) => v + (i < otherIncomeTrend.Length ? otherIncomeTrend[i] : 0m) - (i < expenseTrend.Length ? expenseTrend[i] : 0m))
                     .ToArray();
-                var trendLabels = TrendLabels(periods);
+                var trendLabels = TrendLabels(trendPeriods);
                 var maxBilledPeriod = LoadMaxBilledPeriod(cn, org, revenueAccounts, ct);
                 // D84 (Codex 20 Dec): the reconciliation covers the WHOLE selected range (like for like with the grid). It
                 // used to stop at the last billed month, so a later GL-only correction inside the range was left out.
@@ -205,6 +208,8 @@ LEFT JOIN [{_catalog}].dbo.EMMain em
   ON em.Employee = pr.Principal
 WHERE l.Period BETWEEN ? AND ?
   AND {CanonicalLedgerArRevenuePredicate("l.Account", "l.TransType", prefixes.Count)}
+  -- Client jobs only (finding 14; PrSummaryPeriod.IsClientJob's rule): staff and partner recharges showed as Daler Singh's billing.
+  AND l.WBS1 NOT LIKE '[A-Z]%' AND l.WBS1 NOT LIKE '9[A-Z]%' AND l.WBS1 NOT LIKE '99%'
 GROUP BY
     COALESCE(pr.Principal, ''),
     COALESCE(

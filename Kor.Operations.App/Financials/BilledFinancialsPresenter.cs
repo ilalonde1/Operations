@@ -318,7 +318,8 @@ namespace Kor.Operations.Financials
             // TTM is the 12 months ending at Current, not the last 12 displayed; YTD / TTM / Prior are blank when the range
             // does not hold them, instead of a partial sum or an assumed zero prior.
             var fyStartMonth = Math.Clamp(ReadInt(_financialsOptions.FiscalYearStartMonth, 1), 1, 12);
-            var window = GlProfitLossService.ExecutiveWindow(result.Periods, result.MaxBilledPeriod, fyStartMonth);
+            // Findings 4 and 5: Current is a complete month; the unfinished one keeps its own column.
+            var window = GlProfitLossService.ExecutiveWindow(result.Periods, PrSummaryPeriod.LastComplete(result.MaxBilledPeriod, DateTime.Today), fyStartMonth);
             var curIdx = window.CurrentIndex;
             var priorIdx = window.PriorIndex;
             var curCol = result.PeriodColumnNames[curIdx];
@@ -340,8 +341,8 @@ namespace Kor.Operations.Financials
                 }
                 if (window.YtdIndexes != null) row["YTD"] = Sum(row, window.YtdIndexes.ToList(), result.PeriodColumnNames);
                 if (window.TtmIndexes != null) row["TTM"] = Sum(row, window.TtmIndexes.ToList(), result.PeriodColumnNames);
-                if (revenueCurrent != 0m)
-                    row["PctOfRevenue"] = cur / revenueCurrent;
+                if (GlProfitLossService.ShareOfRevenue(cur, revenueCurrent) is { } share)
+                    row["PctOfRevenue"] = share;
                 row["IsAllZero"] = result.PeriodColumnNames.All(c => ReadDecimal(row, c) == 0m);
             }
         }

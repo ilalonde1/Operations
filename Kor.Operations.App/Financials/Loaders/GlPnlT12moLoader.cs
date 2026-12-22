@@ -12,7 +12,7 @@ using Serilog;
 namespace Kor.Operations.Financials.Loaders;
 
 /// <summary>
-/// Trailing-12-months-posted bottom-line P&amp;L from Deltek's GLSummary,
+/// Bottom-line P&amp;L of the last 12 complete months from Deltek's GLSummary,
 /// the same source the GL P&amp;L tab uses. Unlike the Net Multiplier /
 /// Labor Margin tile (NSR - DLC), this number includes all chart-of-
 /// accounts overhead, so it answers "did the firm actually make money
@@ -25,7 +25,9 @@ internal sealed record GlPnlT12moLoadResult(
     int FromPeriod,
     int ToPeriod,
     int? MaxPostedPeriod,
-    bool DataLoaded)
+    bool DataLoaded,
+    // Finding 1: the dividend from KOR's own US company in the same months, left out of the three figures above.
+    double OwnDividend12Mo = 0.0)
 {
     internal static readonly GlPnlT12moLoadResult Empty =
         new(0.0, 0.0, 0.0, 0, 0, null, false);
@@ -47,14 +49,13 @@ internal static class GlPnlT12moLoader
         catalog = DeltekCatalogValidator.ResolveCatalog(catalog);
         try
         {
-            // Anchor to the latest posted GL period. Deltek often lags the
-            // calendar close, so this is "trailing 12 months posted" rather
-            // than a calendar T12 that could silently include missing months.
+            // Anchor to the latest posted GL period that is also complete (finding 5): Deltek can lag the calendar
+            // close, and the current month is posted before it is finished (21 Dec 2026 held a loss of 196,008).
             var maxPosted = LoadMaxGlPeriod(cn, catalog, ct);
             if (!maxPosted.HasValue)
                 return GlPnlT12moLoadResult.Empty;
 
-            var toPeriod = maxPosted.Value;
+            var toPeriod = PrSummaryPeriod.LastComplete(maxPosted, DateTime.Today);
             var toY = toPeriod / 100;
             var toM = toPeriod % 100;
             if (toM < 1 || toM > 12)
@@ -73,7 +74,7 @@ internal static class GlPnlT12moLoader
             var flipSign = ReadFlipSign(financialsOptions);
 
             // D82 (Codex 20 Dec): signed so the Executive caption "Revenue X - Expenses Y" reproduces Net: X = income, Y = -expense.
-            var (rev, expense12, net) = GlProfitLossService.LoadTotals(
+            var (rev, expense12, net, dividend) = GlProfitLossService.LoadTotals(
                 cn, catalog, tableNo, fromPeriod, toPeriod, income, expense, flipSign, usdToCadRate, ct);
             var exp = -expense12;
 
@@ -84,7 +85,8 @@ internal static class GlPnlT12moLoader
                 FromPeriod: fromPeriod,
                 ToPeriod: toPeriod,
                 MaxPostedPeriod: maxPosted,
-                DataLoaded: true);
+                DataLoaded: true,
+                OwnDividend12Mo: dividend);
         }
         catch (Exception ex)
         {

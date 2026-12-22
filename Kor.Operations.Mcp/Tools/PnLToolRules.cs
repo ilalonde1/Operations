@@ -45,7 +45,7 @@ internal static class PnLToolRules
     internal static string Currency(string? org) => OrgFx.IsUsaOrg(org) ? "USD" : "CAD";
 
     /// <summary>Net / revenue, null without revenue (the screens leave it blank there), not 0%.</summary>
-    internal static decimal? Margin(decimal net, decimal revenue) => Math.Abs(revenue) > 0.01m ? net / revenue : null;
+    internal static decimal? Margin(decimal net, decimal revenue) => GlProfitLossService.ShareOfRevenue(net, revenue);
 
     /// <summary>The whole months the service read, not the days asked for: 15 March alone reads all of March.</summary>
     internal static object Period(int[] periods) => new

@@ -567,7 +567,7 @@ namespace Kor.Operations.Financials
             // D82 (Codex 20 Dec): signed, so Revenue - Expenses = Net on the cards under either sign setting. Net Income is
             // income rows + expense rows, so the expense card shows -(Total Expenses).
             (SummaryRevenue, SummaryExpenses, SummaryNet, SummaryMargin) =
-                PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: true);
+                PnlPresenterParts.SummaryCards(revenue, expenses, net, negateExpenses: true, revenueIsPositive: result.FlipSign);
             SetMaxPostedPeriod(result.MaxPostedPeriod);
             AsOfLabel = $"{PnlPresenterParts.MonthsLabel(result.Periods)} {PnlPresenterParts.Basis(org, _financialsOptions.BilledUsdToCadRate)}.";
         }

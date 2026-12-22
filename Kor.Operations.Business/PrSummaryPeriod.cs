@@ -24,6 +24,21 @@ WHERE WBS1 NOT LIKE '[A-Z]%' AND WBS1 NOT LIKE '9[A-Z]%' AND WBS1 NOT LIKE '99%'
             return !(w[0] == '9' && w.Length > 1 && (w[1] == '9' || char.IsAsciiLetter(w[1])));
         }
 
+        /// <summary>
+        /// The one rule for an unfinished month (row 10464, findings 4 and 5): a month is complete when it is before today's.
+        /// December 2026 held 5 invoice lines on the 21st, and Partner Financials compared all of 2025 with it. The current
+        /// month stays visible, but is out of comparisons and 12-month totals.
+        /// </summary>
+        public static int LastComplete(System.DateTime today)
+        {
+            var m = new System.DateTime(today.Year, today.Month, 1).AddMonths(-1);
+            return (m.Year * 100) + m.Month;
+        }
+
+        /// <summary>The last posted or billed month that is also complete; the last complete one when none is given.</summary>
+        public static int LastComplete(int? lastWithData, System.DateTime today)
+            => System.Math.Min(lastWithData ?? int.MaxValue, LastComplete(today));
+
         /// <summary>"202609" → "Sep 2026"; anything else comes back trimmed, unchanged.</summary>
         public static string Label(string? period)
         {

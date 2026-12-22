@@ -165,6 +165,7 @@ public sealed class GlPnLTool
                 totals = new { revenue, expenses, net, margin },
                 topExpenseAccounts = TopDetails(IsExpenseSection, n, spend: true),
                 topRevenueAccounts = TopDetails(IsRevenueSection, n),
+                leftOut = TopDetails(s => string.Equals(s, GlProfitLossService.LeftOutSection, StringComparison.Ordinal), n),
                 maxPostedPeriod = result.MaxPostedPeriod,
                 methodology =
                     "KOR canonical GL (posted) P&L per GlProfitLossService. " +
@@ -174,6 +175,9 @@ public sealed class GlPnLTool
                     "An account with GL money that is on no line of the Deltek table is shown as its own line (section 'Expenses on no " +
                     "statement line' or 'Revenue on no statement line') and counted in the totals. " +
                     "Net = Revenue - Expenses. Margin = Net / Revenue, null when there is no revenue. " +
+                    "With org null, account 4500 (the dividend KOR's Canadian books receive from KOR's own US company) is NOT in the totals: " +
+                    "that company's profit is already counted. It is in `leftOut`; name it when you give a firmwide net. With org CAD it is revenue. " +
+                    "The current calendar month is unfinished: do not compare it. " +
                     "GL is posted with ~3 month lag; `maxPostedPeriod` shows the latest period with posted data. " +
                     "USA-org rows FX-converted to CAD when org is null.",
                 durationMs = (int)sw.ElapsedMilliseconds,

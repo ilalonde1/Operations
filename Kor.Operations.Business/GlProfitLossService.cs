@@ -105,7 +105,7 @@ namespace Kor.Operations.Financials
         /// also counted a section the statement does not show ("Project Costing - Internal"), whose accounts are already in
         /// Revenue.
         /// </summary>
-        public static (double Income, double Expense, double Net) LoadTotals(
+        public static (double Income, double Expense, double Net, double OwnDividend) LoadTotals(
             OdbcConnection cn, string catalog, short tableNo, int fromPeriod, int toPeriod,
             HashSet<short> incomeGroupTypes, HashSet<short> expenseGroupTypes, bool flipSign, double usdToCadRate, CancellationToken cancelToken)
         {
@@ -122,7 +122,8 @@ namespace Kor.Operations.Financials
                 if (line.IsIncome) income += line.ByPeriod.Values.Sum();
                 else expense += line.ByPeriod.Values.Sum();
             }
-            return ((double)income, (double)expense, (double)(income + expense));
+            var dividend = LoadOwnDividend(cn, catalog, fromPeriod, toPeriod, flipSign, (decimal)usdToCadRate, cancelToken).Sum(l => l.ByPeriod.Values.Sum());
+            return ((double)income, (double)expense, (double)(income + expense), (double)dividend);
         }
 
         /// <summary>The grid's grand totals: each line counted under each SHOWN section that holds it, by that section's type.</summary>
@@ -151,7 +152,17 @@ namespace Kor.Operations.Financials
             decimal[] RevenueTrendValues,
             decimal[] ExpenseTrendValues,
             string[] TrendLabels,
-            int? MaxPostedPeriod);
+            int? MaxPostedPeriod,
+            // True when revenue is shown positive; false in Deltek's own sign (Flip Sign off).
+            bool FlipSign = true);
+
+        /// <summary>
+        /// Finding 17 (row 10464): a margin or a share of revenue means nothing when revenue is zero or less, so it is blank.
+        /// December 2026 CAD (revenue -2,400) showed a margin of 7,321.4% on a loss. The one rule for the P&amp;L cards, the
+        /// % Rev columns, their exports and the two P&amp;L tools.
+        /// </summary>
+        public static decimal? ShareOfRevenue(decimal amount, decimal revenue, bool revenueIsPositive = true)
+            => (revenueIsPositive ? revenue : -revenue) > 0.01m ? amount / revenue : null;
 
         public sealed record LedgerTransactionDrilldownRow(
             string Source,
@@ -272,25 +283,27 @@ namespace Kor.Operations.Financials
 
                 var incomeTypes = ParseGroupTypeSet(_financialsOptions.PnLIncomeGroupTypes, DefaultIncomeGroupTypes);
                 var expenseTypes = ParseGroupTypeSet(_financialsOptions.PnLExpenseGroupTypes, DefaultExpenseGroupTypes);
-                AddOffStatementLines(dt,
-                    LoadOffStatement(cn, catalog, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, usdToCadRate, cancelToken),
-                    colByPeriod, incomeTypes, expenseTypes);
+                var offStatement = LoadOffStatement(cn, catalog, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, usdToCadRate, cancelToken);
+                if (convertUsaToCad) offStatement.AddRange(LoadOwnDividend(cn, catalog, minP, maxP, flipSign, usdToCadRate, cancelToken));
+                AddOffStatementLines(dt, offStatement, colByPeriod, incomeTypes, expenseTypes);
                 AddSectionTotals(dt, periodColumnNames);
                 AddGrandTotals(
                     dt,
                     periodColumnNames,
                     incomeTypes,
                     expenseTypes);
-                ComputeExecutiveColumns(dt, periods.ToArray(), periodColumnNames, maxPostedPeriod);
+                // Findings 4 and 5: Current, the comparisons, TTM and the trends end at a complete month.
+                var lastComplete = PrSummaryPeriod.LastComplete(maxPostedPeriod, DateTime.Today);
+                ComputeExecutiveColumns(dt, periods.ToArray(), periodColumnNames, lastComplete, flipSign);
 
-                 var trendMonths = TrendMonths(periods, maxPostedPeriod);
+                 var trendMonths = TrendMonths(periods, lastComplete);
                  var trendColumns = periodColumnNames[trendMonths];
                  var netTrend = GetTrend(dt, "Net Income", trendColumns);
                  var revTrend = GetTrend(dt, "Total Revenue", trendColumns).Select(Math.Abs).ToArray();
                  var expTrend = GetTrend(dt, "Total Expenses", trendColumns).Select(Math.Abs).ToArray();
                  var trendLabels = periods.ToArray()[trendMonths].Select(PeriodChartLabel).ToArray();
 
-                 return new BuildResult(dt, periods.ToArray(), periodColumnNames, netTrend, revTrend, expTrend, trendLabels, maxPostedPeriod);
+                 return new BuildResult(dt, periods.ToArray(), periodColumnNames, netTrend, revTrend, expTrend, trendLabels, maxPostedPeriod, flipSign);
              }, cancelToken).ConfigureAwait(false);
          }
 
@@ -420,7 +433,7 @@ namespace Kor.Operations.Financials
             }
         }
 
-        private void ComputeExecutiveColumns(DataTable dt, int[] periods, string[] periodColumnNames, int? maxPostedPeriod)
+        private void ComputeExecutiveColumns(DataTable dt, int[] periods, string[] periodColumnNames, int? maxPostedPeriod, bool flipSign)
         {
             if (periods.Length == 0)
                 return;
@@ -466,8 +479,8 @@ namespace Kor.Operations.Financials
                 if (window.YtdIndexes != null) r["YTD"] = Sum(r, window.YtdIndexes.ToList());
                 if (window.TtmIndexes != null) r["TTM"] = Sum(r, window.TtmIndexes.ToList());
 
-                if (revenueCurrent != 0m)
-                    r["PctOfRevenue"] = cur / revenueCurrent;
+                if (ShareOfRevenue(cur, revenueCurrent, flipSign) is { } share)
+                    r["PctOfRevenue"] = share;
 
                 r["IsAllZero"] = IsAllZero(r);
             }
@@ -808,7 +821,7 @@ JOIN (SELECT DISTINCT TableNo, GLGroup FROM [{catalog}].dbo.GLGroupDetail WHERE 
                AND RIGHT(REPLICATE('0', 13) + s.Account, 13) >= RIGHT(REPLICATE('0', 13) + rg.StartAccount, 13)
                AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + rg.EndAccount, 13))
 WHERE s.Period >= ? AND s.Period <= ?
-{whereOrg}
+{whereOrg}{(convertUsaToCad ? $" AND {IsNotOwnDividend("s.Account")}" : "")}
 GROUP BY gd.GLGroup, s.Period, s.Org;";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
@@ -850,15 +863,47 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
         /// Account 7955 (California income tax, 62,609 USD in 12 months) was left out of the GL P&amp;L, the Net Income tile and
         /// get_gl_pnl. When the account is added to the table in Deltek its line here goes away, so it is never counted twice.
         /// </summary>
-        public sealed record OffStatementLine(string Account, string Name, IReadOnlyDictionary<int, decimal> ByPeriod)
+        public sealed record OffStatementLine(string Account, string Name, IReadOnlyDictionary<int, decimal> ByPeriod, bool LeftOut = false)
         {
             private string Number => Account.Length > 4 ? Account[..4] : Account;
             /// <summary>4xxx and 8xxx are income, 5xxx, 6xxx, 7xxx and 9xxx expense.</summary>
             public bool IsIncome => Account[0] is '4' or '8';
-            public string Section => IsIncome ? "Revenue on no statement line" : "Expenses on no statement line";
+            public string Section => LeftOut ? LeftOutSection : IsIncome ? "Revenue on no statement line" : "Expenses on no statement line";
             public string LineItem => $"{(Name.Length > 0 ? Name : "Account")} ({Account})";
             /// <summary>The line's code for its drill: the account number, negative, so it never meets a Deltek line group.</summary>
             public short Code => (short)-int.Parse(Number, NumberStyles.None, CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Finding 1 of the first adversarial round (row 10464): 4500 is the dividend KOR's Canadian books receive from KOR's own
+        /// US company. With all orgs together that company's profit is already counted once, so the dividend counted it twice
+        /// (12 months to Nov 2026: net 801,547 instead of 414,955). Over all orgs it is a line of its own, outside the totals;
+        /// in the CAD view it is income and stays on its statement line.
+        /// </summary>
+        public const string OwnDividendAccount = "4500";
+
+        /// <summary>The section of the lines shown but not counted.</summary>
+        public const string LeftOutSection = "Left out of All orgs (already counted as the US company's own profit)";
+
+        private static string IsNotOwnDividend(string account) => $"LEFT(LTRIM({account}), 4) <> '{OwnDividendAccount}'";
+
+        /// <summary>The dividend account over all orgs, as its own line: none when it has no money in the range.</summary>
+        private static List<OffStatementLine> LoadOwnDividend(
+            OdbcConnection cn, string catalog, int minPeriod, int maxPeriod, bool flipSign, decimal usdToCadRate, CancellationToken cancelToken)
+        {
+            using var cmd = cn.CreateCommand();
+            cmd.CommandTimeout = SqlTimeouts.Batch;
+            cmd.CommandText = $@"
+SELECT s.Account, COALESCE(ca.Name, '') AS Name, s.Period, s.Org, SUM(s.Amount) AS Amount
+FROM [{catalog}].dbo.GLSummary s
+LEFT JOIN [{catalog}].dbo.CA ca ON ca.Account = s.Account
+WHERE s.Period >= ? AND s.Period <= ?
+  AND LEFT(LTRIM(s.Account), 4) = '{OwnDividendAccount}'
+GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
+            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = maxPeriod });
+            return GroupOffStatement(ReadAccountRows(cmd, cancelToken), flipSign, convertUsaToCad: true, usdToCadRate)
+                .Select(l => l with { Name = "Dividend from KOR's own US company", LeftOut = true }).ToList();
         }
 
         /// <summary>True when no line the statement SHOWS holds the account. Binds one parameter: the table number.</summary>
@@ -886,6 +931,7 @@ LEFT JOIN [{catalog}].dbo.CA ca ON ca.Account = s.Account
 WHERE s.Period >= ? AND s.Period <= ?
   AND LTRIM(s.Account) LIKE '[4-9][0-9][0-9][0-9]%'
   {(string.IsNullOrWhiteSpace(orgFilter) ? "" : "AND s.Org = ?")}
+  {(convertUsaToCad ? $"AND {IsNotOwnDividend("s.Account")}" : "")}
   AND {OnNoShownLineSql(catalog, "s.Account")}
 GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
@@ -893,7 +939,12 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
             if (!string.IsNullOrWhiteSpace(orgFilter))
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter.Trim() });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
+            return GroupOffStatement(ReadAccountRows(cmd, cancelToken), flipSign, convertUsaToCad, usdToCadRate);
+        }
 
+        /// <summary>The rows of a (Account, Name, Period, Org, Amount) query over GLSummary.</summary>
+        private static List<(string Account, string Name, int Period, string Org, decimal Amount)> ReadAccountRows(OdbcCommand cmd, CancellationToken cancelToken)
+        {
             using var reg = cancelToken.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
             var rows = new List<(string Account, string Name, int Period, string Org, decimal Amount)>();
@@ -908,7 +959,7 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
                     r.IsDBNull(3) ? "" : (Convert.ToString(r.GetValue(3), CultureInfo.InvariantCulture) ?? "").Trim(),
                     Convert.ToDecimal(r.GetValue(4), CultureInfo.InvariantCulture)));
             }
-            return GroupOffStatement(rows, flipSign, convertUsaToCad, usdToCadRate);
+            return rows;
         }
 
         /// <summary>The rows above as lines: one per four-digit account number, USA in CAD when asked, all-zero lines left out.</summary>
@@ -924,14 +975,16 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
                 .OrderBy(l => l.Account, StringComparer.Ordinal)
                 .ToList();
 
-        /// <summary>Adds them to the grid as detail lines of their own section, after the statement's, with a type the totals count.</summary>
+        /// <summary>Adds them to the grid as detail lines of their own section, after the statement's, with a type the totals
+        /// count, or for a line left out (<see cref="OwnDividendAccount"/>) type 0, which no total counts.</summary>
         public static void AddOffStatementLines(
             DataTable dt, IReadOnlyList<OffStatementLine> offStatement, Dictionary<int, string> colByPeriod,
             HashSet<short> incomeGroupTypes, HashSet<short> expenseGroupTypes)
         {
             var after = dt.Rows.Cast<DataRow>().Select(r => r["SectionSort"] is int i ? i : 0).DefaultIfEmpty(0).Max();
             foreach (var line in offStatement)
-                AddLine(dt, line.Section, after + (line.IsIncome ? 1 : 2), (line.IsIncome ? incomeGroupTypes : expenseGroupTypes).Min(),
+                AddLine(dt, line.Section, after + (line.LeftOut ? 3 : line.IsIncome ? 1 : 2),
+                    line.LeftOut ? (short)0 : (line.IsIncome ? incomeGroupTypes : expenseGroupTypes).Min(),
                     line.LineItem, -line.Code, line.Code, colByPeriod,
                     line.ByPeriod.ToDictionary(p => (line.Code, p.Key), p => p.Value));
         }
@@ -990,10 +1043,14 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
                 var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND l.Org = ? ";
                 var convertUsaToCad = string.IsNullOrWhiteSpace(orgFilter);
                 var usdToCadRate = (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
-                // An off-statement line (LoadOffStatement) has the negative of its account number as its code.
-                var membership = glGroup < 0
+                // An off-statement line (LoadOffStatement) has the negative of its account number as its code; so has the
+                // dividend line of All orgs, whose account IS on a statement line (that line's own drill leaves it out there).
+                var isOwnDividend = convertUsaToCad && glGroup == (short)-int.Parse(OwnDividendAccount, CultureInfo.InvariantCulture);
+                var membership = isOwnDividend
+                    ? "LEFT(LTRIM(l.Account), 4) = ?"
+                    : glGroup < 0
                     ? $"LEFT(LTRIM(l.Account), 4) = ? AND {OnNoShownLineSql(catalog, "l.Account")}"
-                    : $@"EXISTS
+                    : (convertUsaToCad ? IsNotOwnDividend("l.Account") + " AND " : "") + $@"EXISTS
 (
     SELECT 1
     FROM [{catalog}].dbo.GLGroupDetail gd
@@ -1073,7 +1130,8 @@ ORDER BY ABS(SUM(l.Amount)) DESC, MAX(l.TransDate) DESC;";
                 if (glGroup < 0)
                 {
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = (-glGroup).ToString("0000", CultureInfo.InvariantCulture) });
-                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
+                    if (!isOwnDividend)
+                        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
                 }
                 else
                 {

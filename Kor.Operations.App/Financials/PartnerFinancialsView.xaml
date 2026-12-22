@@ -100,9 +100,11 @@
                                Visibility="{Binding AsOfVisibility}">
                         <Run Text="{Binding AsOfLabel, Mode=OneWay}"/>
                         <Run Text=" "/>
-                        <Run Text="LedgerAR invoiced revenue by PR Principal | Last activity: "/>
+                        <Run Text="Invoices by partner | Last complete month: "/>
                         <Run Text="{Binding LastMoPeriodLabel, Mode=OneWay}" FontWeight="SemiBold"/>
                     </TextBlock>
+                    <TextBlock Text="{Binding YoyBasisText}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    <TextBlock Text="{x:Static fin:PartnerFinancialsViewModel.ScopeText}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
                     <!-- D90 (Codex 20 Dec): a configured USD to CAD rate or year entry that could not be read says so, as the Financials window does. -->
                     <TextBlock Text="{Binding FxConfigWarning}" FontSize="12" TextWrapping="Wrap" Foreground="#B45309"
                                Margin="0,4,0,0"
@@ -291,7 +293,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="LAST" Binding="{Binding LastMoText}" Width="86" ElementStyle="{StaticResource MoneyCellText}"/>
+                            <DataGridTextColumn Header="LAST FULL" Binding="{Binding LastMoText}" Width="86" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="PRIOR" Binding="{Binding TwoMoAgoText}" Width="86" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="STREAK" Binding="{Binding StreakText}" Width="70"/>
                         </DataGrid.Columns>
@@ -335,7 +337,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="LAST" Binding="{Binding LastMoText}" Width="86" ElementStyle="{StaticResource MoneyCellText}"/>
+                            <DataGridTextColumn Header="LAST FULL" Binding="{Binding LastMoText}" Width="86" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="PRIOR" Binding="{Binding TwoMoAgoText}" Width="86" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="STREAK" Binding="{Binding StreakText}" Width="70"/>
                         </DataGrid.Columns>
