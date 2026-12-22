@@ -72,7 +72,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW ESTIMATES ARE CALCULATED:\n" +
                 "Two methods, chosen under Budget assumptions on the Financials Overview.\n" +
                 "Target Rate (the default): (Fee / Target fee per hour) × (Combined rate / Engineering rate).\n" +
-                "Peers: the median engineering hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee; with fewer than 3, the same formula. A job with no fee has no budget.",
+                "Peers: the median engineering hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee; with fewer than 3, the same formula. The fee in both is the fixed fee plus the work billed by the hour, without anything billed past those two; a job with neither has no budget.",
             Formula = "Target Rate (default): (Fee / Target) × (Combined / EngRate) | Peers: median of similar closed projects"
         };
         d["PmTools_EngHrs"] = new FinancialMetricDefinition
@@ -112,7 +112,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW ESTIMATES ARE CALCULATED:\n" +
                 "Two methods, chosen under Budget assumptions on the Financials Overview.\n" +
                 "Target Rate (the default): (Fee / Target fee per hour) × (Combined rate / Drafting rate).\n" +
-                "Peers: the median drafting hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee; with fewer than 3, the same formula. A job with no fee has no budget.",
+                "Peers: the median drafting hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee; with fewer than 3, the same formula. The fee in both is the fixed fee plus the work billed by the hour, without anything billed past those two; a job with neither has no budget.",
             Formula = "Target Rate (default): (Fee / Target) × (Combined / DraftRate) | Peers: median of similar closed projects"
         };
         d["PmTools_DraftHrs"] = new FinancialMetricDefinition

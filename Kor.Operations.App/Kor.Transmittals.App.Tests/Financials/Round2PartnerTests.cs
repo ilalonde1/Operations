@@ -235,7 +235,7 @@ public sealed class Round2PartnerTests
     {
         var xaml = Src("Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml");
         Assert.DoesNotContain("Budget estimation uses peer-based matching", xaml);
-        Assert.Contains("The default: Budget = Total Fee ÷ Target $/hr", xaml);
+        Assert.Contains("The default: Budget = Fee ÷ Target $/hr", xaml);
         Assert.Contains("used only when it is chosen under Budget assumptions", xaml);
     }
 

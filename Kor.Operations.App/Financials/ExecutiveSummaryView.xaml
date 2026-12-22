@@ -309,7 +309,7 @@
 
                     <StackPanel>
                         <TextBlock Text="Trends" FontWeight="SemiBold"/>
-                        <TextBlock Text="Recent revenue, billings, AR, and delivery movement."
+                        <TextBlock Text="Recent billings, AR, and delivery movement."
                                    Foreground="{StaticResource Text.Secondary}"
                                    FontSize="11"
                                    Margin="0,2,0,0"/>

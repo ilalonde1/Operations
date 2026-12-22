@@ -90,7 +90,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "The target to compare actual hours against. If hours spent exceeds this, the project is over budget.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Two methods, chosen under Budget assumptions (the Budget Src column says which built each row): Target Rate (the default): total hours = fee ÷ the target fee per hour, split between engineering and drafting by the two rates; Peers: the median hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee, else the same formula (Formula). Budgets entered in Deltek are not read.",
+                "Two methods, chosen under Budget assumptions (the Budget Src column says which built each row): Target Rate (the default): total hours = fee ÷ the target fee per hour, split between engineering and drafting by the two rates; Peers: the median hours of 3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee, else the same formula (Formula). The fee in both is the fixed fee plus the work billed by the hour, without anything billed past those two. Budgets entered in Deltek are not read.",
             Formula = ""
         };
         d["HoursRemaining"] = new FinancialMetricDefinition

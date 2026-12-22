@@ -288,7 +288,7 @@
                                         <Border BorderBrush="#D1D5DB" BorderThickness="1,0,0,0"/>
                                         <RadioButton x:Name="BudgetModeTarget" Content="Fee ÷ target rate" FontSize="11" VerticalContentAlignment="Center"
                                                      Padding="6,0,6,0" IsChecked="{Binding IsTargetRateBudgetMode}"
-                                                     ToolTip="Budgets calculated from Total Fee ÷ Target Rate for every project. Change the Target number and Recalculate to see the impact."
+                                                     ToolTip="Budgets are the fee ÷ the target rate, for every project. The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. Change the Target number and Recalculate to see the impact."
                                                      Style="{StaticResource {x:Type RadioButton}}"/>
                                     </StackPanel>
                                 </Border>
@@ -397,7 +397,7 @@
                                     Click="ShowExecutiveSummary_Click" AutomationProperties.Name="Executive Summary" Margin="0,0,6,4">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource OverviewCardName}" Text="Executive Summary"/>
-                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Revenue, billings, AR and delivery"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Billings, AR and delivery"/>
                                 </StackPanel>
                             </Button>
                             <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsProfitLossSelected}"
@@ -562,7 +562,7 @@
                                                 <DataTrigger Binding="{Binding IsAppliedTargetRateBudget}" Value="True">
                                                     <Setter Property="Text" Value="Fee ÷ target rate"/>
                                                     <Setter Property="Foreground" Value="#92400E"/>
-                                                    <Setter Property="ToolTip" Value="Budgets calculated from Total Fee ÷ Target Rate. User controlled."/>
+                                                    <Setter Property="ToolTip" Value="Budgets are the fee ÷ the target rate. The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. User controlled."/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>

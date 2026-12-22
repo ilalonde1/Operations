@@ -457,7 +457,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 var nonBillCost = GetCost(costByWbs1AndLabor, p.Wbs1, LaborCodes.NonBillable);
 
                 // Budget modes:
-                //   Target Rate: Fee / TargetRate for ALL projects. Simple, predictable, driven by the Target slider.
+                //   Target Rate: feeBeforeOverage / TargetRate for ALL projects. Simple, predictable, driven by the Target slider.
                 //   Peer-Based:  1) Peer median from similar closed projects  2) Formula fallback.
                 var peerCount = 0;
                 string budgetSource;

@@ -293,6 +293,36 @@ public sealed class SecondReviewFixesTests
         Assert.Contains("double grandTotal = JobFee.Total(beforeOverage, _billedToDate);", File.ReadAllText(AppFile("Financials", "ProjectFinancialDetailWindow.xaml.cs")));
     }
 
+    // ── Follow-up 1: what an hours budget is made from ───────────────────────────────────────────────────────────────
+    [Fact]
+    public void TheBudgetTexts_NameTheFeeTheBudgetIsMadeFrom_NotTheTotalFee()
+    {
+        const string basis = "the fixed fee plus the work billed by the hour, without anything billed past those two";
+        Assert.Equal(2, Regex.Matches(File.ReadAllText(AppFile("Financials", "FinancialsService.cs")), @"Budget = CalcBudget\(feeBeforeOverage, p\.Org, _odbcOptions\.(Eng|Draft)Rate, u3\);\s+(draftBudget|budgetSource = BudgetSources\.TargetRate)").Count);   // the code
+        var xaml = File.ReadAllText(AppFile("Financials", "FinancialsWindow.xaml"));
+        Assert.Equal(2, Regex.Matches(xaml, "\"Budgets are the fee ÷ the target rate[^\"]*" + basis + "[^\"]*\"").Count);   // the mode button and the badge
+        Assert.DoesNotContain("Total Fee ÷ Target", xaml);
+        var meeting = File.ReadAllText(AppFile("PMTools", "WorkloadMeetingWindow.xaml"));
+        Assert.Contains(basis, meeting);
+        Assert.DoesNotContain("Total Fee ÷ Target", meeting);
+        // Analytics makes its budgets from the same fee (ProjectAnalyticsService: fee and hourly work, D18).
+        Assert.Contains("var feeInJobCurrency = GetDouble(r, 9) + GetDouble(r, 36);", File.ReadAllText(AppFile("..", "Kor.Operations.Business", "Analytics", "ProjectAnalyticsService.cs")));
+        foreach (var key in new[] { "HoursBudgeted", "PmTools_EngBudget", "PmTools_DraftBudget", "Hist_EstEngBgt", "Hist_EstDraftBgt" })
+            Assert.Contains(basis, FinancialMetricDefinitions.TryGetTooltipText(key));
+    }
+
+    // ── Follow-up 2: the Executive Summary has no revenue figure ──────────────────────────────────────────────────────
+    [Fact]
+    public void TheExecutiveSummarysDescriptions_NameRevenueOnlyWhenATileOrTrendIsOne()
+    {
+        var titles = Regex.Matches(File.ReadAllText(AppFile("Financials", "ExecutiveSummaryService.cs")), @"(?:kpis|trends)\.Add\(Safe(?:Kpi|Trend)\(""([^""]+)""").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(16, titles.Count);          // 13 tiles and 3 trends
+        Assert.DoesNotContain(titles, t => t.Contains("revenue", StringComparison.OrdinalIgnoreCase));
+        string Line(string file, string end) => Assert.Single(XDocument.Load(AppFile("Financials", file)).Descendants().Select(e => (string?)e.Attribute("Text") ?? ""), t => t.EndsWith(end, StringComparison.Ordinal));
+        Assert.Equal("Billings, AR and delivery", Line("FinancialsWindow.xaml", "AR and delivery"));
+        Assert.Equal("Recent billings, AR, and delivery movement.", Line("ExecutiveSummaryView.xaml", "delivery movement."));
+    }
+
     // ── V10: two counts of undated jobs ───────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void V10_UnderAFilter_EachCountOfUndatedJobs_SaysWhichJobsItCovers()
