@@ -68,7 +68,7 @@ public sealed class AnalyticsSecondReviewTests
         Assert.False(marked[1].IsGradable);
     }
 
-    private static readonly Regex NotAfterToday = new(@"TransDate < DATEADD\(day, 1, CAST\(GETDATE\(\) AS date\)\)|\{JobCostSql\.NotAfterToday\}");   // the shared text is read by CodeReviewFiguresTests
+    private static readonly Regex NotAfterToday = new(@"TransDate < DATEADD\(day, 1, \{JobCostSql\.Today\(DateTime\.Today\)\}\)|\{JobCostSql\.NotAfterToday\(DateTime\.Today\)\}");   // round 3, C2: the PC's date through the builder; the shared text is read by CodeReviewFiguresTests
 
     [Fact]
     public void JobHours_LeaveOutTimeDatedAfterToday()
@@ -83,7 +83,7 @@ public sealed class AnalyticsSecondReviewTests
     {
         var sql = MethodText(Source("Kor.Operations.Business", "Analytics", "EmployeeAnalyticsService.cs"), "public List<EmployeeWeeklyHours> LoadEmployeeWeeklyUtilizationSync");
         Assert.Matches(NotAfterToday, sql);
-        Assert.Contains("t.TransDate >= DATEADD(day, 1, DATEADD(week, -12, CAST(GETDATE() AS date)))", sql, StringComparison.Ordinal);
+        Assert.Contains("t.TransDate >= DATEADD(day, 1, DATEADD(week, -12, {JobCostSql.Today(DateTime.Today)}))", sql, StringComparison.Ordinal);
         Assert.DoesNotContain("LEFT JOIN [{_catalog}].dbo.EMCompany ec", sql, StringComparison.Ordinal);
     }
 

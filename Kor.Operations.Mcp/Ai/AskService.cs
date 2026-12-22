@@ -1064,7 +1064,7 @@ When the user asks for a comparison or rollup across many projects — "vs peers
 Before submitting the SQL, ALWAYS scope it. Pick the narrowest filters the question allows:
 - Org (PR.Org IN ('CAD', 'USA', 'BCC') — or just one if the question specifies a region. 'CAD' = Canadian/Vancouver, 'USA' = LA/San Diego, 'BCC' = third entity. NEVER use 'KOR' or 'KORUSA' — those are informal labels, not stored values, and will return zero rows).
 - Status = 'A' for active-project comparisons.
-- Date window (StartDate / TransDate > DATEADD(year, -2, GETDATE())) for trend questions; never scan all-time when the question is about "recently" / "this year" / "now".
+- Date window (StartDate / TransDate > DATEADD(year, -2, 'YYYY-MM-DD'), with today's date from the TODAY'S DATE line written in; never the server's own date function, which can be a day ahead) for trend questions; never scan all-time when the question is about "recently" / "this year" / "now".
 - Phase / construction type / PM if mentioned in the question.
 - TOP N + ORDER BY when you only need a leaderboard — 5 or 10 peers is enough.
 - Aggregate (SUM / AVG with GROUP BY) instead of pulling raw rows and post-processing.

@@ -39,25 +39,25 @@ FROM [{catalog}].dbo.LedgerAR
 WHERE {BillingSql.IsInvoice()}
 GROUP BY WBS1";
 
-    internal static string TimeDatesSql(string catalog) => $@"SELECT WBS1, MAX(TransDate)
+    internal static string TimeDatesSql(string catalog, DateTime today) => $@"SELECT WBS1, MAX(TransDate)
 FROM [{catalog}].dbo.tkDetail
 WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
   AND COALESCE(RegHrs,0) + COALESCE(OvtHrs,0) + COALESCE(SpecialOvtHrs,0) <> 0
-  AND TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
+  AND TransDate < DATEADD(day, 1, {JobCostSql.Today(today)})
 GROUP BY WBS1";
 
-    internal static string ProductionHeadcountSql(string catalog) => $@"SELECT COUNT(*) FROM (
+    internal static string ProductionHeadcountSql(string catalog, DateTime today) => $@"SELECT COUNT(*) FROM (
     SELECT Employee
     FROM [{catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
       AND LaborCode IN ({LaborCodes.Engineering}, {LaborCodes.Drafting}, {LaborCodes.Checking})
-      AND TransDate > DATEADD(day, -{HeadcountWeeks * 7}, CAST(GETDATE() AS date))
-      AND TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
+      AND TransDate > DATEADD(day, -{HeadcountWeeks * 7}, {JobCostSql.Today(today)})
+      AND TransDate < DATEADD(day, 1, {JobCostSql.Today(today)})
     GROUP BY Employee
     HAVING SUM(COALESCE(RegHrs,0) + COALESCE(OvtHrs,0) + COALESCE(SpecialOvtHrs,0)) > 0
 ) people";
 
-    internal static JobActivitySet Load(VpOdbcDsnFactory factory, string catalog, CancellationToken ct)
+    internal static JobActivitySet Load(VpOdbcDsnFactory factory, string catalog, DateTime today, CancellationToken ct)
     {
         var set = new JobActivitySet();
         using var cn = factory.Create();
@@ -81,7 +81,7 @@ GROUP BY WBS1";
         using (var cmd = cn.CreateCommand())
         {
             cmd.CommandTimeout = SqlTimeouts.Batch;
-            cmd.CommandText = TimeDatesSql(catalog);
+            cmd.CommandText = TimeDatesSql(catalog, today);
             using var r = cmd.ExecuteReader();
             while (r.Read())
             {
@@ -93,7 +93,7 @@ GROUP BY WBS1";
         using (var cmd = cn.CreateCommand())
         {
             cmd.CommandTimeout = SqlTimeouts.Batch;
-            cmd.CommandText = ProductionHeadcountSql(catalog);
+            cmd.CommandText = ProductionHeadcountSql(catalog, today);
             set.ProductionHeadcount = Convert.ToInt32(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
         }
         foreach (var (wbs1, i) in invoices)

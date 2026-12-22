@@ -45,7 +45,7 @@ public sealed class EmployeeAnalyticsService
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
         // The review period the grade is computed on (row 10365); a whole number of months, written into the SQL.
-        var recent = $"t.TransDate >= DATEADD(month, -{EmployeePerformanceService.ReviewWindowMonths}, CAST(GETDATE() AS date))";
+        var recent = $"t.TransDate >= DATEADD(month, -{EmployeePerformanceService.ReviewWindowMonths}, {JobCostSql.Today(DateTime.Today)})";
         var leave = string.Join(", ", EmployeePerformanceService.LeaveWbs1.Select(w => $"'{w}'"));
         cmd.CommandText = $@"
 SELECT
@@ -85,7 +85,7 @@ LEFT JOIN (
 ) ec ON ec.Employee = t.Employee
 LEFT JOIN [{_catalog}].dbo.PR pr ON pr.WBS1 = t.WBS1 AND pr.WBS2 = ' ' AND pr.WBS3 = ' '
 WHERE t.Employee IS NOT NULL
-  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
+  AND t.TransDate < DATEADD(day, 1, {JobCostSql.Today(DateTime.Today)})
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
 
@@ -214,8 +214,8 @@ LEFT JOIN (
 ) co ON co.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
   -- 12 weeks = the 84 dates ending today; one company row per ID, so two rows cannot double the hours
-  AND t.TransDate >= DATEADD(day, 1, DATEADD(week, -12, CAST(GETDATE() AS date)))
-  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
+  AND t.TransDate >= DATEADD(day, 1, DATEADD(week, -12, {JobCostSql.Today(DateTime.Today)}))
+  AND t.TransDate < DATEADD(day, 1, {JobCostSql.Today(DateTime.Today)})
   AND COALESCE(co.IsActive, 1) = 1
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName,
@@ -315,7 +315,7 @@ FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
   AND t.TransDate >= '2020-01-01'
-  AND t.TransDate < DATEADD(day, 1, CAST(GETDATE() AS date)) -- nothing dated after today (D31)
+  AND t.TransDate < DATEADD(day, 1, {JobCostSql.Today(DateTime.Today)}) -- nothing dated after today (D31)
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
 GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1,
          DATEPART(YEAR, t.TransDate), DATEPART(QUARTER, t.TransDate);";
