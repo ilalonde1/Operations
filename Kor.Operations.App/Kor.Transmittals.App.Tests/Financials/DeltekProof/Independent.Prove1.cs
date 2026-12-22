@@ -501,6 +501,17 @@ internal sealed partial class Independent
             }
         }
         SavedGrades(e, people.Select(x => (x.P.Id, x.Ids)).ToList());
+
+        // The raw rows behind the two groups that may be empty (ProofRegistry.MayBeEmpty), counted here so an empty group can be read
+        // against what Deltek holds: the time rows before any netting, and every ID that shares a name.
+        var shownIds = people.SelectMany(x => x.Ids).ToHashSet(Ic);
+        var theirs = recent.Where(t => shownIds.Contains(t.Emp) && t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).ToList();
+        var personJobs = people.Sum(x => x.Jobs.Count);
+        var netted = theirs.GroupBy(t => (Who(t.Emp), t.W1.ToUpperInvariant())).Count();
+        _notes.Add($"P1 time corrections, raw: {theirs.Count} production time rows since {since:yyyy-MM-dd} of the {people.Count} people shown, {theirs.Count(t => t.Hours < 0)} of them with negative hours; netted, {netted} person-jobs, {people.Sum(x => x.Jobs.Count(j => j.H <= 0))} with net hours of 0 or less beyond a cent of an hour, {netted - personJobs} netting to nothing (not listed), {people.Sum(x => x.Jobs.Count(j => j.H > 0))} above 0");
+        var shared = given.Where(g => g.Value.First.Length > 0 && g.Value.Last.Length > 0).GroupBy(g => g.Value.First + "|" + g.Value.Last, Ic).Where(g => g.Count() > 1).ToList();
+        var former = shared.SelectMany(g => g).Where(g => !Current(g.Key)).Select(g => g.Key).ToList();
+        _notes.Add($"P1 possible earlier IDs, raw: {_raw.Rows("EM").Count()} EM rows, {given.Count} IDs; {shared.Count} names are held by more than one ID ({string.Join("; ", shared.Select(g => string.Join("+", g.Select(x => x.Key + (Current(x.Key) ? "" : " left")))))}); of their {former.Count} IDs that have left, {former.Count(ApprovedLinks.ContainsKey)} are approved links; possible earlier IDs shown: {(_f.Groups.TryGetValue(e + "Possible earlier ID [n]", out var poss) ? poss.Count : 0)}");
     }
 
     /// <summary>The saved quarterly grades of a person, from KOR's own rows: those made by today's rule (the score is what its

@@ -14,7 +14,9 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 /// <summary>
 /// The proof's result as a file a program can read: TestResults/deltek-proof-result.json under the repo root (KOR_PROOF_RESULT names
 /// another place; a replay writes deltek-proof-result.replay.json beside it). Written first with every group not reached, then again after each screen is compared and BEFORE any assert.
-/// A group is "matched" only when this run compared it, on both sides, with at least one row. A replay of a kept read says
+/// A group is "matched" only when this run compared it, on both sides, with at least one row. A group with no row on either side
+/// is "not reached", except a group of ProofRegistry.MayBeEmpty whose rows are drawn from a group that matched: "none on either side".
+/// A replay of a kept read says
 /// source = "replay", and nothing in it counts as proved.
 /// COVERS: what the run compared, by group, and what that says for each metric of the registry. DOES NOT COVER: whether the running
 /// program is this commit (commit is the one the test program was built from; dirty says the sources had uncommitted changes).
@@ -24,6 +26,9 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 internal sealed class DeltekProofResult
 {
     internal const string Matched = "matched", Differs = "differs", CannotBeProved = "cannot be proved", NotReached = "not reached";
+    /// <summary>Compared, and empty on both sides today (0 = 0): only a group of <see cref="ProofRegistry.MayBeEmpty"/>, and only when the
+    /// group its rows are drawn from matched with rows in the same run. The release gate knows this word (ReleaseGate.NoneOnEitherSide).</summary>
+    internal const string NoneOnEitherSide = "none on either side";
     internal const string Proved = "proved", HasReason = "has a reason", Removing = "being removed", MatchedInReplay = "matched in a replay only";
 
     /// <summary>One compared group. Values is how many of its rows hold a value on both sides (0: every row is blank on both).</summary>
@@ -56,7 +61,15 @@ internal sealed class DeltekProofResult
         if (!inApp || !inOwn) return new Case(group, pattern, NotReached, a?.Count ?? 0, o?.Count ?? 0, 0, 0, inApp ? "the Deltek side has no such group" : "the app side has no such group");
         var r = Figures.Compare(group, app, own);
         if (!r.Matches) return new Case(group, pattern, Differs, r.AppRows, r.OwnRows, r.Off, 0, "");
-        if (r.AppRows == 0) return new Case(group, pattern, NotReached, 0, 0, 0, 0, "no row on either side");
+        if (r.AppRows == 0)
+        {
+            // Empty = empty says the comparison ran only for a listed group, and only when the rows it is drawn from were compared
+            // in this run, on both sides, and matched. Anything else stays not reached: an empty read looks the same as no read.
+            if (ProofRegistry.MayBeEmpty.TryGetValue(group, out var from) && app.Groups.ContainsKey(from) && own.Groups.ContainsKey(from)
+                && Figures.Compare(from, app, own) is { Matches: true, AppRows: > 0 } drawn)
+                return new Case(group, pattern, NoneOnEitherSide, 0, 0, 0, 0, $"0 = 0: both sides were compared and neither has a row today; its rows are drawn from the {drawn.AppRows} rows of '{from}', which matched");
+            return new Case(group, pattern, NotReached, 0, 0, 0, 0, "no row on either side");
+        }
         return new Case(group, pattern, Matched, r.AppRows, r.OwnRows, 0, a!.Values.Count(v => !double.IsNaN(v)), "");
     }
 
@@ -82,6 +95,7 @@ internal sealed class DeltekProofResult
             var mine = groups.SelectMany(g => byPattern[g].DefaultIfEmpty(new Case(g, g, NotReached, 0, 0, 0, 0, "not in this run"))).ToList();
             foreach (var bad in new[] { Differs, NotReached, CannotBeProved })
                 if (mine.Where(c => c.Result == bad).ToList() is { Count: > 0 } those) return new Metric(key, bad, groups, string.Join("; ", those.Select(c => c.Group)));
+            if (mine.Where(c => c.Result == NoneOnEitherSide).ToList() is { Count: > 0 } bare) return new Metric(key, NotReached, groups, "no row on either side, which proves no figure: " + string.Join("; ", bare.Select(c => c.Group)));
             if (mine.Count == 0 || mine.Sum(c => c.Values) == 0) return new Metric(key, NotReached, groups, "every row compared was blank");
             return new Metric(key, Replay ? MatchedInReplay : Proved, groups, "");
         }
@@ -111,7 +125,7 @@ internal sealed class DeltekProofResult
             deltekReadOn = ReadOn,
             deltekDuringTheRead = Stability,
             partsNotReached = PartsNotReached,
-            caseCounts = new { all = cases.Count, matched = N(Matched), differs = N(Differs), cannotBeProved = N(CannotBeProved), notReached = N(NotReached) },
+            caseCounts = new { all = cases.Count, matched = N(Matched), differs = N(Differs), cannotBeProved = N(CannotBeProved), notReached = N(NotReached), noneOnEitherSide = N(NoneOnEitherSide) },
             metricCounts = new { all = metrics.Count, proved = M(Proved), matchedInReplayOnly = M(MatchedInReplay), differs = M(Differs), notReached = M(NotReached), cannotBeProved = M(CannotBeProved), withReason = M(HasReason), beingRemoved = M(Removing) },
             cases = cases.Select(c => new { group = c.Group, pattern = c.Pattern, result = c.Result, appRows = c.AppRows, deltekRows = c.DeltekRows, rowsOff = c.RowsOff, why = c.Why }),
             metrics = metrics.Select(m => new { key = m.Key, status = m.Status, groups = m.Groups, why = m.Why }),
