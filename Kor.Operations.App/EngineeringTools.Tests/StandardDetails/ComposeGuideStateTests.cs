@@ -30,7 +30,8 @@ public sealed class ComposeGuideStateTests
         var saved = added with { IsUpdate = true, SheetCount = 1 };
         yield return Case("empty", Empty, "Job", "JobNumber", "Type the job number.");
         yield return Case("job only", job, "Set", "FindSets", "Click Find sets to see the job's sets.");
-        yield return Case("job with no sets found", found, "Set", "NewSetName", "Pick the job's set, or name a new one.");
+        // Griffin 3.1 (row 10472): sets looked for and none picked is a new set needing no name ("Details"), so naming the sheet is next.
+        yield return Case("job with no sets found", found, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
         yield return Case("set chosen", chosen, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
         yield return Case("new set named", found with { HasNewSetName = true }, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");
         yield return Case("new set named without Find sets", job with { HasNewSetName = true }, "Name", "SheetName", "Name this sheet, for example \"Foundations\".");

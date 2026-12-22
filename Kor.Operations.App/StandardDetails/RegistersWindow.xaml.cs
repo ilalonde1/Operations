@@ -346,7 +346,8 @@ public partial class RegistersWindow : Window
             ReviewHistoryGrid.ItemsSource = history.DefaultView;
             ReviewHistoryHint.Text = history.TableName == "Reviews"
                 ? "Latest 1,000 recorded review decisions."
-                : "Latest 1,000 catalogue changes. Individual approval history is not available in this view; current confidence is shown in the Details Register.";
+                : "Latest 1,000 catalogue changes. Individual approval history is not available in this view; current confidence is shown in the Details Register. "
+                  + PublishLineNote;
         }
         catch (Exception ex)
         {
@@ -354,6 +355,11 @@ public partial class RegistersWindow : Window
             ReviewHistoryHint.Text = "Catalogue history unavailable: " + ex.Message;
         }
     }
+
+    /// <summary>Why a publish line's count is not the Details list's (polish item 20, read 21 Dec: the 19 Dec publish captured 572 approved
+    /// details and 56 sheets, 628; the list showed 630, those 572 and 58 not approved).</summary>
+    internal const string PublishLineNote = "A Publish line counts the drawings that publish captured again: the approved details and the sheets. "
+        + "Details not approved are not captured, so its count is not the Details list's.";
 
     /// <summary>The line under the title. It said "Read-only view" above Approve and Reject (walk 9 Dec, row 9677); it says
     /// read-only only when the buttons are not there.</summary>
@@ -400,7 +406,28 @@ public partial class RegistersWindow : Window
                 SortMemberPath = e.PropertyName
             };
         }
+        // Polish item 21: From and To sized to their longest value ran the grid past its right edge ("To" cut, Changed by off screen). The free
+        // text shares the room the other columns leave; every other column has a width of its own it is never squeezed below (in a narrow window
+        // the auto-sized ones were squeezed to "Di", "W"); a long value is trimmed and whole in its tooltip. Too narrow for all: it scrolls.
+        if (e.Column is not System.Windows.Controls.DataGridTextColumn column) return;
+        var width = HistoryColumnWidth(e.PropertyName);
+        column.Width = width is { } fixedWidth
+            ? new System.Windows.Controls.DataGridLength(fixedWidth)
+            : new System.Windows.Controls.DataGridLength(1, System.Windows.Controls.DataGridLengthUnitType.Star);
+        column.MinWidth = width ?? 110;
+        if (column.Binding is System.Windows.Data.Binding { Converter: null }) column.ElementStyle = (Style)FindResource("TrimmedCell");
     }
+
+    /// <summary>A history column's own width, never squeezed; null for the free text (From, To, Why, Title), which shares the rest.</summary>
+    internal static double? HistoryColumnWidth(string column) => column switch
+    {
+        "DetailNumber" => 100,
+        "Field" => 210,
+        "ToConfidence" => 110,
+        "ChangedBy" => 170,
+        "ChangedAtUtc" => 125,
+        _ => null,
+    };
 
     private sealed class HistoryTimeConverter : System.Windows.Data.IValueConverter
     {

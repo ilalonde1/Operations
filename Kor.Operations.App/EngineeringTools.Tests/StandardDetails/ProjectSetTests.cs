@@ -109,7 +109,7 @@ public sealed class ProjectSetTests
         using var doc = JsonDocument.Parse(json);
         Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
         var expected = new[] { "detailNumber", "leftMm", "topMm", "widthMm", "heightMm", "instructions", "occurrenceId", "scale",
-            "labelOffsetXmm", "labelOffsetYmm", "labelLineMm", "viewportType" };
+            "labelOffsetXmm", "labelOffsetYmm", "labelLineMm", "viewportType", "jobTitle" }; // jobTitle: db 213, always written (null = none)
         foreach (var element in doc.RootElement.EnumerateArray())
         {
             Assert.Equal(expected, element.EnumerateObject().Select(p => p.Name).ToArray());
@@ -175,8 +175,13 @@ public sealed class ProjectSetTests
         // Both greyed: both say why, one line each (the 7 Dec render had Combine PDF greyed with no reason).
         var newSet = ready with { HasChosenSet = false, SheetCount = 0, SelectedSheetIndex = -1 };
         Assert.False(newSet.CanCombine);
-        Assert.Equal("To add to a set: pick a set, or name a new one." + Environment.NewLine + "To combine: pick a set that has saved sheets.", newSet.Describe());
-        Assert.True((newSet with { HasNewSetName = true }).CanSave);
+        // Griffin 3.1 (row 10472): a job's new set needs no name (it is "Details"); an office set still does.
+        Assert.Equal("To combine: pick a set that has saved sheets.", newSet.Describe());
+        Assert.True(newSet.CanSave);
+        var officeNew = newSet with { Office = true, HasShellNumber = true };
+        Assert.False(officeNew.CanSave);
+        Assert.Equal("To add to a set: pick a set, or name a new one." + Environment.NewLine + "To combine: pick a set that has saved sheets.", officeNew.Describe());
+        Assert.True((officeNew with { HasNewSetName = true }).CanSave);
         Assert.Equal("To combine: add a sheet to this set first.", (ready with { SheetCount = 0, SelectedSheetIndex = -1 }).Describe());
 
         // A missing detail or name is said once, by the guide; the panel only points to it.
@@ -324,6 +329,128 @@ public sealed class ProjectSetTests
         var content = await reader.LoadProjectSetContentAsync(office[0].Id);
         Assert.NotEmpty(content.Sheets);
         Assert.All(content.Placements, p => Assert.NotNull(p.OccurrenceId));
+    }
+
+    /// <summary>Row 10472 (Ian 22 Dec #159021; db 213), on the live KorStandards inside ONE transaction that is always rolled back: a job
+    /// sheet saved with a job title on one detail is read back (as the composer's reopen reads it) with numbers 1, 2 in the saved order,
+    /// the title on its own detail and the master's Title beside it; saved again in the other order the numbers follow the list and the
+    /// title follows its detail; the procedure counts the titles it stored; and detail.Detail is byte-for-byte what it was (CHECKSUM_AGG
+    /// over every detail's number and title, before and after) - the master is never renamed.
+    /// DOES NOT: commit anything, or test an office sheet's refusal (db 213 probes 8 and 9 do).
+    /// Same-class fault it would miss: a change to a detail.Detail column other than DetailNumber and Title.</summary>
+    [SkippableLiveFact]
+    public async Task A_job_title_is_stored_with_its_placement_and_the_master_is_never_renamed()
+    {
+        var reader = new KorStandardsReadRepository(Conn("KorStandardsDb"));
+        var approved = (await reader.LoadApprovedDetailNumbersAsync()).OrderBy(x => x, StringComparer.Ordinal).Take(2).ToArray();
+        Assert.Equal(2, approved.Length);
+        var job = "zz-test-10472-" + Guid.NewGuid().ToString("N")[..8];
+        var promoter = new KorStandardsPromoterRepository(Conn("KorStandardsPromoterDb"));
+        const string masterSql = "SELECT CONCAT(COUNT(*), N'|', CHECKSUM_AGG(CHECKSUM(DetailNumber, Title))) FROM detail.Detail";
+
+        // Read as the app's reader login on its own connection, READ UNCOMMITTED: the promoter login may not read the view (SELECT denied),
+        // and the reader must see what the open transaction has written before it is rolled back.
+        async Task<string> Scalar(SqlConnection cn, SqlTransaction? tx, string sql)
+        {
+            await using var cmd = new SqlCommand("SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED; " + sql, cn, tx);
+            return Convert.ToString(await cmd.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        }
+
+        string masterBefore;
+        await using (var plain = new SqlConnection(Conn("KorStandardsDb")))
+        {
+            await plain.OpenAsync();
+            masterBefore = await Scalar(plain, null, masterSql);
+        }
+
+        await using (var cn = new SqlConnection(Conn("KorStandardsPromoterDb")))
+        {
+            await cn.OpenAsync();
+            await using var tx = (SqlTransaction)await cn.BeginTransactionAsync();
+            await using var dirty = new SqlConnection(Conn("KorStandardsDb"));
+            await dirty.OpenAsync();
+            try
+            {
+                ProjectPlacementPayload P(string number, decimal left, string? title) =>
+                    new(number, left, 20m, 200m, 150m, null, null, null, null, null, null, null, title);
+                string Read(int sheet) => $@"SELECT STRING_AGG(CONCAT(PlacementOrder, N' ', DetailNumber, N' [', ISNULL(JobTitle, N'-'), N'] master ', CASE WHEN Title = JobTitle THEN N'RENAMED' ELSE N'kept' END), N' | ')
+                    WITHIN GROUP (ORDER BY PlacementOrder) FROM detail.vw_ProjectSetDetails WHERE ProjectSheetId = {sheet}";
+
+                var a = await promoter.SaveSetAndSheetAsync(new ProjectSetSave(null, job, "Details", "", "job"), null,
+                    new ProjectSheetSave(null, "Numbers", null, 914.4, 609.6, new[] { P(approved[0], 20m, "  FOOTING AT GRID A  "), P(approved[1], 240m, null) }), "row-10472-test", cn, tx);
+                Assert.True(a.Ok, a.Message);
+                Assert.Equal(1, a.JobTitles);
+                Assert.Equal($"1 {approved[0]} [FOOTING AT GRID A] master kept | 2 {approved[1]} [-] master kept", await Scalar(dirty, null, Read(a.ProjectSheetId!.Value)));
+
+                var b = await promoter.SaveSetAndSheetAsync(null, a.ProjectSetId,
+                    new ProjectSheetSave(a.ProjectSheetId, "Numbers", null, 914.4, 609.6, new[] { P(approved[1], 240m, "SLAB EDGE AT LEVEL 2"), P(approved[0], 20m, "FOOTING AT GRID A") },
+                        a.RowVersion), "row-10472-test", cn, tx);
+                Assert.True(b.Ok, b.Message);
+                Assert.Equal(2, b.JobTitles);
+                Assert.Equal($"1 {approved[1]} [SLAB EDGE AT LEVEL 2] master kept | 2 {approved[0]} [FOOTING AT GRID A] master kept", await Scalar(dirty, null, Read(a.ProjectSheetId!.Value)));
+
+                // jobTitle null clears it: the master's title stands again.
+                var c = await promoter.SaveSetAndSheetAsync(null, a.ProjectSetId,
+                    new ProjectSheetSave(a.ProjectSheetId, "Numbers", null, 914.4, 609.6, new[] { P(approved[1], 240m, null), P(approved[0], 20m, "FOOTING AT GRID A") },
+                        b.RowVersion), "row-10472-test", cn, tx);
+                Assert.True(c.Ok, c.Message);
+                Assert.Equal(1, c.JobTitles);
+
+                Assert.Equal(masterBefore, await Scalar(dirty, null, masterSql)); // with the titles saved and not yet rolled back
+            }
+            finally
+            {
+                await tx.RollbackAsync();
+            }
+        }
+
+        Assert.Empty(await reader.LoadProjectSetsAsync(job, "job")); // nothing survived the rollback
+        await using (var plain = new SqlConnection(Conn("KorStandardsDb")))
+        {
+            await plain.OpenAsync();
+            Assert.Equal(masterBefore, await Scalar(plain, null, masterSql));
+        }
+
+        // The composer's own read, on what is live (the office sets: the one data every database has): each sheet's placements come back
+        // numbered 1..N, JobTitle is read (no fallback), and an office sheet has none.
+        var officeSets = await reader.LoadProjectSetsAsync("office", "office");
+        Assert.NotEmpty(officeSets);
+        foreach (var set in officeSets)
+        {
+            var content = await reader.LoadProjectSetContentAsync(set.Id);
+            Assert.True(content.JobTitlesStored, "db 213 is applied: the read must not have fallen back");
+            Assert.All(content.Sheets, sh => Assert.Equal(Enumerable.Range(1, content.PlacementsOf(sh.Id).Count), content.PlacementsOf(sh.Id).Select(p => p.PlacementOrder)));
+            Assert.All(content.Placements, p => Assert.Null(p.JobTitle)); // an office sheet has none
+        }
+    }
+
+    /// <summary>Cold look 22 Dec: the read's fallback for a database WITHOUT db 213, driven with a real missing column on the live view (a
+    /// name that does not exist stands in for JobTitle): SQL Server's error is the 207 the fallback catches, the read is run again without
+    /// it, and the exact query the app uses before 213 (PlacementsSqlHead + PlacementsSqlTail) runs on the live view. Any other error is
+    /// not swallowed. DOES NOT: run against a database that really lacks 213 (none exists since 22 Dec 09:42).</summary>
+    [SkippableLiveFact]
+    public async Task A_database_without_the_job_title_column_is_read_as_before_it()
+    {
+        await using var cn = new SqlConnection(Conn("KorStandardsDb"));
+        await cn.OpenAsync();
+        var ran = new List<string>();
+        var with = await KorStandardsReadRepository.WithJobTitlesElseWithoutAsync(async titles =>
+        {
+            ran.Add(titles ? "with" : "without");
+            await using var cmd = new SqlCommand(KorStandardsReadRepository.PlacementsSqlHead + (titles ? ", NoSuchColumnBefore213" : "") + KorStandardsReadRepository.PlacementsSqlTail, cn);
+            cmd.Parameters.Add("@set", System.Data.SqlDbType.Int).Value = 0;
+            await using var r = await cmd.ExecuteReaderAsync();
+            Assert.Equal(titles ? 17 : 16, r.FieldCount);
+        });
+        Assert.False(with);
+        Assert.Equal(new[] { "with", "without" }, ran);
+
+        var other = await Assert.ThrowsAsync<SqlException>(() => KorStandardsReadRepository.WithJobTitlesElseWithoutAsync(async _ =>
+        {
+            await using var cmd = new SqlCommand("SELECT 1 FROM detail.NoSuchObjectAtAll", cn);
+            await cmd.ExecuteScalarAsync();
+        }));
+        Assert.NotEqual(KorStandardsReadRepository.InvalidColumnName, other.Number);
     }
 
     private static string Conn(string name)

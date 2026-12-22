@@ -18,7 +18,7 @@ internal static class StandardDetailsMenu
     /// <summary>The Tools menu: the same for every role.</summary>
     internal static IReadOnlyList<string> Tools { get; } = new[]
     {
-        "Compose Sheet", Separator, "Add KOR details to my Bluebeam", Separator, "Registers and catalogue history", "Refresh", Separator, "Propose a detail",
+        "Compose Sheet", Separator, "Add KOR details to my Bluebeam", Separator, "Registers and catalogue history", Separator, "Propose a detail",
     };
 
     /// <summary>The Gatekeeper menu's lines for an approver (no publisher section).</summary>

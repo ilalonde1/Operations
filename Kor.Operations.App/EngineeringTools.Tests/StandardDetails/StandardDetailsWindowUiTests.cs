@@ -153,7 +153,7 @@ public sealed class StandardDetailsWindowUiTests
     // menus of a BUILT window (the xaml, set through ShowMenusFor). They do not cover the rights themselves (StandardDetailsAccessPolicy
     // reads the security groups; the engineer walk sets them live) or what each handler does. A same-class fault they would NOT catch:
     // a line shown to the right role whose Click is wired to the wrong handler.
-    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "Refresh", "-", "Propose a detail" };
+    private static readonly string[] EveryonesTools = { "Compose Sheet", "-", "Add KOR details to my Bluebeam", "-", "Registers and catalogue history", "-", "Propose a detail" };
     private static readonly string[] ApproverGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model" };
     private static readonly string[] PublisherGatekeeper = { "Proposals", "-", "Edit title / discipline", "Retire detail", "-", "Reconcile with the model", "-", "Publish to Master", "Save layout from Master" };
 
@@ -220,9 +220,11 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal(StandardDetailsMenu.Gatekeeper(true, false), seen["approver"].Gatekeeper);
         Assert.Equal(StandardDetailsMenu.Gatekeeper(true, true), seen["publisher"].Gatekeeper);
 
-        // No line a role had is lost: the 9 kept of the old Tools menu's 11 (Update Bluebeam tool sets and Sync Part Images cut).
+        // No line a role had is lost: the 8 kept of the old Tools menu's 11 (Update Bluebeam tool sets and Sync Part Images cut; Refresh cut by
+        // row 10472 W2 item 4: the list reads itself again when the catalogue moves).
         var kept = new[] { "Edit title / discipline", "Retire detail", "Reconcile with the model", "Compose Sheet", "Publish to Master", "Save layout from Master",
-            "Add KOR details to my Bluebeam", "Registers and catalogue history", "Refresh" };
+            "Add KOR details to my Bluebeam", "Registers and catalogue history" };
+        Assert.DoesNotContain("Refresh", seen["publisher"].AllLines);
         Assert.Empty(kept.Except(seen["publisher"].Tools.Concat(seen["publisher"].Gatekeeper)));
         Assert.DoesNotContain("Update Bluebeam tool sets", seen["publisher"].AllLines);
         Assert.DoesNotContain("Sync Part Images", seen["publisher"].AllLines);
@@ -945,7 +947,11 @@ public sealed class StandardDetailsWindowUiTests
 
                 var composer = new SheetComposerWindow(new KorStandardsReadRepository(Cs), null, canPublish: false,
                     projectSetWriter: new KorStandardsPromoterRepository(Cs), canContribute: true, actorIdentity: "test");
-                composerView = Trim(composer.DetailsGrid, "View");
+                // Row 10472: Find details is the main window's own browser now (its columns are the Details tab's), so the composer's View
+                // column, cut with an ellipsis, went with its list.
+                composerView = ReferenceEquals(composer.DetailsGrid, composer.FindBrowser.DocumentsGrid)
+                    ? "shared browser" + (composer.DetailsGrid.Columns.Any(c => c.Header as string == "View") ? ", View" : "")
+                    : Trim(composer.DetailsGrid, "View");
             }
             catch (Exception ex)
             {
@@ -964,7 +970,7 @@ public sealed class StandardDetailsWindowUiTests
         Assert.Equal(Colors.White, onText);
         Assert.DoesNotContain("Read-only", subtitle);
         Assert.Equal("Title:CharacterEllipsis/NoWrap,Label:CharacterEllipsis/NoWrap,Family:CharacterEllipsis/NoWrap", trims);
-        Assert.Equal("View:CharacterEllipsis/NoWrap", composerView);
+        Assert.Equal("shared browser", composerView);
     }
 
     /// <summary>15 Dec walk: Compose Sheet silently kept the main window's discipline chip and type list, so with Steel on it
@@ -976,8 +982,12 @@ public sealed class StandardDetailsWindowUiTests
         var window = typeof(SheetComposerWindow).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Single();
         var read = typeof(KorStandardsReadRepository).GetMethod(nameof(KorStandardsReadRepository.LoadSheetComposerDetailsAsync),
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity,officeDocument", // F01: the MASTER file name, not a filter
+        Assert.Equal("catalogRepository,composer,canPublish,projectSetWriter,canContribute,actorIdentity,officeDocument,session", // F01: the MASTER file name, not a filter
             string.Join(",", window.GetParameters().Select(p => p.Name)));
+        // Row 10472: the main window's session is handed over for the ticks and the saved view - it holds no chip and no type (those are each
+        // browser's own, so Find details opens on All). Row 10472 W4: and the subject groups read once for both (Groups, LoadGroups) - a
+        // grouping of the list, not a filter: every detail read stays listed.
+        Assert.Equal("Groups,LoadGroups,Picks,View", string.Join(",", typeof(DetailsBrowserSession).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).Select(p => p.Name).OrderBy(x => x)));
         Assert.Equal("query", string.Join(",", read.GetParameters().Select(p => p.Name)));
     }
 
@@ -1019,8 +1029,58 @@ public sealed class StandardDetailsWindowUiTests
 
         Assert.Equal("No approved detail matches \"01300\".", lines[0]);
         Assert.Equal("No approved detail matches \"01300\".", lines[1]);
-        Assert.Equal("1 approved detail(s) loaded.", lines[2]);
-        Assert.StartsWith("1 approved detail(s) loaded. Occupancy check unavailable", lines[3]);
+        Assert.Equal("Matches: 1 approved detail.", lines[2]);
+        Assert.StartsWith("Matches: 1 approved detail. Occupancy check unavailable", lines[3]);
+    }
+
+    /// <summary>Row 10472 (Ian 22 Dec #159021, ruling 4): on a window whose person is no gatekeeper (here: built, no role read yet - the same
+    /// state as anyone the role test refuses) the Parts tab is collapsed; checking it all the same checks Details; and parts mode itself
+    /// is refused where it is set, so a route written later cannot reach it. The stale "the next parts render adds it" sentence is gone.
+    /// DOES NOT: read a role (StandardDetailsAccessPolicy) or the gatekeeper's side - the live walk does both with real roles.</summary>
+    [Fact]
+    public void The_parts_tab_is_hidden_and_refused_for_anyone_who_is_no_gatekeeper()
+    {
+        string seen = "";
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application();
+                Application.Current!.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute),
+                });
+                var window = new StandardDetailsWindow(); // built, never shown: Loaded (the database) never runs
+                seen = $"{window.PartsTab.Visibility}";
+                window.PartsTab.IsChecked = true;
+                seen += $"|parts {window.PartsTab.IsChecked}|details {window.DetailsTab.IsChecked}";
+                const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                typeof(StandardDetailsWindow).GetMethod("SetCatalogMode", Private)!.Invoke(window, new object[] { true, false });
+                seen += $"|mode {typeof(StandardDetailsWindow).GetField("_partsMode", Private)!.GetValue(window)}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
+        Assert.True(failure is null, $"The window failed: {failure}");
+        Assert.Equal("Collapsed|parts False|details True|mode False", seen);
+
+        var source = File.ReadAllText(Path.Combine(SourceFolder(), "StandardDetailsWindow.xaml.cs"));
+        Assert.DoesNotContain("next parts render", source);
+        Assert.Contains("\"No picture of this part is stored.\"", source);
+    }
+
+    private static string SourceFolder()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Kor.Operations.App.csproj"))) dir = dir.Parent;
+        Assert.True(dir is not null, "Could not locate Kor.Operations.App.csproj from the test output directory.");
+        return Path.Combine(dir!.FullName, "StandardDetails");
     }
 
     private static T RunOnDispatcher<T>(Func<Dispatcher, Task<T>> body)

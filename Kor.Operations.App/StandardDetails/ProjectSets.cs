@@ -48,9 +48,18 @@ internal sealed record ProjectPlacementRow(
     double? LabelOffsetYmm,
     double? LabelLineMm,
     string? ViewportType,
-    string? OccurrenceViewName);
+    string? OccurrenceViewName,
+    // Row 10472 (Ian 22 Dec #159021; db 213 ProjectPlacement.JobTitle): this detail's title on THIS job sheet; null = the master's Title.
+    // PlacementOrder (db 197 SortOrder) is the detail's number on its job sheet, 1..N in the list's order.
+    string? JobTitle = null)
+{
+    /// <summary>The title a job sheet shows and prints for this detail: the job's own when it has one, else the master's.</summary>
+    internal string ShownTitle => JobSheetTitle.Shown(Title, JobTitle);
+}
 
-internal sealed record ProjectSetContent(IReadOnlyList<ProjectSheetRow> Sheets, IReadOnlyList<ProjectPlacementRow> Placements)
+/// <param name="JobTitlesStored">False when this database has no ProjectPlacement.JobTitle yet (before db 213): no job title was
+/// read, and a save does not keep one.</param>
+internal sealed record ProjectSetContent(IReadOnlyList<ProjectSheetRow> Sheets, IReadOnlyList<ProjectPlacementRow> Placements, bool JobTitlesStored = true)
 {
     internal IReadOnlyList<ProjectPlacementRow> PlacementsOf(int sheetId)
         => Placements.Where(p => p.ProjectSheetId == sheetId).OrderBy(p => p.PlacementOrder).ToList();
@@ -71,13 +80,33 @@ internal sealed record ProjectPlacementPayload(
     [property: JsonPropertyName("labelOffsetXmm")] decimal? LabelOffsetXmm,
     [property: JsonPropertyName("labelOffsetYmm")] decimal? LabelOffsetYmm,
     [property: JsonPropertyName("labelLineMm")] decimal? LabelLineMm,
-    [property: JsonPropertyName("viewportType")] string? ViewportType);
+    [property: JsonPropertyName("viewportType")] string? ViewportType,
+    // db 213: always written (null = no job title, the master's stands). A database without 213 ignores the field (OPENJSON reads the
+    // twelve it names), which SaveProjectSheet's result row shows: it has a JobTitles count only from 213 on.
+    [property: JsonPropertyName("jobTitle")] string? JobTitle = null);
+
+/// <summary>A detail's title on a job sheet (row 10472, Griffin 3.3): the engineer may give a detail a title for this job; the master
+/// detail and its title are never changed. One rule for the list, the PDF and the save.</summary>
+internal static class JobSheetTitle
+{
+    /// <summary>What is stored for what was typed: nothing (null) when it is empty or is the master's title, else the typed words trimmed.</summary>
+    internal static string? Stored(string? typed, string? masterTitle)
+    {
+        var t = (typed ?? string.Empty).Trim();
+        return t.Length == 0 || string.Equals(t, (masterTitle ?? string.Empty).Trim(), StringComparison.Ordinal) ? null : t;
+    }
+
+    internal static string Shown(string? masterTitle, string? jobTitle)
+        => string.IsNullOrWhiteSpace(jobTitle) ? masterTitle ?? string.Empty : jobTitle.Trim();
+}
 
 internal static class ProjectSetPayload
 {
     /// <summary>detail.ProjectPlacement.Instructions is nvarchar(2000) and the procedure reads the field as nvarchar(2000).</summary>
     internal const int MaxPlacementInstructions = 2000;
     internal const int MaxSetInstructions = 4000;
+    /// <summary>detail.ProjectPlacement.JobTitle is nvarchar(400), the width of detail.Detail.Title (db 213 refuses a longer one, 51973).</summary>
+    internal const int MaxJobTitle = 400;
     internal const int MaxJobNumber = 32;
     internal const int MaxName = 200;
     internal const int MaxSheetNumber = 64;
@@ -209,7 +238,13 @@ internal sealed record ProjectSetUiState(
     bool DetailPicked = false,
     bool CanSaveSets = true)
 {
-    private bool HasSet => HasChosenSet || HasNewSetName;
+    /// <summary>Griffin's review 3.1 (row 10472): a job's new set needs no typed name. Left empty it is called this, and Add to set
+    /// reuses the job's live set of this name when there is one (UX_ProjectSet_LiveName is unique on job + name, db 197).</summary>
+    internal const string DefaultJobSetName = "Details";
+
+    /// <summary>A job has its set once its sets were looked for (a new one needs no name: DefaultJobSetName); an office set is
+    /// still picked or named, as the gatekeeper's collections are.</summary>
+    private bool HasSet => HasChosenSet || HasNewSetName || (!Office && SetsFound);
 
     /// <summary>A set with saved sheets is chosen and no sheet is being made: what is there is finished work.</summary>
     private bool OnlySavedWork => HasChosenSet && SheetCount > 0 && !NewSheetStarted && !HasSheetName && PlacementCount == 0;
@@ -272,7 +307,7 @@ internal sealed record ProjectSetUiState(
         return CurrentStep() switch
         {
             ComposeStep.Job => "Type the job number.",
-            ComposeStep.Set => SetsFound ? "Pick the job's set, or name a new one." : "Click Find sets to see the job's sets.",
+            ComposeStep.Set => "Click Find sets to see the job's sets.",
             ComposeStep.Name => "Name this sheet, for example \"Foundations\".",
             ComposeStep.Details => "Find a detail, then click Add.",
             ComposeStep.Notes => "Add a note beside any detail, or skip this.",
@@ -315,7 +350,7 @@ internal sealed record ProjectSetUiState(
         };
     }
 
-    internal bool CanSave => !Busy && HasJobNumber && (HasChosenSet || HasNewSetName) && HasSheetName && PlacementCount > 0 && (!Office || HasShellNumber);
+    internal bool CanSave => !Busy && HasJobNumber && (!Office || HasChosenSet || HasNewSetName) && HasSheetName && PlacementCount > 0 && (!Office || HasShellNumber);
     internal bool CanCombine => !Busy && HasChosenSet && SheetCount > 0;
     internal bool CanOpen => !Busy && SelectedSheetIndex >= 0;
     internal bool CanRemove => !Busy && SelectedSheetIndex >= 0;
@@ -331,7 +366,7 @@ internal sealed record ProjectSetUiState(
         if (Busy || CanSave) return null;
         var to = IsUpdate ? "To update in the set" : "To add to a set";
         if (!HasJobNumber) return $"{to}: enter the Project #, then Find sets.";
-        if (!HasChosenSet && !HasNewSetName) return $"{to}: pick a set, or name a new one.";
+        if (Office && !HasChosenSet && !HasNewSetName) return $"{to}: pick a set, or name a new one.";
         if (PlacementCount == 0 || !HasSheetName) return $"{to}: finish the sheet (see the step at the top).";
         if (Office && !HasShellNumber) return $"{to}: enter the shell sheet #.";
         return null;

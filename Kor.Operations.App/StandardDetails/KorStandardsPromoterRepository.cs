@@ -575,9 +575,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
                 setId = await ExecSaveProjectSetAsync(cn, tx, set, changedBy);
             }
 
-            var (sheetId, rowVersion) = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
+            var (sheetId, rowVersion, jobTitles) = await ExecSaveProjectSheetAsync(cn, tx, setId!.Value, sheet, changedBy);
             if (transaction is null) await tx.CommitAsync();
-            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({sheet.Placements.Count} detail(s)) to the set.", setId, sheetId, rowVersion);
+            return new ProjectSheetSaveResult(true, $"Saved \"{sheet.SheetName}\" ({StandardDetailsWindow.Plural(sheet.Placements.Count, "detail")}) to the set.", setId, sheetId, rowVersion, jobTitles);
         }
         catch (SqlException ex)
         {
@@ -783,7 +783,7 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         p.Value = sheet.ExpectedRowVersion is { Length: 8 } v ? v : DBNull.Value;
     }
 
-    private static async Task<(int Id, byte[]? RowVersion)> ExecSaveProjectSheetAsync(SqlConnection cn, SqlTransaction? tx, int setId, ProjectSheetSave sheet, string changedBy)
+    private static async Task<(int Id, byte[]? RowVersion, int? JobTitles)> ExecSaveProjectSheetAsync(SqlConnection cn, SqlTransaction? tx, int setId, ProjectSheetSave sheet, string changedBy)
     {
         await using var cmd = ProjectCommand("detail.SaveProjectSheet", cn, tx);
         AddExpectedRowVersion(cmd, sheet); // F23, NEEDS db 208 (before it the procedure has no such parameter)
@@ -799,7 +799,9 @@ internal sealed class KorStandardsPromoterRepository : IMasterPublishRecorder
         if (!await r.ReadAsync()) throw new InvalidOperationException("SaveProjectSheet returned no row; nothing was confirmed.");
         var version = Enumerable.Range(0, r.FieldCount).Any(i => r.GetName(i) == "RowVersion") && !r.IsDBNull(r.GetOrdinal("RowVersion"))
             ? (byte[])r.GetValue(r.GetOrdinal("RowVersion")) : null;
-        return (r.GetInt32(0), version);
+        // db 213: how many of the sheet's placements now hold a job title. No such column = a database before 213, which ignored the titles sent.
+        int? jobTitles = Enumerable.Range(0, r.FieldCount).Any(i => r.GetName(i) == "JobTitles") ? r.GetInt32(r.GetOrdinal("JobTitles")) : null;
+        return (r.GetInt32(0), version, jobTitles);
     }
 
     private static void AddMm(SqlCommand cmd, string name, double value)
@@ -839,7 +841,9 @@ internal sealed record ProjectSheetSave(int? ProjectSheetId, string SheetName, s
     IReadOnlyList<ProjectPlacementPayload> Placements, byte[]? ExpectedRowVersion = null);
 
 /// <param name="RowVersion">F23: the saved sheet's new version, the one the next save of it must name.</param>
-internal sealed record ProjectSheetSaveResult(bool Ok, string Message, int? ProjectSetId, int? ProjectSheetId, byte[]? RowVersion = null);
+/// <param name="JobTitles">db 213: how many of the saved sheet's placements hold a job title, as the procedure counted them after the
+/// save; null when the database did not say (before 213, where a title sent is not kept).</param>
+internal sealed record ProjectSheetSaveResult(bool Ok, string Message, int? ProjectSetId, int? ProjectSheetId, byte[]? RowVersion = null, int? JobTitles = null);
 
 /// <summary>
 /// One drawing being made a standard: what the gatekeeper picked in the model, plus what they typed

@@ -119,6 +119,33 @@ FROM detail.vw_PaletteCatalog;";
         return System.Convert.ToInt32(await cmd.ExecuteScalarAsync() ?? 0);
     }
 
+    /// <summary>Row 10472 W4 (Griffin 2.1): the subject groups of the live details (db 212 detail.vw_DetailGroup), a detail once per group it
+    /// is in. Empty where the view does not exist yet (before 212): the list is then not grouped.</summary>
+    internal async Task<IReadOnlyList<DetailGroupMembership>> LoadDetailGroupsAsync()
+    {
+        const string sql = @"
+SELECT DetailNumber, GroupName, GroupSortOrder
+FROM detail.vw_DetailGroup
+ORDER BY GroupSortOrder, DetailNumber;";
+
+        var rows = new List<DetailGroupMembership>();
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        try
+        {
+            await using var r = await cmd.ExecuteReaderAsync();
+            while (await r.ReadAsync()) rows.Add(new DetailGroupMembership(r.GetString(0), r.GetString(1), r.GetInt32(2)));
+        }
+        catch (SqlException ex) when (ex.Number == 208) // no detail.vw_DetailGroup: migration 212 not applied here
+        {
+            return Array.Empty<DetailGroupMembership>();
+        }
+
+        return rows;
+    }
+
     public async Task<IReadOnlySet<string>> LoadApprovedDetailNumbersAsync()
     {
         const string sql = @"
@@ -518,12 +545,21 @@ FROM (
     SELECT EntityKey AS DetailNumber, Field, FromValue, ToValue, ChangedBy, ChangedAtUtc, Basis
     FROM detail.GovernanceLog WHERE EntityKind=N'detail' AND Field NOT IN (N'Png', N'Pdf')
     UNION ALL
-    SELECT CASE WHEN COUNT(DISTINCT EntityKey) = 1 THEN MIN(EntityKey) ELSE CONCAT(COUNT(DISTINCT EntityKey), N' details') END,
-           N'Drawing captured', NULL,
-           CONCAT(SUM(CASE WHEN Field = N'Pdf' THEN 1 ELSE 0 END), N' PDF, ', SUM(CASE WHEN Field = N'Png' THEN 1 ELSE 0 END), N' preview'),
-           ChangedBy, MAX(ChangedAtUtc), Basis
-    FROM detail.GovernanceLog WHERE EntityKind=N'detail' AND Field IN (N'Png', N'Pdf')
-    GROUP BY Basis, ChangedBy
+    -- A capture of many drawings at once (a publish) is one line, named as such (polish item 20, display only: the stored rows are not
+    -- touched). Its count is details AND sheets: on 21 Dec the 19 Dec publish captured 628 = 572 approved details + 56 sheets, while the
+    -- Details list showed 630 = those 572 + 58 not approved, which a publish does not capture (read from GovernanceLog, vw_PaletteCatalog
+    -- and vw_SheetCatalog). A sheet is told from a detail by today's vw_SheetCatalog.
+    SELECT CASE WHEN COUNT(DISTINCT g.EntityKey) = 1 THEN MIN(g.EntityKey) ELSE N'Publish' END,
+           CASE WHEN COUNT(DISTINCT g.EntityKey) = 1 THEN N'Drawing captured'
+                ELSE CONCAT(N'Drawing captured - ', COUNT(DISTINCT CASE WHEN s.DetailNumber IS NULL THEN g.EntityKey END), N' details',
+                            CASE WHEN COUNT(DISTINCT s.DetailNumber) > 0 THEN CONCAT(N', ', COUNT(DISTINCT s.DetailNumber), N' sheets') ELSE N'' END) END,
+           NULL,
+           CONCAT(SUM(CASE WHEN g.Field = N'Pdf' THEN 1 ELSE 0 END), N' PDF, ', SUM(CASE WHEN g.Field = N'Png' THEN 1 ELSE 0 END), N' preview'),
+           g.ChangedBy, MAX(g.ChangedAtUtc), g.Basis
+    FROM detail.GovernanceLog g
+    LEFT JOIN (SELECT DISTINCT DetailNumber FROM detail.vw_SheetCatalog) s ON s.DetailNumber = g.EntityKey
+    WHERE g.EntityKind=N'detail' AND g.Field IN (N'Png', N'Pdf')
+    GROUP BY g.Basis, g.ChangedBy
 ) history
 ORDER BY ChangedAtUtc DESC";
 
@@ -652,6 +688,28 @@ ORDER BY ProposedAtUtc DESC, Id DESC;";
         }
     }
 
+    /// <summary>Row 10472 W2 item 4: a mark that moves when the catalogue the window lists does - the newest catalogue-history line (a publish
+    /// writes its drawings and its office build there; a title, a retirement, a new detail, a project set too) and a SHA-256 of every
+    /// detail's, sheet's and part's decision as the lists read it (vw_PaletteCatalog, vw_SheetCatalog with its review, vw_QuickInsertCatalog):
+    /// approvals are kept in detail.DetailHistory and detail.ComponentHistory, which the reader may not read. One line per detail, sheet
+    /// or part and decision (DISTINCT: a view has a row per occurrence), in a fixed order, so equal rows never cancel out (review 6092:
+    /// a CHECKSUM_AGG did). Does not cover: a change that is in none of those (a placement count, a view name). Measured 21 Dec (before 18:35) on
+    /// the live catalogue: 0.35 s for the whole sqlcmd call, login included.</summary>
+    internal async Task<string> LoadCatalogueStampAsync()
+    {
+        const string sql = @"
+SELECT CONCAT((SELECT MAX(Id) FROM detail.GovernanceLog), N'|', CONVERT(varchar(64), HASHBYTES('SHA2_256',
+    (SELECT STRING_AGG(CONVERT(nvarchar(max), CONCAT(k, N'=', c, N'/', p)), N';') WITHIN GROUP (ORDER BY k, c, p)
+     FROM (SELECT DISTINCT N'd:' + DetailNumber AS k, Confidence AS c, CAST(IsPlaceable AS int) AS p FROM detail.vw_PaletteCatalog
+           UNION SELECT DISTINCT N's:' + DetailNumber, ISNULL(Confidence, N'') + N'/' + ISNULL(ReviewStatus, N''), 0 FROM detail.vw_SheetCatalog
+           UNION SELECT DISTINCT N'p:' + FamilyName + N'|' + TypeName, Confidence, CAST(IsPlaceable AS int) FROM detail.vw_QuickInsertCatalog) x)), 2));";
+        await using var cn = new SqlConnection(_connectionString);
+        await cn.OpenAsync();
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        return (string)(await cmd.ExecuteScalarAsync() ?? "");
+    }
+
     // -------------------------------------------------------------------------- project detail sets (db 197/198)
 
     /// <summary>The live sets of one job number and owner ('job', or 'office' with job number 'office'), with live sheet counts.
@@ -683,7 +741,8 @@ ORDER BY s.Name;";
     }
 
     /// <summary>A set's live sheets in order, and every placement on them from detail.vw_ProjectSetDetails. Each sheet carries its
-    /// version (F23, NEEDS db 208: ProjectSheet.RowVer; before 208 this read fails).</summary>
+    /// version (F23, NEEDS db 208: ProjectSheet.RowVer; before 208 this read fails), and each placement its job title (db 213). A database
+    /// without 213 has no JobTitle column (error 207): the placements are then read as before it and the content says so.</summary>
     internal async Task<ProjectSetContent> LoadProjectSetContentAsync(int projectSetId)
     {
         const string sheetsSql = @"
@@ -693,15 +752,12 @@ SELECT sh.Id, sh.SortOrder, sh.SheetName, sh.SheetNumber, sh.WidthMm, sh.HeightM
 FROM detail.ProjectSheet sh
 WHERE sh.ProjectSetId = @set AND sh.RemovedAtUtc IS NULL
 ORDER BY sh.SortOrder, sh.Id;";
-        const string placementsSql = @"
-SELECT ProjectSheetId, PlacementOrder, DetailNumber, Title, Instructions, LeftMm, TopMm, WidthMm, HeightMm,
-       OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewName
-FROM detail.vw_ProjectSetDetails
-WHERE ProjectSetId = @set
-ORDER BY SheetOrder, PlacementOrder;";
+        const string placementsSql = PlacementsSqlHead + @", JobTitle" + PlacementsSqlTail;
+        const string placementsSqlBefore213 = PlacementsSqlHead + PlacementsSqlTail;
 
         var sheets = new List<ProjectSheetRow>();
         var placements = new List<ProjectPlacementRow>();
+        var jobTitles = true;
         await using var cn = new SqlConnection(_connectionString);
         await cn.OpenAsync();
         await using (var cmd = new SqlCommand(sheetsSql, cn))
@@ -716,27 +772,63 @@ ORDER BY SheetOrder, PlacementOrder;";
             }
         }
 
-        await using (var cmd = new SqlCommand(placementsSql, cn))
+        jobTitles = await WithJobTitlesElseWithoutAsync(with =>
         {
-            cmd.CommandTimeout = SqlTimeouts.UiFacing;
-            cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
-            await using var r = await cmd.ExecuteReaderAsync();
-            while (await r.ReadAsync())
-            {
-                placements.Add(new ProjectPlacementRow(
-                    r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2).Trim(), r.GetStringOrEmpty(3), r.GetStringOrEmpty(4),
-                    (double)r.GetDecimal(5), (double)r.GetDecimal(6), (double)r.GetDecimal(7), (double)r.GetDecimal(8),
-                    r.IsDBNull(9) ? null : r.GetGuid(9),
-                    r.IsDBNull(10) ? null : r.GetInt32(10),
-                    r.IsDBNull(11) ? null : (double)r.GetDecimal(11),
-                    r.IsDBNull(12) ? null : (double)r.GetDecimal(12),
-                    r.IsDBNull(13) ? null : (double)r.GetDecimal(13),
-                    r.IsDBNull(14) ? null : r.GetString(14),
-                    r.IsDBNull(15) ? null : r.GetString(15)));
-            }
-        }
+            placements.Clear();
+            return ReadPlacementsAsync(cn, with ? placementsSql : placementsSqlBefore213, projectSetId, placements);
+        });
 
-        return new ProjectSetContent(sheets, placements);
+        return new ProjectSetContent(sheets, placements, jobTitles);
+    }
+
+    /// <summary>Runs a read that names JobTitle; where the database has no such column (207: migration 213 not applied there) runs it
+    /// again without, and says which it was. Any other error is the caller's. Internal so a test drives it with a real missing column.</summary>
+    internal static async Task<bool> WithJobTitlesElseWithoutAsync(Func<bool, Task> read)
+    {
+        try
+        {
+            await read(true);
+            return true;
+        }
+        catch (SqlException ex) when (ex.Number == InvalidColumnName)
+        {
+            await read(false);
+            return false;
+        }
+    }
+
+    /// <summary>SQL Server's "Invalid column name" (207).</summary>
+    internal const int InvalidColumnName = 207;
+
+    internal const string PlacementsSqlHead = @"
+SELECT ProjectSheetId, PlacementOrder, DetailNumber, Title, Instructions, LeftMm, TopMm, WidthMm, HeightMm,
+       OccurrenceId, Scale, LabelOffsetXmm, LabelOffsetYmm, LabelLineMm, ViewportType, OccurrenceViewName";
+
+    internal const string PlacementsSqlTail = @"
+FROM detail.vw_ProjectSetDetails
+WHERE ProjectSetId = @set
+ORDER BY SheetOrder, PlacementOrder;";
+
+    private static async Task ReadPlacementsAsync(SqlConnection cn, string sql, int projectSetId, List<ProjectPlacementRow> placements)
+    {
+        await using var cmd = new SqlCommand(sql, cn);
+        cmd.CommandTimeout = SqlTimeouts.UiFacing;
+        cmd.Parameters.Add("@set", SqlDbType.Int).Value = projectSetId;
+        await using var r = await cmd.ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            placements.Add(new ProjectPlacementRow(
+                r.GetInt32(0), r.GetInt32(1), r.GetStringOrEmpty(2).Trim(), r.GetStringOrEmpty(3), r.GetStringOrEmpty(4),
+                (double)r.GetDecimal(5), (double)r.GetDecimal(6), (double)r.GetDecimal(7), (double)r.GetDecimal(8),
+                r.IsDBNull(9) ? null : r.GetGuid(9),
+                r.IsDBNull(10) ? null : r.GetInt32(10),
+                r.IsDBNull(11) ? null : (double)r.GetDecimal(11),
+                r.IsDBNull(12) ? null : (double)r.GetDecimal(12),
+                r.IsDBNull(13) ? null : (double)r.GetDecimal(13),
+                r.IsDBNull(14) ? null : r.GetString(14),
+                r.IsDBNull(15) ? null : r.GetString(15),
+                JobTitle: r.FieldCount > 16 && !r.IsDBNull(16) && !string.IsNullOrWhiteSpace(r.GetString(16)) ? r.GetString(16).Trim() : null));
+        }
     }
 
     /// <summary>

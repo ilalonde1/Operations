@@ -190,19 +190,32 @@ public partial class StandardDetailsWindow
     }
 
     private int _catalogLoadGeneration;
+    private DocumentRow? _chosenAtSwap;  // the selected row just before the last read's rows replaced the list's
+    private double? _scrolledAtSwap;    // and where the list was scrolled then
+
+    /// <summary>The catalogue's mark, or null when it cannot be read (no catalogue, or the read failed: logged).</summary>
+    private async Task<string?> ReadCatalogueMarkAsync()
+    {
+        if (_korStandardsRepo is not { } catalogue) return null;
+        try { return await catalogue.LoadCatalogueStampAsync(); }
+        catch (Exception ex) { Log.Warning(ex, "Standard Details: the catalogue's mark was not read."); return null; }
+    }
 
     private async Task LoadDocumentsUiAsync()
     {
         var generation = ++_catalogLoadGeneration;
         var partsMode = _partsMode;
         var sheetsMode = _sheetsMode;
-        var discipline = _selectedDiscipline;
-        var kind = _selectedKind;
+        var discipline = SelectedDiscipline;
+        var kind = SelectedKind;
         var q = SearchBox.Text?.Trim() ?? string.Empty;
         if (partsMode) _showPicked = false;
         var showPicked = _showPicked; // it leaves the filters and the search out, and they are as they were after it
         EmptySheetsPanel.Visibility = Visibility.Collapsed;
-        Search.Loaded(q); // a pause in typing with this same text then searches nothing more
+        Browser.Search.Loaded(q); // a pause in typing with this same text then searches nothing more
+        // The catalogue's mark, read before the list: what the list shows is at least that new (review 6109).
+        var mark = await ReadCatalogueMarkAsync();
+        if (generation != _catalogLoadGeneration) return;
 
         // The main list IS the standard details — the governed content the engineer approves — read
         // live from KorStandards. (Document records were an empty file-wrapper; the details are the point.)
@@ -217,7 +230,7 @@ public partial class StandardDetailsWindow
                     // disciplines, so the discipline chips don't filter parts — only search does.
                     var parts = await _korStandardsRepo.LoadQuickInsertPartsAsync(q);
                     if (generation != _catalogLoadGeneration) return;
-                    _documentSnapshot = parts.Select(p => new DocumentRow
+                    CatalogRows = parts.Select(p => new DocumentRow
                     {
                         DocumentId = 0,
                         IsDetail = false,
@@ -229,7 +242,7 @@ public partial class StandardDetailsWindow
                         GroupName = p.Palette,
                         StatusLabel = PartStatusLabel(p),
                         ShowsStatus = SeesStatus(MayDecide, isPart: true),
-                        RightSubtitle = $"{p.FamilyName}  ·  {p.Palette}  ·  {StatusWord(PartStatusLabel(p))}"
+                        RightSubtitle = $"{p.FamilyName}  ·  {p.Palette}" // its status is on the pill beside the title (cold look 21 Dec: it said it twice)
                     }).ToList();
                 }
                 else
@@ -240,39 +253,36 @@ public partial class StandardDetailsWindow
                     var elsewhere = !showPicked && sheetsMode && details.Count == 0 ? (await _korStandardsRepo.LoadPaletteDetailsAsync(q, discipline, kind, isSheet: false)).Count : 0;
                     if (generation != _catalogLoadGeneration) return;
                     if (!showPicked && sheetsMode && details.Count == 0) ShowEmptySheets(elsewhere, discipline, q, kind is not null);
-                    _documentSnapshot = details.Select(d => (d, status: SeesStatus(MayDecide, isPart: false) ? $"  ·  {StatusWord(DetailStatusLabel(d))}" : "")).Select(x =>
-                    {
-                        var (d, status) = x;
-                        return new DocumentRow
-                        {
-                        DocumentId = 0,
-                        IsDetail = true,
-                        Host = this,
-                        IsSheet = d.IsSheet,
-                        Title = d.Title,
-                        DetailNumber = d.DetailNumber,
-                        Kind = d.Kind,
-                        Discipline = d.Discipline ?? string.Empty,
-                        ViewGroup = d.ViewGroup,
-                        GroupName = sheetsMode ? SheetCollectionDisplay(d.ViewGroup) : string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline,
-                        CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
-                        LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
-                        StatusLabel = DetailStatusLabel(d),
-                        ShowsStatus = SeesStatus(MayDecide, isPart: false),
-                        NotReadyText = NotReady(MayDecide, isPart: false, d.IsSheet, DetailStatusLabel(d)),
-                        CapturedDay = Day(d.CapturedAtUtc),
-                        RightSubtitle = sheetsMode
-                            ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}{status}"
-                            : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}{status}"
-                        };
-                    }).ToList();
-                    foreach (var row in _documentSnapshot) _picks.Refresh(row.DetailNumber, row);
+                    CatalogRows = details.Select(d => DetailRow(d, MayDecide, sheetsMode, Picks)).ToList();
+                    foreach (var row in CatalogRows) Picks.Refresh(row.DetailNumber, row);
                     if (showPicked)
                     {
-                        _documentSnapshot = PickedRows(_documentSnapshot, sheetsMode);
-                        if (_picks.Count == 0) { _showPicked = false; await LoadDocumentsUiAsync(); return; }
-                        if (_documentSnapshot.Count == 0) ShowNonePickedHere();
+                        CatalogRows = PickedRows(CatalogRows, sheetsMode);
+                        if (Picks.Count == 0) { _showPicked = false; await LoadDocumentsUiAsync(); return; }
+                        if (CatalogRows.Count == 0) ShowNonePickedHere();
                     }
+                }
+                _catalogueLoadFailed = false;
+                // The row and the place the person has at the moment the rows are swapped, not when the read began: a row picked while it
+                // read is theirs (polish item 6). The automatic re-read puts these back.
+                _chosenAtSwap = DocumentsGrid.SelectedItem as DocumentRow;
+                _scrolledAtSwap = ListScroller()?.VerticalOffset;
+                // What was just read is where the next move is measured from (no second read after the person's own write); if the catalogue
+                // moved meanwhile, the drawings may have too: they are read again when shown.
+                if (_catalogueWatch.Moved(mark))
+                {
+                    Browser.ForgetPictures();
+                    Browser.Session.ForgetGroups(); // the groups may have changed with it (row 10472 W4)
+                }
+
+                // The details' subject groups (db 212), read once and again when the catalogue moves (seen here, or by the minute's check:
+                // ReadCatalogueAgainAsync forgets them before it comes here); a failed read lists them ungrouped.
+                if (!partsMode && !sheetsMode && !showPicked)
+                {
+                    await Browser.Session.GroupsAsync();
+                    if (generation != _catalogLoadGeneration) return;
+                    _chosenAtSwap = DocumentsGrid.SelectedItem as DocumentRow; // as the person has it now, after that wait
+                    _scrolledAtSwap = ListScroller()?.VerticalOffset;
                 }
                 _versionSnapshot = new List<VersionRow>();
                 ShowPickBar();
@@ -286,9 +296,10 @@ public partial class StandardDetailsWindow
             catch (Exception ex)
             {
                 if (generation != _catalogLoadGeneration) return;
+                _catalogueLoadFailed = true;
                 SetActivityMessage(_partsMode ? "Could not load parts from KorStandards." : "Could not load standard details from KorStandards.", BannerTone.Warning);
                 Log.Warning(ex, "Standard Details: loading {Mode} from KorStandards failed.", partsMode ? "parts" : "details");
-                _documentSnapshot.Clear();
+                CatalogRows.Clear();
                 ShowPickBar();
                 UpdateHeroMetrics();ApplyDocumentsItemsSource();UpdateDetailPane(null);
                 return;
@@ -320,7 +331,7 @@ public partial class StandardDetailsWindow
         }
 
         if (generation != _catalogLoadGeneration) return;
-        _documentSnapshot = data.Select(r => new DocumentRow
+        CatalogRows = data.Select(r => new DocumentRow
         {
             DocumentId = r.DocumentId,
             Title = r.Title,
@@ -334,6 +345,35 @@ public partial class StandardDetailsWindow
         ApplyDocumentsItemsSource();
         VersionsGrid.ItemsSource = null;
         UpdateSelectionSummary();
+    }
+
+    /// <summary>A catalogue detail or sheet as a row of the list, able to join these picks. Internal so the composer's Find details
+    /// (the same <see cref="DetailsBrowser"/>) makes its rows the same way.</summary>
+    internal static DocumentRow DetailRow(PaletteDetailRow d, bool mayDecide, bool sheetsMode, DetailPicks? picks)
+    {
+        // No status in the subtitle: whoever sees it has it on the pill beside the title (cold look 21 Dec: "Pending review" and "· Pending").
+        return new DocumentRow
+        {
+            DocumentId = 0,
+            IsDetail = true,
+            Picks = picks,
+            IsSheet = d.IsSheet,
+            Title = d.Title,
+            DetailNumber = d.DetailNumber,
+            Kind = d.Kind,
+            Discipline = d.Discipline ?? string.Empty,
+            ViewGroup = d.ViewGroup,
+            GroupName = sheetsMode ? SheetCollectionDisplay(d.ViewGroup) : string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline,
+            CurrentOfficialText = d.IsPlaceable ? "Yes" : (d.VariantsDiverge ? "Diverges" : "No"),
+            LatestStatusText = string.IsNullOrWhiteSpace(d.Confidence) ? "unverified" : d.Confidence,
+            StatusLabel = DetailStatusLabel(d),
+            ShowsStatus = SeesStatus(mayDecide, isPart: false),
+            NotReadyText = NotReady(mayDecide, isPart: false, d.IsSheet, DetailStatusLabel(d)),
+            CapturedDay = Day(d.CapturedAtUtc),
+            RightSubtitle = sheetsMode
+                ? $"{d.DetailNumber}  ·  {SheetCollectionDisplay(d.ViewGroup)}"
+                : $"{d.DetailNumber}  ·  {(string.IsNullOrWhiteSpace(d.Discipline) ? "Ungrouped" : d.Discipline)}  ·  {DetailTypeDisplay(d.Kind, d.IsSheet)}"
+        };
     }
 
     private async Task LoadVersionsUiAsync(long documentId)
@@ -411,7 +451,6 @@ public partial class StandardDetailsWindow
     private void GoToDetails_Click(object sender, RoutedEventArgs e) => (_sheetsMode ? DetailsTab : SheetsTab).IsChecked = true;
 
     private async void Search_Click(object sender, RoutedEventArgs e) => await LoadDocumentsUiAsync();
-    private async void Refresh_Click(object sender, RoutedEventArgs e) { _thumbnailPictures?.Clear(); await LoadGroupsUiAsync(); await LoadDocumentsUiAsync(); await ShowProposalCountAsync(); }
 
     private void ToolsButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(ToolsButton);
     private void GatekeeperButton_Click(object sender, RoutedEventArgs e) => OpenMenuUnder(GatekeeperButton);
@@ -426,49 +465,14 @@ public partial class StandardDetailsWindow
         }
     }
 
-    // Filters as you type (8 Dec walk: it filtered only on Enter, with no hint). Created on first use: the dispatcher is
-    // the window's, and the first keystroke always comes after the window is built.
-    private SearchAsYouType? _searchAsYouType;
-    private SearchAsYouType Search => _searchAsYouType ??= new SearchAsYouType(SearchAsYouType.DefaultDelay,
-        () => SearchBox.Text ?? string.Empty, () => { _showPicked = false; return LoadDocumentsUiAsync(); }, Dispatcher);
-
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_uiReady) Search.TextChanged();
-    }
-
-    private async void SearchBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        e.Handled = true;
-        await Search.NowAsync();
-    }
-
-    private async void DisciplineChip_Checked(object sender, RoutedEventArgs e)
-    {
-        if (!_uiReady || sender is not RadioButton rb) return;
-        var label = rb.Content as string;
-        _selectedDiscipline = string.Equals(label, "All", StringComparison.OrdinalIgnoreCase) ? null : label;
-        _showPicked = false; // the person filters the whole list again
-        await LoadDocumentsUiAsync();
-    }
-
-    private async void KindFilter_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_uiReady)
-        {
-            return;
-        }
-
-        _selectedKind = SelectedKindValue(KindFilterCombo);
-        _showPicked = false;
-        await LoadDocumentsUiAsync();
-    }
-
     private async void CatalogTab_Checked(object sender, RoutedEventArgs e)
     {
-        if (!_uiReady || _switchingTab) return;
+        // Row 10472 (Ian 22 Dec #159021): the Parts tab is the gatekeeper's. It is not shown to anyone else; were it checked all the same
+        // (before the window is ready too), Details is checked instead.
+        if (ReferenceEquals(sender, PartsTab) && !MayDecide) { DetailsTab.IsChecked = true; return; }
+        if (!UiReady || _switchingTab) return;
         SetWayBack(null); // the person has gone elsewhere on their own
+        Browser.ReturnToSavedView(); // and Details shows their saved view again, not the one detail a jump showed (polish item 7)
         await SwitchCatalogModeAsync(ReferenceEquals(sender, PartsTab), ReferenceEquals(sender, SheetsTab));
     }
 
@@ -480,24 +484,24 @@ public partial class StandardDetailsWindow
     {
         SetWayBack(null);
         var wayBack = DocumentsGrid.SelectedItem is DocumentRow { IsSheet: true } sheet && _sheetsMode
-            ? new WayBack(sheet.DetailNumber, sheet.ListId, _selectedDiscipline, _selectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0, _showPicked)
+            ? new WayBack(sheet.DetailNumber, sheet.ListId, SelectedDiscipline, SelectedKind, SearchBox.Text ?? "", ListScroller()?.VerticalOffset ?? 0, _showPicked)
             : null;
         _showPicked = false;
-        _uiReady = false;
-        _selectedDiscipline = null; _selectedKind = null;
+        UiReady = false;
+        SelectedDiscipline = null; SelectedKind = null;
         ChipAll.IsChecked = true; KindFilterCombo.SelectedIndex = 0; SearchBox.Text = "";
-        _uiReady = true;
+        UiReady = true;
         _switchingTab = true;
         try { DetailsTab.IsChecked = true; }
         finally { _switchingTab = false; }
         if (_partsMode || _sheetsMode) await SwitchCatalogModeAsync(false, false);
         else await LoadDocumentsUiAsync();
-        var row = _documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+        var row = CatalogRows.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
         if (row is null)
         {
             SearchBox.Text = detailNumber;
             await LoadDocumentsUiAsync();
-            row = _documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+            row = CatalogRows.FirstOrDefault(x => string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
         }
 
         if (row is null)
@@ -506,8 +510,9 @@ public partial class StandardDetailsWindow
             return;
         }
 
+        Browser.ShowIndividual(); // the detail opened, with its pane and the way back, not among the thumbnails
         DocumentsGrid.SelectedItem = row;
-        ScrollToRow(row);
+        Browser.ScrollToRow(row);
         SetWayBack(wayBack); // only now: Back pressed while the list still loaded would race it
         _openedMessage = $"Opened {detailNumber}. The filters on the list were changed to show it.";
         SetActivityMessage(_openedMessage, BannerTone.Info);
@@ -532,24 +537,27 @@ public partial class StandardDetailsWindow
     {
         if (_wayBack is not { } back) return;
         SetWayBack(null);
-        _uiReady = false;
-        _selectedDiscipline = back.Discipline;
-        _selectedKind = back.Kind;
+        Browser.ReturnToSavedView(); // the jump's Individual was not the person's choice: Details is as they saved it when they come back (polish item 7)
+        UiReady = false;
+        SelectedDiscipline = back.Discipline;
+        SelectedKind = back.Kind;
         ((Panel)ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == (back.Discipline ?? "All")).IsChecked = true;
         KindFilterCombo.SelectedItem = KindFilterCombo.Items.OfType<ComboBoxItem>().First(x => (string?)x.Tag == (back.Kind ?? ""));
         SearchBox.Text = back.Search;
-        _showPicked = back.Picked && _picks.Count > 0;
-        _uiReady = true;
+        _showPicked = back.Picked && Picks.Count > 0;
+        UiReady = true;
         _switchingTab = true;
         try { SheetsTab.IsChecked = true; }
         finally { _switchingTab = false; }
         await SwitchCatalogModeAsync(false, true);
-        if (_documentSnapshot.FirstOrDefault(x => string.Equals(x.DetailNumber, back.SheetNumber, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
+        if (CatalogRows.FirstOrDefault(x => string.Equals(x.DetailNumber, back.SheetNumber, StringComparison.OrdinalIgnoreCase)) is not { } row) return;
         DocumentsGrid.SelectedItem = row;
+        // The collections open again as their headers load (DetailsBrowser keeps them by name): only then is the list as tall as it was.
+        await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
         DocumentsGrid.UpdateLayout();
         ListScroller()?.ScrollToVerticalOffset(back.Scrolled);
         DocumentsGrid.UpdateLayout();
-        ScrollToRow(row); // moves nothing when that place already shows it
+        Browser.ScrollToRow(row); // moves nothing when that place already shows it
     }
 
     private ScrollViewer? ListScroller()
@@ -561,24 +569,16 @@ public partial class StandardDetailsWindow
 
     private async Task SwitchCatalogModeAsync(bool parts, bool sheets)
     {
-        if (!_uiReady || (parts == _partsMode && sheets == _sheetsMode)) return;
-        _partsMode = parts;
-        _sheetsMode = sheets;
+        if (!UiReady || (parts == _partsMode && sheets == _sheetsMode)) return;
+        SetCatalogMode(parts, sheets);
         ListIdColumn.Header = _partsMode ? "PART" : _sheetsMode ? "SHEET" : "DETAIL #";
         ListGroupColumn.Header = _partsMode ? "PALETTE" : _sheetsMode ? "COLLECTION" : "DISCIPLINE";
-        // sheets are grouped under their collection's header, so the column would only repeat it and squeeze the title
-        ListGroupColumn.Visibility = _sheetsMode ? Visibility.Collapsed : Visibility.Visible;
+        // sheets are grouped under their collection's header, so the column would only repeat it and squeeze the title (FitListColumns, in
+        // ApplyCatalogModeLayout below, shows it on Details only where there is room)
         KindFilterCombo.IsEnabled = !_partsMode;
         SheetGroupsButton.Visibility = _sheetsMode && _korStandardsRepo is not null ? Visibility.Visible : Visibility.Collapsed; // build 1
         ApplyCatalogModeLayout(null);
         await LoadDocumentsUiAsync();
-    }
-
-    private void PreviewImage_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (PreviewImage.Source is null) return;
-        var zoom = new DetailZoomWindow(PreviewImage.Source, DetailTitleText.Text) { Owner = this };
-        zoom.ShowDialog();
     }
 
     // Parts ride the same confidence ladder as details, so the same status vocabulary applies.
@@ -590,15 +590,6 @@ public partial class StandardDetailsWindow
             || string.Equals(p.Confidence, "human-confirmed", StringComparison.OrdinalIgnoreCase)) return "Held";
         return "Pending";
     }
-
-    private static string StatusWord(string label) => label switch
-    {
-        "Approved" => "Approved",
-        "Pending" => "Pending",
-        "Held" => "On hold",
-        "Rejected" => "Rejected",
-        _ => label
-    };
 
     private async void GroupsTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
@@ -621,7 +612,6 @@ public partial class StandardDetailsWindow
     private async void DocumentsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var selected = DocumentsGrid.SelectedItem as DocumentRow;
-        ShowSelectedTile(scroll: false);
         if (_openedMessage is not null && ActivityMessageText.Text == _openedMessage) SetActivityMessage("Ready.", BannerTone.Info); // it was about the one before
         _openedMessage = null;
         // Only the legacy document-record rows (real DocumentId) have version history; details and parts
@@ -664,11 +654,12 @@ public partial class StandardDetailsWindow
             : $"Details on this sheet ({details.Count}) - click one to open it";
         foreach (var (number, title) in details)
         {
-            // The whole title (walk 2: cut at 45 characters). A chip too long for the pane wraps inside itself.
+            // One line each (polish item 3: at 1060 a chip that wrapped to two lines was cut in half by the strip, which shows whole rows of
+            // one-line chips, ChipRow). A title too long for the strip is trimmed; the whole of it is the chip's tooltip.
             var button = new Button
             {
-                // A WrapPanel measures its children unbounded, so the text needs its own limit to wrap at all.
-                Content = new TextBlock { Text = $"{number}  {title}", TextWrapping = TextWrapping.Wrap, MaxWidth = 500 },
+                // A WrapPanel measures its children unbounded, so the text needs its own limit to trim at all: as wide as the strip allows.
+                Content = new TextBlock { Text = $"{number}  {title}", TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = Math.Max(240, DetailTitleText.ActualWidth - 20) },
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Tag = number,
                 ToolTip = $"{number}  {title}",
@@ -698,16 +689,30 @@ public partial class StandardDetailsWindow
     {
         if (_sheetsMode && !_partsMode && !_showPicked) // the picked ones stand in the order ticked
         {
-            var view = CollectionViewSource.GetDefaultView(_documentSnapshot);
+            var view = CollectionViewSource.GetDefaultView(CatalogRows);
             view.GroupDescriptions.Clear();
             view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DocumentRow.GroupName)));
             DocumentsGrid.ItemsSource = view;
-            ApplyDocumentsView();
+            // A new search opens what it found, once (review 6097); the same search read again leaves the person's closing alone; cleared,
+            // the collections are as before it.
+            var searched = (SearchBox.Text ?? "").Trim();
+            Browser.OpenForFilters("sheets", searched.Length > 0 ? $"{searched}|{SelectedDiscipline}" : ""); // a chip changed during a search finds anew
+            Browser.RefitColumns(); // a no-op unless the columns fall short of the list (row 10472 W4)
+            Browser.ApplyView();
             return;
         }
 
-        DocumentsGrid.ItemsSource = _documentSnapshot;
-        ApplyDocumentsView();
+        if (!_sheetsMode && !_partsMode && !_showPicked && _korStandardsRepo is not null)
+        {
+            // Row 10472 W4 (Griffin 2.1): the details in their subject groups under each discipline; a search or a type opens what it found.
+            var searched = (SearchBox.Text ?? "").Trim();
+            // The chip is part of what was looked for: changed during a search, the groups newly found are opened too (final walk, minor 4).
+            Browser.ShowSections(Browser.Session.Groups, searched.Length > 0 || SelectedKind is not null ? $"{searched}|{SelectedKind}|{SelectedDiscipline}" : "");
+            return;
+        }
+
+        DocumentsGrid.ItemsSource = CatalogRows;
+        Browser.ApplyView();
     }
 
     private async void AddGroup_Click(object sender, RoutedEventArgs e)
@@ -828,13 +833,37 @@ public partial class StandardDetailsWindow
         await PublishToMasterAsync();
     }
 
-    private void ComposeSheet_Click(object sender, RoutedEventArgs e)
+    // The one open composer (row 10472, Ian 21 Dec: Compose Sheet must not lock the main window). A window of its own (Griffin 3.2-2: it can sit
+    // beside or behind this one), which closes with this one; a second Compose Sheet brings it forward instead of opening another.
+    private SheetComposerWindow? _composerWindow;
+
+    /// <summary>The open composer, or null (internal for the tests).</summary>
+    internal SheetComposerWindow? Composer => _composerWindow;
+
+    private void ComposeSheet_Click(object sender, RoutedEventArgs e) => OpenComposer();
+
+    /// <summary>Griffin 1.2 (row 10472): the selected office standard sheet, copied into the composer for the job (the office sheet and the
+    /// MASTER stay as they are).</summary>
+    private async void UseOnJob_Click(object sender, RoutedEventArgs e)
     {
+        if (DocumentsGrid.SelectedItem is not DocumentRow { IsSheet: true } sheet) return;
+        if (OpenComposer() is { } composer) await composer.UseOfficeSheetAsync(sheet.ViewGroup, sheet.ListId);
+    }
+
+    private SheetComposerWindow? OpenComposer()
+    {
+        if (_composerWindow is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return open;
+        }
+
         if (_korStandardsRepo == null)
         {
             SetActivityMessage("Standard Details sheet composer is not configured.", BannerTone.Warning);
             MessageBox.Show(this, "The Standard Details catalog must be configured.", "Standard Details - Sheet Composer", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return null;
         }
 
         StandardDetailsSheetComposer? composer = null;
@@ -848,8 +877,12 @@ public partial class StandardDetailsWindow
         // and office sets (KorStandards) and makes PDFs, so nothing in this catalogue list changes when it closes.
         var dlg = new SheetComposerWindow(_korStandardsRepo, composer, _policy?.CanPublish() == true,
             projectSetWriter: _promoterRepo, canContribute: _policy?.CanContribute() == true, actorIdentity: _userIdentity,
-            officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath)) { Owner = this }; // F01
-        dlg.ShowDialog();
+            officeDocument: string.IsNullOrWhiteSpace(_masterPublishOptions?.MasterPath) ? null : Path.GetFileName(_masterPublishOptions.MasterPath), // F01
+            session: Browser.Session); // Griffin 3.2: Find details is this window's Details browser, the ticks one set
+        dlg.Closed += (_, _) => _composerWindow = null;
+        _composerWindow = dlg;
+        dlg.ShowBeside(this); // not owned: an owned window is always drawn over its owner (the final walk's 3.2-2)
+        return dlg;
     }
 
     // ------------------------------------------------------------------------------------ intake
@@ -1471,17 +1504,11 @@ public partial class StandardDetailsWindow
     }
 
     /// <summary>Row 10369: Tools > Propose a detail, for everyone (the row's "for anyone"): a new detail.</summary>
-    private async void ProposeDetail_Click(object sender, RoutedEventArgs e) => await ProposeAsync(null, "", _selectedDiscipline ?? "");
+    private async void ProposeDetail_Click(object sender, RoutedEventArgs e) => await ProposeAsync(null, "", SelectedDiscipline ?? "");
 
     /// <summary>Row 10369: a detail's right-click > Suggest a change, for everyone: the same form, naming the detail.</summary>
-    private async void SuggestChange_Click(object sender, RoutedEventArgs e)
+    private async Task SuggestChangeAsync(DocumentRow? row)
     {
-        var row = (sender as FrameworkElement)?.DataContext switch
-        {
-            DocumentRow r => r,
-            ThumbnailTile t => t.Row as DocumentRow,
-            _ => null,
-        };
         if (row is not { IsDetail: true } || string.IsNullOrWhiteSpace(row.DetailNumber))
         {
             MessageBox.Show(this, "Right-click a detail to suggest a change to it.", "Standard Details - Suggest a change", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1584,7 +1611,7 @@ public partial class StandardDetailsWindow
 
     private async void DetailTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_uiReady || _syncingTypeUi)
+        if (!UiReady || _syncingTypeUi)
         {
             return;
         }
@@ -1632,8 +1659,7 @@ public partial class StandardDetailsWindow
             var detailNumber = detail.DetailNumber;
             if (typeFields.IsSheet != _sheetsMode || _partsMode)
             {
-                _partsMode = false;
-                _sheetsMode = typeFields.IsSheet;
+                SetCatalogMode(false, typeFields.IsSheet);
                 DetailsTab.IsChecked = !typeFields.IsSheet;
                 SheetsTab.IsChecked = typeFields.IsSheet;
                 ListIdColumn.Header = _sheetsMode ? "SHEET" : "DETAIL #";
@@ -1643,11 +1669,11 @@ public partial class StandardDetailsWindow
             }
 
             await LoadDocumentsUiAsync();
-            var refreshed = _documentSnapshot.FirstOrDefault(x => x.IsDetail && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
+            var refreshed = CatalogRows.FirstOrDefault(x => x.IsDetail && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
             if (refreshed is not null)
             {
                 DocumentsGrid.SelectedItem = refreshed;
-                ScrollToRow(refreshed);
+                Browser.ScrollToRow(refreshed);
             }
 
             DetailTypeSavedText.Visibility = Visibility.Visible;
@@ -1685,7 +1711,7 @@ public partial class StandardDetailsWindow
         var bridgeRoot = string.IsNullOrWhiteSpace(options.BridgeRoot) ? "." : options.BridgeRoot;
         _openingCatalogPdf = true;
         OpenSheetPdfButton.IsEnabled = false;
-        ExportCadButton.IsEnabled = false;
+        ExportCadButton.IsEnabled = ExportCadMenuItem.IsEnabled = false;
         OpenSheetPdfButtonText.Text = "Generating…";
         try
         {
@@ -1717,7 +1743,7 @@ public partial class StandardDetailsWindow
     /// </summary>
     private async void OpenReviewSet_Click(object sender, RoutedEventArgs e)
     {
-        var rows = _documentSnapshot.Where(x => x.IsDetail).ToList();
+        var rows = CatalogRows.Where(x => x.IsDetail).ToList();
         if (rows.Count == 0)
         {
             MessageBox.Show(this, "Nothing to open: this list has no details or sheets. Parts carry no PDF art.", "Standard Details - Open list as PDF", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -1725,23 +1751,24 @@ public partial class StandardDetailsWindow
         }
 
         var tab = _sheetsMode ? "Sheets" : "Details";
-        var discipline = _showPicked ? "Picked" : _selectedDiscipline ?? "All";
+        var discipline = _showPicked ? "Picked" : SelectedDiscipline ?? "All";
         var filter = _showPicked ? "the picked items, in the order ticked" : string.Join(" · ", new[]
         {
-            _selectedDiscipline ?? "All disciplines",
-            _selectedKind ?? "all types",
+            SelectedDiscipline ?? "All disciplines",
+            SelectedKind ?? "all types",
             string.IsNullOrWhiteSpace(SearchBox.Text) ? "" : $"search \"{SearchBox.Text.Trim()}\""
         }.Where(x => !string.IsNullOrWhiteSpace(x)));
         await OpenAsOnePdfAsync(OpenReviewSetButton, OpenReviewSetButtonText, rows, $"KOR Standard Details — {tab} — {discipline}", filter, $"ReviewSet-{tab}-{discipline}", cover: true);
     }
 
     /// <summary>These rows as one PDF, for Open list as PDF (with its cover) and Make PDF (straight to the drawings). One at a time:
-    /// both buttons are off until it has opened.</summary>
-    private async Task OpenAsOnePdfAsync(Button button, TextBlock label, IReadOnlyList<DocumentRow> rows, string title, string filter, string fileName, bool cover)
+    /// both buttons are off until it has opened. Returns what was opened (its words and how many pages had no art), or null when
+    /// nothing was: a caller judges by this, never by the status line (polish item 8).</summary>
+    private async Task<PdfOpened?> OpenAsOnePdfAsync(Button button, TextBlock label, IReadOnlyList<DocumentRow> rows, string title, string filter, string fileName, bool cover)
     {
         if (_openingReviewSet || rows.Count == 0)
         {
-            return;
+            return null;
         }
 
         var name = label.Text;
@@ -1750,7 +1777,7 @@ public partial class StandardDetailsWindow
         {
             SetActivityMessage("KorStandards catalog is not configured.", BannerTone.Warning);
             MessageBox.Show(this, "KorStandards catalog is not configured.", $"Standard Details - {name}", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
+            return null;
         }
 
         _openingReviewSet = true;
@@ -1776,19 +1803,20 @@ public partial class StandardDetailsWindow
             var bytes = result.Pdf;
             var path = StandardDetailsSheetComposer.CopyPdfBytesToTempAndOpen(bytes, fileName);
             var missing = result.ArtIssues.Count;
-            var opened = cover ? $"{items.Count} detail(s)" : Counted(items.Count(x => !x.IsSheet), items.Count(x => x.IsSheet));
-            SetActivityMessage(
-                missing == 0
-                    ? $"Opened {opened} as one PDF."
-                    : $"Opened {opened} as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.",
-                missing == 0 ? BannerTone.Success : BannerTone.Warning);
+            var opened = Counted(items.Count(x => !x.IsSheet), items.Count(x => x.IsSheet)); // "1 detail", "3 details, 2 sheets" (was "detail(s)")
+            var said = missing == 0
+                ? $"Opened {opened} as one PDF."
+                : $"Opened {opened} as one PDF; {missing} had missing or unreadable art (placeholder pages): {string.Join(", ", result.ArtIssues.Select(x => x.DetailNumber))}.";
+            SetActivityMessage(said, missing == 0 ? BannerTone.Success : BannerTone.Warning);
             Log.Information("Standard Details: {What} opened, {Count} details, {Missing} without art, {Path}", what, items.Count, missing, path);
+            return new PdfOpened(said, missing);
         }
         catch (Exception ex)
         {
             SetActivityMessage($"{(cover ? "Review set" : "The PDF")} could not be built.", BannerTone.Error);
             Log.Warning(ex, "Standard Details: {What} failed.", what);
             ShowScrollableMessage($"Standard Details - {name}", ex.Message, MessageBoxImage.Error);
+            return null;
         }
         finally
         {
@@ -1798,6 +1826,9 @@ public partial class StandardDetailsWindow
             OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
         }
     }
+
+    /// <summary>A PDF opened: what the status line said of it, and how many of its pages had no art (placeholder pages).</summary>
+    private sealed record PdfOpened(string Said, int Missing);
 
     /// <summary>What a detail's PDF page says of it. The drawing and its date are read when the page is made, not taken from the list.</summary>
     private static ReviewSetItem PdfItem(DocumentRow row)
@@ -2127,16 +2158,6 @@ public partial class StandardDetailsWindow
     private static string SheetCollectionDisplay(string? viewGroup)
         => string.IsNullOrWhiteSpace(viewGroup) ? "Uncollected" : viewGroup;
 
-    private static string? SelectedKindValue(ComboBox combo)
-    {
-        if (combo.SelectedItem is not ComboBoxItem item || item.Tag is not string value)
-        {
-            return null;
-        }
-
-        return string.IsNullOrWhiteSpace(value) ? null : value;
-    }
-
     private static string SelectedDetailTypeValue(ComboBox combo)
     {
         if (combo.SelectedItem is not ComboBoxItem item || item.Tag is not string value)
@@ -2206,8 +2227,49 @@ public partial class StandardDetailsWindow
     {
         var show = ShowsExportCad(OpenSheetPdfButton.Visibility == Visibility.Visible, DocumentsGrid.SelectedItem is DocumentRow { IsDetail: true, IsSheet: false },
             _masterPublishOptions?.BridgeRoot, _cadFolderWritable);
-        ExportCadButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _exportCadShown = show;
         ExportCadButton.IsEnabled = show && _korStandardsRepo != null && !_exportingCad && !_openingCatalogPdf;
+        ExportCadMenuItem.IsEnabled = ExportCadButton.IsEnabled;
+        FitActionRow();
+    }
+
+    // Row 10472 (lead, decision a): Export to CAD is shown as its own button where the row holds Open PDF, it and Reject/Approve side by
+    // side; where it does not, it moves under "..." - never drawn over Reject, and the row stays one line so the drawing keeps its height.
+    private bool _exportCadShown;
+    private const double ExportCadRoom = 130; // the button (MinWidth 120) and its 10 px gap
+
+    // Polish item 13: ONE rule for the row, whatever the pane shows it beside (the list or the thumbnails) - Open PDF is always a button of
+    // its own (it went under "..." on the narrowest panes, leaving a lone "..." where it was), and only Export to CAD goes under "..." when the
+    // row cannot hold it. Where even Open PDF, Reject and Approve do not fit, the row's own panel puts Reject and Approve under Open PDF.
+    private void FitActionRow()
+    {
+        var room = ActionRow.ActualWidth;
+        var decide = DecideButtons.IsVisible ? DecideButtons.DesiredSize.Width : 0;
+        var openPdf = OpenSheetPdfButton.Visibility == Visibility.Visible ? OpenSheetPdfButton.Width : 0;
+        var narrow = FoldsExportCad(_exportCadShown, room, openPdf, decide);
+        ExportCadButton.Visibility = _exportCadShown && !narrow ? Visibility.Visible : Visibility.Collapsed;
+        OpenPdfSlot.Visibility = Visibility.Visible;
+        ExportCadMenuItem.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+        MoreActionsButton.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+        MoreActionsButton.ToolTip = "More: Export to CAD";
+    }
+
+    /// <summary>Whether Export to CAD goes under "..." (the row cannot hold Open PDF, it and the decide buttons side by side). Only it ever
+    /// does: "..." is never shown without it. An unmeasured row (0, a pane not shown) folds nothing.</summary>
+    internal static bool FoldsExportCad(bool exportCadShown, double room, double openPdf, double decide)
+        => exportCadShown && room > 0 && decide > 0 && openPdf + ExportCadRoom + 4 + decide > room;
+
+    private void ActionRow_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) FitActionRow();
+    }
+
+    private void MoreActions_Click(object sender, RoutedEventArgs e)
+    {
+        if (MoreActionsButton.ContextMenu is not { } menu) return;
+        menu.PlacementTarget = MoreActionsButton;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     /// <summary>#156977 (Ian 18 Dec): also only where this PC can write the Revit computer's export folder, checked once when the window
@@ -2266,7 +2328,7 @@ public partial class StandardDetailsWindow
         }
 
         _exportingCad = true;
-        ExportCadButton.IsEnabled = false;
+        ExportCadButton.IsEnabled = ExportCadMenuItem.IsEnabled = false;
         OpenSheetPdfButton.IsEnabled = false;
         ExportCadButtonText.Text = "Exporting…";
         try
@@ -2289,53 +2351,6 @@ public partial class StandardDetailsWindow
             ExportCadButtonText.Text = "Export to CAD";
             UpdateActionStates();
         }
-    }
-
-    private sealed class DocumentRow : System.ComponentModel.INotifyPropertyChanged
-    {
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-        /// <summary>The window whose picks a detail or sheet can join; null for a part or an old document record.</summary>
-        internal StandardDetailsWindow? Host { get; set; }
-        public bool IsPicked
-        {
-            get => Host?._picks.Contains(DetailNumber) == true;
-            set
-            {
-                if (Host is null || value == IsPicked) return;
-                Host.Pick(this, value);
-                PickChanged();
-            }
-        }
-
-        internal void PickChanged() => PropertyChanged?.Invoke(this, new(nameof(IsPicked)));
-
-        public long DocumentId { get; set; }
-        public string Title { get; set; } = string.Empty;
-        public string DetailNumber { get; set; } = string.Empty;
-        public string GroupName { get; set; } = "Ungrouped";
-        public string CurrentOfficialText { get; set; } = "None";
-        public string LatestStatusText { get; set; } = "None";
-        public string StatusLabel { get; set; } = "";
-        public string RightSubtitle { get; set; } = "";
-        public string Kind { get; set; } = string.Empty;
-        // Carried so Edit can show the current discipline. GroupName holds it too, but only as a
-        // display bucket — it reads "Ungrouped" when the discipline is null, and in sheets mode it
-        // is the sheet collection instead. Editing off that would write the wrong value.
-        public string Discipline { get; set; } = string.Empty;
-        public bool IsSheet { get; set; }
-        public bool ShowsStatus { get; set; }
-        public string NotReadyText { get; set; } = string.Empty;
-        public string CapturedDay { get; set; } = string.Empty;
-        // What the list's first two columns show. A sheet's catalogue title is "<sheet number> <name>" (db 153);
-        // its list row shows the sheet number and the name - the KOR-D number stays the row's identity (preview,
-        // details on the sheet, jump) and is in the subtitle. Everything else shows its number and title.
-        public string ListId => IsSheet && Title.IndexOf(' ') > 0 ? Title[..Title.IndexOf(' ')] : DetailNumber;
-        public string ListTitle => IsSheet && Title.IndexOf(' ') > 0 ? Title[(Title.IndexOf(' ') + 1)..] : Title;
-        public string ViewGroup { get; set; } = string.Empty;
-        public bool IsDetail { get; set; }
-        public bool IsPart { get; set; }
-        public string FamilyName { get; set; } = string.Empty;
-        public string TypeName { get; set; } = string.Empty;
     }
 
     private sealed class VersionRow

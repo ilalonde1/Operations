@@ -17,7 +17,7 @@ internal sealed class SplitRowPanel : Panel
 {
     private const double Beside = 12, Least = 4, AfterText = 16, LeastText = 120, Below = 8;
 
-    private bool _twoRows, _lastBelow;
+    private bool _twoRows, _lastBelow, _middleBeside;
 
     public bool MiddleWraps { get; set; }
 
@@ -49,10 +49,17 @@ internal sealed class SplitRowPanel : Panel
         }
 
         var size = middle.DesiredSize;
-        _lastBelow = !_twoRows && size.Width <= 0 && left.Width > 0 && right.Width > 0 && left.Width + Least + right.Width > availableSize.Width;
+        // Row 10472 (the shared layout check): the first and last parts that do not fit side by side go one under the other, with the middle
+        // (when there is one) under both - before, with a wrapped middle, the last part was drawn over the first (Export to CAD over Reject).
+        _lastBelow = left.Width > 0 && right.Width > 0 && left.Width + Least + right.Width > availableSize.Width;
         if (_lastBelow)
         {
-            return new Size(Math.Min(availableSize.Width, Math.Max(left.Width, right.Width)), left.Height + Below + right.Height);
+            // The middle beside the last part on the second row when there is room for it there (a third row costs a drawing its height).
+            _middleBeside = size.Width > 0 && availableSize.Width - right.Width - AfterText >= LeastText;
+            if (size.Width > 0) middle.Measure(new Size(_middleBeside ? availableSize.Width - right.Width - AfterText : availableSize.Width, double.PositiveInfinity));
+            var second = _middleBeside ? Math.Max(right.Height, middle.DesiredSize.Height) : right.Height;
+            var below = !_middleBeside && middle.DesiredSize.Width > 0 ? Below + middle.DesiredSize.Height : 0;
+            return new Size(Math.Min(availableSize.Width, Math.Max(Math.Max(left.Width, right.Width), middle.DesiredSize.Width)), left.Height + Below + second + below);
         }
 
         return _twoRows
@@ -65,9 +72,13 @@ internal sealed class SplitRowPanel : Panel
         var (left, middle, right) = Parts();
         if (_lastBelow)
         {
+            var top = left.Height + Below;
+            var second = _middleBeside ? Math.Max(right.Height, middle.Height) : right.Height;
             InternalChildren[0].Arrange(new Rect(0, 0, left.Width, left.Height));
-            InternalChildren[1].Arrange(new Rect(0, 0, 0, 0));
-            InternalChildren[2].Arrange(new Rect(Math.Max(0, finalSize.Width - right.Width), left.Height + Below, right.Width, right.Height));
+            InternalChildren[2].Arrange(new Rect(Math.Max(0, finalSize.Width - right.Width), top + ((second - right.Height) / 2), right.Width, right.Height));
+            InternalChildren[1].Arrange(middle.Width <= 0 ? new Rect(0, 0, 0, 0)
+                : _middleBeside ? new Rect(0, top + ((second - middle.Height) / 2), middle.Width, middle.Height)
+                : new Rect(0, top + right.Height + Below, middle.Width, middle.Height));
             return finalSize;
         }
 

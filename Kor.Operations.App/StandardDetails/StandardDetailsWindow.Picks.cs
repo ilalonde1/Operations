@@ -103,10 +103,12 @@ internal static class SheetGroups
 /// </summary>
 public partial class StandardDetailsWindow
 {
-    private readonly PickList<DocumentRow> _picks = new();
     private bool _showPicked;
 
     internal static string PickedText(int details, int sheets) => Counted(details, sheets) + " picked";
+
+    /// <summary>The line under the count: what the ticks are for.</summary>
+    internal const string PicksAreFor = "Ticked for Make PDF"; // one line at 1060 (a sentence took three and cost the list a row)
 
     internal static string Counted(int details, int sheets)
         => string.Join(", ", new[] { details > 0 ? Plural(details, "detail") : "", sheets > 0 ? Plural(sheets, "sheet") : "" }.Where(x => x != ""));
@@ -120,47 +122,40 @@ public partial class StandardDetailsWindow
 
     private (int Details, int Sheets) PickedCount()
     {
-        var sheets = _picks.InOrder.Count(x => x.IsSheet);
-        return (_picks.Count - sheets, sheets);
+        var sheets = Picks.InOrder.Count(x => x.IsSheet);
+        return (Picks.Count - sheets, sheets);
     }
 
-    // Handled before the row or the thumbnail sees it: a grid cell selects its row on any press that reaches it.
-    private void Tick_MouseDown(object sender, MouseButtonEventArgs e)
+    /// <summary>A person ticked or unticked a row in a browser of this window's session.</summary>
+    private void Picked(DocumentRow row, bool on)
     {
-        e.Handled = true;
-        var at = (sender as FrameworkElement)?.DataContext;
-        if ((at is ThumbnailTile tile ? tile.Row : at) is DocumentRow row) row.IsPicked = !row.IsPicked;
-    }
-
-    private void Pick(DocumentRow row, bool on)
-    {
-        _picks.Set(row.DetailNumber, row, on);
         if (!on && _showPicked) TakeOffPickedList(row);
         ShowPickBar();
     }
 
     private void TakeOffPickedList(DocumentRow row)
     {
-        if (_picks.Count == 0)
+        if (Picks.Count == 0)
         {
             _showPicked = false;
             _ = LoadDocumentsUiAsync();
             return;
         }
 
-        _documentSnapshot.Remove(row);
+        CatalogRows.RemoveAll(x => string.Equals(x.DetailNumber, row.DetailNumber, StringComparison.OrdinalIgnoreCase)); // by number: the tick may come from another browser of the session
         DocumentsGrid.Items.Refresh();
-        BuildTiles();
+        Browser.BuildTiles();
         UpdateHeroMetrics();
-        if (_documentSnapshot.Count == 0) ShowNonePickedHere();
+        if (CatalogRows.Count == 0) ShowNonePickedHere();
     }
 
     private void ShowPickBar()
     {
         var (details, sheets) = PickedCount();
-        PickBar.Visibility = _picks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        PickBar.Visibility = Picks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         PickCountText.Text = PickedText(details, sheets);
-        PickNoteText.Text = _showPicked ? PickedElsewhere(details, sheets, _sheetsMode) : "";
+        // What the picks are for, on every tab (polish item 12: on Sheets and Parts "1 detail picked" did not say why it was there).
+        PickNoteText.Text = _showPicked ? PickedElsewhere(details, sheets, _sheetsMode) : PicksAreFor;
         PickNoteText.Visibility = PickNoteText.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         ShowPickedButtonText.Text = _showPicked ? "Back to the list" : "Show picked";
         ShowPickedButton.Visibility = _partsMode ? Visibility.Collapsed : Visibility.Visible; // a part cannot be picked
@@ -180,11 +175,11 @@ public partial class StandardDetailsWindow
     private List<DocumentRow> PickedRows(List<DocumentRow> catalogue, bool sheets)
     {
         var listed = catalogue.Select(x => x.DetailNumber).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var gone = _picks.InOrder.Where(x => x.IsSheet == sheets && !listed.Contains(x.DetailNumber)).ToList();
-        foreach (var row in gone) _picks.Set(row.DetailNumber, row, false);
+        var gone = Picks.InOrder.Where(x => x.IsSheet == sheets && !listed.Contains(x.DetailNumber)).ToList();
+        foreach (var row in gone) Picks.Set(row.DetailNumber, row, false);
         if (gone.Count > 0)
             SetActivityMessage($"No longer in the {(sheets ? "Sheets" : "Details")} list, so taken off your picks: {string.Join(", ", gone.Select(x => x.DetailNumber))}.", BannerTone.Warning);
-        return _picks.InOrder.Where(x => x.IsSheet == sheets).ToList();
+        return Picks.InOrder.Where(x => x.IsSheet == sheets).ToList();
     }
 
     private async void ShowPicked_Click(object sender, RoutedEventArgs e)
@@ -196,9 +191,8 @@ public partial class StandardDetailsWindow
     private async void ClearPicks_Click(object sender, RoutedEventArgs e)
     {
         var wasShown = _showPicked;
-        _picks.Clear();
+        Picks.Clear();
         _showPicked = false;
-        foreach (var row in _documentSnapshot) row.PickChanged();
         ShowPickBar();
         if (wasShown) await LoadDocumentsUiAsync();
     }
@@ -225,33 +219,33 @@ public partial class StandardDetailsWindow
     private void SheetGroups_Click(object sender, RoutedEventArgs e)
     {
         var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = SheetGroupsButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        var picked = _picks.InOrder.Count(x => x.IsSheet);
+        var picked = Picks.InOrder.Count(x => x.IsSheet);
         var save = new System.Windows.Controls.MenuItem { Header = picked == 0 ? "Save picked sheets as a group (tick sheets first)" : $"Save the {Plural(picked, "picked sheet")} as a group…", IsEnabled = picked > 0 };
         save.Click += async (_, _) => await SaveSheetGroupAsync();
         menu.Items.Add(save);
-        if (_view.SheetGroups.Count > 0) menu.Items.Add(new System.Windows.Controls.Separator());
-        foreach (var (name, entries) in _view.SheetGroups.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        if (SavedView.SheetGroups.Count > 0) menu.Items.Add(new System.Windows.Controls.Separator());
+        foreach (var (name, entries) in SavedView.SheetGroups.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
             var pick = new System.Windows.Controls.MenuItem { Header = $"Pick \"{name}\" ({Plural(entries.Count, "sheet")})" };
             pick.Click += async (_, _) => await PickSheetGroupAsync(name);
             menu.Items.Add(pick);
         }
 
-        if (_view.SheetGroups.Count > 0)
+        if (SavedView.SheetGroups.Count > 0)
         {
             var remove = new System.Windows.Controls.MenuItem { Header = "Delete a group" };
-            foreach (var name in _view.SheetGroups.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+            foreach (var name in SavedView.SheetGroups.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
             {
                 var item = new System.Windows.Controls.MenuItem { Header = name };
                 item.Click += (_, _) =>
                 {
                     if (MessageBox.Show(this, $"Delete the sheet group \"{name}\"? The sheets are not changed.", SheetGroupsCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                    var kept = _view.SheetGroups[name];
-                    _view.SheetGroups.Remove(name);
-                    if (_view.Save()) SetActivityMessage($"Sheet group \"{name}\" deleted.", BannerTone.Info);
+                    var kept = SavedView.SheetGroups[name];
+                    SavedView.SheetGroups.Remove(name);
+                    if (SavedView.Save()) SetActivityMessage($"Sheet group \"{name}\" deleted.", BannerTone.Info);
                     else
                     {
-                        _view.SheetGroups[name] = kept;
+                        SavedView.SheetGroups[name] = kept;
                         SetActivityMessage($"Sheet group \"{name}\" could not be deleted: {StandardDetailsView.StatePath} could not be written.", BannerTone.Error);
                     }
                 };
@@ -269,12 +263,12 @@ public partial class StandardDetailsWindow
         if (_korStandardsRepo is null) return;
         var name = TextPrompt.Ask(this, SheetGroupsCaption, "Name this group of sheets. Picking the group later ticks these sheets again, in this order.", "Save", SheetGroups.MaxName);
         if (name is null) return;
-        var existing = _view.SheetGroups.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
+        var existing = SavedView.SheetGroups.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
         if (existing is not null && MessageBox.Show(this, $"A group named \"{existing}\" is already saved. Replace it?", SheetGroupsCaption, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
             var sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true);
-            var picked = _picks.InOrder.Where(x => x.IsSheet).Select(x => x.DetailNumber).ToList();
+            var picked = Picks.InOrder.Where(x => x.IsSheet).Select(x => x.DetailNumber).ToList();
             var entries = SheetGroups.Snapshot(picked, sheets);
             var dropped = picked.Where(p => !entries.Any(e => string.Equals(e.Number, p, StringComparison.OrdinalIgnoreCase))).ToList();
             if (entries.Count == 0)
@@ -283,13 +277,13 @@ public partial class StandardDetailsWindow
                 return;
             }
 
-            var before = existing is not null ? _view.SheetGroups[existing] : null;
-            if (existing is not null) _view.SheetGroups.Remove(existing);
-            _view.SheetGroups[name] = entries;
-            if (!_view.Save())
+            var before = existing is not null ? SavedView.SheetGroups[existing] : null;
+            if (existing is not null) SavedView.SheetGroups.Remove(existing);
+            SavedView.SheetGroups[name] = entries;
+            if (!SavedView.Save())
             {
-                _view.SheetGroups.Remove(name);
-                if (existing is not null) _view.SheetGroups[existing] = before!;
+                SavedView.SheetGroups.Remove(name);
+                if (existing is not null) SavedView.SheetGroups[existing] = before!;
                 SetActivityMessage($"Sheet group \"{name}\" could not be written to {StandardDetailsView.StatePath}, so it was not saved.", BannerTone.Error);
                 return;
             }
@@ -306,7 +300,7 @@ public partial class StandardDetailsWindow
 
     private async Task PickSheetGroupAsync(string name)
     {
-        if (_korStandardsRepo is null || !_view.SheetGroups.TryGetValue(name, out var saved)) return;
+        if (_korStandardsRepo is null || !SavedView.SheetGroups.TryGetValue(name, out var saved)) return;
         IReadOnlyList<PaletteDetailRow> sheets;
         try { sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true); }
         catch (Exception ex)
@@ -320,12 +314,12 @@ public partial class StandardDetailsWindow
         var byNumber = sheets.GroupBy(s => s.DetailNumber, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         // The group's sheets go last, in the group's order: one already picked is unticked first, so it takes its place in the group.
         foreach (var number in keep)
-            if (_picks.InOrder.FirstOrDefault(x => x.IsSheet && string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } already) _picks.Set(number, already, on: false);
+            if (Picks.InOrder.FirstOrDefault(x => x.IsSheet && string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } already) Picks.Set(number, already, on: false);
         foreach (var number in keep)
         {
             // A plain row: the list read just below gives the pick its full row (PickList.Refresh).
             var sheet = byNumber[number];
-            _picks.Set(number, new DocumentRow { Host = this, IsDetail = true, IsSheet = true, DetailNumber = sheet.DetailNumber, Title = sheet.Title }, on: true);
+            Picks.Set(number, new DocumentRow { Picks = Picks, IsDetail = true, IsSheet = true, DetailNumber = sheet.DetailNumber, Title = sheet.Title }, on: true);
         }
 
         if (SheetGroups.LoadNote(name, gone, changed) is { } note)
@@ -341,9 +335,9 @@ public partial class StandardDetailsWindow
 
     private async void MakePdf_Click(object sender, RoutedEventArgs e)
     {
-        if (_korStandardsRepo is null || _picks.Count == 0)
+        if (_korStandardsRepo is null || Picks.Count == 0)
         {
-            await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
+            await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, Picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
             return;
         }
 
@@ -359,7 +353,7 @@ public partial class StandardDetailsWindow
                 // Both tabs read again now: the picks are kept across tabs, and the rows they hold were read when they were shown.
                 var details = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: false);
                 var sheets = await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true);
-                (_, gone) = StillListed(_picks.InOrder.Select(x => (x.DetailNumber, x.IsSheet)), details.Select(d => d.DetailNumber), sheets.Select(d => d.DetailNumber));
+                (_, gone) = StillListed(Picks.InOrder.Select(x => (x.DetailNumber, x.IsSheet)), details.Select(d => d.DetailNumber), sheets.Select(d => d.DetailNumber));
             }
             catch (Exception ex)
             {
@@ -369,7 +363,7 @@ public partial class StandardDetailsWindow
             }
 
             foreach (var number in gone)
-                if (_picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) { _picks.Set(number, row, false); row.PickChanged(); }
+                if (Picks.InOrder.FirstOrDefault(x => string.Equals(x.DetailNumber, number, StringComparison.OrdinalIgnoreCase)) is { } row) { Picks.Set(number, row, false); }
             ShowPickBar();
             if (gone.Count > 0)
             {
@@ -377,14 +371,50 @@ public partial class StandardDetailsWindow
                 SetActivityMessage(text, BannerTone.Warning);
                 MessageBox.Show(this, text, "Standard Details - Make PDF", MessageBoxButton.OK, MessageBoxImage.Warning);
                 if (_showPicked) await LoadDocumentsUiAsync();
-                if (_picks.Count == 0) return;
+                if (Picks.Count == 0) return;
             }
 
-            await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, _picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
+            await OpenAsOnePdfAsync(MakePdfButton, MakePdfButtonText, Picks.InOrder.ToList(), "KOR Standard Details — picked", "", "Picked", cover: false);
         }
         finally
         {
             if (!_openingReviewSet) OpenReviewSetButton.IsEnabled = MakePdfButton.IsEnabled = true;
         }
+    }
+
+    // ---- row 10472 W2 item 1 (Griffin 1.1): a collection's Open PDF ----
+
+    /// <summary>What a collection's Open PDF says it made. The catalogue keeps no PDF of a whole set (detail.RenderedImage holds one per
+    /// detail or sheet, and parts: KOR.Drafter db/073 CK_RenderedImage_Kind), so it is made from the collection's sheets, in order.</summary>
+    internal static string CollectionPdfNote(string collection, int sheets)
+        => $"{collection}: no PDF of the whole set is kept, so it was made from its {Plural(sheets, "sheet")}, in order.";
+
+    /// <summary>The collection's sheets as the Sheets list orders them, whatever the search or the chips show now: the whole set.</summary>
+    internal static List<PaletteDetailRow> CollectionSheets(IEnumerable<PaletteDetailRow> sheets, string collection)
+        => sheets.Where(s => s.IsSheet && string.Equals(SheetCollectionDisplay(s.ViewGroup), collection, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private async Task OpenCollectionPdfAsync(string collection, System.Windows.Controls.Button button)
+    {
+        if (_korStandardsRepo is null || _openingReviewSet) return;
+        List<PaletteDetailRow> sheets;
+        try { sheets = CollectionSheets(await _korStandardsRepo.LoadPaletteDetailsAsync("", isSheet: true, orderByViewGroup: true), collection); }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Standard Details: the sheets of {Collection} could not be read.", collection);
+            SetActivityMessage($"The sheets of {collection} could not be read, so no PDF was made.", BannerTone.Error);
+            return;
+        }
+
+        if (sheets.Count == 0)
+        {
+            SetActivityMessage($"{collection} has no sheets in the catalogue now.", BannerTone.Warning);
+            return;
+        }
+
+        var label = button.Content as System.Windows.Controls.TextBlock ?? new System.Windows.Controls.TextBlock { Text = "Open PDF" };
+        var rows = sheets.Select(s => DetailRow(s, MayDecide, sheetsMode: true, picks: null)).ToList();
+        // Judged by what the build returned, not by the status line (polish item 8): the line may say something else by then.
+        if (await OpenAsOnePdfAsync(button, label, rows, $"KOR Standard Details — {collection}", "", $"Sheets-{collection}", cover: false) is { } opened)
+            SetActivityMessage($"{opened.Said} {CollectionPdfNote(collection, sheets.Count)}", opened.Missing > 0 ? BannerTone.Warning : BannerTone.Success);
     }
 }

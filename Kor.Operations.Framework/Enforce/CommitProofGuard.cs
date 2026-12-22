@@ -18,22 +18,26 @@ namespace Kor.Operations.Framework.Enforce;
 ///
 /// R4 REVIEW YOUR OWN SHA. `kor_review.py review` given a HEAD-relative revision (HEAD, HEAD~1, X..HEAD).
 ///
-/// WHERE: sessions whose --module is Framework, whatever repo they commit in, as the Python hook was wired. Widening it to the other
-/// KOR folders is a separate decision of Ian's.
-/// DOES NOT SEE: a step inside ( ), { } or a called script; a step behind timeout, then or another wrapper, git with an option other
-/// than -C, a python script (test or kor_review) whose path holds a space, a quoted "HEAD" (the Python's limits); which branch of an
+/// R5 ONE REVIEW PER RANGE (row 10474): CommitProofGuard.Once.cs states it, its N, what it does not see and its same-class miss.
+///
+/// WHERE: R3 and R4 in sessions whose --module is Framework, whatever repo they commit in, as the Python hook was wired; widening them
+/// to the other KOR folders is a separate decision of Ian's. R5 in every KOR repo session (Ian 21 Dec 19:3x, row 10474).
+/// DOES NOT SEE: a step inside ( ), { } or a called script; a step behind timeout (R4 and R5 read `timeout N python ...`), then or
+/// another wrapper, git with an option other than -C, a python test script whose path holds a space (a quoted kor_review.py path is
+/// read since row 10474), a quoted "HEAD" (the Python's limits); which branch of an
 /// `if` on the result a step is in (else is the right one after `-ne 0`); a
 /// failure hidden by a pipe (BashGuard's pipefail rule); a failed push or review; a test's repo is the folder it runs in, not the
 /// project it names. A command the lexer cannot read is allowed.
 /// SAME-CLASS MISS: `dotnet test X; echo "exit $?" &amp;&amp; kor-publish` - a send that is not git runs after the failed test.
 /// </summary>
-public static class CommitProofGuard
+public static partial class CommitProofGuard
 {
     public const string GuardName = "commit-proof";
 
     /// <summary>kor enforce --only commit-proof: this guard alone (the replay).</summary>
     public const string OnlyName = "commit-proof";
 
+    /// <summary>R3 and R4 run only in this module's sessions; R5 runs in every module's.</summary>
     public const string Module = "Framework";
 
     public sealed record Refusal(string Rule, string Why);
@@ -53,7 +57,9 @@ public static class CommitProofGuard
     private static readonly Regex Commit = new(Git + @"commit\b", I, T);
     private static readonly Regex Push = new(Git + @"push\b", I, T);
     private static readonly Regex Add = new(Git + @"add\b", I, T);
-    private static readonly Regex Review = new(Python + @"[^\s'""]*kor_review\.py['""]?\s+review\b(?<args>[^\n]*)", I, T);
+    // row 10474: the script's path quoted with spaces (the form pre_push_review prints), an env value quoted with spaces (R5's
+    // override) and `timeout N` in front are read too - this widens R4 to those forms as well
+    private static readonly Regex Review = new(ReviewPython + @"(?:""[^""\n]*kor_review\.py""|'[^'\n]*kor_review\.py'|[^\s'""]*kor_review\.py)\s+review\b(?<args>[^\n]*)", I, T);
     private static readonly Regex HeadRev = new(@"(?:^|[\s.])HEAD(?:[~^]\d*)*(?=$|\s|\.\.)", RegexOptions.CultureInvariant, T);
     private static readonly Regex Condition = new(@"\A(?:(?:if|elif)\b|\[|test\s)", RegexOptions.CultureInvariant, T);
     private static readonly Regex Status = new(@"\$\?|PIPESTATUS|LASTEXITCODE", I, T);

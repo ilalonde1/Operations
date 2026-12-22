@@ -30,8 +30,9 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 /// WHAT IT COVERS: that the window opens on the installed app's own connections (C:\KOR-Operations, read
 /// only - nothing is written), lists details, switches to Sheets and lists exactly the five collections
 /// with their sheet counts (an empty collection is never listed: groups come from rows), shows S1.03's
-/// stored drawing and its 30 recorded details, and that clicking the first of them lands on that detail
-/// in the Details tab. WHAT IT DOES NOT COVER: whether the layout looks good (look at the PNGs), scrolling
+/// stored drawing and its 30 recorded details, that the drawing zooms in place and Fit shows it whole (row 10472:
+/// it calls the zoom's Wheel, Grab, Drag and Let itself, so the mouse events that call them are not exercised),
+/// and that clicking the first of the sheet's details lands on that detail in the Details tab. WHAT IT DOES NOT COVER: whether the layout looks good (look at the PNGs), scrolling
 /// (a virtualised list renders only what fits), the other 56 sheets' lists, or Approve/Reject/Open PDF.
 /// A same-class fault it would NOT catch: a sheet whose OnSheet records are missing in the database shows
 /// "No catalogued details" correctly here - the harness checks the window against the data, not the data
@@ -57,6 +58,7 @@ public sealed class StandardDetailsLiveRenderTests
         Exception? failure = null;
         string summary = "";
 
+        string?[]? usualRoles = null; // set when the window opens as a gatekeeper; put back below whatever the render did
         var thread = new Thread(() =>
         {
             try
@@ -77,6 +79,8 @@ public sealed class StandardDetailsLiveRenderTests
 
                 AppServices.Initialize(BuildServices(XDocument.Load(InstalledConfig)));
 
+                // Row 10472 (Ian 22 Dec): the Parts tab is the gatekeeper's, so this window is a gatekeeper's.
+                usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
                 var window = new StandardDetailsWindow
                 {
                     Left = -20000, Top = -20000, Width = 1600, Height = 1000,
@@ -96,6 +100,46 @@ public sealed class StandardDetailsLiveRenderTests
                     .GroupBy(x => x).Select(g => $"{g.Key} {g.Count()}").ToList();
                 Render(window, Path.Combine(outputDirectory, "2-sheets.png"));
 
+                // Row 10472 W2 item 1: the collections closed at first, each with a box that ticks it whole and an Open PDF; + Create New Sheet
+                var expanders = Descendants<GroupToggle>(grid).ToList();
+                var firstHeader = (FrameworkElement)expanders[0].Parent; // the header, in the rows' columns
+                Assert.Equal(groups.Count, expanders.Count);
+                Assert.All(expanders, x => Assert.False(x.IsChecked));
+                Assert.True(window.CreateSheetButton.IsVisible, "+ Create New Sheet is not over the collections");
+                var firstGroup = (System.Windows.Data.CollectionViewGroup)expanders[0].DataContext;
+                var firstBox = Descendants<CheckBox>(firstHeader).First(x => x.IsVisible);
+                // the header's box over the rows' boxes, and every Open PDF at the same place (cold look 21 Dec)
+                var openPdfs = expanders.Select(x => Descendants<Button>((FrameworkElement)x.Parent).First(b => b.IsVisible)).ToList();
+                Assert.Single(openPdfs.Select(b => Math.Round(b.TranslatePoint(new Point(), grid).X)).Distinct());
+                firstBox.IsChecked = !firstBox.IsChecked; // as a click: IsChecked first, then Click
+                firstBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Pump(() => true, TimeSpan.Zero);
+                Assert.Equal($"{firstGroup.ItemCount} sheets picked", window.PickCountText.Text);
+                Assert.True(firstBox.IsChecked == true);
+                expanders[0].IsChecked = true;
+                Pump(() => true, TimeSpan.Zero);
+                var rowBox = Descendants<CheckBox>(grid).First(x => x.IsVisible && x.DataContext is not System.Windows.Data.CollectionViewGroup);
+                Assert.Equal(rowBox.TranslatePoint(new Point(), grid).X, firstBox.TranslatePoint(new Point(), grid).X, 1.0);
+                Render(window, Path.Combine(outputDirectory, "2b-sheets-collection-open-ticked.png"));
+                Assert.All(Descendants<CheckBox>(grid).Where(x => x.IsVisible && x.DataContext is not System.Windows.Data.CollectionViewGroup), x => Assert.True(x.IsChecked));
+                firstBox.IsChecked = !firstBox.IsChecked;
+                firstBox.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Pump(() => true, TimeSpan.Zero);
+                Assert.Equal(Visibility.Collapsed, window.PickBar.Visibility);
+                string? collectionPdf = null;
+                var usualOpen = StandardDetailsSheetComposer.OpenTempPdf;
+                StandardDetailsSheetComposer.OpenTempPdf = path => collectionPdf = path;
+                try
+                {
+                    var open = Descendants<Button>(firstHeader).First(x => x.IsVisible && x.ToolTip is string tip && tip.StartsWith("Open this whole collection"));
+                    open.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Pump(() => collectionPdf is not null && window.ActivityMessageText.Text.Contains("no PDF of the whole set"), TimeSpan.FromSeconds(120));
+                }
+                finally { StandardDetailsSheetComposer.OpenTempPdf = usualOpen; }
+                using (var set = UglyToad.PdfPig.PdfDocument.Open(collectionPdf!)) Assert.Equal(firstGroup.ItemCount, set.NumberOfPages);
+                File.Copy(collectionPdf!, Path.Combine(outputDirectory, "2c-collection.pdf"), overwrite: true);
+                File.Delete(collectionPdf!);
+
                 // S1.03 carries 30 details on Nelson's master: its list must show them
                 var s103 = sheets.First(x => ((string?)x.GetType().GetProperty("Title")?.GetValue(x) ?? "").StartsWith("S1.03 "));
                 grid.SelectedItem = s103;
@@ -105,6 +149,36 @@ public sealed class StandardDetailsLiveRenderTests
                 var onSheet = window.SheetDetailsWrap.Children.OfType<Button>().ToList();
                 var preview = window.PreviewImage.Visibility == Visibility.Visible && window.PreviewImage.Source is not null;
                 Render(window, Path.Combine(outputDirectory, "3-sheet-S1.03.png"));
+
+                // Row 10472 W2 item 4: a moved catalogue mark reads the list again by itself, S1.03 still selected and its group open.
+                window.CatalogueWatch.Moved("a mark the catalogue never has");
+                var reread = window.CatalogueTickAsync();
+                Pump(() => reread.IsCompleted, TimeSpan.FromSeconds(60));
+                Assert.True(reread.IsCompletedSuccessfully, $"{reread.Exception}");
+                Assert.StartsWith("The catalogue changed", window.ActivityMessageText.Text);
+                Assert.StartsWith("S1.03 ", (string?)grid.SelectedItem?.GetType().GetProperty("Title")?.GetValue(grid.SelectedItem));
+                Assert.Contains(window.Browser.OpenGroups, x => x == (string?)grid.SelectedItem!.GetType().GetProperty("GroupName")?.GetValue(grid.SelectedItem));
+                Pump(() => window.PreviewImage.Source is not null && window.SheetDetailsWrap.Children.Count > 0, TimeSpan.FromSeconds(30));
+
+                // Row 10472 W2 item 2: zoom in place, as three wheel turns at the drawing's middle would, then a drag; Fit shows it whole
+                var middle = new Point(window.PreviewImage.ActualWidth / 2, window.PreviewImage.ActualHeight / 2);
+                Assert.True(window.FitPreviewButton.Visibility != Visibility.Visible, "Fit is shown on a drawing already fitted.");
+                for (var turn = 0; turn < 3; turn++) window.PreviewZoom.Wheel(120, middle);
+                window.PreviewZoom.Grab(new Point(300, 300));
+                window.PreviewZoom.Drag(new Point(380, 340));
+                window.PreviewZoom.Let();
+                Pump(() => true, TimeSpan.Zero);
+                Assert.Equal(Visibility.Visible, window.FitPreviewButton.Visibility);
+                Render(window, Path.Combine(outputDirectory, "3b-sheet-S1.03-zoomed.png"));
+                // Row 10472 W2 (lead, 21 Dec): the list read again by itself keeps the zoom of a drawing that did not change.
+                var zoomedView = window.PreviewZoom.Matrix;
+                window.CatalogueWatch.Moved("another mark the catalogue never has");
+                var again = window.CatalogueTickAsync();
+                Pump(() => again.IsCompleted, TimeSpan.FromSeconds(60));
+                Pump(() => window.PreviewImage.Source is not null && !window.PreviewZoom.IsFitted, TimeSpan.FromSeconds(30));
+                Assert.Equal(zoomedView, window.PreviewZoom.Matrix);
+                window.FitPreviewButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.True(window.PreviewZoom.IsFitted && window.FitPreviewButton.Visibility != Visibility.Visible, "Fit did not show the drawing whole.");
 
                 // a click on the first detail jumps to it in Details
                 var target = (string)onSheet[0].Tag;
@@ -129,7 +203,7 @@ public sealed class StandardDetailsLiveRenderTests
                 Pump(() => DateTime.UtcNow >= settled && grid.Items.Count == 313, TimeSpan.FromSeconds(30));
                 Assert.Equal(313, grid.Items.Count);
                 Assert.All(grid.Items.Cast<object>(), row => Assert.Equal(true, row.GetType().GetProperty("IsPart")?.GetValue(row)));
-                Assert.Contains("288 approved", window.HeroSummaryText.Text);
+                Assert.Contains("288 approved", window.HeroSummaryText.Text.Replace('\u00A0', ' '));
                 Render(window, Path.Combine(outputDirectory, "5-parts-after-fast-switch.png"));
                 window.Close();
 
@@ -211,6 +285,7 @@ public sealed class StandardDetailsLiveRenderTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The live Standard Details render did not finish within three minutes.");
+        if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
         Assert.True(failure is null, $"The live Standard Details render failed: {failure}");
         File.WriteAllText(Path.Combine(outputDirectory, "summary.txt"), summary);
         // exactly the five collections, each with sheets in it: an empty collection is never listed
@@ -236,7 +311,7 @@ public sealed class StandardDetailsLiveRenderTests
         Directory.CreateDirectory(outputDirectory);
         Exception? failure = null;
         int steelRows = 0, offered = 0, everyApproved = 0;
-        string found = "", nothing = "";
+        string found = "", nothing = "", modeless = "", copied = "", closeAsked = "", sharedTick = "", beside = "", refused = "", together = "";
         string[] disciplines = Array.Empty<string>();
 
         var thread = new Thread(() =>
@@ -264,17 +339,36 @@ public sealed class StandardDetailsLiveRenderTests
                 };
                 window.Show();
                 Pump(() => window.DocumentsGrid.Items.Count > 0, TimeSpan.FromSeconds(60));
-                var unfiltered = window.DocumentsGrid.Items.Count;
+                var unfiltered = window.Browser.Rows.Count;
                 ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == "Steel").IsChecked = true;
-                Pump(() => window.DocumentsGrid.Items.Count > 0 && window.DocumentsGrid.Items.Count != unfiltered, TimeSpan.FromSeconds(30));
-                steelRows = window.DocumentsGrid.Items.Count;
+                Pump(() => window.Browser.Rows.Count > 0 && window.Browser.Rows.Count != unfiltered, TimeSpan.FromSeconds(30));
+                steelRows = window.Browser.Rows.Count;
 
-                // Compose Sheet opens a dialog: this runs inside it, and closes it whatever happens so the click returns.
+                // Compose Sheet is not a dialog (row 10472, Ian 21 Dec): the click returns with the composer open and the main window
+                // still enabled, and a second click brings the same composer forward rather than opening another.
                 Exception? inside = null;
-                Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+                var mainClosed = false;
+                window.Closed += (_, _) => mainClosed = true;
+                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Pump(() => window.Composer is not null, TimeSpan.FromSeconds(10));
+                var firstComposer = window.Composer; // the second click brings this same one forward (the Application here may be another test's thread's: its Windows cannot be read)
+                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                // Griffin 3.2-2 (final walk): one composer, a window of its own - not owned by the main window, which owns nothing.
+                modeless = $"{(firstComposer is not null && ReferenceEquals(firstComposer, window.Composer) && firstComposer.IsVisible ? 1 : 0)} composer, owner {(window.Composer?.Owner is null ? "none" : "main")}, main owns {window.OwnedWindows.Count}, main enabled {window.IsEnabled}";
                 {
-                    Pump(() => window.OwnedWindows.OfType<SheetComposerWindow>().Any(), TimeSpan.FromSeconds(10));
-                    var composer = window.OwnedWindows.OfType<SheetComposerWindow>().Single();
+                    var composer = window.Composer!;
+                    composer.Left = -20000; // off the screen, as the main window is
+                    // The main window's minute goes on while the composer is open (final walk, 4-2): a moved mark reads its list again.
+                    window.CatalogueWatch.Moved("a third mark the catalogue never has");
+                    var minute = window.CatalogueTickAsync();
+                    Pump(() => minute.IsCompleted, TimeSpan.FromSeconds(60));
+                    beside = window.ActivityMessageText.Text;
+                    var answer = true;
+                    // Every yes/no the composer asks is answered yes here, with no box on the screen, and kept to be read (the copy replaces the
+                    // ticked detail; closing with unsaved work asks, review 6078).
+                    var asked = new List<string>();
+                    typeof(SheetComposerWindow).GetField("_ask", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                        .SetValue(composer, (Func<string, bool>)(q => { asked.Add(q); return answer; }));
                     try
                     {
                         void Search(string text)
@@ -286,22 +380,48 @@ public sealed class StandardDetailsLiveRenderTests
                         }
 
                         Search("");
-                        offered = composer.DetailsGrid.Items.Count;
-                        disciplines = composer.DetailsGrid.Items.Cast<object>()
+                        offered = composer.FindBrowser.Rows.Count;
+                        disciplines = composer.FindBrowser.Rows.Cast<object>()
                             .Select(x => (string?)x.GetType().GetProperty("Discipline")?.GetValue(x) ?? "").Distinct().OrderBy(x => x).ToArray();
                         Render(composer, Path.Combine(outputDirectory, "compose-from-steel.png"));
                         Search("01004"); // a concrete detail
-                        found = string.Join(",", composer.DetailsGrid.Items.Cast<object>().Select(x => (string?)x.GetType().GetProperty("DetailNumber")?.GetValue(x)));
+                        found = string.Join(",", composer.FindBrowser.Rows.Cast<object>().Select(x => (string?)x.GetType().GetProperty("DetailNumber")?.GetValue(x)));
                         Render(composer, Path.Combine(outputDirectory, "compose-from-steel-search-01004.png"));
                         Search("no such detail");
                         nothing = composer.SummaryText.Text;
                         Render(composer, Path.Combine(outputDirectory, "compose-from-steel-nothing.png"));
+
+                        // Griffin 3.2 (row 10472): a tick in Find details is a tick in the main window, and the detail is on the sheet.
+                        Search("01004");
+                        ((DocumentRow)composer.FindBrowser.Rows[0]!).IsPicked = true;
+                        Pump(() => composer.PlacementsGrid.Items.Count == 1, TimeSpan.FromSeconds(30));
+                        sharedTick = $"{composer.PlacementsGrid.Items.Count} on the sheet, main window ticked {window.Browser.Session.Picks.Contains("KOR-D-01004")}";
+                        Render(composer, Path.Combine(outputDirectory, "compose-ticked-01004.png"));
+
+                        // Griffin 1.2 (row 10472): a copy of a live office sheet on the canvas for a job (read only: nothing is saved).
+                        var copy = composer.UseOfficeSheetAsync("Concrete tower - D", "D1.05");
+                        Pump(() => copy.IsCompleted, TimeSpan.FromSeconds(60));
+                        copied = $"{copy.IsCompleted && copy.Result} {composer.PlacementsGrid.Items.Count} {composer.SheetNameBox.Text}";
+                        Render(composer, Path.Combine(outputDirectory, "compose-use-on-job-D1.05.png"));
                     }
                     catch (Exception ex) { inside = ex; }
-                    finally { composer.Close(); }
-                }));
-                window.ComposeSheetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                window.Close();
+                    finally
+                    {
+                        // The copy is unsaved, and the main window is closed with the composer open: it asks first (review 6078). A no keeps
+                        // both open; a yes closes both. Asked here with no box on the screen.
+                        var composerClosed = false;
+                        composer.Closed += (_, _) => composerClosed = true;
+                        answer = false;
+                        window.Close();
+                        refused = $"asked {asked.Count(q => q == SheetComposerWindow.CloseWithUnsavedWork)}, main open {window.IsVisible}, composer open {!composerClosed}";
+                        answer = true;
+                        window.Close();
+                        together = $"main closed {mainClosed}, composer closed {composerClosed}";
+                        closeAsked = asked.LastOrDefault() ?? "";
+                    }
+                }
+
+                if (!mainClosed) window.Close();
                 failure = inside;
             }
             catch (Exception ex) { failure = ex; }
@@ -312,6 +432,14 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.True(failure is null, $"Compose Sheet from Steel failed: {failure}");
         File.WriteAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"),
             $"Steel list {steelRows}; composer offers {offered} of {everyApproved}; disciplines {string.Join(", ", disciplines)}; 01004 finds {found}; nothing: {nothing}");
+        Assert.Equal("1 composer, owner none, main owns 0, main enabled True", modeless);
+        Assert.StartsWith("The catalogue changed", beside); // the minute's check goes on while the composer is open (final walk, 4-2)
+        Assert.Equal("asked 1, main open True, composer open True", refused);
+        Assert.Equal("main closed True, composer closed True", together);
+        Assert.Equal("1 on the sheet, main window ticked True", sharedTick);
+        Assert.StartsWith("True ", copied); // the live D1.05's details are copied (their count and the sheet's name follow)
+        Assert.Equal(SheetComposerWindow.CloseWithUnsavedWork, closeAsked);
+        File.AppendAllText(Path.Combine(outputDirectory, "compose-from-steel.txt"), Environment.NewLine + "use on job: " + copied);
         Assert.Equal(everyApproved, offered);
         Assert.True(offered > steelRows, $"The composer offers {offered}, the Steel list has {steelRows}.");
         Assert.Contains("Steel", disciplines);
@@ -339,6 +467,8 @@ public sealed class StandardDetailsLiveRenderTests
         Exception? failure = null;
         string parts = "", subtitle = "", details = "", components = "", history = "", headers = "", hidden = "";
         int historyRows = 0, captureRows = 0, artRows = 0;
+        var publishLines = "";
+        string?[]? usualRoles = null; // set when the window opens as a gatekeeper; put back below whatever the walk did
         var thread = new Thread(() =>
         {
             try
@@ -354,6 +484,8 @@ public sealed class StandardDetailsLiveRenderTests
                     .First(x => (string?)x.Attribute("name") == name).Attribute("connectionString")!.Value;
                 var read = Conn("KorStandardsDb");
 
+                // Row 10472 (Ian 22 Dec): the Parts tab is the gatekeeper's, so this window is a gatekeeper's.
+                usualRoles = StandardDetailsEngineerWalkTests.SetRoles(new[] { "*", "nobody", "nobody" });
                 var window = new StandardDetailsWindow
                 {
                     Left = -20000, Top = -20000, Width = 1600, Height = 1000,
@@ -365,7 +497,7 @@ public sealed class StandardDetailsLiveRenderTests
                 var settled = DateTime.UtcNow.AddSeconds(2);
                 Pump(() => DateTime.UtcNow >= settled && window.DocumentsGrid.Items.Cast<object>().Any()
                            && window.DocumentsGrid.Items.Cast<object>().All(r => Equals(r.GetType().GetProperty("IsPart")?.GetValue(r), true)), TimeSpan.FromSeconds(30));
-                parts = window.HeroSummaryText.Text;
+                parts = window.HeroSummaryText.Text.Replace("\u00A0\u00A0·  ", "  ·  ").Replace('\u00A0', ' '); // as written, without its no-break spaces
                 Render(window, Path.Combine(outputDirectory, "walk9-08-parts.png"));
                 window.Close();
 
@@ -394,7 +526,8 @@ public sealed class StandardDetailsLiveRenderTests
                 headers = string.Join("|", registers.ReviewHistoryGrid.Columns.Select(c => (string)c.Header));
                 if (rows.Count > 0 && rows[0].Row.Table.Columns.Contains("Field"))
                 {
-                    captureRows = rows.Count(r => (string?)r["Field"] == "Drawing captured");
+                    captureRows = rows.Count(r => ((string?)r["Field"])?.StartsWith("Drawing captured", StringComparison.Ordinal) == true);
+                    publishLines = string.Join(" | ", rows.Where(r => (string?)r["DetailNumber"] == "Publish").Take(3).Select(r => $"{r["Field"]}: {r["ToValue"]}"));
                     artRows = rows.Count(r => (string?)r["Field"] is "Png" or "Pdf");
                 }
                 Render(registers, Path.Combine(outputDirectory, "walk9-15-registers-history.png"));
@@ -412,15 +545,18 @@ public sealed class StandardDetailsLiveRenderTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The walk 9 Dec screens did not finish within three minutes.");
+        if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
         Assert.True(failure is null, $"The walk 9 Dec screens failed: {failure}");
         var summary = $"parts: {parts}\nsubtitle: {subtitle}\ndetails: {details}\ncomponents: {components}\nhidden columns: {hidden}\n" +
-                      $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}";
+                      $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}\npublish lines: {publishLines}";
         File.WriteAllText(Path.Combine(outputDirectory, "walk9.txt"), summary);
         Assert.Matches(@"^\d+ parts  ·  \d+ approved  ·  \d+ pending", parts);
         Assert.DoesNotContain("Read-only", subtitle);
         Assert.DoesNotContain("Utc", headers);
         Assert.Equal("Catalogue changes", history); // the GovernanceLog view, as on the 9 Dec walk; else artRows proves nothing
         Assert.Equal(0, artRows);
+        // Polish item 20: a publish's capture is a publish line, never "628 details" under Detail #.
+        Assert.True(publishLines.Length == 0 || publishLines.StartsWith("Drawing captured - ", StringComparison.Ordinal), publishLines);
     }
 
     /// <summary>
@@ -515,6 +651,20 @@ public sealed class StandardDetailsLiveRenderTests
             .BuildServiceProvider();
     }
 
+    /// <summary>Row 10472 W2 item 4: the catalogue's mark reads on the live catalogue with the reader's login, as the history's newest line
+    /// and a SHA-256 of the decisions, and reads the same twice when nothing changed (no false re-read each minute). It cannot change a
+    /// decision (read only), so a mark that misses one is not caught here: LoadCatalogueStampAsync's summary says what the mark reads.</summary>
+    [Fact]
+    public async Task The_catalogue_mark_reads_and_holds_still()
+    {
+        if (!File.Exists(InstalledConfig)) return;
+        var catalogue = new KorStandardsReadRepository(XDocument.Load(InstalledConfig).Descendants("connectionStrings").Elements("add")
+            .First(x => (string?)x.Attribute("name") == "KorStandardsDb").Attribute("connectionString")!.Value);
+        var first = await catalogue.LoadCatalogueStampAsync();
+        Assert.Matches("^[0-9]+\\|[0-9A-F]{64}$", first);
+        Assert.Equal(first, await catalogue.LoadCatalogueStampAsync());
+    }
+
     /// <summary>Row 10356: whatever MASTER the installed config names, a live-config test window is given one under this PC's temp
     /// folder, with the same file name - so no test window can write the office MASTER's publish lock again.</summary>
     [Fact]
@@ -558,6 +708,16 @@ public sealed class StandardDetailsLiveRenderTests
         var last = new DispatcherFrame();
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => last.Continue = false));
         Dispatcher.PushFrame(last);
+    }
+
+    internal static System.Collections.Generic.IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found) yield return found;
+            foreach (var below in Descendants<T>(child)) yield return below;
+        }
     }
 
     internal static void Render(Window window, string path)

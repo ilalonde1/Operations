@@ -1,0 +1,28 @@
+<!-- Styles the Standard Details window and its Details browser (DetailsBrowser.xaml) both use. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Details / Parts segmented tab, and the Thumbnails / Individual switch -->
+    <Style x:Key="TabRadio" TargetType="RadioButton">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <!-- 13 a side (was 22): on the Sheets tab the list column is held at its least, 470, and the three tabs (243 wide at
+                         22) beside Open list as PDF and Sheet groups (259) did not fit, so the buttons covered Parts at every width (row
+                         10411, measured in the small-window walk 20 Dec). Widening the column instead took the gatekeeper's sheet
+                         drawing under its least height. -->
+                    <Border x:Name="b" CornerRadius="7" Padding="13,7" Background="Transparent">
+                        <TextBlock x:Name="t" Text="{TemplateBinding Content}" Foreground="#FF6B7480" FontSize="13"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="b" Property="Background" Value="White"/>
+                            <Setter TargetName="t" Property="Foreground" Value="#FF20262D"/>
+                            <Setter TargetName="t" Property="FontWeight" Value="SemiBold"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

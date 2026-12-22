@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Kor.Operations.StandardDetails;
@@ -88,6 +89,100 @@ public sealed class StandardDetailsPicksTests
         picks.Clear();
         Assert.Equal(0, picks.Count);
         Assert.Empty(picks.InOrder);
+    }
+
+    /// <summary>Row 10472 (W2 item 0): two browsers of one session (the window's list and the composer's Find details) hold their own
+    /// rows of the same detail. A tick on either is a tick on both, the window hears of a person's tick (Ticked) but not of its own
+    /// bookkeeping (Set, Clear), and every change says which number changed (Changed) so a browser re-reads that box. Covers the
+    /// shared store only: no DetailsBrowser is built, so the boxes re-read on Changed (DetailsBrowser.Watch) are not covered here -
+    /// StandardDetailsEngineerWalkTests.Tick_and_go clears the ticks on the real window and finds no box still ticked. A same-class
+    /// fault it would NOT catch: a browser that is never shown (no Loaded) and so never watches the session.</summary>
+    [Fact]
+    public void Two_browsers_of_one_session_share_their_ticks()
+    {
+        var session = new DetailsBrowserSession();
+        var inWindow = new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "KOR-D-00001" };
+        var inComposer = new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = "kor-d-00001" };
+        var ticked = new System.Collections.Generic.List<string>();
+        var changed = new System.Collections.Generic.List<string?>();
+        session.Picks.Ticked += (row, on) => ticked.Add($"{row.DetailNumber} {on}");
+        session.Picks.Changed += number => changed.Add(number);
+
+        inComposer.IsPicked = true;
+        Assert.True(inWindow.IsPicked);
+        inWindow.IsPicked = false;
+        Assert.False(inComposer.IsPicked);
+        Assert.Equal(new[] { "kor-d-00001 True", "KOR-D-00001 False" }, ticked);
+
+        session.Picks.Set("KOR-D-00002", new DocumentRow { DetailNumber = "KOR-D-00002" }, true);
+        session.Picks.Clear();
+        Assert.Equal(2, ticked.Count); // the window's own changes are not a person's ticks
+        Assert.Equal(new[] { "kor-d-00001", "KOR-D-00001", "KOR-D-00002", null }, changed);
+        Assert.False(new DocumentRow { DetailNumber = "KOR-D-00001" }.IsPicked); // a part or an old record joins no picks
+    }
+
+    /// <summary>Row 10472 W2 item 1: a collection's box shows all, some or none of it ticked; its Open PDF takes the whole collection from
+    /// the catalogue in the list's order, whatever is filtered, and says that no whole-set PDF is kept.</summary>
+    [Fact]
+    public void A_collection_ticks_whole_and_opens_whole()
+    {
+        Assert.Equal(false, DetailsBrowser.GroupTickState(Array.Empty<bool>()));
+        Assert.Equal(false, DetailsBrowser.GroupTickState(new[] { false, false }));
+        Assert.Null(DetailsBrowser.GroupTickState(new[] { true, false }));
+        Assert.Equal(true, DetailsBrowser.GroupTickState(new[] { true, true }));
+
+        PaletteDetailRow Sheet(string number, string group, bool isSheet = true) => new(number, number + " T", "Concrete", "sheet", isSheet, group, "", false, false, 1);
+        var catalogue = new[] { Sheet("D-1", "Concrete tower - D"), Sheet("E-1", "Concrete tower - E"), Sheet("D-2", "Concrete tower - D"), Sheet("X", "Concrete tower - D", isSheet: false), Sheet("U-1", "") };
+        Assert.Equal(new[] { "D-1", "D-2" }, StandardDetailsWindow.CollectionSheets(catalogue, "concrete tower - d").Select(x => x.DetailNumber));
+        Assert.Equal(new[] { "U-1" }, StandardDetailsWindow.CollectionSheets(catalogue, "Uncollected").Select(x => x.DetailNumber));
+        Assert.Equal("Wood Frame: no PDF of the whole set is kept, so it was made from its 9 sheets, in order.", StandardDetailsWindow.CollectionPdfNote("Wood Frame", 9));
+    }
+
+    /// <summary>Polish item 6: clearing a search puts back the collections open before it, and keeps what the person opened or closed
+    /// during it (the latest choice wins). Item 13: "..." holds Export to CAD only, and only where the row cannot hold it; Open PDF never
+    /// folds. Item 1: the discipline column needs a list wider than the least one (470) at 1060.
+    /// Not covered here: the live window's own wiring of these (the walks render it).</summary>
+    [Fact]
+    public void A_cleared_search_keeps_the_persons_groups_and_the_row_folds_only_export_to_cad()
+    {
+        var before = new[] { "Concrete tower - D", "Wood frame - E1" };
+        var during = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) { ["Concrete tower - E"] = true, ["wood frame - e1"] = false };
+        Assert.Equal(new[] { "Concrete tower - D", "Concrete tower - E" }, DetailsBrowser.AfterSearch(before, during).OrderBy(x => x));
+        Assert.Equal(before, DetailsBrowser.AfterSearch(before, new Dictionary<string, bool>()).OrderBy(x => x));
+
+        Assert.False(StandardDetailsWindow.FoldsExportCad(exportCadShown: false, room: 200, openPdf: 108, decide: 224)); // nothing to fold: no lone "..."
+        Assert.False(StandardDetailsWindow.FoldsExportCad(true, room: 0, openPdf: 108, decide: 224)); // a row not measured yet
+        Assert.False(StandardDetailsWindow.FoldsExportCad(true, room: 487, openPdf: 108, decide: 224));
+        Assert.True(StandardDetailsWindow.FoldsExportCad(true, room: 400, openPdf: 108, decide: 224));
+
+        Assert.True(StandardDetailsWindow.WidthWithDiscipline(142) > 470); // at the least width the number keeps its line, the discipline goes
+    }
+
+    /// <summary>Cold look 21 Dec: the count over the list breaks only between its parts, never inside one, and no line starts with a dot.</summary>
+    [Fact]
+    public void The_count_breaks_only_between_its_parts()
+    {
+        var shown = StandardDetailsWindow.BreaksOnlyBetween("57 sheets  ·  5 collections  ·  0 approved");
+        Assert.Equal("57\u00A0sheets\u00A0\u00A0·  5\u00A0collections\u00A0\u00A0·\u00A0\u00A00\u00A0approved", shown);
+        Assert.Equal("No details", StandardDetailsWindow.BreaksOnlyBetween("No details").Replace('\u00A0', ' '));
+        Assert.Equal(new[] { 64.0, 64.0, 96.0, 96.0 }, new[] { 100.0, 300.0, 410.0, 900.0 }.Select(StandardDetailsWindow.ChipStripHeight));
+    }
+
+    /// <summary>Row 10472 W2 item 4: the first mark is where it starts; the list is read again only when the mark moves, once a move.</summary>
+    [Fact]
+    public void The_list_is_read_again_only_when_the_catalogue_moves()
+    {
+        var watch = new CatalogueWatch();
+        Assert.False(watch.Moved(null));            // not read: nothing known, nothing due
+        Assert.False(watch.Moved("100480|31|-18")); // where it starts
+        Assert.False(watch.Moved("100480|31|-18"));
+        Assert.False(watch.Moved(null));            // a failed read changes nothing
+        Assert.True(watch.Moved("100493|31|-18"));  // a publish wrote the catalogue history
+        Assert.False(watch.Moved("100493|31|-18"));
+        Assert.True(watch.Moved("100493|77|-18"));  // a decision
+        watch.Unsee();                              // its re-read failed
+        Assert.True(watch.Moved("100493|77|-18"));  // so the next read sees the move again
+        Assert.False(watch.Moved("100493|77|-18"));
     }
 
     [Theory]

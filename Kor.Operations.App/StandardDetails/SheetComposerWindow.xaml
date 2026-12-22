@@ -4,10 +4,10 @@
         xmlns:local="clr-namespace:Kor.Operations.StandardDetails"
         Title="Compose Standard Details Sheet"
         Width="1480" Height="980"
-        MinWidth="980" MinHeight="640"
+        MinWidth="1200" MinHeight="728"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource App.Background}"
-        Loaded="Window_Loaded">
+        Loaded="Window_Loaded" Closing="Window_Closing" SizeChanged="WindowHeight_Changed">
     <Window.Resources>
         <LinearGradientBrush x:Key="DialogHero" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#FFF7F2EF" Offset="0"/>
@@ -34,6 +34,8 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- The field of the current step: its ring and an orange edge, on white. No tint (polish item 14: an empty Sheet Name box filled pink read as
+             an error before anything was typed); what is missing is said when the person tries to go on (the line beside Create PDF sheet). -->
         <Style x:Key="GuideField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Height" Value="32"/>
             <Setter Property="Padding" Value="8,0"/>
@@ -41,7 +43,6 @@
             <Setter Property="CaretBrush" Value="#FF111111"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Border}}" Value="Current">
-                    <Setter Property="Background" Value="{StaticResource Guide.Tint}"/>
                     <Setter Property="BorderBrush" Value="{StaticResource Brand.Accent.Brush}"/>
                 </DataTrigger>
             </Style.Triggers>
@@ -164,7 +165,7 @@
 
             <Grid Grid.Row="1" Margin="10,8,10,6">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="5*"/>
+                    <ColumnDefinition Width="5*" MinWidth="540"/> <!-- Find details' titles on one line at the minimum width (row 10472) -->
                     <ColumnDefinition Width="8"/>
                     <ColumnDefinition Width="6*"/>
                 </Grid.ColumnDefinitions>
@@ -172,22 +173,34 @@
                 <Grid Grid.Column="0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="8"/>
+                        <RowDefinition Height="5"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
+
+                    <!-- Row 10472 (W3, lead's review of the renders): the job set is one line - what set the sheet goes into and how many sheets
+                         it has - and its controls open IN PLACE OF Find details (JobSetOverlay) on the steps that need them (UpdateJobSetFold), or on
+                         Show. Find details is never squeezed: it has the whole column, or (while the set is being chosen) it is not shown.
+                         Add to set, Combine PDF and New sheet are in the bottom bar, beside Create PDF sheet. -->
+                    <Border Grid.Row="0" Style="{StaticResource Group}">
+                        <DockPanel MinHeight="24">
+                            <Button x:Name="JobSetFoldButton" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,0" MinHeight="0" Height="24" FontSize="12"
+                                    Background="Transparent" BorderThickness="0" Cursor="Hand" Foreground="{StaticResource Brand.Primary.Brush}"
+                                    Content="Show" Click="JobSetFold_Click" ToolTip="Show or hide the job set's controls: the job, its sets and their sheets."/>
+                            <TextBlock x:Name="ProjectSetTitleText" Text="Job set" Style="{StaticResource GroupHeading}"/>
+                            <TextBlock x:Name="JobSetSummaryText" Margin="12,1,0,0" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource Text.Primary}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </DockPanel>
+                    </Border>
 
                     <!-- JOB SET (row 9666): the job's own sheets of approved details, saved in KorStandards (detail.ProjectSet). The job
                          number stays outside ProjectSetPanel: someone who may not save sets still prints it on a personal PDF.
                          ProjectSetPanel and Find sets are collapsed for anyone without the contributor role; the office standard
                          sheets only appear for the gatekeeper. Never saves to the MASTER. -->
-                    <Border Grid.Row="0" Style="{StaticResource Group}">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,2" MinHeight="20">
-                                <CheckBox x:Name="OfficeSetsCheckBox" DockPanel.Dock="Right" VerticalAlignment="Center" Visibility="Collapsed"
-                                          Content="Edit the office standard sheets (gatekeeper)" Checked="OfficeSets_Changed" Unchecked="OfficeSets_Changed"
-                                          ToolTip="The gatekeeper's standard sheets (the office sets). Saving here changes the office standard, not a job."/>
-                                <TextBlock x:Name="ProjectSetTitleText" Text="Job set" Style="{StaticResource GroupHeading}"/>
-                            </DockPanel>
+                    <Border x:Name="JobSetOverlay" Grid.Row="2" VerticalAlignment="Top" Style="{StaticResource Group}" Visibility="Collapsed">
+                            <StackPanel x:Name="JobSetBody">
+                            <CheckBox x:Name="OfficeSetsCheckBox" Margin="0,0,0,4" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"
+                                      Content="Edit the office standard sheets (gatekeeper)" Checked="OfficeSets_Changed" Unchecked="OfficeSets_Changed"
+                                      ToolTip="The gatekeeper's standard sheets (the office sets). Saving here changes the office standard, not a job."/>
                             <DockPanel>
                                 <DockPanel x:Name="ProjectHandoffRow">
                                     <TextBlock Text="Project #" Width="112" VerticalAlignment="Center"/>
@@ -214,6 +227,10 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
                                     <TextBlock Text="Set" VerticalAlignment="Center"/>
                                     <ComboBox x:Name="SetCombo" Grid.Column="1" Height="32" MinHeight="32" VerticalContentAlignment="Center"
                                               HorizontalContentAlignment="Stretch"
@@ -232,9 +249,17 @@
                                     </ComboBox>
                                     <!-- Row 9672: a set saved by mistake must be able to leave the list. Job sets: contributor and up;
                                          office sets: the gatekeeper only (ProjectSetAccess.RetireRefusal). Asks for a reason first. -->
-                                    <Button x:Name="RetireSetButton" Grid.Column="2" Margin="6,0,3,0" Content="Retire set"
-                                            Style="{StaticResource ComposeButton}" Click="RetireSet_Click"
-                                            ToolTip="Take the chosen set out of this project's list, with a reason. Its sheets stay in the record."/>
+                                    <!-- Griffin 3.1 (row 10472): a set made as "Details" can be renamed at any time (detail.SaveProjectSet
+                                         with the set's id writes the new name, db 200). Same rights as Retire set. -->
+                                    <!-- On a row of their own, right, under the set (row 10472): beside it they left the set's name no room. -->
+                                    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,2">
+                                        <Button x:Name="RenameSetButton" Margin="6,0,0,0" Content="Rename set"
+                                                Style="{StaticResource ComposeButton}" Click="RenameSet_Click"
+                                                ToolTip="Give the chosen set another name. Its sheets stay as they are."/>
+                                        <Button x:Name="RetireSetButton" Margin="6,0,3,0" Content="Retire set"
+                                                Style="{StaticResource ComposeButton}" Click="RetireSet_Click"
+                                                ToolTip="Take the chosen set out of this project's list, with a reason. Its sheets stay in the record."/>
+                                    </StackPanel>
                                 </Grid>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -244,13 +269,17 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <!-- Shown only while "New set…" is chosen (ApplyChosenSet); the row collapses when it holds nothing. -->
-                                    <TextBlock x:Name="NewSetNameLabel" Text="Name for a new set" Width="112" VerticalAlignment="Center"/>
+                                    <!-- Griffin 3.1 (row 10472): a job's new set needs no name. Left empty it is "Details" (the job's live
+                                         "Details" set is reused when there is one); an office set is still named. -->
+                                    <TextBlock x:Name="NewSetNameLabel" Text="New set name" Width="112" VerticalAlignment="Center"/>
                                     <Border Grid.Column="1" Style="{StaticResource GuideRing}" Visibility="{Binding Visibility, ElementName=NewSetNameBox}">
                                         <TextBox x:Name="NewSetNameBox" Style="{StaticResource GuideField}"
                                                  MaxLength="200" TextChanged="ProjectSetInput_Changed" KeyDown="GuideField_KeyDown"
                                                  GotKeyboardFocus="GuideField_GotFocus" LostKeyboardFocus="GuideField_LostFocus"
-                                                 ToolTip="Name of the new set (unique among this project's live sets)."/>
+                                                 ToolTip="Optional for a job: left empty, the set is called Details (and the job's Details set is used if it has one). Rename it any time."/>
                                     </Border>
+                                    <TextBlock x:Name="NewSetDefaultText" Grid.Column="2" Grid.ColumnSpan="2" Margin="8,0,3,0" VerticalAlignment="Center"
+                                               FontSize="12" Foreground="{StaticResource Text.Secondary}" Text="Optional: empty saves as &quot;Details&quot;"/>
                                     <TextBlock x:Name="ShellNumberLabel" Grid.Column="2" Text="Shell sheet #" Margin="8,0,6,0" VerticalAlignment="Center"
                                                Visibility="Collapsed"/>
                                     <Border Grid.Column="3" Style="{StaticResource GuideRing}" Visibility="{Binding Visibility, ElementName=ShellSheetNumberBox}">
@@ -284,99 +313,61 @@
                                                 ToolTip="Take this sheet out of the set (kept in the record, no longer printed)."/>
                                     </Grid>
                                     <Border Style="{StaticResource GuideRing}" Height="84">
-                                        <ListBox x:Name="SetSheetsList" SelectionMode="Single"
+                                        <ListBox x:Name="SetSheetsList" SelectionMode="Single" HorizontalContentAlignment="Stretch"
                                                  SelectionChanged="SetSheetsList_SelectionChanged" MouseDoubleClick="SetSheetsList_MouseDoubleClick"
-                                                 ToolTip="The set's saved sheets, in print order. Double-click to open one for editing."/>
+                                                 ToolTip="The set's saved sheets, in print order. Double-click to open one for editing.">
+                                            <!-- Griffin 1.2 (row 10472): an x at the far right of each sheet takes it out of the set, as Remove sheet does. -->
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:ProjectSheetRow}">
+                                                    <DockPanel LastChildFill="True">
+                                                        <Button DockPanel.Dock="Right" Content="×" Click="RemoveSheetRow_Click" Padding="6,0" Margin="6,0,0,0"
+                                                                MinHeight="0" Height="20" FontSize="13" Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                                                Foreground="{StaticResource Text.Secondary}" ToolTip="Take this sheet out of the set (kept in the record, no longer printed)."
+                                                                AutomationProperties.Name="Remove this sheet from the set"/>
+                                                        <TextBlock Text="{Binding StringFormat={}{0}}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
                                     </Border>
                                 </DockPanel>
                                 <!-- Why Add to set / Combine PDF are unavailable, one line each; empty reasons are left out. -->
                                 <TextBlock x:Name="ProjectSetHintText" Margin="3,2,0,0" TextWrapping="Wrap" FontSize="12"
                                            Foreground="{StaticResource Text.Secondary}"/>
-                                <DockPanel LastChildFill="False" Height="44">
-                                    <Button x:Name="NewSetSheetButton" DockPanel.Dock="Left" Margin="3,0,0,0" Content="New sheet"
-                                            Style="{StaticResource ComposeButton}" Click="NewSetSheet_Click"
-                                            ToolTip="Clear the canvas to compose another sheet for this set."/>
-                                    <Border DockPanel.Dock="Right" Style="{StaticResource GuideRing}">
-                                        <Button x:Name="CombinePdfButton" MinWidth="116" Content="Combine PDF" VerticalAlignment="Center"
-                                                Style="{StaticResource ComposeButton}" Click="CombinePdf_Click"
-                                                ToolTip="One PDF of every saved sheet of the set, in order, each followed by its instructions: the handoff to the drafter."/>
-                                    </Border>
-                                    <!-- "Add to set" / "Update in set": the sheet is kept in KorStandards, never in a Revit file. -->
-                                    <Border DockPanel.Dock="Right" Style="{StaticResource GuideRing}" Margin="0,0,3,0">
-                                        <Button x:Name="SaveToProjectButton" MinWidth="116" Content="Add to set" VerticalAlignment="Center"
-                                                Style="{StaticResource ComposeButton}" Click="SaveToProject_Click"
-                                                ToolTip="Stores this composed sheet in the set (KorStandards). Never writes the master."/>
-                                    </Border>
-                                </DockPanel>
                             </StackPanel>
-                        </StackPanel>
+                            </StackPanel>
                     </Border>
 
-                    <Border Grid.Row="2" Style="{StaticResource Group}">
+                    <Border x:Name="FindGroup" Grid.Row="2" Style="{StaticResource Group}">
+                        <!-- Griffin 3.2 (row 10472, W3 items 2-3): Find details IS the main window's Details browser (DetailsBrowser: search,
+                             discipline chips, type, List or Thumbnails, the ticks), handed the main window's session, so a tick here is a tick
+                             there and the other way round. A tick puts the detail on this sheet, an untick takes it off; double-click or Add
+                             still place the row picked. Only approved details with a view to place are listed (LoadSheetComposerDetailsAsync). -->
                         <Grid>
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="44"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <Grid Grid.Row="0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Find details" Style="{StaticResource GroupHeading}" Margin="0,0,8,0"/>
-                                <Border Grid.Column="1" Style="{StaticResource GuideRing}" VerticalAlignment="Center">
-                                    <TextBox x:Name="SearchBox" Style="{StaticResource GuideField}" KeyDown="SearchBox_KeyDown"
-                                             ToolTip="Search by detail number, title, or view name (Enter searches)"/>
-                                </Border>
-                                <Button Grid.Column="2" Margin="3,0,3,0" Content="Search"
-                                        Style="{StaticResource ComposeButton}" Click="Search_Click"/>
-                                <Border Grid.Column="3" Style="{StaticResource GuideRing}">
-                                    <Button x:Name="AddButton" MinWidth="84" Content="Add" VerticalAlignment="Center"
-                                            Style="{StaticResource ComposeButton}" Click="Add_Click" ToolTip="Put the detail picked in the list on the sheet."/>
-                                </Border>
-                            </Grid>
-                        <!-- Double-click a row to place it. Select-then-Add still works; nobody should have
-                             to use two controls to do the obvious thing with a list. -->
-                        <DataGrid x:Name="DetailsGrid" Grid.Row="1" Background="White" SelectionChanged="DetailsGrid_SelectionChanged" AutoGenerateColumns="False" IsReadOnly="True"
-                                  MouseDoubleClick="DetailsGrid_MouseDoubleClick"
-                                  SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                  EnableRowVirtualization="True"
-                                  EnableColumnVirtualization="True"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling"
-                                  ScrollViewer.CanContentScroll="True">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" Width="105"/>
-                                <!-- Titles wrap and read whole (walk 2: cut off); the view name mostly repeats the title, so it is narrower. -->
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="120">
-                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style></DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
-                                <!-- The view name is one line (walk 9 Dec, row 9677: wrapped, it took four lines repeating the title and the
-                                     list's last row was clipped). Cut with an ellipsis, the whole name when pointed at. Not cut at " - ": 102 of
-                                     899 placeable view names carry it later ("...BOTTOM OF STAIR - OPTION 1"), where it tells options apart. -->
-                                <DataGridTextColumn Header="View" Binding="{Binding CanonicalViewName}" Width="140">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                                            <Setter Property="ToolTip" Value="{Binding CanonicalViewName}"/>
-                                        </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
-                                <!-- Empty until "Check master sheet assignments" has run; shown then (AnnotateOccupancyAsync), so the title has the room. -->
-                                <DataGridTextColumn x:Name="CurrentSheetColumn" Header="Current Sheet" Binding="{Binding CurrentSheetText}" Width="115" Visibility="Collapsed"/>
-                            </DataGrid.Columns>
-                        </DataGrid>
+                            <DockPanel Margin="0,0,0,0">
+                                <TextBlock Text="Find details" Style="{StaticResource GroupHeading}" Margin="0,0,10,0"/>
+                                <TextBlock x:Name="FindHintText" VerticalAlignment="Center" FontSize="12" ToolTip="Ticks here and in the main window are the same ticks: a tick in either puts the detail on this sheet, an untick takes it off."
+                                           Foreground="{StaticResource Text.Secondary}"
+                                           Text="A tick puts the detail on the sheet."/>
+                            </DockPanel>
+                            <Border x:Name="FindRing" Grid.Row="1" Style="{StaticResource GuideRing}" Margin="0,2,0,0">
+                                <local:DetailsBrowser x:Name="FindBrowser"/>
+                            </Border>
                         </Grid>
                     </Border>
                 </Grid>
 
                 <Grid Grid.Column="2">
+                    <!-- Row 10472 (the shared layout check, and a look at 1366 x 768): the sheet's picture keeps the room; its details list keeps 5
+                         rows (LayoutRules allows it fewer than 8: the picture shows the details, and the list scrolls). Side by side, both were too small. -->
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="13*"/>
+                        <RowDefinition Height="*"/>
                         <RowDefinition Height="8"/>
-                        <RowDefinition Height="7*" MinHeight="150"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0" Style="{StaticResource Group}">
@@ -440,7 +431,7 @@
                                                 <DataTemplate>
                                                     <Grid Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}" ClipToBounds="True">
                                                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" Visibility="{Binding ThumbnailVisibility}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8" FontSize="11" Foreground="#FF5B636D" Visibility="{Binding PlaceholderVisibility}"/>
+                                                        <TextBlock Text="{Binding ShownTitle}" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8" FontSize="11" Foreground="#FF5B636D" Visibility="{Binding PlaceholderVisibility}"/>
                                                     </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -483,16 +474,25 @@
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Grid Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}">
-                                                        <Border Background="#E62E353D" VerticalAlignment="Top" HorizontalAlignment="Left" Padding="5,2" CornerRadius="0,0,3,0">
-                                                            <TextBlock Text="{Binding DetailNumber}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+                                                    <!-- A Canvas, not a Grid (row 10472, the shared layout check): a box narrower than its number no longer cuts the number. -->
+                                                    <Canvas Width="{Binding CanvasWidth}" Height="{Binding CanvasHeight}">
+                                                        <Border Background="#E62E353D" Padding="5,2" CornerRadius="0,0,3,0">
+                                                            <TextBlock Text="{Binding TagText}" Foreground="White" FontSize="10" FontWeight="SemiBold" TextAlignment="Center" MinWidth="10"/>
                                                         </Border>
-                                                    </Grid>
+                                                    </Canvas>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
                                     </Canvas>
                                 </Border>
+                            </Border>
+                            <!-- Polish item 17: the empty sheet said nothing (a white box). One line over it until a detail is on it. Beside the ring, not
+                                 in it: the guide finds the ring as the canvas's parent. -->
+                            <!-- Short, and a little left of the middle (Margin): on the page's drawing area, clear of the title block at its right, at
+                                 the window's least size too (cold look: a longer line ran over the title block). -->
+                            <Border x:Name="SheetEmptyHint" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                                    Margin="0,0,64,0" Padding="6,3">
+                                <TextBlock Text="Tick a detail, or click Add" FontSize="12.5" Foreground="{StaticResource Text.Secondary}"/>
                             </Border>
                         </Grid>
                     </Border>
@@ -504,37 +504,69 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <DockPanel Margin="0,0,0,4">
-                                <CheckBox x:Name="MoreCheckBox" DockPanel.Dock="Right" Content="More" VerticalAlignment="Center" Margin="10,0,0,0"
-                                          Checked="More_Changed" Unchecked="More_Changed" ToolTip="Show Snap and each detail's X mm, Y mm and Size."/>
-                                <Button DockPanel.Dock="Right" Margin="6,0,0,0" Content="Remove detail" Style="{StaticResource ComposeButton}" Click="Remove_Click"
-                                        ToolTip="Take the detail picked below off this sheet."/>
-                                <Button x:Name="FitLayoutButton" DockPanel.Dock="Right" Content="Fit layout" Style="{StaticResource ComposeButton}"
-                                        Click="FitLayout_Click" ToolTip="Arrange the sheet's details evenly in the drawing area."
-                                        ToolTipService.ShowOnDisabled="True"/>
-                                <TextBlock Text="Details on this sheet" Style="{StaticResource GroupHeading}"/>
-                                <TextBlock x:Name="PlacementSummaryText" VerticalAlignment="Center" Margin="10,1,8,0" TextTrimming="CharacterEllipsis"
-                                           FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
-                            </DockPanel>
+                            <!-- The heading and Add on the left, the sheet's tools on the right; where they do not fit side by side the tools go
+                                 under (SplitRowPanel), never over Add (row 10472, the shared layout check). -->
+                            <local:SplitRowPanel Margin="0,0,0,4">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Details on this sheet" Style="{StaticResource GroupHeading}"
+                                               ToolTip="Drag a row up or down to change the order and the numbers; double-click a title to change it for this job; the x at the end of a row takes that detail off."/>
+                                    <!-- Griffin 1.2 (row 10472, lead 21 Dec): Add sits at the top of the sheet's list, beside the room sign. -->
+                                    <Border Margin="10,0,0,0" Style="{StaticResource GuideRing}">
+                                        <Button x:Name="AddButton" MinWidth="84" Content="Add" VerticalAlignment="Center"
+                                                Style="{StaticResource ComposeButton}" Click="Add_Click" ToolTip="Put the detail picked in Find details on this sheet."/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="FitLayoutButton" Content="Fit layout" Style="{StaticResource ComposeButton}" VerticalAlignment="Center"
+                                            Click="FitLayout_Click" ToolTip="Arrange the sheet's details evenly in the drawing area."
+                                            ToolTipService.ShowOnDisabled="True"/>
+                                    <Button x:Name="RemoveDetailButton" Margin="6,0,0,0" Content="Remove detail" Style="{StaticResource ComposeButton}" Click="Remove_Click" VerticalAlignment="Center" ToolTipService.ShowOnDisabled="True"
+                                            ToolTip="Take the detail picked below off this sheet."/>
+                                    <CheckBox x:Name="MoreCheckBox" Content="More" VerticalAlignment="Center" Margin="10,0,0,0"
+                                              Checked="More_Changed" Unchecked="More_Changed" ToolTip="Show Snap and each detail's X mm, Y mm and Size."/>
+                                </StackPanel>
+                            </local:SplitRowPanel>
                             <!-- Behind More, off by default (15 Dec): what a first-time user never needs. Dragging works without it, Snap included. -->
-                            <StackPanel x:Name="MorePanel" Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,6" Visibility="Collapsed">
+                            <!-- Griffin 1.2 (row 10472): whether one more detail fits, by the same rule Add uses (Fit layout, else FindFreeSpot), said before
+                                 Add is clicked; marked by words and a sign, not colour alone. On a line of its own: in the heading row it was cut. -->
+                            <WrapPanel Grid.Row="1" Margin="0,0,0,4">
+                            <TextBlock x:Name="PlacementSummaryText" VerticalAlignment="Center" Margin="0,0,12,0" FontSize="12" Foreground="{StaticResource Text.Secondary}"/>
+                            <TextBlock x:Name="RoomText" VerticalAlignment="Center" Margin="0,0,16,0" FontSize="12" FontWeight="SemiBold"/>
+                            <StackPanel x:Name="MorePanel" Orientation="Horizontal" Margin="0,0,0,2" Visibility="Collapsed">
                                 <CheckBox x:Name="SnapCheckBox" Content="Snap" IsChecked="True" VerticalAlignment="Center" Margin="0,0,16,0"
                                           ToolTip="Dragged details stop every 5 mm."/>
                                 <CheckBox x:Name="MasterAssignmentsCheckBox" Content="Check master sheet assignments" VerticalAlignment="Center"
                                           Checked="MasterAssignments_Checked" ToolTip="Reads the open authoring model. Project PDFs can use details already on a master sheet."/>
                             </StackPanel>
-                            <Border Grid.Row="2" Style="{StaticResource GuideRing}">
+                            </WrapPanel>
+                            <Border Grid.Row="2" Style="{StaticResource GuideRing}" Height="152"> <!-- 5 rows and the headings -->
+                        <!-- Griffin 1.2 / 3.3 (row 10472): drag a row to change the order (stored as the placements' order, db 208
+                             SaveProjectSheet takes the array's order); the x at the end of a row takes that detail off, as Remove detail does. -->
                         <DataGrid x:Name="PlacementsGrid" Background="White" CellEditEnding="PlacementsGrid_CellEditEnding" BeginningEdit="PlacementsGrid_BeginningEdit"
                                   GotKeyboardFocus="PlacementsGrid_GotFocus" LostKeyboardFocus="PlacementsGrid_LostFocus" AutoGenerateColumns="False"
                                   CanUserAddRows="False" CanUserDeleteRows="False" HorizontalScrollBarVisibility="Auto"
-                                  SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                                  SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  AllowDrop="True" PreviewMouseLeftButtonDown="PlacementsGrid_PreviewMouseDown" PreviewMouseMove="PlacementsGrid_PreviewMouseMove"
+                                  DragOver="PlacementsGrid_DragOver" Drop="PlacementsGrid_Drop">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Detail #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="90"/>
-                                <!-- Title takes what Project changes does not (and all of it on an office sheet, which has no instructions). -->
-                                <DataGridTextColumn Header="Title" Binding="{Binding Title}" IsReadOnly="True" Width="*" MinWidth="95">
-                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style></DataGridTextColumn.ElementStyle>
+                                <!-- Row 10472 (Ian 22 Dec, Griffin 3.3): the SHEET detail number, 1..N in this list's order (drag a row and it renumbers); the
+                                     KOR number beside it is the permanent master reference. Hidden on an office standard sheet, which is not numbered (SetFrame). -->
+                                <DataGridTextColumn x:Name="SheetNumberColumn" Header="No." Binding="{Binding SheetNumberText}" IsReadOnly="True" Width="36" CanUserResize="False">
+                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="ToolTip" Value="This detail's number on this sheet. Drag the row to change it."/></Style></DataGridTextColumn.ElementStyle>
                                 </DataGridTextColumn>
-                                <DataGridTextColumn Header="Project changes" Binding="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" Width="1.5*" MinWidth="140">
+                                <DataGridTextColumn Header="KOR #" Binding="{Binding DetailNumber}" IsReadOnly="True" Width="90">
+                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="ToolTip" Value="{Binding FullTitle}"/></Style></DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <!-- Title takes what Project changes does not (and all of it on an office sheet, which has no instructions). A title or
+                                     view name cut here is whole in the row's tooltip (polish items 16 and 19). -->
+                                <!-- Row 10472: double-click a title to give the detail a title for THIS job (empty again = the master's). Stored with the
+                                     placement (db 213); the master detail is never renamed. Read-only on an office sheet (SetFrame). -->
+                                <DataGridTextColumn x:Name="TitleColumn" Header="Title" Binding="{Binding ShownTitle, UpdateSourceTrigger=LostFocus}" Width="*" MinWidth="95">
+                                    <DataGridTextColumn.EditingElementStyle><Style TargetType="TextBox"><Setter Property="MaxLength" Value="400"/></Style></DataGridTextColumn.EditingElementStyle>
+                                    <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding FullTitle}"/></Style></DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn x:Name="ProjectChangesColumn" Header="Project changes" Binding="{Binding Instructions, UpdateSourceTrigger=PropertyChanged}" Width="1.5*" MinWidth="140">
                                     <!-- While Notes is the current step, the cells to type in are tinted too: the ring is round the whole list. -->
                                     <DataGridTextColumn.CellStyle>
                                         <Style TargetType="DataGridCell">
@@ -553,9 +585,18 @@
                                         </Style>
                                     </DataGridTextColumn.EditingElementStyle>
                                 </DataGridTextColumn>
-                                <DataGridTextColumn Header="X mm" Binding="{Binding XmmText, UpdateSourceTrigger=PropertyChanged}" Width="52" Visibility="Collapsed"/>
-                                <DataGridTextColumn Header="Y mm" Binding="{Binding YmmText, UpdateSourceTrigger=PropertyChanged}" Width="52" Visibility="Collapsed"/>
+                                <DataGridTextColumn x:Name="XmmColumn" Header="X mm" Binding="{Binding XmmText, UpdateSourceTrigger=PropertyChanged}" Width="52" Visibility="Collapsed"/>
+                                <DataGridTextColumn x:Name="YmmColumn" Header="Y mm" Binding="{Binding YmmText, UpdateSourceTrigger=PropertyChanged}" Width="52" Visibility="Collapsed"/>
                                 <DataGridTextColumn x:Name="SizeColumn" Header="Size" Binding="{Binding ScaleText, UpdateSourceTrigger=PropertyChanged}" Width="48" Visibility="Collapsed"/>
+                                <DataGridTemplateColumn x:Name="RemoveColumn" Header="" Width="30" CanUserResize="False">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button Content="×" Click="RemovePlacementRow_Click" Padding="0" MinHeight="0" Height="20" Width="22" FontSize="13"
+                                                    Background="Transparent" BorderThickness="0" Cursor="Hand" Foreground="{StaticResource Text.Secondary}"
+                                                    ToolTip="Take this detail off the sheet." AutomationProperties.Name="Take this detail off the sheet"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
                             </Border>
@@ -573,16 +614,32 @@
                     <!-- A disabled button must say why it is disabled: this line is about the button beside it, Create PDF sheet. What to
                          do next is the guide's, at the top. -->
                     <TextBlock x:Name="ActionHintText" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Right"
-                               Margin="0,0,10,0" FontSize="12" TextTrimming="CharacterEllipsis"
+                               Margin="0,0,10,0" FontSize="12" TextWrapping="Wrap"
                                Foreground="{StaticResource Text.Secondary}"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                         <!-- No "Save to master" and no "Open saved sheet" (8 Dec 2026): Save to master wrote the composed
                              sheet straight into the AUTHORING Revit file, bypassing the database (the old builder, board row
                              1628), and Open saved sheet only re-opened what it had written. A sheet is kept by Add to set /
                              Update in set (KorStandards); the MASTER is built by Publish to Master from the office sets. -->
+                        <!-- Row 10472 (W3): the set's own actions sit here with the PDF, where they are always in view; a greyed one says why in
+                             its tooltip (RefreshProjectSetActions) as well as in the job set's line of reasons. Hidden for someone who may not save sets. -->
+                        <Button x:Name="NewSetSheetButton" Margin="0,0,6,0" Content="New sheet" VerticalAlignment="Center"
+                                Style="{StaticResource ComposeButton}" Click="NewSetSheet_Click"
+                                ToolTip="Clear the canvas to compose another sheet for this set."/>
+                        <!-- "Add to set" / "Update in set": the sheet is kept in KorStandards, never in a Revit file. -->
+                        <Border x:Name="SaveToProjectRing" Style="{StaticResource GuideRing}" Margin="0,0,3,0">
+                            <Button x:Name="SaveToProjectButton" MinWidth="116" Content="Add to set" VerticalAlignment="Center"
+                                    Style="{StaticResource ComposeButton}" Click="SaveToProject_Click" ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="Stores this composed sheet in the set (KorStandards). Never writes the master."/>
+                        </Border>
+                        <Border x:Name="CombinePdfRing" Style="{StaticResource GuideRing}" Margin="0,0,14,0">
+                            <Button x:Name="CombinePdfButton" MinWidth="116" Content="Combine PDF" VerticalAlignment="Center"
+                                    Style="{StaticResource ComposeButton}" Click="CombinePdf_Click" ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="One PDF of every saved sheet of the set, in order, each followed by its instructions: the handoff to the drafter."/>
+                        </Border>
                         <Border Style="{StaticResource GuideRing}">
                             <Button x:Name="CreatePdfSheetButton" MinWidth="130" Content="Create PDF sheet" VerticalAlignment="Center"
-                                    Style="{StaticResource ComposeButton}" Click="CreatePdfSheet_Click"
+                                    Style="{StaticResource ComposeButton}" Click="CreatePdfSheet_Click" ToolTipService.ShowOnDisabled="True"
                                     ToolTip="Creates a project PDF with source detail references and your instructions for the drafter. Opens for drawing markups in your PDF application."/>
                         </Border>
                         <Button MinWidth="84" Margin="14,0,6,0" Content="Refresh" ToolTip="Read the list of approved details again."
