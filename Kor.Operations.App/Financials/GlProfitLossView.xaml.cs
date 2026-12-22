@@ -506,6 +506,8 @@ namespace Kor.Operations.Financials
                 PeriodInt = period;
                 AmountRaw = amount;
                 Period = periodLabel ?? string.Empty;
+                // K1 (round 3): never set, so every drill was told its posted line was $0.
+                AmountRaw = amount;
                 Amount = amount.ToString("C0", CultureInfo.CurrentCulture);
                 AmountRaw = amount;
             }
@@ -846,3 +848,5 @@ namespace Kor.Operations.Financials
         }
     }
 }
+                // K1 (round 3): never set, so every drill was told its posted line was $0.
+                AmountRaw = amount;
