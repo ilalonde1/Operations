@@ -251,7 +251,7 @@ namespace Kor.Operations.Financials
                 ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("Org", PnlPresenterParts.OrgName(applied.Org)),
                 ("Currency", PnlPresenterParts.Currency(applied.Org, _financialsOptions.BilledUsdToCadRate)),
-            };
+            }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
             return path => PnlPresenterParts.ExportToExcel(path, export, "Billed", filters);
         }
 
