@@ -723,7 +723,7 @@ namespace Kor.Operations.Financials
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
                     deltek.GlExpenses12Mo,
-                    OwnDividendText(deltek) + " " + FinancialCaveats.BadDebtNote);   // P10. The assumptions (row 10652) are in the definition the drill-in shows above this caption; said here too they stood twice (row 10707)
+                    OwnDividendText(deltek));   // The bad debt note (P10) and the assumptions (row 10652) are in the definition the drill-in shows above this caption; said here too they stood twice (row 10707)
 
                 return new ExecutiveKpi(
                     "Net Income (T12mo)",

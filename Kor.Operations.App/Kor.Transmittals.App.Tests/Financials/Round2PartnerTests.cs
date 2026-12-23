@@ -283,7 +283,8 @@ public sealed class Round2PartnerTests
                      "The last entry, December 2025: $251,734 plus US$194,166. Account 6930, also named Bad Debt Expense, holds smaller entries in other months.", note);
         Assert.Contains("{x:Static finb:FinancialCaveats.BadDebtNote}", Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml"));
         Assert.Contains("new List<string> { FinancialCaveats.BadDebtNote, ", Src("Kor.Operations.App", "Financials", "PnlPresenterParts.cs"));
-        Assert.Contains("OwnDividendText(deltek) + \" \" + FinancialCaveats.BadDebtNote", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs"));
+        // The tile's drill-in says it in its definition (below), and no longer a second time in its caption (row 10707).
+        Assert.DoesNotContain("+ FinancialCaveats.BadDebtNote", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs"));
         Assert.Contains(note, Def("GlPnL_NetIncomePeriod"));
         Assert.Contains(note, Def("Exec_GlNetIncome"));
         foreach (var tool in new[] { "GlPnLTool.cs", "BilledPnLTool.cs" })

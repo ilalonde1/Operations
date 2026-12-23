@@ -71,4 +71,22 @@ public sealed class PartnerPlainWordsRow10707Tests
         }
     }
 
+    [Fact]
+    public void Item4_TheNetIncomeDetail_GivesEachAssumptionItsOwnParagraph_AndTheBadDebtNoteOnce()
+    {
+        var paragraphs = Def("Exec_GlNetIncome").Split("\n\n");
+        foreach (var a in FinancialCaveats.PostedPnlAssumptions)
+            Assert.Single(paragraphs, a);
+
+        var data = SyntheticDeltekData.Default() with { GlPnlDataLoaded = true, GlPnlFromPeriod = 202512, GlPnlToPeriod = 202611 };
+        var kpi = T.Kpi(T.Build(deltek: data), "Net Income (T12mo)");
+        var drill = new MetricDetailVm(MetricKind.Kpi, kpi.Title, kpi.ValueText, kpi.SubText, kpi.StatusMessage, "").ToClipboardText();
+        Assert.Equal(1, Count(drill, FinancialCaveats.BadDebtNote));
+
+        // Ask AI is sent the caption and not the definition, so it is given the note beside the assumptions.
+        var vm = new ExecutiveSummaryViewModel((ExecutiveSummaryService)RuntimeHelpers.GetUninitializedObject(typeof(ExecutiveSummaryService)));
+        vm.Kpis.Add(new KpiCardVm(kpi));
+        Assert.Equal(1, Count(((IAiContextProvider)vm).BuildContext(), FinancialCaveats.BadDebtNote));
+    }
+
 }
