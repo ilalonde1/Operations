@@ -515,14 +515,11 @@
                                 Visibility="{Binding TotalsVisibility}"
                                 ToolTipService.InitialShowDelay="250"
                                 ToolTipService.ShowDuration="20000">
-                            <!-- Round 1, 27: the strip shrinks to fit a narrow window; its last figure (Team-Days Remaining) used to be cut off. -->
+                            <!-- Round 1, 27: the strip shrinks to fit a narrow window; its last figure (Team-Days Remaining) used to be cut off. Row 10707,
+                                 fault 18: in one row it shrank to 77% at 1536 wide, so it is two: the money, and under it the hours and the work left. -->
                             <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -533,15 +530,17 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
                                 <!-- Ian 20 Dec (#157098): the same figures, grouped under plain headings. -->
                                 <Border Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="4" Margin="0,0,28,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
                                     <TextBlock Text="Money" FontWeight="Bold" FontSize="11" Foreground="#C6360F" Margin="0,0,0,2"/>
                                 </Border>
-                                <Border Grid.Row="0" Grid.Column="5" Grid.ColumnSpan="3" Margin="0,0,28,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                                <Border Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Margin="0,10,28,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
                                     <TextBlock Text="Hours" FontWeight="Bold" FontSize="11" Foreground="#C6360F" Margin="0,0,0,2"/>
                                 </Border>
-                                <Border Grid.Row="0" Grid.Column="8" Grid.ColumnSpan="2" Margin="0,0,0,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
+                                <Border Grid.Row="2" Grid.Column="4" Grid.ColumnSpan="2" Margin="0,10,0,6" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1">
                                     <TextBlock Text="Remaining work" FontWeight="Bold" FontSize="11" Foreground="#C6360F" Margin="0,0,0,2"/>
                                 </Border>
 
@@ -636,7 +635,7 @@
                             </TextBlock.Style>
                         </TextBlock>
                     </StackPanel>
-                    <StackPanel Grid.Row="1" Grid.Column="5" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursSpent}" Cursor="Hand">
                             <TextBlock Text="Hours Spent" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -656,7 +655,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.HoursSpent, StringFormat={}{0:N1}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Row="1" Grid.Column="6" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="3" Grid.Column="2" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursBudgeted}" Cursor="Hand">
                             <TextBlock Text="Hours Budgeted" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -716,7 +715,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.PercentFeeUnbilled, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Row="1" Grid.Column="8" Margin="0,0,18,0">
+                    <StackPanel Grid.Row="3" Grid.Column="4" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursRemaining}" Cursor="Hand">
                             <TextBlock Text="Hours Left and Hours Over" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -741,7 +740,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.HoursLeftOverNote}" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                     </StackPanel>
-                    <StackPanel Grid.Row="1" Grid.Column="7" Margin="0,0,28,0">
+                    <StackPanel Grid.Row="3" Grid.Column="3" Margin="0,0,28,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=PercentHoursSpent}" Cursor="Hand">
                             <TextBlock Text="% Hours Spent" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>
@@ -761,7 +760,7 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Headline.PercentHoursSpent, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Row="1" Grid.Column="9" Margin="0,0,0,0">
+                    <StackPanel Grid.Row="3" Grid.Column="5" Margin="0,0,0,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=TeamDaysRemaining}" Cursor="Hand">
                             <TextBlock Text="Team-Days Remaining" Foreground="{StaticResource Text.Secondary}" FontSize="12">
                                 <TextBlock.Style>

@@ -1,0 +1,244 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Media;
+using Kor.Operations.App.Options;
+using Kor.Operations.App.Tests.Financials;
+using Kor.Operations.Financials;
+using Kor.Operations.PMTools;
+using Xunit;
+
+namespace Kor.Operations.App.Tests.PMTools;
+
+/// <summary>
+/// Row 10707, step 6: the small faults a reader of Analytics, Staff Utilization and the Overview's totals strip took for errors
+/// (faults 18 to 20 of the look of 23 Dec; fault 21, the workbook, is in WordsAndLabelsRow10571Tests, Item9). COMPARES: the words
+/// the real windows draw on made-up rows, the room a heading and a name have, and the scale the totals strip is drawn at; each
+/// window is also written as a picture (%TEMP%\kor-small-faults) to be looked at. DOES NOT COMPARE: any figure with Deltek, or a
+/// colour other than the ones named. A same-class fault it would NOT catch: a new column, on a view not drawn here, that writes "$-1".
+/// </summary>
+public sealed class SmallFaultsRow10707Tests
+{
+    private static IEnumerable<DependencyObject> Under(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is UIElement { Visibility: not Visibility.Visible }) continue;
+            yield return child;
+            foreach (var below in Under(child)) yield return below;
+        }
+    }
+
+    private static string TextOf(TextBlock t) => new TextRange(t.ContentStart, t.ContentEnd).Text;
+    private static List<string> Words(Window w) => Under((DependencyObject)w.Content).OfType<TextBlock>().Select(TextOf).ToList();
+
+    private static void Draw(Window window, string name, int width = 1900)
+        => InspectionsWindowRenderTests.Render(window, new Size(width, 1000),
+            Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kor-small-faults")).FullName, name + ".png"));
+
+    // ── Item 1, Analytics ───────────────────────────────────────────────────────────────────────
+
+    private const string LongName = "Wilhelmina Montgomery";   // made up, as long as the names that were cut
+
+    private static List<HistoricalProjectRow> Jobs()
+    {
+        var opened = new DateTime(2025, 1, 1);
+        var jobs = Enumerable.Range(0, 1200).Select(i => new HistoricalProjectRow
+        {
+            Wbs1 = $"4{i:0000}-01", Name = $"Made-up job {i}", Status = "D", Fee = 1000, EngHrs = 4, OpenDate = opened,
+        }).ToList();
+        jobs.Add(new HistoricalProjectRow { Wbs1 = "50001-01", Name = "Made-up loss", Pm = LongName, DraftingManager = "Drafter One", Status = "I", Fee = 10_000, FeeBilled = 10_000, EngHrs = 40, SubCost = 11_234, Phase = "4.CD", ConstructionType = "Woodframe", OpenDate = opened });
+        jobs.Add(new HistoricalProjectRow { Wbs1 = "50002-01", Name = "Made-up running job", Pm = "Manager Two", DraftingManager = "Drafter One", Status = "A", Fee = 90_000, EngHrs = 300, OpenDate = opened });
+        jobs.AddRange(Enumerable.Range(0, 1300).Select(i => new HistoricalProjectRow { Wbs1 = $"6{i:0000}-01", Name = "No hours", Status = "A" }));   // hidden by the Data filter
+        return jobs;
+    }
+
+    private static void Analytics(Action<HistoricalAnalyticsWindow, HistoricalAnalyticsViewModel> body) => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var window = new HistoricalAnalyticsWindow(new DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn", Catalog = "NoSuchCatalog" });
+        var vm = (HistoricalAnalyticsViewModel)window.DataContext;
+        vm.SetRows(Jobs());
+        body(window, vm);
+    });
+
+    [Fact]
+    public void Item1_TheCounts_HaveTheirCommas_AndTheRowWithNoManagerIsSaid() => Analytics((window, vm) =>
+    {
+        Draw(window, "analytics-projects");
+        var words = Words(window);
+        Assert.Contains(words, t => t.StartsWith("1,202 projects ·", StringComparison.Ordinal));
+        Assert.Contains("1,300 projects hidden by filter", words);
+        foreach (var (view, unit, people) in new[] { ("PM Summary", "PMs", 2), ("DM Summary", "DMs", 1) })
+        {
+            vm.ViewMode = view;
+            Draw(window, "analytics-" + unit);
+            words = Words(window);
+            Assert.Contains(words, t => t.StartsWith($"{people} {unit}, and 1 row for jobs with no manager named ·", StringComparison.Ordinal));
+            Assert.Contains("1,200", words);   // the "#" column
+            Assert.DoesNotContain("1200", words);
+        }
+        // With a manager on every job there is no such row, and nothing is said of one.
+        vm.SetRows(Jobs().Where(j => j.Pm.Length > 0).ToList());
+        vm.ViewMode = "PM Summary";
+        Assert.Equal((2, "PMs ·"), (vm.KpiCount, vm.KpiCountUnit));
+        vm.ViewMode = "Projects";
+        Assert.Equal("projects ·", vm.KpiCountUnit);
+    });
+
+    /// <summary>Every column of a count in the window's tables is written with its comma, the two "Sample" columns too.</summary>
+    [Fact]
+    public void Item1_EveryCountColumn_HasTheCommaFormat() => Analytics((window, _) =>
+    {
+        Draw(window, "analytics-projects");
+        var counts = typeof(HistoricalAnalyticsWindow).GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+            .Select(f => f.GetValue(window)).OfType<DataGrid>().SelectMany(g => g.Columns).OfType<DataGridTextColumn>().Select(c => (System.Windows.Data.Binding)c.Binding)
+            .Where(b => b.Path.Path is "ProjectCount" or "ClosedProjectCount").ToList();
+        Assert.Equal(2, counts.Count(b => b.Path.Path == "ClosedProjectCount"));
+        Assert.All(counts, b => Assert.Equal("{0:N0}", b.StringFormat));
+    });
+
+    /// <summary>The words follow the rows: a filter that takes the last job with no manager away takes the words with it.</summary>
+    [Fact]
+    public void Item1_TheWordsBesideTheCount_FollowTheFilter()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(Jobs());
+        vm.ViewMode = "PM Summary";
+        var told = new List<string>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.KpiCountUnit)) told.Add(vm.KpiCountUnit); };
+        vm.SearchText = "Made-up loss";
+        Assert.Equal("PMs ·", told.LastOrDefault());
+    }
+
+    [Fact]
+    public void Item1_AJobsRow_SaysItsStatusInWords_ItsLossWithTheMinusFirst_AndItsManagersWholeName() => Analytics((window, vm) =>
+    {
+        vm.SearchText = "Made-up loss";
+        Draw(window, "analytics-loss");
+        var row = Assert.Single(vm.Rows);
+        Assert.Equal(-1_234, row.Margin, 6);   // the figure itself
+        var grid = Under((DependencyObject)window.Content).OfType<DataGrid>().First(g => g.Items.Contains(row));
+        TextBlock Cell(string heading) => (TextBlock)grid.Columns.Single(c => (c.Header as string) == heading).GetCellContent(row);
+        Assert.Equal("-$1,234", Cell("Profit").Text);
+        Assert.Equal("Inactive", Cell("Status").Text);
+        foreach (var heading in new[] { "PM", "Status" })
+        {
+            var cell = Cell(heading);
+            var free = new TextBlock { Text = cell.Text, FontFamily = cell.FontFamily, FontSize = cell.FontSize, FontWeight = cell.FontWeight };
+            free.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Assert.True(free.DesiredSize.Width <= cell.ActualWidth, $"{heading}: \"{cell.Text}\" needs {free.DesiredSize.Width:0} px and has {cell.ActualWidth:0}");
+        }
+        var words = Words(window);
+        Assert.Contains("Supplier costs: $11,234", words);
+        Assert.DoesNotContain(words, t => t.Contains(":$", StringComparison.Ordinal) || t.Contains("$-", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("A", "Active")]
+    [InlineData("active", "Active")]
+    [InlineData(" i ", "Inactive")]
+    [InlineData("D", "Dormant")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    [InlineData("X", "X")]   // a code that is not one of the three is shown as it is, not guessed
+    public void Item1_AStatusCode_InWords(string? code, string words) => Assert.Equal(words, ProjectStatus.InWords(code));
+
+    [Fact]
+    public void Item1_ALabelThatHoldsNothing_IsNotDrawn() => Analytics((window, vm) =>
+    {
+        // Each label with its value is one text, "Phase: 4.CD"; the filter bar's own "PM:" has its box beside it and no space after. "Duration: " is not listed: it is always drawn,
+        // with a dash of its own when the job has no dates.
+        string[] Labels() => Words(window).Where(t => new[] { "PM: ", "DM: ", "Phase: ", "Status: ", "Type: ", "Category: ", "Drafting: " }.Any(l => t.StartsWith(l, StringComparison.Ordinal))).ToArray();
+        vm.SelectedRow = vm.Rows.First(r => r.Wbs1 == "40000-01");
+        Draw(window, "analytics-empty-labels");
+        Assert.Equal(new[] { "Status: Dormant" }, Labels());
+        vm.SelectedRow = vm.Rows.First(r => r.Wbs1 == "50001-01");
+        Draw(window, "analytics-full-labels");
+        Assert.Equal(new[] { "PM: " + LongName, "DM: Drafter One", "Phase: 4.CD", "Status: Inactive", "Type: Woodframe" }, Labels());
+    });
+
+    // ── Item 2, Staff Utilization ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Item2_NothingToMeasureAgainst_IsADashInNoColour_AMeasuredZeroStays_AndNoHeadingIsCut() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        StaffUtilizationRow Row(string id, double reg, double billable, bool entries) => StaffUtilizationRow.Build(StaffUtilizationPeriod.Weeks12, new DateTime(2026, 12, 21),
+            id, "Person " + id, entries ? 37.5 : 0, entries ? 150 : 0, reg, 0, billable, 0, 1, entries ? 20_000 : 0, 0, entries);
+        var (busy, none, noTime) = (Row("One", 450, 400, true), Row("Two", 450, 0, true), Row("Three", 0, 0, false));
+        var window = new StaffUtilizationWindow(new DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn", Catalog = "NoSuchCatalog" }, new FinancialsOptions());
+        var grid = (DataGrid)window.FindName("UtilGrid");
+        grid.ItemsSource = new[] { busy, none, noTime };
+        Draw(window, "staff");
+
+        // Every heading, its info icon included, ends inside its column.
+        var headings = Under(grid).OfType<DataGridColumnHeader>().Where(h => h.Column is not null).ToList();
+        Assert.Equal(grid.Columns.Count, headings.Count);
+        var cut = (from h in headings
+                   let name = string.Join(" ", Under(h).OfType<TextBlock>().Select(TextOf))
+                   let right = Under(h).OfType<TextBlock>().Select(t => VisualTreeHelper.GetParent(t) is Border icon ? (FrameworkElement)icon : t)
+                       .Max(p => p.TransformToAncestor(h).Transform(new Point(p.ActualWidth, 0)).X)
+                   where right > h.ActualWidth
+                   select $"{name} ends at {right:0} of {h.ActualWidth:0} px").ToList();
+        Assert.Empty(cut);
+
+        TextBlock Cell(string path, StaffUtilizationRow row) => (TextBlock)grid.Columns.OfType<DataGridTextColumn>()
+            .Single(c => ((System.Windows.Data.Binding)c.Binding).Path.Path == path).GetCellContent(row);
+        Color Colour(TextBlock t) => ((SolidColorBrush)t.Foreground).Color;
+        var red = (Color)ColorConverter.ConvertFromString("#991B1B");
+        Assert.Equal("—", Cell("CostPerBillableHr", none).Text);   // no billable hour to divide by
+        foreach (var path in new[] { "CostPerBillableHr", "BillablePct", "UtilizationPct" })
+        {
+            Assert.Equal("—", Cell(path, noTime).Text);
+            Assert.NotEqual(red, Colour(Cell(path, noTime)));
+            Assert.NotEqual("—", Cell(path, busy).Text);
+        }
+        // 450 hours logged and none of them billable is measured, 0 of 450: it stays, in its colour.
+        Assert.Equal((0.0).ToString("P0"), Cell("BillablePct", none).Text);
+        Assert.Equal(red, Colour(Cell("BillablePct", none)));
+    });
+
+    // ── Item 4, the Overview's totals strip ─────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(1536)]
+    [InlineData(1900)]
+    public void Item4_TheTotalsStrip_IsDrawnAtItsFullSize_WithEveryFigure(int width) => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        // Made up, each as long as a real one.
+        typeof(FinancialsViewModel).GetProperty("Headline", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(vm, new FinancialsHeadlineKpis
+        {
+            Projects = 777, WonProjects = 444, InPursuitProjects = 188, PromotionalProjects = 138, OverheadProjects = 7,
+            TotalFees = 44_444_444, TotalFeeBilled = 22_222_000, TotalUnpostedFeeBilled = 222, TotalUnbilled = 22_222_222, PercentFeeUnbilled = 0.5,
+            HoursSpent = 144_444.4, HoursBudgeted = 188_888.8, PercentHoursSpent = 0.76, HoursLeft = 77_777, HoursOver = 33_333,
+            JobsWithHoursLeft = 188, JobsOverHours = 88, JobsWithNoBudget = 444, TeamDaysRemaining = 444.44, ProductionHeadcount = 22,
+        });
+        vm.SectionIndex = 0;
+        var window = new FinancialsWindow(vm);
+        Draw(window, $"overview-{width}", width);
+        DependencyObject strip = Under((DependencyObject)window.Content).OfType<TextBlock>().Single(t => TextOf(t) == "Team-Days Remaining");
+        while (strip is not Viewbox) strip = VisualTreeHelper.GetParent(strip);
+        var drawn = Under(strip).OfType<TextBlock>().ToList();
+        foreach (var words in new[] { "Money", "Hours", "Remaining work", "Projects, active in Deltek", "Total Fees (lifetime)", "Total Fee Billed (lifetime)", "Total Unbilled (lifetime)",
+                     "% Fee Unbilled", "Hours Spent", "Hours Budgeted", "% Hours Spent", "Hours Left and Hours Over", "Team-Days Remaining",
+                     "777", vm.Headline.ProjectsSplitText, vm.Headline.HoursLeftText, vm.Headline.HoursOverText, vm.Headline.HoursLeftOverNote, vm.Headline.TeamDaysText, vm.Headline.TeamDaysNote })
+            Assert.Contains(words, drawn.Select(TextOf));
+        Rect In(TextBlock t, Rect r) => t.TransformToAncestor((Visual)strip).TransformBounds(r);
+        var scale = In(drawn[0], new Rect(0, 0, 100, 100)).Width / 100;   // one scale for the whole strip
+        Assert.True(scale > 0.999, $"at {width} the strip is drawn at {scale:P0} of its size");
+        // No figure lies over another.
+        var boxes = drawn.Where(t => t.ActualWidth > 2 && t.ActualHeight > 2).Select(t => (Text: TextOf(t), Box: In(t, new Rect(1, 1, t.ActualWidth - 2, t.ActualHeight - 2)))).ToList();
+        for (var i = 0; i < boxes.Count; i++)
+            for (var j = i + 1; j < boxes.Count; j++)
+                Assert.False(boxes[i].Box.IntersectsWith(boxes[j].Box), $"\"{boxes[i].Text}\" is drawn over \"{boxes[j].Text}\"");
+    });
+}

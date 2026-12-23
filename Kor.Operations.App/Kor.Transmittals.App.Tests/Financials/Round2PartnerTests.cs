@@ -319,7 +319,7 @@ public sealed class Round2PartnerTests
         Assert.DoesNotContain("Text=\"Utilization %\"", xaml);
         Assert.DoesNotContain("Text=\"Utilization:\"", xaml);
         Assert.Contains("Text=\"Hours vs Target %\"", xaml);
-        Assert.Contains("Binding=\"{Binding UtilizationPct, StringFormat={}{0:P0}}\"", xaml);   // labels only: the figure is not touched
+        Assert.Contains("Binding=\"{Binding UtilizationPct, StringFormat={}{0:P0}, TargetNullValue=—}\"", xaml);   // labels only: the figure is not touched
         Assert.DoesNotContain("Avg utilization {2}", Src("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.AiContext.cs"));
         Assert.DoesNotContain("NOT its Utilization % column", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"));
     }

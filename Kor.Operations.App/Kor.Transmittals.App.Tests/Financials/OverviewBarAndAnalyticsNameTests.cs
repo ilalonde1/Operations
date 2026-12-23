@@ -174,20 +174,20 @@ public sealed class OverviewBarAndAnalyticsNameTests
         var financials = Read("Financials", "FinancialsWindow.xaml");
         foreach (var heading in new[] { "Money", "Hours", "Remaining work" })
             Assert.Single(Regex.Matches(financials, $@"<TextBlock Text=""{heading}"" FontWeight=""Bold"""));
-        Assert.Equal(10, Regex.Matches(financials, @"<StackPanel Grid.Row=""1"" Grid.Column=""\d"" Margin=""0,0,(18|28|0),0"">").Count);
+        Assert.Equal(10, Regex.Matches(financials, @"<StackPanel Grid.Row=""[13]"" Grid.Column=""\d"" Margin=""0,0,(18|28|0),0"">").Count);
 
         // Each heading's span, read from the XAML, and the figure each cell shows: every figure sits under its heading.
-        (int Start, int End) Span(string heading)
+        (int Row, int Start, int End) Span(string heading)
         {
-            var m = Regex.Match(financials, $@"<Border Grid.Row=""0"" Grid.Column=""(\d)"" Grid.ColumnSpan=""(\d)""[^>]*>\s*<TextBlock Text=""{heading}""");
+            var m = Regex.Match(financials, $@"<Border Grid.Row=""(\d)"" Grid.Column=""(\d)"" Grid.ColumnSpan=""(\d)""[^>]*>\s*<TextBlock Text=""{heading}""");
             Assert.True(m.Success, $"no heading {heading}");
-            var start = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            return (start, start + int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) - 1);
+            int At(int group) => int.Parse(m.Groups[group].Value, System.Globalization.CultureInfo.InvariantCulture);
+            return (At(1), At(2), At(2) + At(3) - 1);
         }
-        var cells = Regex.Matches(financials, @"<StackPanel Grid.Row=""1"" Grid.Column=""(\d)""(?:(?!<StackPanel Grid.Row=""1"").)*?\{Binding Headline\.(\w+)", RegexOptions.Singleline)
-            .ToDictionary(m => m.Groups[2].Value, m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        var cells = Regex.Matches(financials, @"<StackPanel Grid.Row=""([13])"" Grid.Column=""(\d)""(?:(?!<StackPanel Grid.Row=""[13]"").)*?\{Binding Headline\.(\w+)", RegexOptions.Singleline)
+            .ToDictionary(m => m.Groups[3].Value, m => (Row: int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), Column: int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)));
         Assert.Equal(10, cells.Count);
-        Assert.Equal(0, cells["Projects"]);
+        Assert.Equal((1, 0), cells["Projects"]);
         foreach (var (heading, figures) in new[]
                  {
                      ("Money", new[] { "TotalFees", "TotalFeeBilledWithUnposted", "TotalUnbilled", "PercentFeeUnbilled" }),
@@ -195,11 +195,12 @@ public sealed class OverviewBarAndAnalyticsNameTests
                      ("Remaining work", new[] { "HoursLeftText", "TeamDaysText" }),   // A11, A6: the two hours figures and team-days at the counted headcount
                  })
         {
-            var (start, end) = Span(heading);
+            var (row, start, end) = Span(heading);   // row 10707: the strip is two rows, each with its headings over it
             foreach (var figure in figures)
             {
                 Assert.True(cells.ContainsKey(figure), $"no cell shows Headline.{figure}");
-                Assert.InRange(cells[figure], start, end);
+                Assert.Equal(row + 1, cells[figure].Row);
+                Assert.InRange(cells[figure].Column, start, end);
             }
         }
     }

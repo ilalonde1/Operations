@@ -137,6 +137,8 @@ public sealed class HistoricalProjectRow
     public string DraftingManager { get; init; } = "";
     public string Phase { get; init; } = "";
     public string Status { get; init; } = "";
+    /// <summary>The status as a reader sees it, "Inactive" for I (row 10707, fault 19).</summary>
+    public string StatusText => ProjectStatus.InWords(Status);
     public DateTime? OpenDate { get; init; }
     public DateTime? CloseDate { get; init; }
     public string ConstructionType { get; init; } = "";
