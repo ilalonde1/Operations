@@ -113,8 +113,9 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
      One fact you cannot see from the code (stated by the lead from a read-back of the tables on 23 Dec, not checkable
      by Codex): since 23 Dec 13:02 the two rate tables of 017_FxRates.sql hold rates, 2,488 daily rates from 3 Jan 2017
      to 22 Dec 2026, and 2025 entered as final at 1.3985 (that figure is in 017_FxRates.sql). So the screens no longer
-     run on the configured rates: they now take the path that reads the stored rates. Until then the tables were empty
-     or absent, and no section of the proof was measured with stored rates; the first was measured before the rule
+     run on the configured rates: they now take the path that reads the stored rates. The daily rates arrived at 13:02;
+     the 2025 final rate is put in by 017_FxRates.sql itself when that script is run, so it was in its table earlier.
+     Separately, no section of the proof was measured with stored rates; the first was measured before the rule
      itself. Read the stored-rate path as the one the partners will see, and the configured rates as the fallback.
    - The three grading rules (part 3), Ian's of 22 Dec: jobs with labour before 2019 are left out of dollars per hour;
      estimating is graded by the percent missed; those jobs are left out of the estimating and delivery grades. They
@@ -180,8 +181,8 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
      claim: check that the 20 are in the registry at FIXED and that the third run's counts can hold them, and say where
      either document still reads the other way. Flag every sentence that reads as if it covers the pinned commit, and
      every count you cannot rebuild from the registry at FIXED.
-   - Every section of the proof document was measured with the two rate tables empty or absent (the first before the
-     rate rule itself), so with the configured rates. Since 23 Dec 13:02 the tables hold rates (task 1, the rate rule:
+   - No section of the proof document was measured with stored rates (the first was measured before the rate rule
+     itself): its figures ran on the configured rates. Since 23 Dec 13:02 the tables hold rates (task 1, the rate rule:
      stated by the lead, not checkable by Codex), and you cannot see the tables. Flag every figure of the proof whose
      value depends on a US dollar rate as measured on another path than the one the screens now take, and say whether
      the comparison's two sides would both read the stored rates or only one of them.
