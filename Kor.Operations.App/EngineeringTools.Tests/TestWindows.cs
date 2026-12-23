@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -15,7 +16,20 @@ namespace Kor.Operations.TestSupport;
 /// <summary>
 /// Keeps every window a test opens off the desk of whoever is working at this PC, and fails the test that puts one there.
 /// Compiled into BOTH test assemblies that open windows (Kor.Operations.EngineeringTools.Tests holds the file,
-/// Kor.Operations.App.Tests links it); a module initializer starts it before any test of the assembly runs.
+/// Kor.Operations.App.Tests links it); a module initializer arms it before any test of the assembly runs.
+///
+/// WHEN IT ATTACHES (22 Dec 2026, the second lesson of that day). Loading the test assembly must not read configuration and
+/// must not start WPF: a live run points this process at the built app's config (InspectionsWindowRenderTests.BuiltAppServices)
+/// and refuses if anything read configuration first. The first version registered its WPF class handler in the module
+/// initializer; reading FrameworkElement.SizeChangedEvent ran FrameworkElement's static constructor, that made a Dispatcher on
+/// xunit's discovery thread, and the Dispatcher's first window message ran BaseCompatibilityPreferences' static constructor,
+/// which reads ConfigurationManager.AppSettings - so every live Financials test refused (measured, with the stack).
+/// So the module initializer now sets WindowFit's switch and subscribes to AppDomain.AssemblyLoad, nothing else, and every WPF member
+/// this file uses is used inside the nested class Wpf, which nothing touches until the attach (StateOf, which a test calls with
+/// a Window already in its hand, is the one exception). The attach happens when the process
+/// loads a WPF theme assembly (PresentationFramework.Aero2 and its like): WPF loads one the first time any element looks up its
+/// default style, which is after WPF made a Dispatcher and read configuration itself, and before a window is laid out - so the
+/// first window is still caught at its first SizeChanged, and the attach is never the first reader of configuration./// <see cref="LoadedByStart"/> and <see cref="Attached"/> are what TestAssemblyLoadTests and TestWindowGuardTests hold this by.
 ///
 /// WHY (22 Dec 2026): every run of the Standard Details tests put windows on the owner's screen and took his keyboard.
 /// Measured that day with three small windows: a WPF window whose WindowStartupLocation is CenterOwner (the XAML of every
@@ -49,7 +63,6 @@ internal static class TestWindows
     private static readonly object Gate = new();
     private static readonly List<string> Found = new();
     private static readonly HashSet<string> Reported = new(StringComparer.Ordinal);
-    private static readonly ConditionalWeakTable<Window, object> Seen = new();
     private static readonly HookProc RefuseActivation = OnCbt; // kept alive for as long as the process: Windows holds only the pointer
     private static readonly bool Hosting = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KOR_SD_UI_HOST"));
     private static readonly bool Proof = Environment.GetEnvironmentVariable("KOR_TEST_WINDOWS_PROOF") == "1";
@@ -62,38 +75,117 @@ internal static class TestWindows
         get { lock (Gate) return Found.ToArray(); }
     }
 
-#pragma warning disable CA2255 // a module initializer in a test assembly: it must run before any test opens a window
+    private static int _attached;
+    private static string[] _loadedByStart = Array.Empty<string>();
+
+    /// <summary>Whether the window handler is registered with WPF yet (it is not until the process loads a WPF theme).</summary>
+    internal static bool Attached => Volatile.Read(ref _attached) != 0;
+
+    /// <summary>The assemblies that came into the process while the module initializer's work ran (its own compilation
+    /// included), by simple name. No System.Configuration assembly and no WPF theme may be among them: WPF loads
+    /// System.Configuration.ConfigurationManager when it makes the first Dispatcher of the process, and so does any other
+    /// reader of the app's configuration file (see <see cref="StartedWpfOrConfiguration"/>).</summary>
+    internal static IReadOnlyList<string> LoadedByStart => _loadedByStart;
+
+    /// <summary>An assembly whose arrival means configuration is being read or WPF is running: a System.Configuration assembly,
+    /// or a WPF theme. NOT every WPF assembly - PresentationFramework and DirectWriteForwarder arrive with a mere type load
+    /// (Arm says which), and under dotnet test the runner has loaded most of them before this assembly's code runs.</summary>
+    internal static bool StartedWpfOrConfiguration(string? name)
+        => IsWpfTheme(name) || (name is not null && name.StartsWith("System.Configuration", StringComparison.Ordinal));
+
+    /// <summary>The simple names of the assemblies loaded now. Uses no WPF type.</summary>
+    internal static string[] LoadedNow()
+        => AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetName().Name ?? "").ToArray();
+
+    /// <summary>A WPF theme assembly: PresentationFramework.Aero2, .Aero, .AeroLite, .Classic, .Luna, .Royale, .Fluent.</summary>
+    internal static bool IsWpfTheme(string? name) => name is not null && name.StartsWith("PresentationFramework.", StringComparison.Ordinal);
+
+    /// <summary>An assembly of WPF, or one that reads the app's configuration file (System.Configuration.ConfigurationManager).</summary>
+    internal static bool IsWpfOrConfiguration(string? name)
+        => name is "WindowsBase" or "System.Xaml" or "DirectWriteForwarder" or "UIAutomationTypes" or "UIAutomationProvider"
+           || (name is not null && (name.StartsWith("Presentation", StringComparison.Ordinal)
+                                    || name.StartsWith("System.Configuration", StringComparison.Ordinal)));
+
+#pragma warning disable CA2255 // a module initializer in a test assembly: it must be armed before any test opens a window
     [ModuleInitializer]
     internal static void Start()
 #pragma warning restore CA2255
     {
-        WindowFit.OffInTests = true;
-        if (Hosting) return;
-        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler(OnSizeChanged));
+        var before = LoadedNow();
+        Arm(); // not inlined: whatever compiling it brings into the process lands between the two readings
+        _loadedByStart = LoadedNow().Except(before, StringComparer.Ordinal).ToArray();
     }
 
-    private static void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    /// <summary>
+    /// Everything that runs at assembly load: one plain field of the app's WindowFit and one AppDomain event. No WPF member, no
+    /// configuration, no Dispatcher.
+    /// Measured 22 Dec: setting WindowFit.OffInTests runs WindowFit's own static initialiser, whose table is keyed by Window, so
+    /// the runtime LOADS the Window type and with it the DirectWriteForwarder assembly - a type load: no WPF static constructor
+    /// runs, no Dispatcher is made, the configuration assembly is not loaded. It stays at load all the same: set later (when WPF
+    /// starts) it is still false for a test that reads it first, and WindowFitTests' switch test, run alone, fails on exactly that.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Arm()
     {
-        if (sender is not Window window || Seen.TryGetValue(window, out _)) return;
-        var handle = new WindowInteropHelper(window).Handle;
-        if (handle == IntPtr.Zero) return; // measured without being shown: nothing on any screen yet
-        Seen.Add(window, Gate);
-        if (!_threadReady)
+        WindowFit.OffInTests = true;
+        if (Hosting) return;
+        AppDomain.CurrentDomain.AssemblyLoad += (_, loaded) =>
         {
-            _threadReady = true;
-            SetWindowsHookEx(5 /* WH_CBT */, RefuseActivation, IntPtr.Zero, GetCurrentThreadId());
-            var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
-            timer.Tick += (_, _) => Check();
-            timer.Start();
-        }
+            if (IsWpfTheme(loaded.LoadedAssembly.GetName().Name)) Attach();
+        };
+        // An assembly loaded into a process that already shows WPF elements (not the case under dotnet test, where this runs first).
+        if (LoadedNow().Any(IsWpfTheme)) Attach();
+    }
 
-        Quiet(handle);
-        // WPF writes the extended style again when the window is shown (ShowInTaskbar): once more after that.
-        window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => Quiet(new WindowInteropHelper(window).Handle)));
-        if (!Proof && GetWindowRect(handle, out var at) && OnDesktop(at))
+    /// <summary>Registers the window handler with WPF, once. Called only when WPF is already running in this process.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Attach()
+    {
+        if (Interlocked.Exchange(ref _attached, 1) != 0) return;
+        try
         {
-            window.Left = OffScreen;
-            window.Top = OffScreen;
+            Wpf.Register();
+        }
+        catch (Exception ex)
+        {
+            // Never thrown into the assembly loader; TestWindowGuardTests reads Faults and fails on it.
+            lock (Gate) Found.Add($"The test-window guard could not attach to WPF, so test windows are not being kept off the desktop: {ex}");
+        }
+    }
+
+    /// <summary>Every WPF type this file needs at run time is used here and nowhere else, so that nothing before
+    /// <see cref="Attach"/> can run a WPF static constructor (FrameworkElement's makes a Dispatcher, which reads configuration).</summary>
+    private static class Wpf
+    {
+        private static readonly ConditionalWeakTable<Window, object> Seen = new();
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void Register()
+            => EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler(OnSizeChanged));
+
+        private static void OnSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (sender is not Window window || Seen.TryGetValue(window, out _)) return;
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero) return; // measured without being shown: nothing on any screen yet
+            Seen.Add(window, Gate);
+            if (!_threadReady)
+            {
+                _threadReady = true;
+                SetWindowsHookEx(5 /* WH_CBT */, RefuseActivation, IntPtr.Zero, GetCurrentThreadId());
+                var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
+                timer.Tick += (_, _) => Check();
+                timer.Start();
+            }
+
+            Quiet(handle);
+            // WPF writes the extended style again when the window is shown (ShowInTaskbar): once more after that.
+            window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => Quiet(new WindowInteropHelper(window).Handle)));
+            if (!Proof && GetWindowRect(handle, out var at) && OnDesktop(at))
+            {
+                window.Left = OffScreen;
+                window.Top = OffScreen;
+            }
         }
     }
 

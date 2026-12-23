@@ -87,6 +87,20 @@ public sealed class TestWindowGuardTests
         }, seen);
     }
 
+    /// <summary>The guard arms itself at assembly load, and that must start no WPF and read no configuration: a live run points the
+    /// process at the built app's config first and refuses if anything read it earlier (22 Dec 2026: the guard's first version
+    /// did, and every live Financials test refused). Covers what the module initializer of THIS assembly brought into the process.
+    /// Does not cover what a test or a fixture reads later; Kor.Operations.App.Tests' TestAssemblyLoadTests reads the code as well.</summary>
+    [Fact]
+    public void Loading_this_test_assembly_read_no_configuration_and_started_no_WPF()
+    {
+        var unwanted = new List<string>();
+        foreach (var name in TestWindows.LoadedByStart)
+            if (TestWindows.StartedWpfOrConfiguration(name)) unwanted.Add(name);
+        Assert.True(unwanted.Count == 0,
+            $"The module initializer of this test assembly loaded {string.Join(", ", unwanted)} (everything it loaded: {string.Join(", ", TestWindows.LoadedByStart)}).");
+    }
+
     [Fact]
     public void No_test_window_has_been_on_the_desktop_or_taken_the_keyboard_so_far()
         => Assert.True(TestWindows.Faults.Count == 0, string.Join(Environment.NewLine, TestWindows.Faults));
