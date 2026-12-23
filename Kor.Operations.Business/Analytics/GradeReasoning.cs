@@ -40,7 +40,7 @@ public static class GradeReasoning
         var lowVs = typicalValue > 0 ? r.ValueLow / typicalValue * 100 - 100 : 0;
         var highVs = typicalValue > 0 ? r.ValueHigh / typicalValue * 100 - 100 : 0;
         (valuePts >= 0 ? good : weak).Add((valuePts,
-            $"value of their work, their estimated effect on what jobs bill per hour: {Signed(valueVs)} against the typical {role}, teammates accounted for " +
+            $"value of their work, their estimated effect on what jobs bill per hour: {(RoundsToZero(valueVs) ? "the same as" : Signed(valueVs) + " against")} the typical {role}, teammates accounted for " +
             $"(likely {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours in the last {EmployeePerformanceService.ReviewWindowMonths} months) ({Points(valuePts)})"));
 
         // Context, not points: where the review period's work went well or badly (the JOB's result, all of its team's).
@@ -208,7 +208,9 @@ public static class GradeReasoning
 
     private static string FirstName(string n) => string.IsNullOrWhiteSpace(n) ? "This person" : n.Trim().Split(' ')[0];
     private static string Pct(double x) => x.ToString("0%", Ic);
-    private static string Signed(double pct) => (pct >= 0 ? "+" : "−") + Math.Abs(pct).ToString("0", Ic) + "%";
+    /// <summary>Second look, fault 14: a difference that shows as nothing has no sign: it read "−0% against the typical drafter".</summary>
+    private static bool RoundsToZero(double pct) => Math.Abs(pct).ToString("0", Ic) == "0";
+    private static string Signed(double pct) => RoundsToZero(pct) ? "0%" : (pct >= 0 ? "+" : "−") + Math.Abs(pct).ToString("0", Ic) + "%";
     /// <summary>A point figure as shown: one decimal, like the equation beside it (round 3, Q2; whole points hid +3.4 and −2.7 as "+3" and "−3").</summary>
     private static double Shown(double pts) => Math.Round(pts, 1, MidpointRounding.AwayFromZero);
     private static string PointsNumber(double pts) => (Shown(pts) >= 0 ? "+" : "−") + Math.Abs(Shown(pts)).ToString("0.0", Ic);
