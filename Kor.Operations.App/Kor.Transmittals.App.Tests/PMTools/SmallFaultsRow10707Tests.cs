@@ -152,4 +152,44 @@ public sealed class SmallFaultsRow10707Tests
         Assert.Equal(new[] { "PM: " + LongName, "DM: Drafter One", "Phase: 4.CD", "Status: Inactive", "Type: Woodframe" }, Labels());
     });
 
+    // ── Item 2, Staff Utilization ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Item2_NothingToMeasureAgainst_IsADashInNoColour_AMeasuredZeroStays_AndNoHeadingIsCut() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        StaffUtilizationRow Row(string id, double reg, double billable, bool entries) => StaffUtilizationRow.Build(StaffUtilizationPeriod.Weeks12, new DateTime(2026, 12, 21),
+            id, "Person " + id, entries ? 37.5 : 0, entries ? 150 : 0, reg, 0, billable, 0, 1, entries ? 20_000 : 0, 0, entries);
+        var (busy, none, noTime) = (Row("One", 450, 400, true), Row("Two", 450, 0, true), Row("Three", 0, 0, false));
+        var window = new StaffUtilizationWindow(new DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn", Catalog = "NoSuchCatalog" }, new FinancialsOptions());
+        var grid = (DataGrid)window.FindName("UtilGrid");
+        grid.ItemsSource = new[] { busy, none, noTime };
+        Draw(window, "staff");
+
+        // Every heading, its info icon included, ends inside its column.
+        var headings = Under(grid).OfType<DataGridColumnHeader>().Where(h => h.Column is not null).ToList();
+        Assert.Equal(grid.Columns.Count, headings.Count);
+        var cut = (from h in headings
+                   let name = string.Join(" ", Under(h).OfType<TextBlock>().Select(TextOf))
+                   let right = Under(h).OfType<TextBlock>().Select(t => VisualTreeHelper.GetParent(t) is Border icon ? (FrameworkElement)icon : t)
+                       .Max(p => p.TransformToAncestor(h).Transform(new Point(p.ActualWidth, 0)).X)
+                   where right > h.ActualWidth
+                   select $"{name} ends at {right:0} of {h.ActualWidth:0} px").ToList();
+        Assert.Empty(cut);
+
+        TextBlock Cell(string path, StaffUtilizationRow row) => (TextBlock)grid.Columns.OfType<DataGridTextColumn>()
+            .Single(c => ((System.Windows.Data.Binding)c.Binding).Path.Path == path).GetCellContent(row);
+        Color Colour(TextBlock t) => ((SolidColorBrush)t.Foreground).Color;
+        var red = (Color)ColorConverter.ConvertFromString("#991B1B");
+        Assert.Equal("—", Cell("CostPerBillableHr", none).Text);   // no billable hour to divide by
+        foreach (var path in new[] { "CostPerBillableHr", "BillablePct", "UtilizationPct" })
+        {
+            Assert.Equal("—", Cell(path, noTime).Text);
+            Assert.NotEqual(red, Colour(Cell(path, noTime)));
+            Assert.NotEqual("—", Cell(path, busy).Text);
+        }
+        // 450 hours logged and none of them billable is measured, 0 of 450: it stays, in its colour.
+        Assert.Equal((0.0).ToString("P0"), Cell("BillablePct", none).Text);
+        Assert.Equal(red, Colour(Cell("BillablePct", none)));
+    });
+
 }
