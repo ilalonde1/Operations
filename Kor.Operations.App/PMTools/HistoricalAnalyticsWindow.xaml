@@ -35,7 +35,7 @@
         <local:ComparisonBrushConverter x:Key="CompBrush"/>
         <local:LessThanConverter x:Key="LessThan"/>
         <local:GreaterThanConverter x:Key="GreaterThan"/>
-        <!-- Row 10707, fault 19: a label in the job panel ("Phase: 4.CD") is drawn only when the job has that value; the value is the Tag. -->
+        <!-- Row 10707, fault 19: a label in the job panel ("Phase: 4.CD") is drawn only when the job has that value; the value is the Tag. Duration is always drawn: it says a dash itself. -->
         <Style x:Key="LabelWithValue" TargetType="Border">
             <Style.Triggers>
                 <Trigger Property="Tag" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
@@ -934,7 +934,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount}" Width="55"
+                    <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount, StringFormat='\{0:N0\}'}" Width="55"
                                         ToolTipService.ToolTip="Number of closed projects with 50+ production hours (eng+draft) used to calculate accuracy for this band. Small samples = less reliable. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -1028,7 +1028,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount}" Width="55"
+                    <DataGridTextColumn Header="Sample" Binding="{Binding ClosedProjectCount, StringFormat='\{0:N0\}'}" Width="55"
                                         ToolTipService.ToolTip="Number of closed projects used to calculate accuracy. A job with labour before 1 January 2019 is left out, because its hours from before that date are not in Deltek.">
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -1256,7 +1256,7 @@
                                 <Border Style="{StaticResource LabelWithValue}" Tag="{Binding StatusText}" Background="#F3F4F6" CornerRadius="4" Padding="8,3" Margin="0,0,6,4">
                                     <TextBlock FontSize="11"><Run Text="Status:" Foreground="#6B7280"/> <Run Text="{Binding StatusText, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
                                 </Border>
-                                <Border Style="{StaticResource LabelWithValue}" Tag="{Binding DurationDisplay}" Background="#FAF5FF" CornerRadius="4" Padding="8,3" Margin="0,0,6,4">
+                                <Border Background="#FAF5FF" CornerRadius="4" Padding="8,3" Margin="0,0,6,4">
                                     <TextBlock FontSize="11"><Run Text="Duration:" Foreground="#6B7280"/> <Run Text="{Binding DurationDisplay, Mode=OneWay}" FontWeight="SemiBold" Foreground="#6B21A8"/></TextBlock>
                                 </Border>
                                 <Border Style="{StaticResource LabelWithValue}" Tag="{Binding ConstructionType}" Background="#FFF7ED" CornerRadius="4" Padding="8,3" Margin="0,0,6,4"

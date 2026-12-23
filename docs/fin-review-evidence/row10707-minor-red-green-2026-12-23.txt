@@ -98,3 +98,15 @@ WHERE LTRIM(RTRIM(COALESCE(pr.WBS2,''))) = '' AND pr.Fee > 0 AND LTRIM(RTRIM(COA
   AND pr.WBS1 NOT LIKE '[A-Z]%' AND pr.WBS1 NOT LIKE '9[A-Z]%' AND pr.WBS1 NOT LIKE '99%'
 GROUP BY pctf.CustDraftingManager HAVING SUM(pr.Fee) / SUM(h.Hrs) > 1000;
 (PR.Fee is the fixed fee only: the screen adds work billed by the hour, converts US dollars and leaves out jobs with labour before 2019.)
+
+== After the review (rows 6715 to 6719, three minors): the two Sample columns' commas, red then green
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_EveryCountColumn_HasTheCommaFormat [5 s]
+   Xunit.Sdk.AllException: Assert.All() Failure: 2 out of 8 items in the collection did not pass.
+Total tests: 15
+     Passed: 14
+     Failed: 1
+EXIT 1 00:52:29 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~SmallFaultsRow10707Tests
+
+Total tests: 36
+     Passed: 36
+EXIT 0 00:54:23 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~SmallFaultsRow10707Tests|FullyQualifiedName~HistoricalAnalytics|FullyQualifiedName~AnalyticsScreen|FullyQualifiedName~FinancialsWindowRenderTests

@@ -93,6 +93,18 @@ public sealed class SmallFaultsRow10707Tests
         Assert.Equal("projects ·", vm.KpiCountUnit);
     });
 
+    /// <summary>Every column of a count in the window's tables is written with its comma, the two "Sample" columns too.</summary>
+    [Fact]
+    public void Item1_EveryCountColumn_HasTheCommaFormat() => Analytics((window, _) =>
+    {
+        Draw(window, "analytics-projects");
+        var counts = typeof(HistoricalAnalyticsWindow).GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+            .Select(f => f.GetValue(window)).OfType<DataGrid>().SelectMany(g => g.Columns).OfType<DataGridTextColumn>().Select(c => (System.Windows.Data.Binding)c.Binding)
+            .Where(b => b.Path.Path is "ProjectCount" or "ClosedProjectCount").ToList();
+        Assert.Equal(2, counts.Count(b => b.Path.Path == "ClosedProjectCount"));
+        Assert.All(counts, b => Assert.Equal("{0:N0}", b.StringFormat));
+    });
+
     /// <summary>The words follow the rows: a filter that takes the last job with no manager away takes the words with it.</summary>
     [Fact]
     public void Item1_TheWordsBesideTheCount_FollowTheFilter()
@@ -142,7 +154,8 @@ public sealed class SmallFaultsRow10707Tests
     [Fact]
     public void Item1_ALabelThatHoldsNothing_IsNotDrawn() => Analytics((window, vm) =>
     {
-        // Each label with its value is one text, "Phase: 4.CD"; the filter bar's own "PM:" has its box beside it and no space after.
+        // Each label with its value is one text, "Phase: 4.CD"; the filter bar's own "PM:" has its box beside it and no space after. "Duration: " is not listed: it is always drawn,
+        // with a dash of its own when the job has no dates.
         string[] Labels() => Words(window).Where(t => new[] { "PM: ", "DM: ", "Phase: ", "Status: ", "Type: ", "Category: ", "Drafting: " }.Any(l => t.StartsWith(l, StringComparison.Ordinal))).ToArray();
         vm.SelectedRow = vm.Rows.First(r => r.Wbs1 == "40000-01");
         Draw(window, "analytics-empty-labels");
