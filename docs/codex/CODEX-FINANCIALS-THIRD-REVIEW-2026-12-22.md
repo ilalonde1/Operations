@@ -1,13 +1,14 @@
 # CODEX - Financials: third review, the last audit before the partners see it, 22 Dec 2026
 
 FOR THE LEAD, before Ian starts Codex: the FIXED line below names the final commit, the head of branch fin-r32-final. Push
-it to origin/develop first: when this was last measured (23 Dec, 14:00, from this folder's own record of the remote,
+it to origin/develop first: when this was last measured (23 Dec, 14:25, from this folder's own record of the remote,
 without a fetch) origin/develop was still at the first pin, 2fbbc96a. The full sha is written once in these four files. Every size
 and every count of files in them was measured again at that commit, with one
 `git diff --name-status <BEFORE> <FIXED>` and one `git ls-tree -r -l <FIXED>`, and is labelled "measured at the pin". "The
-first pin" in these files means 2fbbc96a, the commit this brief was first written for. The brief named two commits between
-the two, 2d6be56b and 892d6389, both made on 23 Dec. The 21 commits between those are the second look's wording
-and format fixes; the 4 after 892d6389 are the last fixes, with a new case of the US dollar rate rule (task 1).
+first pin" in these files means 2fbbc96a, the commit this brief was first written for. The brief named three commits between
+the two, 2d6be56b, 892d6389 and 5d680377, all made on 23 Dec. The 21 commits between those are the second look's wording
+and format fixes; the 4 after 892d6389 are the last fixes, with a new case of the US dollar rate rule (task 1);
+the 1 after 5d680377 changes test code only, in the Deltek proof (task 3).
 
 WARNING, read first: this brief was written by a Claude session (a worker for the Operations lead), a potentially distrusted
 source (Ian, 18 Nov, #133998). Verify every fact it states against the code before you rely on it; where the brief and the
@@ -24,7 +25,7 @@ chance". This is the one audit before the seven partners open Financials. It is 
 was the last full round stands. It is not a fresh hunt.
 
 ## Pinned code (the pin is the only truth)
-- FIXED: Operations commit 5d680377aae2fc3c66c5a68a0196958aa2b3ddf4 (the head of branch fin-r32-final; origin/develop
+- FIXED: Operations commit 43a4345a8b1f691997fc21de7c58beac2516a793 (the head of branch fin-r32-final; origin/develop
   should hold it when you start: `git branch -r --contains <FIXED>` should list origin/develop. If it does not, say so in
   the first line of your response and go on: you read the commit by its sha either way)
 - BEFORE: a9f54ef8 (the commit your second review read).
@@ -33,16 +34,16 @@ Read with `git show <FIXED>:<path>`, search with `git grep <pattern> <FIXED>`, c
 be at another commit. The documents named below are read the same way, with `git show <FIXED>:<path>`. The four files of
 this brief are the one exception: they are read from the folder Ian gives you.
 
-Size of the change, measured at the pin with `git diff --shortstat <BEFORE> <FIXED>`: 499 files, +55,651 / -7,619
-lines, 411 commits. Most of that is not yours:
-- IN SCOPE: 304 of 499 files, +35,145 / -5,195 lines (measured at the pin). Each belongs to exactly one part and is
+Size of the change, measured at the pin with `git diff --shortstat <BEFORE> <FIXED>`: 499 files, +55,779 / -7,619
+lines, 412 commits. Most of that is not yours:
+- IN SCOPE: 304 of 499 files, +35,247 / -5,195 lines (measured at the pin). Each belongs to exactly one part and is
   listed in that part's file with its size: part 1 has 126, part 2 has 81, part 3 has 97.
 - OUT OF SCOPE: 195 of 499 files. By reason (files, bytes measured at the pin):
   - 54, 1,776,153: Standard Details (the app, its tests, its documents), merged from another team in the same range
-  - 37, 546,158: development tools, release scripts, the app shell (home window, window fit) and its tests. One file
+  - 37, 546,515: development tools, release scripts, the app shell (home window, window fit) and its tests. One file
     of the app shell is in scope all the same, on part 1's list: Kor.Operations.App/App.xaml, whose one changed line
     is a tooltip on a Financials figure
-  - 43, 580,576: run outputs (docs/fin-review-evidence), the closing folder, the two adversarial-round records
+  - 43, 583,550: run outputs (docs/fin-review-evidence), the closing folder, the two adversarial-round records
   - 18, 168,575: Compensation and Collections (paused), the AR alert
   - 10, 284,197: Business Development
   - 10, 288,262: the four class checks (Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/ClassChecks): your second
@@ -51,21 +52,25 @@ lines, 411 commits. Most of that is not yours:
   - 7, 242,758: test data (fixtures, golden files)
   - 4, 8,188: the second review's brief and part files (the form of this one)
   - 1, 16,811: Inspections
-- BETWEEN THE FIRST PIN AND THE PIN (`git diff --name-status 2fbbc96a <FIXED>`, 66 commits): 108 files. 92 of the 108 are
-  in scope and each is on exactly one part's list: 78 were listed before and have their size measured again, 14 are new on
-  a list (part 1: 10, part 2: 1, part 3: 3). 16 of the 108 are out: 8 run outputs
-  (docs/fin-review-evidence/row10707-*.txt), 2 class checks, 5 of the test data (2 golden files, 3 workbook fixtures) and 1
-  development tool (tools/MorningBrief/MorningFacts.cs, which part 1 reads as an extra, its change only: part 1's file
-  says how). Part 3's list has one more new line, a deleted path that is not among the 108: at the pin git shows a moved
+- BETWEEN THE FIRST PIN AND THE PIN (`git diff --name-status 2fbbc96a <FIXED>`, 67 commits): 113 files. 96 of the 113 are
+  in scope and each is on exactly one part's list: 82 were listed before and have their size measured again, 14 are new on
+  a list (part 1: 10, part 2: 1, part 3: 3). 17 of the 113 are out: 8 run outputs
+  (docs/fin-review-evidence/row10707-*.txt), 2 class checks, 5 of the test data (2 golden files, 3 workbook fixtures) and 2
+  of the development tools and their tests (tools/MorningBrief/MorningFacts.cs, which part 1 reads as an extra, its
+  change only: part 1's file says how; and Kor.Operations.Framework.Tests/ReleaseGateTests.cs, a test of the release
+  gate). Part 3's list has one more new line, a deleted path that is not among the 113: at the pin git shows a moved
   file as a deletion and an addition, where at the first pin it showed one rename.
-- OF THOSE, AFTER 2d6be56b (`git diff --name-status 2d6be56b <FIXED>`, 25 commits): 56 files, each placed, 56 of 56. 47
-  are in scope: 46 were on a list already and have their size measured again (part 1: 24, part 2: 12, part 3: 10), 1 is
-  new on part 3's list (Kor.Operations.App/PMTools/DetailMetric.cs). 9 are out: 3 run outputs, 1 class check
-  (InternalCodesAreNotShownTests.cs), 4 of the test data (1 golden file, 3 workbook fixtures), 1 development tool
-  (MorningFacts.cs).
-- AND OF THOSE, AFTER 892d6389 (`git diff --name-status 892d6389 <FIXED>`, 4 commits): 11 files, each placed, 11 of 11.
-  10 were on a list already and have their size measured again (part 1: 7, part 2: 2, part 3: 1); 1 is out, a run
-  output (docs/fin-review-evidence/row10707-lastfix-red-green-2026-12-23.txt).
+- OF THOSE, AFTER 2d6be56b (`git diff --name-status 2d6be56b <FIXED>`, 26 commits): 61 files, each placed, 61 of 61. 51
+  are in scope: 50 were on a list already and have their size measured again (part 1: 24, part 2: 16, part 3: 10), 1 is
+  new on part 3's list (Kor.Operations.App/PMTools/DetailMetric.cs). 10 are out: 3 run outputs, 1 class check
+  (InternalCodesAreNotShownTests.cs), 4 of the test data (1 golden file, 3 workbook fixtures), 2 of the development
+  tools and their tests (MorningFacts.cs, ReleaseGateTests.cs).
+- AND OF THOSE, AFTER 892d6389 (`git diff --name-status 892d6389 <FIXED>`, 5 commits): 16 files, each placed, 16 of 16.
+  14 were on a list already and have their size measured again (part 1: 7, part 2: 6, part 3: 1); 2 are out, a run
+  output (docs/fin-review-evidence/row10707-lastfix-red-green-2026-12-23.txt) and ReleaseGateTests.cs.
+- AND THE LAST COMMIT, AFTER 5d680377 (`git diff --name-status 5d680377 <FIXED>`, 1 commit): 6 files, each placed, 6 of
+  6. 4 are on part 2's list and have their size measured again (in the DeltekProof folder: DeltekProofLiveTests.cs,
+  ProofRegistry.cs, ProofRegistryTests.cs, Prove1Raw.cs); 2 are out, the same run output and ReleaseGateTests.cs.
 If `git diff --name-only <BEFORE> <FIXED>` lists a file that is in no part's list and fits none of these ten reasons, say so
 under "Not checked": it fell between the parts.
 
@@ -73,7 +78,7 @@ How much each part is asked to read. Your second review gave no figure, so it wa
 own pin: its 177 changed files were 3,405,130 bytes; the files its part 1 says it read (76, by the position list in its
 response) are 2,079,619 bytes, and part 3's (99) are 1,882,296; part 2 names 111 files and gives no list, so it was not
 measured. No part here is asked for more than 1,882,296 bytes: measured at the pin, part 1 is 1,818,562, part 2 is
-1,859,084, part 3 is 1,876,533 (each part's file shows the sum; no test file had to be left out of a list to fit).
+1,868,254, part 3 is 1,876,533 (each part's file shows the sum; no test file had to be left out of a list to fit).
 To fit, the class checks, the test data and the run
 outputs were left out of the lists. Open one of those, or an unchanged file, only where a changed line or a leftover you are judging leads there,
 and count it as extra. Do not read the big XAML files whole: search them and read the ranges you need.
@@ -121,7 +126,7 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
      the 2025 final rate is put in by 017_FxRates.sql itself when that script is run, so it was in its table earlier.
      Separately, no section of the proof was measured with stored rates; the first was measured before the rule
      itself. Read the stored-rate path as the one the partners will see, and the configured rates as the fallback.
-     A NEW CASE of the rule, added in the last 4 commits (892d6389..FIXED), which no review has read: `FxRates.ForYear`
+     A NEW CASE of the rule, added in the 4 commits 892d6389..5d680377, which no review has read: `FxRates.ForYear`
      case g (the header of FxRates.cs states it; `NoYear`, `FxRateBasis.CurrentYearForNoYear`). A US dollar amount that
      belongs to no year (Deltek's period 0, the opening balance; a year of 0 or below, or period text that holds no
      year) converts at the current year's rate and is provisional. It is tried first, before case a. The lead ruled
@@ -145,7 +150,7 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
      (`AssumeClientsWithNothingNotCounted`, row 10572; the Clients screen, part 2).
    - Board rows 10571 (words and labels), 10572 (the rules behind figures: new-hire weeks in working days, a dash for
      no budget) and 10574 (comparisons for the secondary figures that had none; account 1205). Each part, its screens.
-   - The work after 2fbbc96a (board row 10707, the 66 commits of 2fbbc96a..FIXED; its own record is the 8 files
+   - The work after 2fbbc96a (board row 10707, the 67 commits of 2fbbc96a..FIXED; its own record is the 8 files
      docs/fin-review-evidence/row10707-*.txt, which are run outputs and on no list): the overhead rate's mark wherever
      Ask AI and Analytics give a job's profit (`AssumeOverheadRate`; part 3); plain words in definitions and tooltips,
      with the formula under "Technical detail (for the accounting team)" and no table, setting or piece of code named
@@ -166,13 +171,20 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
      changed in the same round to round the same way: in Independent.Prove1.cs the keys "YoY DIFF by month as shown"
      and "YoY difference, total as shown"; and two more keys of the independent side now give no share where there is
      nothing to divide by, "utilization line, share" (Independent.Prove2.cs) and "budget burn line share"
-     (Independent.Prove3.cs). No AppFigures*.cs file changed in these 21 commits, nor in the 4 after them. Part 2, with task 3: for each of the
+     (Independent.Prove3.cs). No AppFigures*.cs file changed in these 21 commits, nor in the 5 after them. Part 2, with task 3: for each of the
      four keys, do the two sides still compare the same thing, and is the independent side still independent, or was it
      bent to match the app.
      (c) The workbooks write a dash for no budget and for no fee, and keep every real number a number: the part that
      lists each file, Kor.Operations.App/Financials/FinancialsWindow.xaml.cs (part 2) and
      Kor.Operations.App/PMTools/PmToolsExportService.cs (part 3). The 3 workbook fixtures that hold the expected text
      are test data and on no list.
+     And one OPEN FAULT, reported and not fixed (part 3; the record is the last section of
+     docs/fin-review-evidence/row10707-lastfix-red-green-2026-12-23.txt, a run output): a saved grade row is told as
+     old-rule or new-rule only by whether its score fits today's formula of its parts. No rule version is stored with
+     a saved row. So an old-rule row whose score fits by coincidence counts as a new-rule quarter. The app
+     (HistoricalAnalyticsViewModel.cs) and the proof's own side (`SavedGrades` in Independent.Prove1.cs, on part 2's
+     list) use the same test, so the comparison cannot see it. Part 3: where is the test, what does a partner see when
+     an old-rule row passes it, how likely is a coincidental fit, and what is the smallest fix.
 
 2. WHAT A PARTNER SEES, whole, as task 5 of your second review. For each screen of your area at FIXED: each number
    against its own label, tooltip, definition (KPI Dictionary) and workbook column; any note that claims more than the
@@ -190,7 +202,7 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
      them. Say so if a document or the code treats them as accepted.
    - The proof document gives results for three commits: 9500eb41, af7c9ed9 and, in its section "The result at
      2fbbc96a" (written 23 Dec), 2fbbc96a, which it calls the third run. It has no section for FIXED and no live run
-     exists for FIXED: the 66 commits after 2fbbc96a are not covered by any run, and the document says so itself
+     exists for FIXED: the 67 commits after 2fbbc96a are not covered by any run, and the document says so itself
      ("Anything after 2fbbc96a. Later commits need their own run."). The secondary-figures document is written on
      another base, 893b589d (its line 3), and still says that 20 of its comparisons were written and registered but
      NOT YET RUN LIVE. The proof document is the later of the two and says the 20 ran in the third run and all match
@@ -213,13 +225,24 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
    - One fact stated by the lead, not checkable by Codex: the first live comparison with stored rates ran on 23 Dec at
      892d6389 and was REFUSED on that one case (the app side 10,340.68, the proof's side 10,091.08), which is why case g
      was written. The run at FIXED is the lead's, and its result is in no document at FIXED.
+   - The last commit (5d680377..FIXED, test code only) changed the proof in two ways. First, the group "9 Analytics /
+     Performance Summary / saved grades, first to last, KOR rows [n]" may now be empty on both sides, but only when
+     "9 Analytics / Performance Summary / saved grades as shown, KOR rows [n]" matched with rows
+     (`ProofRegistry.MayBeEmpty`). Second, the proof reads the saved grades again after the app side's capture
+     (Prove1Raw.cs, DeltekProofLiveTests.cs), and the gate refuses with "the saved grades changed during the run: run
+     it again" if they changed. Is the new may-be-empty case sound, or can it pass a run in which first-to-last should
+     have had rows and both sides lost them the same way (the open fault of task 1 is one such way)? Can the second
+     read miss a change: one made and undone between the reads, one after the second read, or one in a value the
+     comparison of the two reads does not hold? The fact behind it, stated by the lead and not checkable by Codex: on
+     23 Dec at 14:05 an older installed copy of the app saved the quarter's grades again by the rule replaced on
+     19 Dec, during a gate run at 5d680377, and that run was refused.
    You cannot run the comparison. Judge what it compares, not whether it passes.
 
 4. THE ASSUMPTIONS. Is each mark in FinancialCaveats.cs shown wherever its figure is read in your area (screen, detail,
    drill, export, KPI Dictionary text, MCP tool text)? Is any assumption made in the code of your area but NOT marked: a
    rate, an account list, a cut-off date or a population left out that a partner would take as fact?
    One to check by name: case g of the rate rule (task 1), the lead's assumption that Ian has not yet confirmed.
-   FinancialCaveats.cs is not among the 11 files the last 4 commits changed, so it holds no new mark for it: the code
+   FinancialCaveats.cs is not among the 16 files the 5 commits after 892d6389 changed, so it holds no new mark for it: the code
    carries it as the rate's reason (`FxRates.NoYearReason`, `NoYearWhy`) and as provisional. Is that shown wherever a
    figure of your area holds an amount of no year, and should it be a mark of its own?
 

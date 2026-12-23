@@ -7,11 +7,11 @@ Your area: the Financials Overview, Clients, Revenue Forecast, the project page,
 Your tasks: 0 (your share of the 81 left over: 27: the 23 you called PARTLY and D06 to D09 in your second review's part 2; D46 to D49 and D51 to D53 are Collections, so PAUSED may apply as the brief says), 1, 2 and 4 for your area. Task 3 (the proof's claims) is yours alone.
 
 ## What this part asks you to read (measured at the pin, with git ls-tree -r -l)
-81 of the 304 changed files in scope are yours: 1792809 bytes (0 of the 81 were deleted and have no bytes: read their removal in the diff).
+81 of the 304 changed files in scope are yours: 1801979 bytes (0 of the 81 were deleted and have no bytes: read their removal in the diff).
 1 of the 81 changed first after 2fbbc96a (board row 10707): Kor.Operations.App/Financials/FinancialMetricDictionaryWindow.xaml (the KPI Dictionary window, with the closed "Technical detail" part).
-12 of the 81 changed after 2d6be56b, a commit this brief named before (the second look's wording and format fixes and the last fixes of 23 Dec, row 10707); none is new on this list since then. 2 of the 12 changed in the last 4 commits, after 892d6389: Kor.Operations.App/Financials/FinancialsWindow.xaml (the Clients detail card scrolls at laptop height) and DeltekProof/Independent.Fx.cs, where the proof's own side now states case g of the rate rule (an amount of no year): the brief's tasks 1 and 3 say what to check. Three of the 12 are the proof's independent side, Independent.Prove1.cs, .Prove2.cs and .Prove3.cs: the brief's task 1 says what changed in them and what to check for task 3. One more is Kor.Operations.App/Financials/FinancialsWindow.xaml.cs, where a workbook now writes a dash for no budget and for no fee.
+16 of the 81 changed after 2d6be56b, a commit this brief named before (the second look's wording and format fixes and the last fixes of 23 Dec, row 10707); none is new on this list since then. 6 of the 16 changed in the 5 commits after 892d6389. 4 of the 6 are the last commit's, test code of the proof only: DeltekProof/DeltekProofLiveTests.cs, ProofRegistry.cs, ProofRegistryTests.cs and Prove1Raw.cs (a new may-be-empty case and a second read of the saved grades: the brief's task 3 says what to check). The other 2: Kor.Operations.App/Financials/FinancialsWindow.xaml (the Clients detail card scrolls at laptop height) and DeltekProof/Independent.Fx.cs, where the proof's own side now states case g of the rate rule (an amount of no year): the brief's tasks 1 and 3 say what to check. Three of the 16 are the proof's independent side, Independent.Prove1.cs, .Prove2.cs and .Prove3.cs: the brief's task 1 says what changed in them and what to check for task 3. One more is Kor.Operations.App/Financials/FinancialsWindow.xaml.cs, where a workbook now writes a dash for no budget and for no fee.
 You also read two files on part 1's list: docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-LEDGER.md (50,498 bytes; only the rows of your findings) and Kor.Operations.Business/FinancialCaveats.cs (15,777 bytes; for task 4).
-Total asked: 1859084 bytes (1792809 and the two files above, measured again at the pin and unchanged). The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
+Total asked: 1868254 bytes (1801979 and the two files above, measured again at the pin and unchanged). The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
 
 Bytes, then path:
 
@@ -48,7 +48,7 @@ Bytes, then path:
 - 3242 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/AppFigures.Tables.cs
 - 48569 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/AppFigures.cs
 - 8209 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/DalerDeckTests.cs
-- 16532 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/DeltekProofLiveTests.cs
+- 16747 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/DeltekProofLiveTests.cs
 - 10994 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/DeltekProofResult.cs
 - 5500 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/FxBeforeAfterReport.cs
 - 11686 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Details.cs
@@ -62,10 +62,10 @@ Bytes, then path:
 - 2022 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.TableRates.cs
 - 5825 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Tables.cs
 - 30894 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.cs
-- 28694 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/ProofRegistry.cs
-- 12952 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/ProofRegistryTests.cs
+- 29154 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/ProofRegistry.cs
+- 19044 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/ProofRegistryTests.cs
 - 4544 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Prove1OfflineTests.cs
-- 1594 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Prove1Raw.cs
+- 3997 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Prove1Raw.cs
 - 6667 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Prove2Raw.cs
 - 10171 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Prove3OfflineTests.cs
 - 5843 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/R2LeavingDateProbeTests.cs
