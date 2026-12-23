@@ -120,4 +120,17 @@ public sealed class PartnerPlainWordsRow10707Tests
         Assert.Contains("{0} since {1}-{2:00}: {3:C0} (invoices)", Src("Financials", "ExecutiveSummaryService.cs"), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Item8_TheProvisionalBadge_HasOneTooltip_WithTheRateAndTheMark()
+    {
+        var xaml = Src("Financials", "PartnerFinancialsView.xaml");
+        Assert.DoesNotContain("Key=BM_FxProvisional", xaml, StringComparison.Ordinal);
+        Assert.Equal(1, Count(xaml, "ToolTip=\"{Binding FxTooltip}\""));
+        var tip = PartnerFinancialsViewModel.FxTooltipFor(NoTables, 2026);
+        Assert.Contains("2025 1.3985; 2026 1.378457", tip, StringComparison.Ordinal);
+        Assert.Equal(1, Count(tip, "the US dollar rate tables are not set up yet)"));
+        Assert.Contains("should not be read as reconciled to the accounting team's final deck", tip, StringComparison.Ordinal);
+        Assert.Contains(FinancialCaveats.UsRateAwaitingNote, tip, StringComparison.Ordinal);
+    }
+
 }
