@@ -1,0 +1,88 @@
+Row 10707 step 6: the three fix branches made one (fin-r32-final), and the last six small faults. Words and formats only.
+
+THE MERGE (0eac1c7d = 9c3fc958 + fin-r30-layout 6de1c387). Two hunks in conflict, both resolved keeping both sides:
+  FinancialsWindow.xaml, Clients page, Project # column: layout's widths (72; Name at least 135) with plain's tooltip.
+  PnlPresenterDifferentialTests.cs, header comment: both sides' sentences.
+The two P&L goldens merged without a conflict. PnlPresenterDifferentialTests run on the merged tree, 01:06, 11 of 11 pass;
+that run's two outputs (%TEMP%\kor-pnl-presenter-diff, written 01:06:46) were copied at once and compared:
+  billed.txt: output = merged golden, 0 lines differ. Of its 270 lines, 6 differ from this branch's side (layout's 6 changed
+              lines) and 20 from layout's side (this branch's 20); 0 lines are in neither parent.
+  gl.txt:     output = merged golden, 0 lines differ. Of its 263 lines, 6 differ from this branch's side and 24 from layout's;
+              0 lines are in neither parent.
+Read as well as merged, changed on both sides without a conflict: GlProfitLossService.cs, PnlPresenterParts.cs,
+GlProfitLossView.xaml and .xaml.cs, MetricDetailVm.cs, PartnerFinancialsView.xaml, PartnerFinancialsViewModel.cs,
+OverviewBarAndAnalyticsNameTests.cs. The month heading is still only the shown text (header(MonthHeading(p), ...), the cell
+bound to [{p}]); ShownLineItem names the totals and LineItem stays the key. ExecutiveSummaryService.cs,
+HistoricalAnalyticsWindow.xaml and StaffUtilizationWindow.xaml were changed on this branch's side only since the merge base
+c2ff9e4e (git diff --name-only against each side).
+After the merge, at 0eac1c7d in a clean detached worktree (start 01:07:55):
+  Passed!  - Failed:     0, Passed:  1469, Skipped:     0, Total:  1469, Duration: 4 m 50 s - Kor.Operations.App.Tests.dll (net8.0)
+  Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+  Passed!  - Failed:     0, Passed:    23, Skipped:     0, Total:    23, Duration: 159 ms - Kor.Operations.FileSync.Service.Tests.dll (net8.0)
+  (the Financials app filter with OrphanedPublicTypeTests; Kor.Operations.Mcp.Tests; FxDailyRatesTests)
+
+RED: the six tests on 0eac1c7d before any fix. For item 6 the row had only been given its new "has a fee" argument, not yet
+used, so that the test compiles.
+  start 01:13:01 slot -2 head 0eac1c7dd
+    Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Final6_TheOverBudgetBurnAndRiskLists_WriteAShareOfNothingAsADash_OnScreenAndCopied_AndNoMinusZero [55 ms]
+    Error Message:
+     Assert.Equal() Failure: Values differ
+  Expected: Tuple ("0.0%", "—", "—")
+  Actual:   Tuple ("-0.0%", "0.0%", "0.0%")
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final5_StaffUtilizationSaysADash_WhereTheScreenDrawsOne_AndAskAisTextAgreesWithTheDefinitions [1 ms]
+    Error Message:
+     Assert.DoesNotContain() Failure: Sub-string found
+  String: ···"n a letter, or 99).\nBlank when there are "···
+  Found:  "Blank when"
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final3_TheYearOverYearDefinition_NamesTheRate_InTheRateNotesWords [< 1 ms]
+    Error Message:
+     Assert.DoesNotContain() Failure: Sub-string found
+  String: ···" year; USA rows are converted at the aver"···
+  Found:  "converted at the average USD/CAD rate of "···
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final1_TheBacklogDefinition_SaysAskAiHasThisCardsFigure_AndAFirmWideOne [< 1 ms]
+    Error Message:
+     Assert.DoesNotContain() Failure: Sub-string found
+  String: ···"t is not firm-wide; Ask AI's backlog figu"···
+  Found:  "Ask AI's backlog figure is, over every ac"···
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final4_TheStatusDefinition_NamesTheCodesTheScreenPutsInWords_AndNoOther [< 1 ms]
+    Error Message:
+     Assert.Contains() Failure: Sub-string not found
+  String:    "The project's status in Deltek: A is acti"···
+  Not found: "A is Active"
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final2_TheCashDefinition_StaysTrue_WhenAnAccountIsListedAsUsDollars [< 1 ms]
+    Error Message:
+     Assert.DoesNotContain() Failure: Sub-string found
+  String: ···"ncy of its own org, so no account is move"···
+  Found:  "so no account is moved to another currenc"···
+  Total tests: 6
+       Failed: 6
+  EXIT 1 01:13:03 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo --no-build -v q --logger console;verbosity=normal --filter FullyQualifiedName~WordsAndLab
+
+GREEN: the same six with the fixes, and the classes nearest them (the whole of WordsAndLabelsRow10571Tests, Prove3OfflineTests,
+Round2BreakerFixTests, InternalCodesAreNotShownTests, OneDefinitionPerMetricTests).
+  start 01:14:55 slot  head 0eac1c7dd
+    Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Final6_TheOverBudgetBurnAndRiskLists_WriteAShareOfNothingAsADash_OnScreenAndCopied_AndNoMinusZero [7 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final5_StaffUtilizationSaysADash_WhereTheScreenDrawsOne_AndAskAisTextAgreesWithTheDefinitions [1 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final3_TheYearOverYearDefinition_NamesTheRate_InTheRateNotesWords [< 1 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final1_TheBacklogDefinition_SaysAskAiHasThisCardsFigure_AndAFirmWideOne [< 1 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final4_TheStatusDefinition_NamesTheCodesTheScreenPutsInWords_AndNoOther [< 1 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final2_TheCashDefinition_StaysTrue_WhenAnAccountIsListedAsUsDollars [< 1 ms]
+  Total tests: 82
+       Passed: 82
+  EXIT 0 01:15:30 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~WordsAndLabelsRow10571
+
+ASK AI'S COPY OF THE DEFINITIONS (Kor.Operations.Mcp/Ai/AskService.cs, "KOR KPI METHODOLOGY"): 34 texts, 26 on finance and
+8 on business development. The 26 were compared with the words the plain-words work changed in the definitions (the word
+diff of MetricDefinitions, c2ff9e4e to 9c3fc958) and with final items 1 to 5; the 8 mirror Definitions.Bd.cs, which that
+work did not change. 2 of 34 disagreed and were brought in line: Cash Position (it said the list of US dollar accounts is
+empty) and Backlog (it did not say the Executive Summary's card is another figure). Not compared: each of the 34 against
+the whole of its definition, word for word.
+
+LEFT AS THEY ARE, reported:
+  The two summary lines above the lists of a KPI's detail ("Burn of listed projects 0.0%", "Firmwide utilization 0.0%" when
+  there is nothing to divide by): the Deltek proof reads both lines as figures (AppFigures.Prove3.BurnLine,
+  AppFigures.Prove2), and what a dash does to it can be checked only in a live run, which this work may not make.
+  TrendPayerRowVm.Ratio's "n/a"; the Analytics and Staff percents; Ask AI's context text.
+  "The average US dollar rate of the year" without the final or configured case, the same looseness as item 3, still in
+  three definitions: BM_12MoTotal, Exec_CashPosition, StaffUtil_LaborCost (Ask AI's Cash text and the cash tool say the same).
+  Ask AI's Collection Exposure text carries a dated reading (21 Dec 2026: 1.85, 1.22, 0.94; 830,551 on 37 jobs).

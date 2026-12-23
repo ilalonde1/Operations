@@ -34,6 +34,9 @@ namespace Kor.Operations.App.Tests.Financials;
 /// read their text); the workbooks of windows not named here.
 /// A same-class fault it would NOT catch: a label elsewhere that says "Watchlist", a text tooltip set as a ToolTip object
 /// with its own template that does not wrap, or a staff name inside a string these scans do not read (an XAML literal).
+/// Row 10707, the last small faults (23 Dec 2026, the Final tests): five definition texts and Ask AI's copy of two of them, compared
+/// by their words with the code or screen text they describe (read as source text). They do NOT run Ask AI, read the other 32
+/// texts of its copy, or check any other definition; a definition reworded later with no test of its own would not be caught.
 /// </summary>
 public sealed class WordsAndLabelsRow10571Tests
 {

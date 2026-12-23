@@ -24,6 +24,9 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// the real windows draw on made-up rows, the room a heading and a name have, and the scale the totals strip is drawn at; each
 /// window is also written as a picture (%TEMP%\kor-small-faults) to be looked at. DOES NOT COMPARE: any figure with Deltek, or a
 /// colour other than the ones named. A same-class fault it would NOT catch: a new column, on a view not drawn here, that writes "$-1".
+/// Final6 (23 Dec 2026): the percents of the over-budget, budget burn and delivery-risk lists of a KPI's detail, on the row and in the
+/// copied text, on made-up rows. It does NOT read the summary lines above those lists (burn of listed projects, firmwide utilization),
+/// which still write "0.0%" when there is nothing to divide by, nor the trend, Analytics or Staff percents.
 /// </summary>
 public sealed class SmallFaultsRow10707Tests
 {
