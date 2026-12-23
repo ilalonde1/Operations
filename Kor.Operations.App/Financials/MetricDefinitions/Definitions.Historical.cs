@@ -36,7 +36,7 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_Status", Category = "Analytics & Insights",
             DisplayName = "Status",
-            Description = "The project's status in Deltek: A is active, I inactive, C closed."
+            Description = "The project's status in Deltek: A is Active, I is Inactive, D is Dormant. Any other code is shown as Deltek holds it."
         };
         d["Hist_OpenDate"] = new FinancialMetricDefinition
         {

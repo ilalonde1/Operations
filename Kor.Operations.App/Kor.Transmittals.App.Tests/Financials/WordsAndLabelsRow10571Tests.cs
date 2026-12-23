@@ -434,4 +434,17 @@ public sealed class WordsAndLabelsRow10571Tests
                  })
             Assert.Contains(words, text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Final4_TheStatusDefinition_NamesTheCodesTheScreenPutsInWords_AndNoOther()
+    {
+        var text = Definition("Hist_Status");
+        foreach (var code in new[] { "A", "I", "D" })
+            Assert.Contains($"{code} is {ProjectStatus.InWords(code)}", text, StringComparison.Ordinal);
+        Assert.Equal(("Active", "Inactive", "Dormant"), (ProjectStatus.InWords("A"), ProjectStatus.InWords("I"), ProjectStatus.InWords("D")));
+        // No source here says what C is: the screen shows such a code as it is, and the definition says so.
+        Assert.Equal("C", ProjectStatus.InWords("C"));
+        Assert.DoesNotContain("C closed", text, StringComparison.Ordinal);
+        Assert.Contains("Any other code is shown as Deltek holds it.", text, StringComparison.Ordinal);
+    }
 }
