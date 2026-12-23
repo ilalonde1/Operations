@@ -238,6 +238,7 @@ internal static partial class AppFigures
             f.Put(e + "Value, projects' worth of hours, KOR method [r]", k, r.ValueExposure);
             f.Put(e + "Value, plain average, KOR method [r]", k, Measured(r.RawValueIndex));
             f.Put(e + "Eng share [r]", k, r.EngPct);
+            f.Put(e + "Draft share [r]", k, r.DraftPct);   // row 10574: the other half of "Eng / Draft Split"
             f.Put(e + "All hours incl. leave [h]", k, r.TotalAllHrs + r.LeaveHrs);
             f.Put(e + "Non-billable hours [h]", k, r.NonBillableHrs);
             foreach (var (place, i) in r.TopNonBillable.Select((t, i) => (t, i))) f.Put(e + "Largest non-billable places [h]", $"{k}/{i + 1} {place.Code}", place.Hours);

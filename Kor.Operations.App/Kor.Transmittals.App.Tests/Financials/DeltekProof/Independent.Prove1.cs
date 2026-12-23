@@ -78,6 +78,7 @@ internal sealed partial class Independent
             var margin = Share(billed - cost - jobs.Sum(j => j.Sub * j.Fx) - cost * Overhead, billed);
             _f.Text(p + "grid Multiplier colour [n]", k, cost <= 0.004 ? "NoData" : billed / cost < 2 ? "Critical" : billed / cost < 3 ? "AtRisk" : "Healthy");
             _f.Text(p + "grid Margin colour [n]", k, billed <= 0.004 ? "NoData" : margin < 0 ? "Critical" : margin < 0.10 ? "AtRisk" : "Healthy");
+            Prove3Client(k, id, jobs);   // row 10574: the client's name and the US dollars of its jobs by year
             foreach (var j in jobs)
             {
                 var jk = k + "/" + j.W1;
@@ -100,6 +101,7 @@ internal sealed partial class Independent
         _f.One(p + "Clients with a fee or a billing [n]", (double)valuedClients);
         _f.One(p + "Clients with open AR and no project [n]", (double)owedOnly);
         _f.Text(p + "Top client name [n]", "top", top.Name);
+        Prove3LeftOut(empty);   // row 10574: the clients not listed, counted under Total Clients
         _notes.Add($"P1 Total Clients: {rows.Count} clients have a project in Deltek; {empty.Count} of them have no fee, no billing and nothing owed on any job and are left out; their projects {empty.Sum(e => e.Count)}, active {empty.Sum(e => e.Count(j => j.M.Active))}, with hours booked {empty.Sum(e => e.Count(j => j.AllCodes != 0))}; in pursuit {empty.Sum(e => e.Count(j => j.M.Stage == "InPursuit"))}, promotional {empty.Sum(e => e.Count(j => j.M.ChargeType == "P"))}; shown {rows.Count - empty.Count}, of them with a fee or a billing {valuedClients}");
     }
 
@@ -447,6 +449,7 @@ internal sealed partial class Independent
             var indexed = x.Jobs.Where(j => j.H > 0 && Index(j.X).HasValue).ToList();
             _f.Put(e + "Value, plain average, KOR method [r]", k, !measured ? null : indexed.Count > 0 ? indexed.Sum(j => j.H * Index(j.X)!.Value) / indexed.Sum(j => j.H) : 1.0);
             _f.Put(e + "Eng share [r]", k, r.Eng + r.Draft > 0 ? r.Eng / (r.Eng + r.Draft) : 0);
+            _f.Put(e + "Draft share [r]", k, r.Eng + r.Draft > 0 ? r.Draft / (r.Eng + r.Draft) : 0);   // row 10574: the other half of "Eng / Draft Split"
             _f.Put(e + "All hours incl. leave [h]", k, r.Available + r.LeaveHours);
 
             var mine = recent.Where(t => x.Ids.Contains(t.Emp, Ic)).ToList();

@@ -140,6 +140,7 @@ internal sealed partial class Independent
                 var k = id + "/" + monday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 _f.Put(p + "week Regular [h]", k, week.Sum(t => t.Reg));
                 _f.Put(p + "week Overtime [h]", k, week.Sum(t => t.Ot));
+                _f.Put(p + "week Total [h]", k, week.Sum(t => t.Hours));   // row 10574: the Total column of the weeks list
                 // A week the 84 days only partly cover is not compared with a full week.
                 _f.Put(p + "week vs 37.5 Target [h]", k, monday < from || monday.AddDays(6) > _today ? (double?)null : week.Sum(t => t.Hours) - 37.5);
             }

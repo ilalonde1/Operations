@@ -48,6 +48,7 @@ internal static partial class AppFigures
         f.Put(p + "budget rates, KOR settings [$]", "fee per drafting hour", vm.DraftRate);
         f.Put(p + "budget rates, KOR settings [$]", "both together", vm.CombinedRate);
         f.Put(p + "budget rates, KOR settings [$]", "target fee per hour", vm.TargetBilling);
+        Prove3Overview(f, scope, snap.Rows, vm, snap.LaborCodeNote);   // row 10574: the scope buttons, the labour code warning and the grid's colours
         f.One(p + "Jobs with hours left [n]", (double)snap.Headline.JobsWithHoursLeft);
         f.One(p + "Jobs over their hours [n]", (double)snap.Headline.JobsOverHours);
         f.One(p + "Jobs with no budget, not rated [n]", Shown(vm.PortfolioNoBudgetNote.Split(' ')[0]) ?? 0);
@@ -324,6 +325,8 @@ internal static partial class AppFigures
             var got = await Task.WhenAll(asked.Select(a => Gated(() => svc.LoadLedgerTransactionsAsync(a.Account, a.Month, org.Length == 0 ? null : org, a.Section, ct))));
             foreach (var (a, rows) in asked.Zip(got).Where(x => x.Second.Count > 0))
                 Drill(f, p, $"{a.Section}/{a.Account}/{a.Month}", rows.Select(t => (t.Source, t.DocumentNo, t.Account, t.TransType, t.Counterparty, t.Amount, t.EntryCount)));
+            foreach (var (a, rows) in asked.Zip(got).Where(x => x.Second.Count > 0))   // row 10574: the Date column of the list
+                DrillDates(f, p, $"{a.Section}/{a.Account}/{a.Month}", rows.Select(t => (t.Source, t.DocumentNo, t.Account, t.TransType, t.TransDate)));
         }
         var gl = new GlProfitLossService(odbc, fin);
         var table = GlProfitLossService.DefaultTable(await gl.GetTablesAsync(ct))!.TableNo;
@@ -343,6 +346,9 @@ internal static partial class AppFigures
                 var tie = GlProfitLossService.TieToPostedLine(rows, a.Cell);
                 f.Put(p + "posted line [$]", k, tie.PostedLine);
                 f.Put(p + "not yet posted [$]", k, tie.NotYetPosted);
+                // Row 10574: the Date column of the list, and how many of its entries are marked as not yet in the posted GL.
+                DrillDates(f, p, k, rows.Select(t => (t.Source, t.DocumentNo, t.Account, t.TransType, t.TransDate)));
+                f.Put(p + "not yet posted, entries [n]", k, (double)tie.NotYetPostedRows);
                 if (!tie.Explained) { unexplained++; Measured.Add($"GL drill not explained, {(org.Length == 0 ? "All orgs" : org)} {k}: {tie.Summary}"); }
             }
             f.One(p + "lines not explained by posting order [n]", (double)unexplained);
@@ -509,6 +515,7 @@ internal static partial class AppFigures
                 f.Put(w + "job # Insp [n]", k, (double)r.TotalInspections);
                 f.Put(w + "job # Insp last month [n]", k, (double)r.LastMonthInspections);
             }
+            Prove3Workload(f, w, vm.ProjectRows);   // row 10574: each job's delivery risk and budget tooltip
             vm.GroupByDraftingManager = true;
             foreach (var g in vm.PmGroups) { f.Put(w + "drafting manager group jobs [n]", g.PmName, (double)g.ProjectCount); f.Put(w + "drafting manager group fee [$]", g.PmName, g.TotalFee); }
             vm.SetRecentDrafters(drafters);

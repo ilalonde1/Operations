@@ -78,6 +78,13 @@ internal static partial class AppFigures
         await Part("P&L drill lists", () => DrillsAsync(f, odbc, fin, ct));
         await Part("Project pages", () => { ProjectPages(f, snaps["All active"], snaps["Hot list"], sp, log); return Task.CompletedTask; });
         await Part("BD client card", () => { ClientCard(f, sp, odbc, fin); return Task.CompletedTask; });
+        // Row 10574, the figures the walk found with no comparison (AppFigures.Prove3.cs); each read is its own part, so one that fails names itself.
+        if (snaps.TryGetValue("All active", out var active))
+        {
+            await Part("Clients, names and clients not listed", () => { Prove3Clients(f, active); return Task.CompletedTask; });
+            await Part("Project pages, US dollars by year", () => Prove3PagesAsync(f, active, svc, ct));
+            await Part("Clients, US dollars by year", () => Prove3ClientSplitsAsync(f, active, svc, ct));
+        }
         await Part("Analytics", () => AnalyticsAsync(f, odbc, fin, ct));
         return f;
     }
@@ -300,6 +307,7 @@ internal static partial class AppFigures
         f.One(p + "Alert Billing Lagging Burn, shown or not [n]", burn is null ? 0.0 : 1.0);
         f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", burn?.BudgetBurnRows is { } b ? b.Count : (double?)null);
         await ExecutiveDetailsAsync(f, scope, snap, d, ct);   // row 10574, groups 2 of 2
+        await Prove3ExecutiveAsync(f, scope, result.Kpis, result.Alerts, new FinancialsService(odbc, fin), ct);   // row 10574, the figures the walk found
     }
 
     private static void Clients(Figures f, FinancialsSnapshot snap, DeltekOdbcOptions odbc, FinancialsOptions fin)

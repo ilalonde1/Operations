@@ -114,6 +114,7 @@ internal static partial class AppFigures
                 var k = person.EmployeeId + "/" + x.WeekStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 f.Put(p + "week Regular [h]", k, x.RegHrs);
                 f.Put(p + "week Overtime [h]", k, x.OvtHrs);
+                f.Put(p + "week Total [h]", k, x.TotalHrs);   // row 10574: the Total column of the weeks list
                 f.Put(p + "week vs 37.5 Target [h]", k, x.IsPartial ? null : x.VsTarget);
             }
         }
