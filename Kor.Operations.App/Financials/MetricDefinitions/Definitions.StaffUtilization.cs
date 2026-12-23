@@ -137,7 +137,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time or material non-billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks available - leave hours).\n" +
                 "Weeks available are the weeks of the period from the person's hire date in Deltek (the whole period for a person hired before it, or with no hire date): the weeks before a hire are not available time. From a hire date inside the period they are counted in working days (Monday to Friday) over 5, so a weekend is not part of a week; public holidays are not taken off. The rule for a leaver is the same at the other end: availability ends at the leaving date (EMCompany.TerminationDate). The list is active employees only, and on 21 Dec 2026 none of the 25 people on it had a leaving date in Deltek (50 of the 80 employee rows have one, each for a person not on the list), so no period is shortened and the date is not read by the screen yet.\n" +
-                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\", or \"New hire\" for a person hired within the last week).\n\n" +
+                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\", or \"New hire\" for a person with fewer than 5 working days since the hire date).\n\n" +
                 "Status bands:\n" +
                 "High ≥ 90%     — fully loaded or working overtime\n" +
                 "Normal 60–89% — a normal workload (all work counts here, billable or not; see Billable %)\n" +
@@ -156,7 +156,7 @@ internal static partial class FinancialMetricDefinitions
                 "Normal 60–89% — on-target workload\n" +
                 "Low < 60%      — available capacity\n" +
                 "On leave       — less than one week available after leave\n" +
-                "New hire       — hired within the last week of the period\n" +
+                "New hire       — fewer than 5 working days since the hire date\n" +
                 "No time        — nothing logged in the period (unknown, not Low)"
         };
         d["StaffUtil_RegHrs"] = new FinancialMetricDefinition

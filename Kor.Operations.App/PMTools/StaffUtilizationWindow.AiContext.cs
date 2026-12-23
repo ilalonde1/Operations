@@ -82,10 +82,10 @@ namespace Kor.Operations.PMTools
             foreach (var r in ordered)
             {
                 sb.AppendFormat(ic,
-                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Hours vs target {2} ({3}) | Leave {9:N1} h | Billable {4} | " +
+                    "  {0} | " + r.PeriodShortLabel + " avg {1} hrs/wk | Hours vs target {2} ({3}) | Leave {9:N1} h | Billable {4} | " +   // row 10572: the average as the grid shows it
                     "OT " + r.PeriodShortLabel + " {5:N1} | Projects {6} | Cost/billable-hr {7} | Trend {8}",
                     r.EmployeeName,
-                    r.PeriodAvg, Pct(r.UtilizationPct), r.Status,
+                    r.PeriodAvgText, Pct(r.UtilizationPct), r.Status,
                     r.BillablePct.HasValue ? $"{Pct(r.BillablePct)} ({r.BillableStatus})" : "n/a",
                     r.PeriodOvtHrs, r.ProjectCount,
                     r.CostPerBillableHr is double cost ? "$" + cost.ToString("N0", ic) : "n/a", r.Trend, r.LeaveHrs).AppendLine();

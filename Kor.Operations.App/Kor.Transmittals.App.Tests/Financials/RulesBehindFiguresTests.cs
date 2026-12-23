@@ -12,17 +12,20 @@ namespace Kor.Operations.App.Tests.Financials;
 /// <summary>
 /// Board row 10572 (22 Dec 2026), the rules behind figures: items 2, 6, 9 and 10.
 /// COMPARES: (2) that the overhead rate carries one sentence saying it is an assumption not yet confirmed by accounting, with
-/// the rate the books imply and what moves, in the three definitions of a job's and a client's profit, in the Analytics cost
-/// tooltip and in every MCP tool that returns a job margin or its overhead (two), and that the rate itself is still 1.65;
+/// the rate the books imply and what moves, in the four definitions of a job's and a client's profit and margin, in the
+/// Analytics Cost and Margin tooltips, in every MCP tool that returns a job margin or its overhead (two), that the sentence
+/// names 1.65 only as the rate "unless set otherwise", and that the rate itself is still 1.65;
 /// (6) a new hire's weeks available on a period that holds the hire date, counted in working days, on the screen's rule and on
 /// the live proof's own rule, and the period average shown as a dash when the hire date leaves no week for the hours;
 /// (9) the client count line while the list is searched, and the mark on the Total Clients note; (10) the Overview's Draft%
 /// and Eng% on a job with no budget, and that the grid binds those texts and still sorts on the figures.
-/// DOES NOT COMPARE: a live Deltek read; how any of it is drawn; the Staff Utilization workbook and the Ask AI text, which
-/// still carry the average as a number; public holidays, which neither the 37.5 hour week nor this rule knows; a period that
-/// does not hold the hire date (the year to date still divides calendar days by 7 for everyone).
+/// DOES NOT COMPARE: a live Deltek read; how any of it is drawn; public holidays, which neither the 37.5 hour week nor this
+/// rule knows; a period that does not hold the hire date (the year to date still divides calendar days by 7 for everyone);
+/// hours booked before a hire date that falls inside the period; the Overview's own Profit and Margin columns, whose
+/// tooltips are the two project definitions checked here.
 /// A same-class fault it would NOT catch: another percent that divides by a budget of zero and shows 0%, on a grid this file
-/// does not name; another figure that rests on the overhead rate on a screen with no tooltip.
+/// does not name; another figure that rests on the overhead rate on a screen with no tooltip, or one whose tooltip is written
+/// in XAML and not taken from the dictionary (the PM and DM lists' and the workbooks' profit were not walked).
 /// </summary>
 public sealed class RulesBehindFiguresTests
 {
@@ -61,8 +64,19 @@ public sealed class RulesBehindFiguresTests
         Assert.DoesNotContain("Daler", a);   // no staff member is named in a note
         Assert.Equal(1_183_450, Math.Round(0.55 * 2_151_727.62));
 
-        foreach (var key in new[] { "ProjectProfit", "ProjectMargin", "Client_Profit" })
+        // The rate is a setting: the sentence names 1.65 as the rate unless set otherwise, and the short form names no rate of ours.
+        Assert.Contains("(1.65 times its labour cost unless set otherwise)", a);
+        Assert.Contains("At 1.10 in place of 1.65", a);
+        Assert.Contains("the working was not kept", a);   // "about 1.10" is one reviewer's line, with nothing behind it on file
+        Assert.DoesNotContain("1.65", Caveat("AssumeOverheadRateShort"));
+        Assert.DoesNotContain("third", Caveat("AssumeOverheadRateShort"));
+
+        foreach (var key in new[] { "ProjectProfit", "ProjectMargin", "Client_Profit", "Client_Margin" })   // the fourth is the first three's share of billing
             Assert.Contains(a, Def(key));
+        // The Analytics Margin column: its tooltip is the words it had, plus the short mark.
+        Assert.Equal("Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule. CAD. Negative margins display in red. " + Caveat("AssumeOverheadRateShort"),
+            (string)typeof(HistoricalAnalyticsViewModel).GetField("MarginColumnTip", Any)?.GetValue(null)!);
+        Assert.Contains("<Setter Property=\"ToolTip\" Value=\"{x:Static local:HistoricalAnalyticsViewModel.MarginColumnTip}\"/>", Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml"));
         // The class, checked whole: a tool whose answer holds a job margin or its overhead carries the sentence (2 tools on 22 Dec).
         var tools = Directory.EnumerateFiles(Path.Combine(Root, "Kor.Operations.Mcp", "Tools"), "*.cs").Where(f => new[] { "marginPct =", "AllocatedOverhead" }.Any(x => File.ReadAllText(f).Contains(x, StringComparison.Ordinal))).Select(f => Path.GetFileName(f)!).OrderBy(f => f, StringComparer.Ordinal).ToList();
         Assert.Equal(new[] { "AtRiskProjectsTool.cs", "ProjectDetailTool.cs" }, tools);
@@ -108,6 +122,17 @@ public sealed class RulesBehindFiguresTests
 
         Assert.Contains("working days", Def("StaffUtil_UtilizationPct"));
         Assert.Contains("working days", Def("StaffUtil_TwelveWkAvg"));
+
+        // "New hire" is fewer than 5 working days since the hire date: on the Thursday of the first week, not on its Friday.
+        Assert.Equal("New hire", Staff(StaffUtilizationPeriod.Weeks12, new DateTime(2026, 12, 10), 30, monday).Status);
+        var firstFriday = Staff(StaffUtilizationPeriod.Weeks12, new DateTime(2026, 12, 11), 37.5, monday);
+        Assert.Equal(1.0, firstFriday.WeeksAvailable, 6);
+        Assert.Equal("High", firstFriday.Status);
+        foreach (var key in new[] { "StaffUtil_UtilizationPct", "StaffUtil_Status" })
+        {
+            Assert.Contains("fewer than 5 working days since the hire date", Def(key));
+            Assert.DoesNotContain("within the last week", Def(key));
+        }
     }
 
     [Fact]
@@ -146,6 +171,11 @@ public sealed class RulesBehindFiguresTests
         var xaml = Src("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.xaml");
         Assert.Contains("<DataGridTextColumn Binding=\"{Binding PeriodAvgText}\" SortMemberPath=\"PeriodAvg\" Width=\"100\">", xaml);
         Assert.Contains("A dash: Deltek's hire date is after these hours", Def("StaffUtil_TwelveWkAvg"));
+        // The Ask AI text is given the average as the grid shows it (it sent "avg 0.0 hrs/wk" for such a person).
+        var ai = Src("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.AiContext.cs");
+        Assert.Contains("r.PeriodAvgText, Pct(r.UtilizationPct), r.Status,", ai);
+        Assert.Contains(" avg {1} hrs/wk | Hours vs target {2} ({3})", ai);
+        Assert.DoesNotContain("r.PeriodAvg,", ai);
     }
 
     // ── 9: the Clients tiles are for all clients, and the count line says so while the list is searched ──
