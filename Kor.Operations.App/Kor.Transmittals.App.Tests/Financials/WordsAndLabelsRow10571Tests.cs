@@ -509,6 +509,37 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("Value=\"The client's name as Deltek's client list holds it. A job is counted under the party last invoiced for it", financials, StringComparison.Ordinal);
     }
 
+    /// <summary>Item 2: the sign box is named by what it does, the same on the box, its tooltip, the drill captions and the workbook.</summary>
+    [Fact]
+    public void SecondLook2_TheSignBox_IsNamedByWhatItDoes_Everywhere()
+    {
+        var view = Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml");
+        var presenter = Src("Kor.Operations.App", "Financials", "GlProfitLossPresenter.cs");
+        var definitions = Src("Kor.Operations.App", "Financials", "MetricDefinitions", "Definitions.GlPnL.cs");
+        foreach (var text in new[] { view, presenter, definitions }) Assert.DoesNotContain("Flip Sign", text, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"FlipSignCheckBox\" Content=\"Show revenue as positive\" IsChecked=\"{Binding FlipSign}\"", view, StringComparison.Ordinal);
+        var d = FinancialMetricDefinitions.Definitions["GlPnL_FlipSign"];
+        Assert.Equal("Show revenue as positive", d.DisplayName);
+        Assert.Contains("Ticked, revenue is shown as a positive amount and expenses as negative. Not ticked, every amount keeps the sign Deltek stores it with.", d.Description, StringComparison.Ordinal);
+        Assert.Contains("Turns the sign of every general ledger amount before it is shown.", d.Description, StringComparison.Ordinal);   // the rule is kept
+        Assert.Contains("(\"Signs\", applied.FlipSign ? \"Revenue positive, expenses negative\" : \"As Deltek stores them\")", presenter, StringComparison.Ordinal);
+        Assert.Contains("{(a.FlipSign ? \"revenue shown as positive\" : \"signs as Deltek stores them\")}", presenter, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 2, not a fault in the app: a month's drill is titled with the month alone on both P&amp;Ls, and looks up by the period.
+    /// The look's host built its own row from the raw column name. PartnerPlainWordsRow10707Tests reads the rows themselves.</summary>
+    [Fact]
+    public void SecondLook2_AMonthsDrill_IsTitledWithTheMonth_AndLooksUpByThePeriod()
+    {
+        var view = Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml.cs");
+        Assert.Contains("new BilledPeriodRow(account, PnlPresenterParts.MonthHeading(col), i < periods.Length ? periods[i] : 0,", view, StringComparison.Ordinal);
+        Assert.Contains("new PnLPeriodAmountRow(lineItem, PnlPresenterParts.MonthHeading(periodCol), period,", view, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(view, @"new (?:BilledPeriodRow|PnLPeriodAmountRow)\(").Count);
+        Assert.Contains("var title = $\"{lineItem} - {periodRow.PeriodLabel}\";", view, StringComparison.Ordinal);
+        Assert.Contains("var title = $\"{row.LineItem} - {row.PeriodLabel}\";", view, StringComparison.Ordinal);
+        Assert.Equal("Jan-26", PnlPresenterParts.MonthHeading("Jan-26 (202601)"));
+    }
+
     /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
     [Fact]
     public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()

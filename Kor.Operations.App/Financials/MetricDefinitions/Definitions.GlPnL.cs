@@ -58,10 +58,10 @@ internal static partial class FinancialMetricDefinitions
         d["GlPnL_FlipSign"] = new FinancialMetricDefinition
         {
             Key = "GlPnL_FlipSign",
-            DisplayName = "Flip Sign",
+            DisplayName = "Show revenue as positive",
             Description =
                 "WHAT:\n" +
-                "Toggles sign conventions on the report.\n\n" +
+                "Ticked, revenue is shown as a positive amount and expenses as negative. Not ticked, every amount keeps the sign Deltek stores it with.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Some GL setups store income as negative (credits) and expenses as positive (debits). Flipping can make the report easier to read.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -125,7 +125,7 @@ internal static partial class FinancialMetricDefinitions
                 "Posted GL over All orgs leaves it out (that company's profit is already counted) and shows it as its own line; Posted GL " +
                 "for one org holds it, names it again as its own line and gives a second row, Net Income without the dividend. " +
                 "So the three Net Incomes (this card on Billed, this card on Posted GL, and the Executive Summary tile) are different figures. " +
-                "For Posted GL the sign depends on Flip Sign; the default sign convention " +
+                "For Posted GL the sign depends on the \"Show revenue as positive\" box; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
                 "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote + "\n\n" +
                 FinancialCaveats.AssumeOtherIncomeCreditIsIncome + "\n\n" +

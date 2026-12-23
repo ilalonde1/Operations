@@ -96,7 +96,7 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
-                    <CheckBox x:Name="FlipSignCheckBox" Content="Flip Sign" IsChecked="{Binding FlipSign}" Margin="0,0,0,0" VerticalAlignment="Center"
+                    <CheckBox x:Name="FlipSignCheckBox" Content="Show revenue as positive" IsChecked="{Binding FlipSign}" Margin="0,0,0,0" VerticalAlignment="Center"
                               ToolTip="{fin:FinancialMetricTooltip Key=GlPnL_FlipSign}"/>
                     <CheckBox Content="Hide zeros" IsChecked="{Binding HideZeroRows}" Margin="12,0,0,0" VerticalAlignment="Center"
                               ToolTip="{fin:FinancialMetricTooltip Key=GlPnL_HideZeros}"/>

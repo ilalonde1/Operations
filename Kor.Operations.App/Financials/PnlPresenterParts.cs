@@ -201,7 +201,7 @@ namespace Kor.Operations.Financials
         /// -(Total Expenses) and Revenue - Expenses = Net under either sign setting; the Billed Total Expenses is already
         /// the spend (Net = Revenue + Other Income - Expenses), shown as it is.
         /// </summary>
-        /// <param name="revenueIsPositive">False for a GL result shown in Deltek's own sign (Flip Sign off).</param>
+        /// <param name="revenueIsPositive">False for a GL result shown in Deltek's own sign (the "Show revenue as positive" box not ticked).</param>
         internal static (string Revenue, string Expenses, string Net, string Margin) SummaryCards(decimal revenue, decimal expenses, decimal net, bool negateExpenses, bool revenueIsPositive = true)
         {
             var margin = GlProfitLossService.ShareOfRevenue(net, revenue, revenueIsPositive);
@@ -334,7 +334,7 @@ namespace Kor.Operations.Financials
         /// <summary>
         /// Writes the P&amp;L workbook: sheet "P&amp;L (<paramref name="basis"/>)", its title, one row of the filters the result
         /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org, Currency; GL: Statement, From, To,
-        /// Org, Flip Sign, Currency.
+        /// Org, Signs, Currency.
         /// </summary>
         internal static void ExportToExcel(string path, ExportSnapshot snap, string basis, IReadOnlyList<(string Label, string Value)> filters)
         {

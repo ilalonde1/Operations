@@ -76,8 +76,8 @@ public sealed class PnlLabelsAndDrillsTests
     {
         string Row(string? org, bool flip) => OnSta(() => FilterRow(NewGl(Rate140), GlResult(GlTable("Mar-26 (202603)"), "Mar-26 (202603)"),
             (short)7, "Income Statement", new DateTime(2026, 3, 15), new DateTime(2026, 3, 15), org, flip));
-        Assert.Equal("Statement=Income Statement, as laid out in Deltek; From=2026-03-01; To=2026-03-31; Org=CAD; Flip Sign=On; Currency=CAD", Row("CAD", true));
-        Assert.Equal("Statement=Income Statement, as laid out in Deltek; From=2026-03-01; To=2026-03-31; Org=All (CAD, USA, BCC); Flip Sign=Off; Currency=CAD (US dollars at the 2026 rate: 1.4 (the configured rate, provisional: no rate was read with these figures))", Row("", false));
+        Assert.Equal("Statement=Income Statement, as laid out in Deltek; From=2026-03-01; To=2026-03-31; Org=CAD; Signs=Revenue positive, expenses negative; Currency=CAD", Row("CAD", true));
+        Assert.Equal("Statement=Income Statement, as laid out in Deltek; From=2026-03-01; To=2026-03-31; Org=All (CAD, USA, BCC); Signs=As Deltek stores them; Currency=CAD (US dollars at the 2026 rate: 1.4 (the configured rate, provisional: no rate was read with these figures))", Row("", false));
     }
 
     // ── the labels and the Ask-AI text ──────────────────────────────────────────────────────────────────────────

@@ -159,7 +159,7 @@ namespace Kor.Operations.Financials
             decimal[] ExpenseTrendValues,
             string[] TrendLabels,
             int? MaxPostedPeriod,
-            // True when revenue is shown positive; false in Deltek's own sign (Flip Sign off).
+            // True when revenue is shown positive; false in Deltek's own sign (the "Show revenue as positive" box not ticked).
             bool FlipSign = true)
         {
             /// <summary>The one read of the US dollar rule this result was converted on (FxRates). Null for a result built without one (tests).</summary>

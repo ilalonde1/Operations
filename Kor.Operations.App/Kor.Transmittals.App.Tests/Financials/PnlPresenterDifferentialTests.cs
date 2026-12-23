@@ -30,7 +30,7 @@ namespace Kor.Operations.App.Tests.Financials;
 /// results, compared line by line with a golden text written from the code BEFORE the two presenters were merged
 /// (fin-audit-fixes 0ae462b8). The merge may change how the presenters are built, not what they show. Since then the golden
 /// text changed only where Ian or round 3 of the audit (fin-r3i, 21 Dec) changed what is shown: the bars' opacity; the net
-/// line's points (on the bars' scale); the org, currency, whole months, Other Income and Flip Sign named in the labels, the
+/// line's points (on the bars' scale); the org, currency, whole months, Other Income and the signs named in the labels, the
 /// Ask-AI text and the workbook's second row; and, 22 Dec 2026 (row 10464), what could not be read: the names wrap, the month
 /// columns are 128 wide on screen and 19 in the workbook, and the workbook's headings are white on slate; and (row 10707) the
 /// workbook's notes stand under the table, with one line above the headings that says so; (row 10707) a month is headed "Jan-26"
