@@ -307,6 +307,26 @@ These three are not among the 27 he accepted, and the release check does not cou
 - **How the screens look.** The comparison reads the figures behind the screens. It does not look at a screen or at a note on it.
 - **Anything after 2fbbc96a.** Later commits need their own run.
 
+## How the release check reads a Deltek that is in use
+
+*Written 23 December 2026.* Until 23 December the check refused a whole run when any of nine Deltek tables moved while it was read, whether
+or not a figure moved. Deltek is in use all day (Ian, 23 December), so that rule is gone. The rule now, for each comparison:
+
+1. Deltek's tables, KOR's own rates and the saved grades are read before and after the app's figures, and our side is calculated from each read.
+2. A comparison is settled when the app equals our figure and both reads give that same figure. A posting that touches no figure changes nothing.
+3. Any other comparison is read again, up to 3 times: only the parts of the app that hold it, in short batches, with the tables read directly
+   before and after each batch. A figure that never moved and differs again on its first read again is refused there.
+4. A comparison that is not settled differs, whatever its last values are, and the check refuses and names it with what moved.
+
+The check prints the tables that moved, the comparisons read again and how many times. A result file that does not say how each comparison
+was settled is refused, as every file from before 23 December is. The two paused Collections comparisons are read once, as before.
+
+A line of the GL statement whose ledger rows do not add up to the posted line at any posting run is now worked out on our side too, line by
+line. Until 23 December our side expected none. Such a line is in Deltek itself: the check prints each one with its amount and does not
+refuse for it, and it refuses an app that hides one or shows one that is not there.
+
+What the check still cannot see: an amount put in and taken out again between two reads.
+
 # Before the fixes (21 December)
 
 Everything below is the document of 21 December, unchanged. It describes the state before the fixes.

@@ -206,36 +206,29 @@ public sealed class ProofRegistryTests
     }
 
     /// <summary>
-    /// Row 10707, the second gate of 23 Dec: an installed copy of the app saved this quarter's grades again between the proof's read
-    /// of the table and the app side's read, so the two sides compared different rows and the run said "differs". The proof reads the
-    /// saved grades a second time after the app side's capture and compares the rows and their values with its first read; a change
-    /// is said in plain words in the result's stability line, which the release gate refuses on, as it does when Deltek changes.
-    /// COVERS: the comparison (order ignored, values compared), the words, how they join Deltek's own line, and by source text that
-    /// the live run takes the second read after the capture. DOES NOT COVER: the live read itself, or a change that is put back
-    /// between the two reads. A same-class fault it would NOT catch: another KOR table read once by each side at different times.
+    /// The live run's order, by its source text: the raw side (Deltek's tables, KOR's own rates, the saved grades) is read before and
+    /// after the app's side, on the first read and around every batch read again, and nothing is calculated in between. COVERS: that
+    /// order, and that one method reads the whole raw side. DOES NOT COVER: the live read itself; the rule that settles a case is
+    /// SettlementTests. A same-class fault it would NOT catch: a figure an Independent method reads live by itself.
     /// </summary>
     [Fact]
-    public void SavedGradesThatChangeDuringTheRun_AreSaid_AndTheStabilityLineIsNoLongerUnchanged()
+    public void TheLiveRun_ReadsTheWholeRawSide_BeforeAndAfterEachReadOfTheApp()
     {
-        var live = File.ReadAllText(Path.Combine(Kor.Operations.App.Tests.XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "DeltekProofLiveTests.cs"));
-        var capture = live.IndexOf("App = await AppFigures.CaptureAsync(", StringComparison.Ordinal);
-        var second = live.IndexOf("Prove1Raw.ChangedDuringTheRun(", StringComparison.Ordinal);
-        Assert.True(capture > 0 && second > capture, "the live run does not read the saved grades again after the app side's capture");
-        Assert.True(live.IndexOf("Stability = Prove1Raw.Stability(", StringComparison.Ordinal) > second, "the second read does not reach the result's stability line");
-
-        // The comparison: the same rows in another order are the same; a value saved again is a change, said with its counts.
-        var first = new[] { "P0013\t2026-10-01T00:00:00\t80\tB+\t78\t83", "P0013\t2026-07-01T00:00:00\t76\tB\t75\t77", "P0020\t2026-10-01T00:00:00\t68\tC+\t70\t66", "" };
-        Assert.Null(Prove1Raw.ChangedDuringTheRun(first, first.Reverse()));
-        var saved = first.Select(l => l.Replace("\t80\tB+\t78\t83", "\t74\tB\t78\t83", StringComparison.Ordinal)).ToArray();
-        Assert.Equal("the saved grades changed during the run: run it again (3 rows at the first read, 3 at the second; 1 of the first are not in the second as they were, 1 of the second were not in the first)",
-            Prove1Raw.ChangedDuringTheRun(first, saved));
-        Assert.Contains("3 rows at the first read, 2 at the second", Prove1Raw.ChangedDuringTheRun(first, first.Take(2)));
-        // The stability line: unchanged only when Deltek and the saved grades both are; the gate passes those words alone.
-        Assert.Equal("Deltek did not change during the read", Prove1Raw.Stability("PR=1/2", "PR=1/2", null));
-        Assert.Contains("Unchanged = \"Deltek did not change during the read\"", File.ReadAllText(Path.Combine(Kor.Operations.App.Tests.XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.Framework.Cli", "Program.ReleaseGate.cs")), StringComparison.Ordinal);
-        var changed = Prove1Raw.Stability("PR=1/2", "PR=1/2", Prove1Raw.ChangedDuringTheRun(first, saved));
-        Assert.StartsWith("the saved grades changed during the run: run it again", changed, StringComparison.Ordinal);
-        Assert.Equal("DELTEK CHANGED during the read: before PR=1/2 | after PR=1/3", Prove1Raw.Stability("PR=1/2", "PR=1/3", null));
-        Assert.Equal("DELTEK CHANGED during the read: before PR=1/2 | after PR=1/3 | " + changed, Prove1Raw.Stability("PR=1/2", "PR=1/3", changed));
+        var folder = Path.Combine(Kor.Operations.App.Tests.XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof");
+        var live = File.ReadAllText(Path.Combine(folder, "DeltekProofLiveTests.cs"));
+        void InOrder(params string[] words)
+        {
+            var at = 0;
+            foreach (var w in words)
+            {
+                var next = live.IndexOf(w, at, StringComparison.Ordinal);
+                Assert.True(next >= 0, $"not in the live run, or not in this order: {w}");
+                at = next + w.Length;
+            }
+        }
+        InOrder("async Task ReadRawAsync(", "RawDeltek.Read(cn, db, to", "OwnRates.ReadLive(", "Prove2Raw.ReadAsync(cn, db, to",
+            "await ReadRawAsync(dir", "await CaptureAsync(0, null)", "await ReadRawAsync(Path.Combine(dir, \"after\")", "Settlement.RunAsync(",
+            "await ReadRawAsync(Raw(at, 0)", "foreach (var (its, parts) in asked)", "await CaptureAsync(round, parts)", "await ReadRawAsync(Raw(at, got.Count)", "new Settlement.Batch(");
+        Assert.Contains("Prove1Raw.Read(dir, log);", File.ReadAllText(Path.Combine(folder, "RawDeltek.cs")), StringComparison.Ordinal);   // the saved grades are part of it
     }
 }

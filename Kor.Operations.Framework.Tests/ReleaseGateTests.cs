@@ -9,7 +9,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Row 10473: kor release-gate's one judge (<see cref="ReleaseGate.Judge"/>), the gate around it, the package record and kor
 /// mcp-deploy stopping at the gate. COVERS: a proof with nothing wrong passes (so the refusals below are not a judge that refuses
 /// everything); each refusal reason on an otherwise perfect proof - a made-up difference, the live variable unset, Deltek
-/// unreachable, a replay, a dirty build, another commit, an old file, Deltek changed, a part not reached, a case no metric points
+/// unreachable, a replay, a dirty build, another commit, an old file, a read that does not say how it was settled, a part not reached, a case no metric points
 /// at, a failed or skipped test, counts that disagree with the rows; the named Collections cases and nothing else being excused; the
 /// seam never passing; a reused package with no record, another commit's record, or a different dll; no step of mcp-deploy running
 /// after a refusal. DOES NOT COVER: the live proof run itself (ReleaseGate.RunProof starts dotnet test), git, or any step of
@@ -20,10 +20,12 @@ public class ReleaseGateTests
     private const string Head = "f6b683d6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static readonly string Paused = ReleaseGate.PausedCollectionsCases[0];
 
-    private static string Result(string source = "live", string? commit = null, bool dirty = false, string? startedAt = null, string stability = ReleaseGate.Unchanged,
+    private static string Result(string source = "live", string? commit = null, bool dirty = false, string? startedAt = null, object? settlement = null, int schema = 2, object? unexplained = null,
         string[]? parts = null, (string Group, string Result)[]? cases = null, (string Key, string Status)[]? metrics = null, int? saysDiffers = null,
-        (string Group, int App, int Deltek, string Why)[]? none = null, int? saysNone = null)
+        (string Group, int App, int Deltek, string Why)[]? none = null, int? saysNone = null,
+        Dictionary<string, (string By, int Rounds, string Why)>? settled = null)
     {
+        (string By, int Rounds, string Why) How(string g) => settled is not null && settled.TryGetValue(g, out var h) ? h : (g == Paused ? ReleaseGate.NotReadAgain : ReleaseGate.FirstRead, 0, "");
         cases ??= new[] { ("1 Overview / revenue [$]", "matched"), ("7 Collections / cases / all cases, not in Deltek [n]", "cannot be proved") };
         metrics ??= new[] { ("Rev_Net", "proved"), ("Comp_Bonus", "has a reason"), ("Exec_WipFirmwide", "being removed") };
         none ??= Array.Empty<(string, int, int, string)>();
@@ -31,15 +33,22 @@ public class ReleaseGateTests
         int M(string s) => metrics.Count(m => m.Status == s);
         return JsonSerializer.Serialize(new
         {
-            schema = 1, source, commit = commit ?? Head, dirty,
+            schema, source, commit = commit ?? Head, dirty,
             startedAt = startedAt ?? DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
-            deltekDuringTheRead = stability, partsNotReached = parts ?? Array.Empty<string>(),
+            settlement = settlement ?? Reads(0), unexplainedLines = unexplained ?? Array.Empty<string>(), partsNotReached = parts ?? Array.Empty<string>(),
             caseCounts = new { all = cases.Length + none.Length, matched = C("matched"), differs = C("differs"), cannotBeProved = C("cannot be proved"), notReached = C("not reached"), noneOnEitherSide = saysNone ?? none.Length },
             metricCounts = new { all = metrics.Length, proved = M("proved"), matchedInReplayOnly = 0, differs = saysDiffers ?? M("differs"), notReached = M("not reached"), cannotBeProved = M("cannot be proved"), withReason = M("has a reason"), beingRemoved = M("being removed") },
-            cases = cases.Select(c => new { group = c.Group, result = c.Result, appRows = 1, deltekRows = 1, why = "" })
-                .Concat(none.Select(c => new { group = c.Group, result = "none on either side", appRows = c.App, deltekRows = c.Deltek, why = c.Why })),
+            cases = cases.Select(c => new { group = c.Group, result = c.Result, appRows = 1, deltekRows = 1, settledBy = How(c.Group).By, rounds = How(c.Group).Rounds, why = How(c.Group).Why })
+                .Concat(none.Select(c => new { group = c.Group, result = "none on either side", appRows = c.App, deltekRows = c.Deltek, settledBy = ReleaseGate.FirstRead, rounds = 0, why = c.Why })),
             metrics = metrics.Select(m => new { key = m.Key, status = m.Status, why = "" }),
         });
+    }
+
+    /// <summary>What the proof says of its reads: each with the tables that moved, the last with no case left.</summary>
+    private static object Reads(int readAgain, int notSettled = 0, int left = 0, params string[][] movedByRead)
+    {
+        if (movedByRead.Length == 0) movedByRead = new[] { Array.Empty<string>() };
+        return new { reads = movedByRead.Select((m, i) => new { round = i, tablesMoved = m, casesRead = 3, casesLeft = i == movedByRead.Length - 1 ? left : 1 }), readAgain, notSettled };
     }
 
     private static ReleaseGate.ProofOutcome Ran(string? json, int exit = 0, int skipped = 0, params (string, string)[] failed) =>
@@ -85,10 +94,10 @@ public class ReleaseGateTests
     public void DeltekUnreachableRefuses()
     {
         // What the proof leaves when the connection fails: its first write, every group not reached, and every test failed.
-        var v = Judge(Ran(Result(stability: "", cases: new[] { ("1 Overview / *", "not reached") }, metrics: new[] { ("Rev_Net", "not reached") }), 1, 0, ("S1_Overview", "OdbcException : ERROR [08001]")));
+        var v = Judge(Ran(Result(settlement: "", cases: new[] { ("1 Overview / *", "not reached") }, metrics: new[] { ("Rev_Net", "not reached") }), 1, 0, ("S1_Overview", "OdbcException : ERROR [08001]")));
         Refuses(v, "metric Rev_Net: not reached");
         Refuses(v, "proof test S1_Overview failed");
-        Refuses(v, "Deltek is not shown unchanged");
+        Refuses(v, "does not say how the read was settled");
         Refuses(v, "no metric is proved");
     }
 
@@ -114,9 +123,6 @@ public class ReleaseGateTests
         Refuses(Judge(Ran(Result(dirty: true))), "dirty is not false");
         Refuses(Judge(Ran(Result(commit: "253ae6b2"))), "not the release commit");
         Refuses(Judge(Ran(Result(startedAt: DateTimeOffset.Now.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:sszzz")))), "not from this run");
-        Refuses(Judge(Ran(Result(stability: "DELTEK CHANGED during the read: before 1 | after 2"))), "Deltek is not shown unchanged");
-        // Row 10707, 23 Dec: the proof says the same of KOR's saved grades in that line; the refusal carries its words (a guard: it held before too).
-        Refuses(Judge(Ran(Result(stability: "the saved grades changed during the run: run it again (3 rows at the first read, 3 at the second)"))), "the saved grades changed during the run: run it again");
         Refuses(Judge(Ran(Result(parts: new[] { "Collections, the installed server: timeout" }))), "parts of the app were not reached");
         Refuses(Judge(Ran(Result(metrics: new[] { ("Rev_Net", "proved"), ("X", "cannot be proved") }))), "metric X: cannot be proved");
         Refuses(Judge(Ran(Result(metrics: new[] { ("Rev_Net", "proved"), ("X", "matched in a replay only") }))), "metric X: matched in a replay only");
@@ -125,6 +131,59 @@ public class ReleaseGateTests
         Refuses(Judge(Ran(Result(), 1)), "exit code 1 and no failed test");
         Refuses(Judge(Ran(Result(), 0, 0, ("DataQualityList", "x"))), "proof test DataQualityList failed");
         Refuses(Judge(Ran(Result()), dirtyFiles: " M Kor.Operations.App/x.cs"), "uncommitted changes");
+    }
+
+    /// <summary>
+    /// 23 Dec (Ian: "It's a live actively used system"): a table that moved during the read is no reason by itself. COVERS: it passes and
+    /// is printed, with each case read again and how many times; a case left unsettled refuses by name with what moved; a file that does
+    /// not say how a case was settled, says it wrongly, or is of the old format refuses. DOES NOT COVER: whether the proof settled it
+    /// rightly (SettlementTests, the proof's side). A same-class fault it would NOT catch: a proof that says "first read" of a case whose
+    /// figure moved.
+    /// </summary>
+    [Fact]
+    public void ATableThatMoved_IsPrintedAndPasses_AndACaseLeftUnsettledRefuses()
+    {
+        const string G = "1 Overview / revenue [$]", Ap = "LedgerAP: 61 rows came, 0 went", First = "settled on read 2 again; the first read: app 1, Deltek 1 before and 2 after";
+        var again = new Dictionary<string, (string, int, string)> { [G] = (ReleaseGate.ReadAgain, 2, First) };
+        var v = Judge(Ran(Result(settlement: Reads(1, 0, 0, new[] { Ap }, new[] { "Time: 2 rows came, 0 went" }, Array.Empty<string>()), settled: again)));
+        Assert.True(v.Pass, string.Join("; ", v.Reasons));
+        Assert.Contains("reads: the first and 2 more; cases settled by the first read 1, read again and settled 1, not settled 0", v.Lines);
+        Assert.Contains($"  tables that moved during the first read: {Ap}", v.Lines);
+        Assert.Contains("  tables that moved during read 1 again: Time: 2 rows came, 0 went", v.Lines);
+        Assert.Contains("  tables that moved during read 2 again: none", v.Lines);
+        Assert.Contains($"  read again 2 times | {G} | {First}", v.Lines);
+        Assert.True(Judge(Ran(Result(settlement: Reads(0, 0, 0, new[] { Ap })))).Pass);   // moved, and no case with it
+
+        // left unsettled: refused by name, with what moved
+        const string Why = "not settled after it was read 3 more times: app 5, Deltek 4 before and 5 after (the figure moved); moved meanwhile: " + Ap;
+        var open = new Dictionary<string, (string, int, string)> { ["9 x [n]"] = (ReleaseGate.NotSettled, 3, Why) };
+        var all = new[] { new[] { Ap }, new[] { Ap }, new[] { Ap }, new[] { Ap } };
+        Refuses(Judge(Ran(Result(cases: new[] { (G, "matched"), ("9 x [n]", "differs") }, settlement: Reads(0, 1, 0, all), settled: open))), "case 9 x [n]: differs, " + Why);
+        // and it may not pass as matched
+        Refuses(Judge(Ran(Result(cases: new[] { (G, "matched"), ("9 x [n]", "matched") }, settlement: Reads(0, 1, 0, all), settled: open))), "case 9 x [n]: matched, and the result does not say which read settled it");
+        Refuses(Judge(Ran(Result(settlement: Reads(0, 0, 4, new[] { Ap })))), "4 cases were left unsettled by the last read");
+
+        // the old format, and a file that does not say, or says what cannot be
+        Refuses(Judge(Ran(Result(schema: 1))), "the result file's format is 1, not 2");
+        Refuses(Judge(Ran("{}")), "the result file's format is not stated, not 2");
+        Refuses(Judge(Ran(Result(settlement: "Deltek did not change during the read"))), "does not say how the read was settled");
+        Refuses(Judge(Ran(Result(settlement: new { }))), "does not say how the read was settled");
+        Refuses(Judge(Ran(Result(settlement: Reads(0, 0, 0, all.Append(all[0]).ToArray())))), "does not say how the read was settled");   // more reads than allowed
+        Refuses(Judge(Ran(Result(settled: new() { [G] = ("", 0, "") }))), $"case {G}: matched, and the result does not say which read settled it");
+        Refuses(Judge(Ran(Result(settled: new() { [G] = (ReleaseGate.NotReadAgain, 0, "") }))), $"case {G}: matched, and the result does not say which read settled it");   // only the paused cases are read once and differ
+        Refuses(Judge(Ran(Result(settled: again, settlement: Reads(1)))), $"case {G}: says it was read again 2 times, and the result holds 0 reads again");
+        Refuses(Judge(Ran(Result(settled: again, settlement: Reads(0, 0, 0, all)))), "settlement.readAgain (0) is not its cases counted (1)");
+    }
+
+    /// <summary>A GL line Deltek itself does not tie is no reason to refuse (both sides worked it out), and is printed on every run.</summary>
+    [Fact]
+    public void AGlLineDeltekDoesNotTie_IsPrinted_AndAFileWithoutTheListRefuses()
+    {
+        const string Line = "CAD | line 68 Project Costing - Internal, 202611 | ledger rows less the posted line: app 31.13, Deltek 31.13";
+        var v = Judge(Ran(Result(unexplained: new[] { Line })));
+        Assert.True(v.Pass, string.Join("; ", v.Reasons));
+        Assert.Contains("  not explained by posting order | " + Line, v.Lines);
+        Refuses(Judge(Ran(Result(unexplained: "none"))), "the result has no unexplainedLines list");
     }
 
     [Fact]

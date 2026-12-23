@@ -33,7 +33,61 @@ internal static partial class AppFigures
     /// <summary>P7 (round 2): each named PM and DM score three ways, from the last capture (written out by the live run).</summary>
     internal static readonly List<string> P7Scores = new();
 
-    internal static async Task<Figures> CaptureAsync(ServiceProvider sp, List<string> notReached, Action<string> log)
+    private const string HotSnapshot = "snapshot Hot list", ActiveSnapshot = "snapshot All active", InvoicePicker = "Collections picker (this branch's query)",
+        InstalledServer = "Collections, the installed server", StaffTable = "Staff Utilization";
+
+    /// <summary>What a part takes from another part of the same read: that one is read again with it.</summary>
+    private static IEnumerable<string> Needs(string part) => part switch
+    {
+        HotSnapshot or ActiveSnapshot => Array.Empty<string>(),
+        "Clients" or "Clients, names and clients not listed" or "Clients, US dollars by year" or "Project pages, US dollars by year" => new[] { ActiveSnapshot },
+        "Project pages" => new[] { HotSnapshot, ActiveSnapshot },
+        InstalledServer => new[] { InvoicePicker },
+        "Staff hours detail" or "Staff calendar" => new[] { StaffTable },
+        _ when part.Contains(" Hot list", StringComparison.Ordinal) => new[] { HotSnapshot },
+        _ when part.Contains(" All active", StringComparison.Ordinal) => new[] { ActiveSnapshot },
+        _ => Array.Empty<string>(),
+    };
+
+    /// <summary>
+    /// The parts to read again for these cases, in batches with the cases each holds: every part that wrote one of them in the reads so
+    /// far, and what those need. Parts that wrote the same case stay together. A batch is closed at about <paramref name="seconds"/> of the
+    /// app's time (as the first read took), so that the raw tables are read often while Deltek is in use. A case no part wrote (the app's
+    /// side has no such group) is read with every part, less the installed server, whose cases are never read again.
+    /// </summary>
+    internal static List<(List<string> Cases, HashSet<string> Parts)> Batches(IEnumerable<string> cases, Figures read, double seconds = 45)
+    {
+        var apart = new List<(List<string> Cases, HashSet<string> Parts)>();
+        foreach (var g in cases)
+        {
+            var mine = (Cases: new List<string> { g }, Parts: read.WrittenBy.TryGetValue(g, out var by) ? by.ToHashSet(StringComparer.Ordinal)
+                : read.Parts.Select(p => p.Name).Where(p => p != InstalledServer).ToHashSet(StringComparer.Ordinal));
+            foreach (var same in apart.Where(b => b.Parts.Overlaps(mine.Parts)).ToList())
+            {
+                mine.Cases.AddRange(same.Cases);
+                mine.Parts.UnionWith(same.Parts);
+                apart.Remove(same);
+            }
+            apart.Add(mine);
+        }
+        var order = read.Parts.Select((p, i) => (p.Name, i)).ToDictionary(p => p.Name, p => p.i, StringComparer.Ordinal);
+        var took = read.Parts.ToDictionary(p => p.Name, p => p.Seconds, StringComparer.Ordinal);
+        var batches = new List<(List<string> Cases, HashSet<string> Parts)>();
+        var soFar = double.MaxValue;
+        foreach (var b in apart.OrderBy(b => b.Parts.Min(p => order.GetValueOrDefault(p))))
+        {
+            var takes = b.Parts.Sum(p => took.GetValueOrDefault(p));
+            if (soFar + takes > seconds) { batches.Add((new List<string>(), new HashSet<string>(StringComparer.Ordinal))); soFar = 0; }
+            batches[^1].Cases.AddRange(b.Cases);
+            batches[^1].Parts.UnionWith(b.Parts);
+            soFar += takes;
+        }
+        foreach (var b in batches) foreach (var p in b.Parts.ToList()) b.Parts.UnionWith(Needs(p));
+        return batches;
+    }
+
+    /// <param name="only">The parts to read, or null for all of them. The figures come back in a new set, never added to an earlier one.</param>
+    internal static async Task<Figures> CaptureAsync(ServiceProvider sp, List<string> notReached, Action<string> log, IReadOnlySet<string>? only = null)
     {
         var f = new Figures();
         var odbc = sp.GetRequiredService<DeltekOdbcOptions>();
@@ -41,9 +95,12 @@ internal static partial class AppFigures
         var ct = CancellationToken.None;
         async Task Part(string name, Func<Task> body)
         {
+            if (only is not null && !only.Contains(name)) return;
+            f.Part = name;
             var t = DateTime.Now;
             try { await body(); log($"    app {name}: {(DateTime.Now - t).TotalSeconds:N0} s"); }
             catch (Exception ex) { notReached.Add($"{name}: {(ex.InnerException ?? ex).GetType().Name}: {(ex.InnerException ?? ex).Message}"); }
+            f.Parts.Add((name, (DateTime.Now - t).TotalSeconds));
         }
 
         var svc = new FinancialsService(odbc, fin);
