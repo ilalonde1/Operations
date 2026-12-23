@@ -1,0 +1,51 @@
+waiting 18:19:57
+start 18:19:57 slot  head 709f4f12
+Test run for C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:02.10]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:02.45]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:02.46]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:02.53]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D79_InBoth_BothGridsAreOpen_BothAreExported_ThePostedGridDrills_AndTheSignFollows [FAIL]
+[xUnit.net 00:00:02.54]       Assert.DoesNotContain() Failure: Sub-string found
+[xUnit.net 00:00:02.54]                                         ↓ (pos 5651)
+[xUnit.net 00:00:02.54]       String: ···"sible;\r\n            BilledExpander.IsExpa"···
+[xUnit.net 00:00:02.54]       Found:  "BilledExpander.IsExpanded = !IsSideBySide"···
+[xUnit.net 00:00:02.54]       Stack Trace:
+[xUnit.net 00:00:02.54]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(260,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D79_InBoth_BothGridsAreOpen_BothAreExported_ThePostedGridDrills_AndTheSignFollows()
+[xUnit.net 00:00:02.54]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:02.54]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:02.55]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D80_AnOvertakenModeSwitchStops_AndOnlyAPresentersNewestRequestWrites [FAIL]
+[xUnit.net 00:00:02.55]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:02.55]       String:    "#nullable enable\r\nusing System;\r\nusing Sy"···
+[xUnit.net 00:00:02.55]       Not found: "var switchId = ++_modeSwitchId;"
+[xUnit.net 00:00:02.55]       Stack Trace:
+[xUnit.net 00:00:02.55]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(273,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D80_AnOvertakenModeSwitchStops_AndOnlyAPresentersNewestRequestWrites()
+[xUnit.net 00:00:02.55]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:02.55]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:02.55]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D79_InBoth_BothGridsAreOpen_BothAreExported_ThePostedGridDrills_AndTheSignFollows [11 ms]
+  Error Message:
+   Assert.DoesNotContain() Failure: Sub-string found
+                                  ↓ (pos 5651)
+String: ···"sible;\r\n            BilledExpander.IsExpa"···
+Found:  "BilledExpander.IsExpanded = !IsSideBySide"···
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D79_InBoth_BothGridsAreOpen_BothAreExported_ThePostedGridDrills_AndTheSignFollows() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 260
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D80_AnOvertakenModeSwitchStops_AndOnlyAPresentersNewestRequestWrites [1 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "#nullable enable\r\nusing System;\r\nusing Sy"···
+Not found: "var switchId = ++_modeSwitchId;"
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D80_AnOvertakenModeSwitchStops_AndOnlyAPresentersNewestRequestWrites() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 273
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 2
+     Failed: 2
+ Total time: 3.2417 Seconds
+EXIT 1 18:21:02 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~LedgerClosingTests.D79_|FullyQualifiedName~LedgerClosingTests.D80_ --logger console;verbosity=normal

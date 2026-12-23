@@ -1,0 +1,32 @@
+waiting 18:18:54
+start 18:18:54 slot  head f8e5a4d9
+Test run for C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:00.73]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:00.98]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:00.99]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:01.04]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D42_AFailedOrOvertakenStaffLoad_LeavesThePeriodOnScreen_AndTheDrillsSayTheirFailure [FAIL]
+[xUnit.net 00:00:01.04]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:01.04]       String:    "#nullable enable\r\nusing System;\r\nusing Sy"···
+[xUnit.net 00:00:01.04]       Not found: "private StaffUtilizationPeriod? _shownPer"···
+[xUnit.net 00:00:01.04]       Stack Trace:
+[xUnit.net 00:00:01.04]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(236,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D42_AFailedOrOvertakenStaffLoad_LeavesThePeriodOnScreen_AndTheDrillsSayTheirFailure()
+[xUnit.net 00:00:01.04]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:01.04]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:01.05]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D42_AFailedOrOvertakenStaffLoad_LeavesThePeriodOnScreen_AndTheDrillsSayTheirFailure [8 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "#nullable enable\r\nusing System;\r\nusing Sy"···
+Not found: "private StaffUtilizationPeriod? _shownPer"···
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D42_AFailedOrOvertakenStaffLoad_LeavesThePeriodOnScreen_AndTheDrillsSayTheirFailure() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 236
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 1
+     Failed: 1
+ Total time: 1.5987 Seconds
+EXIT 1 18:19:23 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~LedgerClosingTests.D42_ --logger console;verbosity=normal
