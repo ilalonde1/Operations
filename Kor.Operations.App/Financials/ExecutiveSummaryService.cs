@@ -870,17 +870,15 @@ namespace Kor.Operations.Financials
 
             // D56 (Codex 20 Dec): the real-time LedgerAR segment of the revenue and billing trends. A failed read says so;
             // it used to leave "since <period>: $0".
-            string RealtimeSegment(string label)
+            string RealtimeSegment()
             {
                 if (deltek == null) return string.Empty;
-                if (!deltek.RealtimeOverlayLoaded) return " | The invoices since the last posted month could not be read (not included)";
+                if (!deltek.RealtimeOverlayLoaded) return " | Invoice read failed for the time since the last posted month (not included)";
                 return deltek.LedgerArInvoicedSincePeriod > 0
                     ? string.Format(
                         CultureInfo.CurrentCulture,
-                        " | {0} since {1}-{2:00}: {3:C0} (invoices)",
-                        label,
-                        deltek.LedgerArInvoicedSincePeriod / 100,
-                        deltek.LedgerArInvoicedSincePeriod % 100,
+                        " | Invoices since {0}: {1:C0}",
+                        PrSummaryPeriod.Label(deltek.LedgerArInvoicedSincePeriod.ToString(CultureInfo.InvariantCulture)),
                         deltek.LedgerArInvoicedSinceLatestPosted)
                     : string.Empty;
             }
@@ -934,7 +932,7 @@ namespace Kor.Operations.Financials
                     CultureInfo.CurrentCulture,
                     "Latest period: Invoiced {0:C0} | Last 3 periods: Invoiced {1:C0}",
                     deltek.Billed30,
-                    deltek.Billed90) + RealtimeSegment("Real-time");
+                    deltek.Billed90) + RealtimeSegment();
                 var amountsRead = BreakdownAmountsRead(deltek);
                 var payerRows = PayerRowsByProject(withArOnly: amountsRead);
                 // D64 (Codex 20 Dec): exposure = AR / billing of the last 3 periods only when that billing is positive.

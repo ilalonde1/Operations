@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Data;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -117,7 +118,6 @@ public sealed class PartnerPlainWordsRow10707Tests
         var reconciliation = new BilledFinancialsViewModel(Options).ReconciliationTooltip;
         Assert.DoesNotContain("LedgerAR", reconciliation, StringComparison.Ordinal);
         Assert.DoesNotContain("GLSummary", reconciliation, StringComparison.Ordinal);
-        Assert.Contains("{0} since {1}-{2:00}: {3:C0} (invoices)", Src("Financials", "ExecutiveSummaryService.cs"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -143,5 +143,48 @@ public sealed class PartnerPlainWordsRow10707Tests
             .Select(kv => (kv.Key, Text: kv.Value.Description.Replace(PortfolioTrendPoint.RuleChangeNote, "", StringComparison.Ordinal)))
             .SelectMany(d => d.Text.Split('\n').Where(p => !p.Contains(FinancialCaveats.NotConfirmed, StringComparison.Ordinal)).SelectMany(p => dated.Matches(p).Select(m => $"{d.Key}: {m.Value}"))).ToList();
         Assert.True(found.Count == 0, $"{found.Count} dated readings in definitions: " + string.Join("; ", found));
+    }
+
+    [Theory]
+    [InlineData("Billed", false)]
+    [InlineData("GL", true)]
+    public void Item4_ThePnlWorkbook_GivesEachAssumptionItsOwnLine_InOneCellHighEnough(string basis, bool posted)
+    {
+        var want = posted ? FinancialCaveats.PostedPnlAssumptions : FinancialCaveats.BilledPnlAssumptions;
+        var dir = Directory.CreateTempSubdirectory("fin-plain-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "b.xlsx");
+            PnlPresenterParts.ExportToExcel(path, PnlPresenterParts.BuildExportSnapshot(OneMonth(), new[] { "Jan-26 (202601)" }, false), basis, new[] { ("From", "2026-01-01"), ("To", "2026-01-31") });
+            using var wb = new ClosedXML.Excel.XLWorkbook(path);
+            var ws = wb.Worksheet(1);
+            var cell = Assert.Single(ws.CellsUsed(), c => c.GetString().StartsWith("Assumption, ", StringComparison.Ordinal));
+            Assert.Equal(want, cell.GetString().ReplaceLineEndings("\n").Split('\n'));
+            var width = cell.MergedRange().Columns().Sum(c => c.WorksheetColumn().Width);
+            Assert.True(ws.Row(cell.Address.RowNumber).Height >= 15 * want.Sum(a => Math.Ceiling(a.Length / width)), $"the note's row is {ws.Row(cell.Address.RowNumber).Height} high");
+            // Item 7: the month heading is the month, without Deltek's period number.
+            Assert.Contains("Jan-26", Assert.Single(ws.Tables).HeadersRow().Cells().Select(c => c.GetString()));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static DataTable OneMonth()
+    {
+        var table = new DataTable();
+        foreach (var c in new[] { "Section", "LineItem", "RowKind" }) table.Columns.Add(c, typeof(string));
+        foreach (var c in new[] { "Jan-26 (202601)", "Current", "Prior", "MoM", "MoMPct", "YTD", "TTM", "PctOfRevenue" }) table.Columns.Add(c, typeof(decimal));
+        table.Rows.Add("Revenue", "Fees", "Detail", 100m);
+        return table;
+    }
+
+    [Fact]
+    public void Item7_AMonthsBreakdown_NamesTheMonth_AndStillReadsItsFigureAndPeriod()
+    {
+        var row = OneMonth().Rows[0];
+        var billed = Assert.Single(GlProfitLossView.BilledPeriodRows(row, "4001", new[] { "Jan-26 (202601)" }, new[] { 202601 }));
+        Assert.Equal(("Jan-26", "Jan-26", 202601, 100m), (billed.Period, billed.PeriodLabel, billed.PeriodInt, billed.AmountRaw));
+        var posted = Assert.Single(GlProfitLossView.PostedPeriodRows(row, new[] { "Jan-26 (202601)" }, new[] { 202601 }));
+        Assert.Equal(("Jan-26", 202601, 100m), (posted.PeriodLabel, posted.Period, posted.AmountRaw));
+        Assert.Contains("\" | Invoices since {0}: {1:C0}\"", Src("Financials", "ExecutiveSummaryService.cs"), StringComparison.Ordinal);
     }
 }

@@ -438,7 +438,7 @@ namespace Kor.Operations.Financials
 
         /// <summary>The months of a Billed line's breakdown, from the cells of its grid row.</summary>
         internal static List<BilledPeriodRow> BilledPeriodRows(DataRow row, string account, string[] columns, int[] periods)
-            => columns.Select((col, i) => new BilledPeriodRow(account, col, i < periods.Length ? periods[i] : 0, ReadNullable(row, col))).ToList();
+            => columns.Select((col, i) => new BilledPeriodRow(account, PnlPresenterParts.MonthHeading(col), i < periods.Length ? periods[i] : 0, ReadNullable(row, col))).ToList();
 
         private async Task ExecuteBilledDrilldownAsync(string lineItem, string section, BilledPeriodRow periodRow)
         {
@@ -699,7 +699,7 @@ namespace Kor.Operations.Financials
                 var periodCol = columns[i];
                 var period = i < periods.Length ? periods[i] : 0;
                 var amount = ReadNullable(row, periodCol);
-                rows.Add(new PnLPeriodAmountRow(lineItem, periodCol, period, lineGroupCode, amount));
+                rows.Add(new PnLPeriodAmountRow(lineItem, PnlPresenterParts.MonthHeading(periodCol), period, lineGroupCode, amount));
             }
             return rows;
         }

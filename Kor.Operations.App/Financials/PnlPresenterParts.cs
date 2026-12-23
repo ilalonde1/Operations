@@ -89,6 +89,10 @@ namespace Kor.Operations.Financials
             sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Range: {first:yyyy-MM-dd} to {last:yyyy-MM-dd} ({(note.Length == 0 ? "whole months" : note)})."));
         }
 
+        /// <summary>A month column as a reader sees it: "Jan-26". The column's own name, "Jan-26 (202601)", is the key the grid, the
+        /// totals and the drills read it by, and does not change (row 10707, item 7).</summary>
+        internal static string MonthHeading(string column) => System.Text.RegularExpressions.Regex.Replace(column, @" \(\d{6}\)$", "");
+
         // ── the grid ────────────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>
@@ -118,7 +122,7 @@ namespace Kor.Operations.Financials
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
             foreach (var p in periodColumns)
-                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: "Dec-26 (202612)" and the info icon
+                grid.Columns.Add(MakeNumericTemplateColumn(header(MonthHeading(p), "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: a month's amount and the info icon
 
             // Row 10574: with no complete month in the range there is no Current; it is a dash, as a month not begun is.
             grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120, NoFigure));
@@ -315,7 +319,7 @@ namespace Kor.Operations.Financials
                 });
             }
 
-            return new ExportSnapshot { PeriodHeaders = periodHeaders, Rows = rows.ToArray() };
+            return new ExportSnapshot { PeriodHeaders = periodHeaders.Select(MonthHeading).ToArray(), Rows = rows.ToArray() };
         }
 
         /// <summary>
@@ -420,7 +424,7 @@ namespace Kor.Operations.Financials
 
                 // V3 (second code review): from the headings down; the title and the note above them do not set a column's width.
                 ws.Columns(1, 2).AdjustToContents(dataStart - 1, lastRow);
-                // Room for a heading and its filter button: "Oct-26 (202610)" was cut at 14.
+                // Room for a heading and its filter button.
                 for (var c = 1; c <= headers.Count; c++) ws.Column(c).Width = Math.Max(c < 3 ? ws.Column(c).Width : 14, headers[c - 1].Length + 4);
 
                 MakeTable(ws.Range(dataStart - 1, 1, lastRow, headers.Count));
@@ -444,7 +448,7 @@ namespace Kor.Operations.Financials
                 note.Style.Font.Italic = true;
                 note.Style.Alignment.WrapText = true;
                 note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-                ws.Row(row).Height = 15 * (Math.Ceiling(text.Length / noteWidth) + 1);
+                ws.Row(row).Height = 15 * (text.Split('\n').Sum(line => Math.Ceiling(line.Length / noteWidth)) + 1);
                 row++;
             }
 
