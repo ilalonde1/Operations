@@ -85,7 +85,7 @@ internal static partial class AppFigures
     private static FinancialsViewModel NewVm(DeltekOdbcOptions odbc, FinancialsOptions fin)
     {
         var svc = new FinancialsService(odbc, fin);
-        var store = new SqlFinancialPortfolioSnapshotStore("Server=tcp:127.0.0.1,1;Database=missing;Connection Timeout=1;");   // cannot write
+        var store = new SqlFinancialPortfolioSnapshotStore("not a connection string");   // cannot write, and no SqlException for RetryPolicy.Pipeline to count
         return new FinancialsViewModel(svc, store,
             new ExecutiveSummaryViewModel(new ExecutiveSummaryService(svc, store, new ExecutiveSummaryDeltekLoader(odbc, fin))),
             new PartnerFinancialsViewModel(new BilledFinancialsService(odbc, fin), fin), odbc, fin);
