@@ -598,6 +598,23 @@ public sealed class WordsAndLabelsRow10571Tests
         foreach (var old in new[] { "USA-org rows are", "USA-org rows FX" }) Assert.DoesNotContain(old, service, StringComparison.Ordinal);
     }
 
+    /// <summary>Item 5: the Backlog Trend alert's definition says in one sentence that nothing is measured yet; the title, the alert's
+    /// own "Not measured:" line and the proof registry's reason (it shows no figure) stay as they were.</summary>
+    [Fact]
+    public void SecondLook5_TheBacklogTrendAlert_SaysPlainlyThatNothingIsMeasuredYet()
+    {
+        var d = FinancialMetricDefinitions.Definitions["Alert_BacklogDeclining"];
+        Assert.Equal("Alert: Backlog Trend", d.DisplayName);
+        Assert.StartsWith("WHAT:\nThe backlog's history is not measured yet, so no warning that it is falling is given.\n\nWHY IT MATTERS:\n", d.Description, StringComparison.Ordinal);
+        foreach (var old in new[] { "A place kept", "on every load", "Placeholder" }) Assert.DoesNotContain(old, d.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("It is not calculated: this window does not yet compare the backlog with earlier weeks.", d.Description, StringComparison.Ordinal);
+        var alert = Assert.Single(ExecutiveSummaryTestSupport.Build().Alerts, a => a.Title == "Backlog Trend");
+        Assert.StartsWith("Not measured:", alert.Message, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\d", alert.Message);   // no figure, as the proof registry's reason says
+        Assert.Contains("[\"Alert_BacklogDeclining\"] = \"The alert shows no figure: it says that no history of the backlog is loaded.\"",
+            Src("Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "ProofRegistry.cs"), StringComparison.Ordinal);
+    }
+
     /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
     [Fact]
     public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()

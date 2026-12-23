@@ -39,7 +39,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Alert: Backlog Trend",
             Description =
                 "WHAT:\n" +
-                "A place kept for a warning that the backlog is falling. It is not measured yet, and the alert says so on every load.\n\n" +
+                "The backlog's history is not measured yet, so no warning that it is falling is given.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "A falling backlog would mean less work left to bill.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
