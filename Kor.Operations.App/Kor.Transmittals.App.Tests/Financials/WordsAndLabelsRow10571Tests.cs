@@ -387,4 +387,20 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("The accounting team's May 2026 deck counts 1110 and 1170 only", FinancialCaveats.AssumeCashIncludes1120, StringComparison.Ordinal);
         Assert.Contains("so they do not match the accounting team's deck", FinancialCaveats.AssumeBeforeAccountantsAdjustments, StringComparison.Ordinal);
     }
+
+    // ── Row 10707, the last small faults (23 Dec 2026), items 1 to 5: words only, no figure ──────────────────────────────
+    private static string Definition(string key) => FinancialMetricDefinitions.Definitions[key].Description ?? "";
+    private static string Formula(string key) => FinancialMetricDefinitions.Definitions[key].Formula ?? "";
+
+    [Fact]
+    public void Final1_TheBacklogDefinition_SaysAskAiHasThisCardsFigure_AndAFirmWideOne()
+    {
+        // What Ask AI is given: this card's figure, for the scope on screen (the KPI headlines of the window's context text) ...
+        Assert.Contains("sb.AppendLine(\"KPI headlines:\");", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryViewModel.cs"), StringComparison.Ordinal);
+        // ... and, from its own tool, a firm-wide one.
+        Assert.Contains("Firmwide across active projects (PR.Status='A')", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"), StringComparison.Ordinal);
+        var text = Definition("Exec_Backlog");
+        Assert.DoesNotContain("Ask AI's backlog figure is, over every active project", text, StringComparison.Ordinal);
+        Assert.Contains("Ask AI is given this card's figure, for the scope shown, and can also work out a firm-wide one, over every active project", text, StringComparison.Ordinal);
+    }
 }
