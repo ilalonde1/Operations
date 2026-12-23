@@ -1,0 +1,100 @@
+Row 10707, step 6: the small faults (18 to 21 of the look of 23 Dec). Branch fin-r31-minor, cut from c2ff9e4e. Written 23 Dec 2026 00:47.
+Made-up data only. The status-word cases (Item1_AStatusCode_InWords) name a method that did not exist, so they have a green run and no red one;
+the red for the words themselves is Item1_ALabelThatHoldsNothing ("Status: D").
+
+== RED: the tests on c2ff9e4e's code
+  Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: True, jobs: 0) [1 s]
+   Assert.Matches() Failure: Pattern not found in value
+  Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: False, jobs: 1) [235 ms]
+   Assert.Matches() Failure: Pattern not found in value
+  Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: True, jobs: 1) [47 ms]
+   Assert.Matches() Failure: Pattern not found in value
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "Billed") [168 ms]
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "GL") [88 ms]
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item4_TheTotalsStrip_IsDrawnAtItsFullSize_WithEveryFigure(width: 1900) [2 s]
+   Xunit.Sdk.TrueException: at 1900 the strip is drawn at 96% of its size
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item4_TheTotalsStrip_IsDrawnAtItsFullSize_WithEveryFigure(width: 1536) [1 s]
+   Xunit.Sdk.TrueException: at 1536 the strip is drawn at 77% of its size
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_TheWordsBesideTheCount_FollowTheFilter [66 ms]
+   Assert.Equal() Failure: Strings differ
+Expected: "PMs ·"
+Actual:   null
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_ALabelThatHoldsNothing_IsNotDrawn [1 s]
+   Xunit.Sdk.EqualException: Assert.Equal() Failure: Collections differ
+Expected: ["Status: Dormant"]
+Actual:   ["PM: ", "DM: ", "Phase: ", "Status: D", "Type: ", ···]
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_TheCounts_HaveTheirCommas_AndTheRowWithNoManagerIsSaid [1 s]
+   Xunit.Sdk.ContainsException: Assert.Contains() Failure: Filter not matched in collection
+Collection: ["?", "Help", "Close", "VIEW", "Projects", ···]
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AJobsRow_SaysItsStatusInWords_ItsLossWithTheMinusFirst_AndItsManagersWholeName [641 ms]
+   Xunit.Sdk.EqualException: Assert.Equal() Failure: Strings differ
+Expected: "-$1,234"
+Actual:   "$-1,234"
+  Failed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item2_NothingToMeasureAgainst_IsADashInNoColour_AMeasuredZeroStays_AndNoHeadingIsCut [269 ms]
+   Xunit.Sdk.EmptyException: Assert.Empty() Failure: Collection was not empty
+Collection: ["Hours vs Target % i ends at 124 of 120 px"]
+Total tests: 12
+     Passed: 2
+     Failed: 10
+EXIT 1 00:38:21 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~SmallFaultsRow10707Tests|FullyQualifiedName~WordsAndLabelsRow10571Tests.Item9
+
+== GREEN: the same tests on the fix
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: True, jobs: 0) [971 ms]
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: False, jobs: 1) [163 ms]
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: True, jobs: 1) [20 ms]
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "Billed") [76 ms]
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "GL") [50 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AStatusCode_InWords(code: "X", words: "X") [< 1 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AStatusCode_InWords(code: null, words: "") [< 1 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AStatusCode_InWords(code: " i ", words: "Inactive") [< 1 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AStatusCode_InWords(code: "", words: "") [< 1 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AStatusCode_InWords(code: "D", words: "Dormant") [< 1 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AStatusCode_InWords(code: "active", words: "Active") [< 1 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AStatusCode_InWords(code: "A", words: "Active") [< 1 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item4_TheTotalsStrip_IsDrawnAtItsFullSize_WithEveryFigure(width: 1900) [1 s]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item4_TheTotalsStrip_IsDrawnAtItsFullSize_WithEveryFigure(width: 1536) [1 s]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_TheWordsBesideTheCount_FollowTheFilter [39 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_ALabelThatHoldsNothing_IsNotDrawn [1 s]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_TheCounts_HaveTheirCommas_AndTheRowWithNoManagerIsSaid [1 s]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item1_AJobsRow_SaysItsStatusInWords_ItsLossWithTheMinusFirst_AndItsManagersWholeName [305 ms]
+  Passed Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Item2_NothingToMeasureAgainst_IsADashInNoColour_AMeasuredZeroStays_AndNoHeadingIsCut [141 ms]
+Total tests: 19
+     Passed: 19
+EXIT 0 00:40:33 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~SmallFaultsRow10707Tests|FullyQualifiedName~WordsAndLabelsRow10571Tests.Item9
+
+== The app filter, with OrphanedPublicTypeTests, at 4e38cfb1a
+  Failed Kor.Operations.App.Tests.Financials.Round2PartnerTests.P12_UtilizationMeansTheBillableShare_AndTheStaffFigureHasItsOwnName [3 ms]
+  Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item2_TheAnalyticsDollarColumn_IsHeadedProfit_AsTheOverviewNamesIt [< 1 ms]
+  Failed Kor.Operations.App.Tests.Financials.OverviewBarAndAnalyticsNameTests.The_totals_sit_under_Money_Hours_and_Remaining_work [8 ms]
+Total tests: 1451
+     Passed: 1448
+     Failed: 3
+EXIT 1 00:47:46 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter (FullyQualifiedName~OrphanedPublicTypeTests|FullyQualifiedName~Financials|FullyQualifiedName~Executive|FullyQualifiedName~PMTools|FullyQualifiedName~Analytics|FullyQualifiedName~MorningBrief|FullyQualifiedName~Workload|FullyQualifiedName~OperatingPlan)&Speed!=Slow
+
+The three that failed read the window files as text and held the old formats and the one-row strip; no figure. They now hold the new ones.
+
+== Those three classes and the new tests, after that (the app filter was not run a second time)
+Total tests: 89
+     Passed: 89
+EXIT 0 00:48:42 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~SmallFaultsRow10707Tests|FullyQualifiedName~WordsAndLabelsRow10571Tests|FullyQualifiedName~Round2PartnerTests|FullyQualifiedName~OverviewBarAndAnalyticsNameTests
+== The rows the PM and DM counts do not count
+PmPerformanceService.BuildBy groups the jobs shown by manager; the jobs whose manager is blank in Deltek are one group more, "No manager
+named" (IsNamed = false), last in the table. KpiCount counts the named rows only. So 16 PMs over 17 rows and 15 DMs over 16 are right.
+
+== The $11,111 per hour row (nothing changed)
+Fee/Hr of a manager's row = (total fee - fee of jobs with labour before 2019) / (engineering + checking + drafting hours of the same jobs).
+The fee is the job's whole fee, billed or not; the hours are those logged so far; there is no least number of hours (the 50 hour floor is on
+the "Project fee per hour" card only). The screen shows the row with 1 job, $50,000 fee, 10% billed, 4 hours as rounded: 50,000 / 11,111 = 4.5.
+So it is one job that has barely begun, against its whole fee. Not run; read-only, Deltek catalogue, to see the jobs behind such rows:
+
+SELECT pctf.CustDraftingManager, COUNT(*) AS Jobs, SUM(pr.Fee) AS Fee, SUM(h.Hrs) AS Hrs, SUM(pr.Fee) / SUM(h.Hrs) AS FeePerHour
+FROM dbo.PR pr
+JOIN dbo.ProjectCustomTabFields pctf ON pctf.WBS1 = pr.WBS1
+ AND LTRIM(RTRIM(COALESCE(pctf.WBS2,''))) = '' AND LTRIM(RTRIM(COALESCE(pctf.WBS3,''))) = ''
+JOIN (SELECT WBS1, SUM(COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0)) AS Hrs FROM dbo.tkDetail
+      WHERE LaborCode IN (10, 20, 30) AND COALESCE(LineItemApprovalStatus,'') <> 'R' AND TransDate < DATEADD(day, 1, CAST(GETDATE() AS date))
+      GROUP BY WBS1) h ON h.WBS1 = pr.WBS1 AND h.Hrs > 0
+WHERE LTRIM(RTRIM(COALESCE(pr.WBS2,''))) = '' AND pr.Fee > 0 AND LTRIM(RTRIM(COALESCE(pctf.CustDraftingManager,''))) <> ''
+  AND pr.WBS1 NOT LIKE '[A-Z]%' AND pr.WBS1 NOT LIKE '9[A-Z]%' AND pr.WBS1 NOT LIKE '99%'
+GROUP BY pctf.CustDraftingManager HAVING SUM(pr.Fee) / SUM(h.Hrs) > 1000;
+(PR.Fee is the fixed fee only: the screen adds work billed by the hour, converts US dollars and leaves out jobs with labour before 2019.)

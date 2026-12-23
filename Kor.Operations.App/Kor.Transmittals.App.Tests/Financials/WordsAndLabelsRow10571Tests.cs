@@ -96,8 +96,8 @@ public sealed class WordsAndLabelsRow10571Tests
     {
         var xaml = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
         // The Overview's Margin is a percent and its Profit is dollars; Analytics showed the dollars under "Margin".
-        Assert.DoesNotContain("Header=\"Margin\" Binding=\"{Binding Margin, StringFormat='$", xaml, StringComparison.Ordinal);
-        Assert.Contains("Header=\"Profit\" Binding=\"{Binding Margin, StringFormat='$", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Header=\"Margin\" Binding=\"{Binding Margin,", xaml, StringComparison.Ordinal);
+        Assert.Contains("Header=\"Profit\" Binding=\"{Binding Margin, StringFormat='\\{0:$", xaml, StringComparison.Ordinal);
         // The tooltip's words live in the view model (HistoricalAnalyticsViewModel.MarginColumnTip, row 10572); the XAML binds to them.
         Assert.Contains("local:HistoricalAnalyticsViewModel.MarginColumnTip", xaml, StringComparison.Ordinal);
         Assert.Contains("(the Overview's Margin is this as a percent of what was billed)", Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs"), StringComparison.Ordinal);
