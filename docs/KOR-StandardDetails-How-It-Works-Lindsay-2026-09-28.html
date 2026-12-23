@@ -7,7 +7,7 @@
   as one family. Render with tools\Format-BdWebPdf.ps1 (headless Edge, which caches file:// URLs -
   that script renders through a fresh name to beat it).
 
-  Counts are live as at 2026-09-28: 603 placeable of 608 live details, 156 of them sheets.
+  Counts in the page body are as at 2026-12-22: 572 approved details of 630, and 57 sheets.
 -->
 <style>
   :root {
@@ -96,7 +96,7 @@
   <div class="top">
     <div class="ey">KOR Structural · Standard Details</div>
     <h1>How it works</h1>
-    <p>One governed set of standard details: 603 of them, approved, numbered, and the same for
+    <p>One governed set of standard details: 630 of them, 572 approved so far, numbered, and the same for
        everybody. This is what it is, what you do with it as a drafter, and what you do as the
        person who keeps it right.</p>
   </div>
@@ -114,7 +114,7 @@
        <b style="color:var(--ink-soft)">Drafter Quick Start</b> card covers this on its own, for
        anyone who only wears this hat.</p>
     <table>
-      <tr><td>Start a job</td><td>Open <b style="color:var(--ink)">KOR-Standards-Master-R25.rvt</b> from <span class="path"><b>I:\KOR-Standards\template\MASTER\</b></span> → <b style="color:var(--ink)">Save As</b> into the job → delete the disciplines the job doesn't need. Don't start from an old job.</td></tr>
+      <tr><td>Start a job</td><td>Open <b style="color:var(--ink)">KOR-Standard-Details-R24.rvt</b> from <span class="path"><b>I:\KOR-Standards\template\MASTER\</b></span> → <b style="color:var(--ink)">Save As</b> into the job → delete the disciplines the job doesn't need. Don't start from an old job.</td></tr>
       <tr><td>Use a detail</td><td>It's already in your file — you copied the master. Every one is numbered <b style="color:var(--ink)">KOR-D-#####</b> on the view. Quote that number whenever you talk about one.</td></tr>
       <tr><td>A detail is wrong</td><td>You're the gatekeeper now, so it's yours to fix — see over the page. Anyone else tells you, with the number.</td></tr>
       <tr><td>You need one that isn't there</td><td>Draw it in the job as you would today, and carry on. Making it a <i>standard</i> is a separate, deliberate act — and it is now yours to perform. See over the page.</td></tr>
@@ -160,9 +160,9 @@
       <tr><td>A detail is good</td><td>In the app: pick it → <span class="btn">Approve</span>. It becomes placeable and goes into the master at the next publish.</td></tr>
       <tr><td>A detail is wrong</td><td><span class="btn">Reject</span> it. It drops out of the master and stays out until it's fixed. <b style="color:var(--ink)">Nothing is deleted</b> — it keeps its number and its history.</td></tr>
       <tr><td>Fixing it</td><td>You fix the drawing in Revit, in the standards model — not in a job. That's the one place a detail is ever edited.</td></tr>
-      <tr><td>Its title is wrong</td><td><span class="btn">Tools ▾</span> → <span class="btn">Edit title / discipline…</span>. Both are recorded with your name and the reason you give.</td></tr>
-      <tr><td>It should go away</td><td><span class="btn">Tools ▾</span> → <span class="btn">Retire detail…</span>. It needs a reason — the app won't let you skip it — and it can be restored if you change your mind.</td></tr>
-      <tr><td>Publishing</td><td>In the app: <span class="btn">Tools ▾</span> → <span class="btn">Publish to Master…</span>. It rebuilds the master from the approved set and keeps the previous one. That's the moment a change reaches the office.</td></tr>
+      <tr><td>Its title is wrong</td><td><span class="btn">Gatekeeper ▾</span> → <span class="btn">Edit title / discipline…</span>. Both are recorded with your name and the reason you give.</td></tr>
+      <tr><td>It should go away</td><td><span class="btn">Gatekeeper ▾</span> → <span class="btn">Retire detail…</span>. It needs a reason — the app won't let you skip it — and it can be restored if you change your mind.</td></tr>
+      <tr><td>Publishing</td><td>In the app: <span class="btn">Gatekeeper ▾</span> → <span class="btn">Publish to Master…</span>. It rebuilds the master from the approved set and keeps the previous one. That's the moment a change reaches the office.</td></tr>
     </table>
 
     <h2>Adding a brand-new detail</h2>
@@ -176,12 +176,16 @@
     <div class="strip">
       <div class="card gate">
         <h2 style="margin-bottom:.2rem; color:var(--accent-ink)">How an engineer gets a new detail in</h2>
-        <p>Through you — there is no "submit a detail" button, and deliberately so. An engineer who
-           wants a new standard sends you a markup, a sketch, or a detail out of a live job, and says
-           what it's for.</p>
-        <p style="margin-top:.35rem">You draw it in the standards model, add it, and approve it. That
+        <p>Through you. An engineer who wants a new standard clicks <span class="btn">Tools ▾</span> →
+           <span class="btn">Propose a detail…</span>, attaches the drawing and says why. It waits for you
+           under <span class="btn">Gatekeeper ▾</span> → <span class="btn">Proposals…</span>, where you
+           <span class="btn">Accept</span> or <span class="btn">Decline</span> it.</p>
+        <p style="margin-top:.35rem">To accept one, bring its drawing into the standards model
+           (<span class="path"><b>AUTHORING</b></span>) first. Then click <span class="btn">Accept</span>:
+           <span class="btn">+ Add detail</span> opens, filled in from the proposal. Pick the drawing there and it
+           gets its number; add nothing and the proposal stays open. Then approve it like any new detail. That
            is the whole point of one decider: a detail becomes a KOR standard because a person chose
-           to make it one, not because somebody uploaded it.</p>
+           to make it one, not because somebody proposed it.</p>
       </div>
       <div class="card">
         <h2 style="margin-bottom:.2rem">What an engineer can do on their own</h2>
@@ -209,8 +213,8 @@
          habit is what makes the set worth trusting, and it is the whole reason the job exists.</p>
     </div>
   </div>
-  <div class="foot">KOR Structural · Standard Details · for Lindsay Finnigan · 2026-09-28 ·
-     603 placeable details of 608, 156 of them sheets</div>
+  <div class="foot">KOR Structural · Standard Details · for Lindsay Finnigan · 2026-09-28, menus and counts as of 22 Dec 2026 ·
+     572 approved details of 630, and 57 sheets</div>
 </div>
 
 </body></html>

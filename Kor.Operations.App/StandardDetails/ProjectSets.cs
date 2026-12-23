@@ -58,9 +58,17 @@ internal sealed record ProjectPlacementRow(
 }
 
 /// <param name="JobTitlesStored">False when this database has no ProjectPlacement.JobTitle yet (before db 213): no job title was
-/// read, and a save does not keep one.</param>
+/// read, and a save does not keep one. Compose Sheet says so when it opens a job sheet (<see cref="JobTitlesNote"/>).</param>
 internal sealed record ProjectSetContent(IReadOnlyList<ProjectSheetRow> Sheets, IReadOnlyList<ProjectPlacementRow> Placements, bool JobTitlesStored = true)
 {
+    /// <summary>Cleanup row 36 (22 Dec): what Compose Sheet adds to its status line when a sheet of this set is opened and the database
+    /// read no job titles (<see cref="JobTitlesStored"/> false); null when they are held, and for an office set, whose sheets carry none.</summary>
+    internal string? JobTitlesNote(bool office) => JobTitlesStored || office ? null : JobTitlesNotHeld;
+
+    internal const string JobTitlesNotHeld = "This database does not hold job titles yet: none was read with this sheet, and a save will not "
+        + "keep one you type (Create PDF sheet still prints it). Tell the Standard Details gatekeeper.";
+
+
     internal IReadOnlyList<ProjectPlacementRow> PlacementsOf(int sheetId)
         => Placements.Where(p => p.ProjectSheetId == sheetId).OrderBy(p => p.PlacementOrder).ToList();
 }
@@ -284,10 +292,22 @@ internal sealed record ProjectSetUiState(
         // Only a sheet on the canvas without a note has skipped Notes; with just saved work listed, nothing is known of its notes.
         return steps.Select((s, i) => new GuideStep(s.Step, i + 1, s.Label,
             s.Step == current ? StepLook.Current
-            : s.Step > current ? StepLook.Later
+            : s.Step > current ? AheadLook(s.Step)
             : s.Step == ComposeStep.Notes && !HasNotes && !OnlySavedWork ? StepLook.Skipped
             : StepLook.Done, IsLast: i == steps.Length - 1)).ToList();
     }
+
+    /// <summary>A step AFTER the lit one (ledger row 21): done when what it asks for is already there - the lit step is the first one
+    /// still missing, and a person may do things out of order (name the sheet and add a detail before typing the Project #). Drawn as
+    /// "later" it said that work was still to do. Save and PDF are never done ahead: a sheet is saved, and printed, as it then is.</summary>
+    private StepLook AheadLook(ComposeStep step) => step switch
+    {
+        ComposeStep.Set => HasSet ? StepLook.Done : StepLook.Later,
+        ComposeStep.Name => HasSheetName && (!Office || HasShellNumber) ? StepLook.Done : StepLook.Later,
+        ComposeStep.Details => PlacementCount > 0 ? StepLook.Done : StepLook.Later,
+        ComposeStep.Notes when PlacementCount > 0 => HasNotes ? StepLook.Done : NotesSkipped ? StepLook.Skipped : StepLook.Later,
+        _ => StepLook.Later,
+    };
 
     /// <summary>The field or button of a step: lit while it is the current step, and where the cursor goes when it is clicked.</summary>
     internal GuideTarget TargetOf(ComposeStep step) => step switch

@@ -57,7 +57,7 @@ public partial class RegistersWindow : Window
         InitializeComponent();
 
         var canAct = _canApproveReject && _promoter != null;
-        Title = TitleText.Text = Heading(ProposalsOnly, canAct);
+        Title = TitleText.Text = Heading(ProposalsOnly);
         SubtitleText.Text = Subtitle(canAct, ProposalsOnly);
         ApproveButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
         RejectButton.Visibility = canAct ? Visibility.Visible : Visibility.Collapsed;
@@ -393,8 +393,10 @@ public partial class RegistersWindow : Window
             ? "Both registers the engineer governs: the KOR-D details and the canonical components. You can approve or reject a detail here; nothing else is edited."
             : "Read-only view of both registers the engineer governs: the KOR-D details and the canonical components.";
 
-    /// <summary>The window's title and heading: the registers, or (the Proposals tab alone) whose proposals it lists.</summary>
-    internal static string Heading(bool proposalsOnly, bool canDecide) => !proposalsOnly ? "Standards Registers" : "My proposals"; // the window carries the name of the menu line that opened it (review 6434)
+    /// <summary>The window's title and heading: the name of the menu line that opens it (review 6434) - Gatekeeper > Registers and catalogue
+    /// history for the registers (it said "Standards Registers", a name no menu has: cleanup before V42, ledger row 56), Tools > My proposals
+    /// for the Proposals tab alone.</summary>
+    internal static string Heading(bool proposalsOnly) => proposalsOnly ? "My proposals" : "Registers and catalogue history";
 
     /// <summary>Catalogue history headers in words, not the query's field names (walk 9 Dec, row 9677: DetailNumber,
     /// FromValue, ChangedAtUtc). A name not listed here keeps its own name.</summary>

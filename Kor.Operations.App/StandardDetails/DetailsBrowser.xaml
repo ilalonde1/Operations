@@ -72,12 +72,14 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="local:GroupToggle">
                             <Border Background="Transparent" Padding="2,8,8,8">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="arrow" Text="&#9656;" Width="14" FontSize="12" Foreground="#FF5D6670" VerticalAlignment="Center"/>
+                                <!-- A DockPanel, not a StackPanel: a StackPanel gives its children all the width they ask for, so a long group name
+                                     was cut at the list's edge and never ended in "..." (the trimming below needs a width to trim to). -->
+                                <DockPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="arrow" DockPanel.Dock="Left" Text="&#9656;" Width="14" FontSize="12" Foreground="#FF5D6670" VerticalAlignment="Center"/>
                                     <TextBlock VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#FF5D6670" TextTrimming="CharacterEllipsis">
                                         <Run Text="{Binding Name, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding ItemCount, Mode=OneWay, StringFormat=({0})}" FontWeight="Normal"/>
                                     </TextBlock>
-                                </StackPanel>
+                                </DockPanel>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsChecked" Value="True"><Setter TargetName="arrow" Property="Text" Value="&#9662;"/></Trigger>
@@ -209,7 +211,7 @@
                               HeadersVisibility="Column"
                               GridLinesVisibility="None"
                               EnableRowVirtualization="True"
-                              EnableColumnVirtualization="True"
+                              EnableColumnVirtualization="False"
                               VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True"
@@ -303,7 +305,7 @@
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="10,4,10,4"/><Setter Property="FontSize" Value="12.5"/><Setter Property="Foreground" Value="#FF3B434C"/></Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                            <DataGridTextColumn Header="TITLE" Binding="{Binding ListTitle}" Width="*" MinWidth="126">
+                            <DataGridTextColumn x:Name="ListTitleColumn" Header="TITLE" Binding="{Binding ListTitle}" Width="*" MinWidth="126">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,4,10,4"/><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="#FF252B31"/></Style>
                                 </DataGridTextColumn.ElementStyle>
@@ -370,9 +372,10 @@
                                             <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding NotReadyText}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
                                             <TextBlock Text="{Binding NotReadyText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#FF8A6D1F"/>
                                         </Border>
-                                        <!-- The day the stored drawing was captured from Revit: not a claim that the detail changed that day. -->
+                                        <!-- The day the stored drawing was captured from Revit: not a claim that the detail changed that day. In the composer
+                                             this line is the sheet the detail is on, so the words under the pointer are the browser's (DayTip). -->
                                         <TextBlock Text="{Binding CapturedDay}" FontSize="12" Foreground="#FF68727D" Margin="2,2,0,0"
-                                                   ToolTip="The day this drawing was last captured from Revit. Publishing captures it again, changed or not.">
+                                                   ToolTip="{Binding DayTip, RelativeSource={RelativeSource AncestorType=local:DetailsBrowser}}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding CapturedDay}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style>
                                             </TextBlock.Style>
@@ -450,7 +453,9 @@
                                                                     <TextBlock Text="{Binding Note}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Foreground="#FF7B8B9A"/>
                                                                 </Grid>
                                                                 <TextBlock Text="{Binding Number}" FontSize="12" FontWeight="SemiBold" Foreground="#FF20262D" Margin="0,6,0,0"/>
-                                                                <DockPanel Height="32">
+                                                                <!-- The note's line and two lines of the title: a tile with a note is a line taller (its title had one line and was cut,
+                                                                     where a tile with no note had two), and the row's other tiles are as tall as it. -->
+                                                                <DockPanel MinHeight="32">
                                                                     <!-- Its status for whoever decides, "Not ready yet" for the rest (cold look 21 Dec: a gatekeeper's tiles said nothing). -->
                                                                     <TextBlock DockPanel.Dock="Top" Text="{Binding Row.TileNote}" FontSize="12" FontWeight="SemiBold" ToolTip="Whether a gatekeeper has cleared this detail for drafters to place.">
                                                                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#FF8A6D1F"/><Style.Triggers>
@@ -459,7 +464,7 @@
                                                                             <DataTrigger Binding="{Binding Row.TileNote}" Value="Rejected"><Setter Property="Foreground" Value="#FFB23A2E"/></DataTrigger>
                                                                         </Style.Triggers></Style></TextBlock.Style>
                                                                     </TextBlock>
-                                                                    <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#FF48515B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                                                    <TextBlock Text="{Binding Title}" FontSize="12" Foreground="#FF48515B" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="32" VerticalAlignment="Top"/>
                                                                 </DockPanel>
                                                             </StackPanel>
                                                         </Border>
@@ -472,11 +477,17 @@
                                                 </Button.Template>
                                             </Button>
                                             <!-- Over the button, not in it: ticking does not select, and clicking the drawing does not tick. On the
-                                                 number's line (above the gap, the edge and the title's 32), so it covers none of the drawing. -->
-                                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,43" Padding="10,6,6,6" Background="Transparent" Cursor="Hand"
+                                                 number's line, so it covers none of the drawing: placed from the tile's TOP, under a gap as tall as the
+                                                 drawing (the tile's edge and padding are the 6 above it), because a tile may be taller than its own words
+                                                 need - as tall as the tallest of its row - and from the bottom the tick then sat under its number. The gap
+                                                 has no background, so a click on the drawing goes through it to the button. -->
+                                            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,12,0">
+                                            <Border Height="{Binding Tag.Height, ElementName=ThumbnailList}"/>
+                                            <Border Padding="10,6,6,6" Background="Transparent" Cursor="Hand"
                                                     PreviewMouseLeftButtonDown="Tick_MouseDown" ToolTip="{Binding CompactTickTip, RelativeSource={RelativeSource AncestorType=local:DetailsBrowser}}">
                                                 <CheckBox Style="{StaticResource TickBox}" IsChecked="{Binding Row.IsPicked, Mode=TwoWay}" AutomationProperties.Name="{Binding Number, StringFormat=Pick {0}}"/>
                                             </Border>
+                                            </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

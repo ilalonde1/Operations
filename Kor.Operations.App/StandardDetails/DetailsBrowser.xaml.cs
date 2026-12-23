@@ -12,7 +12,7 @@ namespace Kor.Operations.StandardDetails;
 
 /// <summary>
 /// The Details browser (Griffin review, row 10472, W2 item 0): search, discipline chips, type filter, the list, the thumbnails with
-/// their size, and the ticks, as one control. The Standard Details window hosts it; the composer's Find details is meant to host the
+/// their size, and the ticks, as one control. The Standard Details window hosts it, and the composer's Find details hosts the
 /// same control with the window's <see cref="Session"/>, so the ticks are one set in both. The host reads the catalogue
 /// (<see cref="Reload"/>, which puts the rows in <see cref="Rows"/>), fills the slots around the list, and answers what the browser
 /// raises (<see cref="ViewChanged"/>, <see cref="SuggestChange"/>); the browser keeps the filters, the Thumbnails or Individual choice, and
@@ -39,8 +39,17 @@ public partial class DetailsBrowser : UserControl
         InitializeComponent();
         DocumentsGrid.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(DocumentsGrid_ScrollChanged));
         DocumentsGrid.SizeChanged += DocumentsGrid_SizeChanged;
-        Loaded += (_, _) => Watch(true);
-        Unloaded += (_, _) => Watch(false);
+        Loaded += (_, _) =>
+        {
+            Watch(true);
+            DocumentsGrid.LayoutUpdated -= DocumentsGrid_LayoutUpdated; // Loaded may come twice (a host that moves the browser)
+            DocumentsGrid.LayoutUpdated += DocumentsGrid_LayoutUpdated;
+        };
+        Unloaded += (_, _) =>
+        {
+            Watch(false);
+            DocumentsGrid.LayoutUpdated -= DocumentsGrid_LayoutUpdated;
+        };
     }
 
     // ---- what the host fills: the slots around the list ----
@@ -77,14 +86,22 @@ public partial class DetailsBrowser : UserControl
         return part;
     }
 
+    /// <summary>What a tick says under the pointer: on a thumbnail in every host, and on a list row in a compact one (the composer: a tick
+    /// puts the detail on the sheet, not in a PDF). Set before <see cref="MakeCompact"/> and before the browser is shown. Public: the
+    /// thumbnail's markup binds to it, and WPF binds to public properties only (as internal, no thumbnail's tick had a tooltip).</summary>
+    public string CompactTickTip { get; set; } = "Tick to add it to your PDF";
+
+    /// <summary>What the line under a row's status says under the pointer. The window's list shows the day the drawing was captured there;
+    /// a compact host (the composer) shows the sheet the detail is on now, and <see cref="MakeCompact"/> changes the words to say so.
+    /// Public for the same reason as <see cref="CompactTickTip"/>.</summary>
+    public string DayTip { get; set; } = "The day this drawing was last captured from Revit. Publishing captures it again, changed or not.";
+
     /// <summary>For a host with little room (row 10472, W3: the composer's Find details, under its job set): no outer margins, a narrower
     /// search box, and List / Thumbnails in the filters' row instead of a row of its own. The same controls, only laid out tighter. Call
     /// once, before the browser is shown, and only where the host fills neither <see cref="Tabs"/> nor <see cref="ListActions"/>.</summary>
-    /// <summary>What the tick says in a compact host (the composer: a tick puts the detail on the sheet, not in a PDF).</summary>
-    internal string CompactTickTip { get; set; } = "Tick to add it to your PDF";
-
     internal void MakeCompact()
     {
+        DayTip = "The sheet this detail is on now in the authoring model."; // the composer's CURRENT SHEET column, not a capture day
         ToolbarGrid.Margin = new Thickness(0, 0, 0, 4);
         ContentGrid.Margin = new Thickness(0, 2, 0, 0);
         SearchFrame.Width = 200;
@@ -127,6 +144,8 @@ public partial class DetailsBrowser : UserControl
         var box = new FrameworkElementFactory(typeof(CheckBox));
         box.SetValue(StyleProperty, FindResource("TickBox"));
         box.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, new System.Windows.Data.Binding(nameof(DocumentRow.IsPicked)) { Mode = System.Windows.Data.BindingMode.TwoWay });
+        // Its name for a screen reader, as the window's own tick has it in the markup ("Pick KOR-D-01234").
+        box.SetBinding(System.Windows.Automation.AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(DocumentRow.DetailNumber)) { StringFormat = "Pick {0}" });
         tick.AppendChild(box);
         ListPickColumn.CellTemplate = new DataTemplate { VisualTree = tick };
 
@@ -370,6 +389,13 @@ public partial class DetailsBrowser : UserControl
         _selectingQuietly = true;
         try { DocumentsGrid.SelectedItem = row; }
         finally { _selectingQuietly = false; }
+        // Swapping the rows cleared the selection, and with it "was in view"; a quiet selection does not set it, and the host's putting the
+        // list back makes no scroll where the list had not moved. So it is read once the host has put the list back (it waits for the layout
+        // first: this runs after that), or a resize after the minute's read left the selected row out of view.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (ReferenceEquals(DocumentsGrid.SelectedItem, row)) _selectedWasInView = SelectedRowInView();
+        }, System.Windows.Threading.DispatcherPriority.Background);
     }
 
     // Polish item 4: after a resize the selected row stays in view, if it was in view before it (one the person scrolled away from is
@@ -384,6 +410,7 @@ public partial class DetailsBrowser : UserControl
 
     private void DocumentsGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        if (e.WidthChanged) RefitColumns(); // a no-op where the grid shared the new width out itself
         if (!_selectedWasInView || DocumentsGrid.SelectedItem is not DocumentRow row) return;
         // After the new size is laid out (rows wrap again at a new width): only then is it known where the row is.
         Dispatcher.BeginInvoke(() =>
@@ -446,13 +473,20 @@ public partial class DetailsBrowser : UserControl
     /// <summary>The drawings may have changed (a publish captures them again): read them again when next shown.</summary>
     internal void ForgetPictures() => _pictures?.Clear();
 
-    /// <summary>Only the pictures that could not be read, asked for again when next shown (the window's minute); rebuilds the tiles if any.</summary>
+    /// <summary>Only the pictures that could not be read, asked for again (the window's minute). The tiles are built again so each asks
+    /// for its picture; the pane stays where the person had scrolled it (it went back to its top, or to the selected one, each minute
+    /// while a picture stayed unread).</summary>
     internal void ForgetUnreadPictures()
     {
-        if ((_pictures?.ForgetUnread() ?? 0) > 0) BuildTiles();
+        if ((_pictures?.ForgetUnread() ?? 0) == 0) return;
+        var place = Descendant<ScrollViewer>(ThumbnailList)?.VerticalOffset;
+        BuildTiles(keepPlace: true);
+        if (place is not { } offset || !ShowsThumbnails) return;
+        ThumbnailList.UpdateLayout(); // the new rows laid out: only then can the pane be put back
+        Descendant<ScrollViewer>(ThumbnailList)?.ScrollToVerticalOffset(offset);
     }
 
-    internal void BuildTiles()
+    internal void BuildTiles(bool keepPlace = false)
     {
         if (!ShowsThumbnails || LoadArt is not { } loadArt)
         {
@@ -463,10 +497,10 @@ public partial class DetailsBrowser : UserControl
 
         _pictures ??= new DetailThumbnails(loadArt);
         _tiles = Rows.Select(x => new ThumbnailTile(x, x.DetailNumber, x.Title, _pictures, () => ThumbnailPixels)).ToList();
-        LayTiles(always: true);
+        LayTiles(always: true, showSelected: !keepPlace);
     }
 
-    private void LayTiles(bool always)
+    private void LayTiles(bool always, bool showSelected = true)
     {
         if (!ShowsThumbnails) return;
         if (ThumbnailList.ActualWidth <= 0) return;
@@ -477,7 +511,7 @@ public partial class DetailsBrowser : UserControl
         if (!always && across == _tilesAcross) return;
         _tilesAcross = across;
         ThumbnailList.ItemsSource = _tiles.Chunk(across).ToList();
-        ShowSelectedTile(scroll: true);
+        ShowSelectedTile(scroll: showSelected);
     }
 
     internal static int TilesAcross(double listWidth, double tileWidth)
@@ -529,13 +563,21 @@ public partial class DetailsBrowser : UserControl
         }
     }
 
-    /// <summary>Whether a row is built and wholly within the list's box now.</summary>
+    /// <summary>Whether a row is built and wholly within the list's box now, under the column headings.</summary>
     private bool RowInView(DocumentRow row)
     {
         if (BuiltRow(row) is not { } line) return false;
         var top = line.TranslatePoint(new Point(0, 0), DocumentsGrid).Y;
-        return top >= 0 && top + line.ActualHeight <= DocumentsGrid.ActualHeight + 0.5;
+        var headings = Descendant<System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter>(DocumentsGrid) is { IsVisible: true } presenter
+            ? presenter.TranslatePoint(new Point(0, presenter.ActualHeight), DocumentsGrid).Y : 0;
+        return WhollyInView(top, line.ActualHeight, headings, DocumentsGrid.ActualHeight);
     }
+
+    /// <summary>A row is in view when all of it is between the foot of the column headings and the foot of the list: the headings are
+    /// drawn over the top of the list's box, so a row that starts under them is partly hidden (it counted as in view, and a resize did
+    /// not bring it back). Distances are from the top of the list's box.</summary>
+    internal static bool WhollyInView(double rowTop, double rowHeight, double headingsFoot, double listHeight)
+        => rowTop >= headingsFoot - 0.5 && rowTop + rowHeight <= listHeight + 0.5;
 
     // The row's line where the grid has built it (a grouped grid's own generator holds the groups, not their rows).
     private DataGridRow? BuiltRow(DocumentRow row)
@@ -577,10 +619,26 @@ public sealed class GroupToggle : System.Windows.Controls.Primitives.ToggleButto
 /// all, some or none are ticked; Open PDF is raised for the host. The header is laid out in the rows' own columns.</summary>
 public partial class DetailsBrowser
 {
-    private HashSet<string> _openGroups = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<string>? _openBeforeSearch;
+    private readonly HashSet<string> _openGroups = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<GroupToggle> _groupToggles = new();
     private readonly HashSet<CheckBox> _groupTicks = new();
+
+    /// <summary>One tab's search (or type) while it is on: the groups open before it, the groups it opened, and those the person opened or
+    /// closed by hand during it (or opened by selecting a row in them) - kept when it is cleared (polish item 6, the person's latest
+    /// choice wins). Kept per tab: one set of open groups serves both tabs' lists, and one search state for both let a search cleared on
+    /// Sheets close the groups a type had opened on Details.</summary>
+    private sealed class SearchGroups
+    {
+        internal SearchGroups(IEnumerable<string> openBefore) => OpenBefore = new HashSet<string>(openBefore, StringComparer.OrdinalIgnoreCase);
+
+        internal HashSet<string> OpenBefore { get; }
+        internal HashSet<string> Found { get; } = new(StringComparer.OrdinalIgnoreCase);
+        internal Dictionary<string, bool> Chosen { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private readonly Dictionary<string, SearchGroups> _searches = new(StringComparer.Ordinal);
+    private string _tab = ""; // the tab whose list is shown: the one OpenForFilters was last called for
+    private bool _showingOpen;
 
     /// <summary>Each group shows an Open PDF (the window: on the Sheets tab, a collection's whole set).</summary>
     internal bool GroupPdfShown { get; set; }
@@ -600,14 +658,11 @@ public partial class DetailsBrowser
 
     private static IEnumerable<DocumentRow> GroupRows(object? group) => (group as CollectionViewGroup)?.Items.OfType<DocumentRow>() ?? Enumerable.Empty<DocumentRow>();
 
-    /// <summary>The groups that hold rows: the collections on Sheets, the subgroups under each discipline on Details (row 10472 W4).</summary>
+    /// <summary>The groups that hold rows: the collections on Sheets, the subject groups on Details. Both lists have one level of groups
+    /// today (a discipline is a heading drawn over its first group, not a group of groups); a view of groups in groups would be walked
+    /// down to the ones that hold the rows.</summary>
     private static IEnumerable<CollectionViewGroup> Leaves(IEnumerable<object> groups)
         => groups.OfType<CollectionViewGroup>().SelectMany(g => g.IsBottomLevel ? new[] { g } : Leaves(g.Items));
-
-    // Groups the person opened or closed by hand during a search (or opened by selecting a row in them): kept when the search is cleared
-    // (polish item 6, the person's latest choice wins). Null when no search is on.
-    private Dictionary<string, bool>? _chosenDuringSearch;
-    private bool _showingOpen;
 
     private void ShowOpen(GroupToggle toggle)
     {
@@ -639,8 +694,8 @@ public partial class DetailsBrowser
         if (sender is not GroupToggle toggle) return;
         var name = GroupName(toggle.DataContext);
         if (toggle.IsChecked == true) _openGroups.Add(name); else _openGroups.Remove(name);
-        if (!_showingOpen && _chosenDuringSearch is not null) _chosenDuringSearch[name] = toggle.IsChecked == true;
-        if (toggle.IsChecked == true) RefitColumns(); // its rows may be the first the grid can measure; a no-op unless squeezed (row 10472 W4)
+        if (!_showingOpen && _searches.TryGetValue(_tab, out var search)) search.Chosen[name] = toggle.IsChecked == true;
+        if (toggle.IsChecked == true) RefitColumns(); // its rows may be the first the grid can measure; a no-op where the columns fit (row 10472 W4)
     }
 
     private void ShowOpenGroups()
@@ -648,25 +703,31 @@ public partial class DetailsBrowser
         foreach (var toggle in _groupToggles) ShowOpen(toggle);
     }
 
-    /// <summary>A search: every group it found is opened, once (what it found is shown, not only counted under closed headers). A group the
-    /// person closes during the search stays closed while the list is read again; the groups open before the search come back with
-    /// <see cref="EndSearchGroups"/>.</summary>
+    /// <summary>A search on the tab shown: every group it found is opened, once (what it found is shown, not only counted under closed
+    /// headers). A group the person closes during the search stays closed while the list is read again; the groups open before the search
+    /// come back with <see cref="EndSearchGroups"/>.</summary>
     internal void OpenAllGroups()
     {
         if (DocumentsGrid.ItemsSource is not System.ComponentModel.ICollectionView { Groups: { } groups }) return;
-        _openBeforeSearch ??= new HashSet<string>(_openGroups, StringComparer.OrdinalIgnoreCase);
-        _chosenDuringSearch ??= new(StringComparer.OrdinalIgnoreCase);
-        foreach (var group in Leaves(groups)) _openGroups.Add(GroupName(group));
+        if (!_searches.TryGetValue(_tab, out var search)) _searches[_tab] = search = new SearchGroups(_openGroups);
+        foreach (var name in Leaves(groups).Select(GroupName))
+        {
+            search.Found.Add(name);
+            _openGroups.Add(name);
+        }
+
         ShowOpenGroups();
     }
 
-    /// <summary>The search was cleared: the groups as they were before it, with what the person opened or closed during it kept.</summary>
+    /// <summary>The search on the tab shown was cleared: its groups as they were before it, with what the person opened or closed during it
+    /// kept. Only the groups that search found or the person chose during it are put back: the other tab's groups, which its own search or
+    /// type may still hold open, stay as they are.</summary>
     internal void EndSearchGroups()
     {
-        if (_openBeforeSearch is null) return;
-        _openGroups = AfterSearch(_openBeforeSearch, _chosenDuringSearch ?? new());
-        _openBeforeSearch = null;
-        _chosenDuringSearch = null;
+        if (!_searches.Remove(_tab, out var search)) return;
+        var after = AfterSearch(search.OpenBefore, search.Chosen);
+        foreach (var name in search.Found.Concat(search.Chosen.Keys).ToList())
+            if (after.Contains(name)) _openGroups.Add(name); else _openGroups.Remove(name);
         ShowOpenGroups();
     }
 
@@ -687,7 +748,7 @@ public partial class DetailsBrowser
         var group = Leaves(groups).FirstOrDefault(g => GroupRows(g).Contains(row));
         if (group is null) return;
         _openGroups.Add(GroupName(group));
-        if (_chosenDuringSearch is not null) _chosenDuringSearch[GroupName(group)] = true; // the row the person chose stays shown after the search
+        if (_searches.TryGetValue(_tab, out var search)) search.Chosen[GroupName(group)] = true; // the row the person chose stays shown after the search
         ShowOpenGroups();
     }
 
@@ -797,7 +858,8 @@ public partial class DetailsBrowser
 
     /// <summary>Lists <see cref="Rows"/> in sections when the groups could be read (else as one plain list, as before 212), and opens every
     /// group once for a new search or type (what it found is shown, not counted under closed headings); with them cleared, the groups are
-    /// as the person had them. <paramref name="filters"/> is the search and the type, "" for none.</summary>
+    /// as the person had them. <paramref name="filters"/> is what the host looked for as one text - the search, the type and the discipline
+    /// chip (a chip changed during a search finds anew) - and "" for none.</summary>
     internal void ShowSections(IReadOnlyList<DetailGroupMembership>? groups, string filters)
     {
         if (groups is null || groups.Count == 0)
@@ -818,29 +880,86 @@ public partial class DetailsBrowser
         ApplyView();
     }
 
-    /// <summary>The list's columns fitted to its width again (row 10472 W4). A grid whose groups are all closed has no row to measure when it is
-    /// first laid out and leaves every column at its least (the title squeezed, the right of the list empty) - and kept that after a group was
-    /// opened (walk-groups-slabs-open.png): once a row is built, a star column set again makes the grid share the width out anew. A no-op
-    /// where the columns already fill the header row. Not covered: the list with every group closed stays squeezed until a row is built
-    /// (a width given in pixels then made the grid draw no headers at all).</summary>
-    internal void RefitColumns() => Dispatcher.BeginInvoke(() =>
+    /// <summary>The list's columns fitted to its width again (row 10472 W4; both ways and the closed list: cleanup before V42, ledger rows
+    /// 47 and 48). Two faults of the grid's own sharing-out of the width, one check for both:
+    /// (1) a grid whose groups are all closed has built no row, and without a row it does not know how wide it is: it sets every column to
+    /// its least (the title squeezed, the right of the list empty). While no row is built the title is given its width here, in pixels -
+    /// the list's width less the other shown columns - and with no star column the grid shows the others at their own widths;
+    /// (2) once a row is built the title is a star column again, and where the grid's sharing-out is stale - short of the list, or past it
+    /// after the list was made narrower (the last column pushed out of the list) - the star set again makes it share the width out anew.
+    /// A no-op where the columns already fill the headings' row. Asked for by the hosts where they read the list, and by the browser itself
+    /// after any layout that leaves the columns off the list's width (DocumentsGrid_LayoutUpdated); it runs after the layout, once for many asks.
+    /// Not covered: columns whose least widths together are wider than the list (the window drops DISCIPLINE before that).</summary>
+    internal void RefitColumns()
     {
-        var used = DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible).Sum(x => x.ActualWidth);
-        var room = Descendant<System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter>(DocumentsGrid)?.ActualWidth ?? 0;
-        if (room <= 0 || used >= room - 1 || !DocumentsGrid.Columns.Any(x => x.Width.IsStar && x.Visibility == Visibility.Visible)) return;
-        foreach (var column in DocumentsGrid.Columns.Where(x => x.Width.IsStar))
+        if (_fitQueued) return;
+        _fitQueued = true;
+        Dispatcher.BeginInvoke(() =>
         {
-            var width = column.Width;
-            column.Width = new DataGridLength(column.MinWidth);
-            column.Width = width;
+            _fitQueued = false;
+            FitColumns();
+        }, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private bool _fitQueued;
+    private (double Room, double Used)? _fitTried; // the widths the columns were last fitted at: the same widths are not tried twice
+    private System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter? _headings;
+
+    private double HeadingsWidth()
+        => (_headings ??= Descendant<System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter>(DocumentsGrid))?.ActualWidth ?? 0;
+
+    private double ColumnsWidth() => DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible).Sum(x => x.ActualWidth);
+
+    /// <summary>After any layout: where the shown columns do not fill the headings' row, they are fitted again (<see cref="RefitColumns"/>).
+    /// This is what sees a host change a column by itself (the composer shows its CURRENT SHEET column after a check; the window drops
+    /// DISCIPLINE in a narrow list) and the list read again under another tab - none of them calls the browser. Cheap (a sum over the
+    /// columns), and it asks once for the same widths: columns that cannot fill the row (least widths wider than the list) are left.
+    /// Hooked while the browser is loaded only: the layout's own list of handlers would keep an unloaded browser alive.</summary>
+    private void DocumentsGrid_LayoutUpdated(object? sender, EventArgs e)
+    {
+        if (_fitQueued || !DocumentsGrid.IsVisible) return;
+        var room = HeadingsWidth();
+        if (room <= 0) return;
+        var used = ColumnsWidth();
+        if (Math.Abs(used - room) <= 1 || (_fitTried is { } tried && tried.Room == room && tried.Used == used)) return;
+        RefitColumns();
+    }
+
+    private void FitColumns()
+    {
+        var room = HeadingsWidth();
+        if (room <= 0 || ListTitleColumn.Visibility != Visibility.Visible) return;
+        var used = ColumnsWidth();
+        _fitTried = (room, used);
+        if (Descendant<DataGridRow>(DocumentsGrid) is null)
+        {
+            var others = DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible && !ReferenceEquals(x, ListTitleColumn))
+                .Sum(x => x.Width.IsAbsolute ? Math.Max(x.Width.Value, x.MinWidth) : x.ActualWidth);
+            var width = Math.Floor(room - others);
+            if (width < ListTitleColumn.MinWidth)
+            {
+                // Not even the least widths fit: left to the grid, which squeezes every column to its least (as before this rule).
+                if (!ListTitleColumn.Width.IsStar) ListTitleColumn.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
+                return;
+            }
+
+            if (!ListTitleColumn.Width.IsAbsolute || Math.Abs(ListTitleColumn.Width.Value - width) > 0.5) ListTitleColumn.Width = new DataGridLength(width);
+            return;
         }
-    }, System.Windows.Threading.DispatcherPriority.Loaded);
+
+        if (ListTitleColumn.Width.IsStar && Math.Abs(used - room) <= 1) return;
+        ListTitleColumn.Width = new DataGridLength(ListTitleColumn.MinWidth);
+        ListTitleColumn.Width = new DataGridLength(1, DataGridLengthUnitType.Star);
+    }
 
     /// <summary>A new search (or type) opens every group it found, once; the same one read again leaves the person's closing alone; cleared,
     /// the groups are as before it. Kept per tab (<paramref name="tab"/>): a search on one tab says nothing of the other's (the Sheets tab's
-    /// rule before row 10472 W4). <paramref name="filters"/> is "" for none.</summary>
+    /// rule before row 10472 W4), and clearing one tab's search puts back that tab's groups only. <paramref name="filters"/> is the host's
+    /// search, type and chip as one text, "" for none. The tab named is the one shown from here on: a group opened or closed by hand
+    /// during a search is kept for that tab's search.</summary>
     internal void OpenForFilters(string tab, string filters)
     {
+        _tab = tab;
         if (_filtersOpened.TryGetValue(tab, out var was) ? was == filters : filters.Length == 0) return;
         if (filters.Length > 0) OpenAllGroups(); else EndSearchGroups();
         _filtersOpened[tab] = filters;

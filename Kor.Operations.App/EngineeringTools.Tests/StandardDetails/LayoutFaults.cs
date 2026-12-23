@@ -36,14 +36,18 @@ internal sealed class LayoutRules
 /// its column headers; (2) every shown TextBlock outside a list's rows is whole - one line no wider than its box, wrapped text no taller
 /// than its box, and not cut by the room its panel gave it (a layout clip) - unless allowed; (3) no shown control (button, box, combo, check, radio, list, slider) overlaps another one that is not
 /// inside it, lies outside the window, or lies outside an ancestor that clips (ClipToBounds); (4) a named area that is no list (the
-/// sheet's picture) keeps the least size the rules give it.
+/// sheet's picture) keeps the least size the rules give it; (5) every status pill in the rows a list has built now (a small rounded
+/// Border holding one word) shows its word whole, is not cut by the cell it is in, and does not leave the side of its list (cleanup
+/// before V42, ledger row 51: "Approved" cut to "Approve" on a reused row, and a status column pushed out of a narrowed list, were
+/// each found by a person).
 ///
-/// It does NOT check: anything inside a scrolling area - a list's rows, a combo's drop-down, a scrolled panel (it scrolls, and rows trim by design); anything covered by a panel that
+/// It does NOT check: anything else inside a scrolling area - a list's rows but for their pills, a combo's drop-down, a scrolled panel (it scrolls, and rows trim by design); a pill in a row the list has not built (scrolled away, or in a closed group); anything covered by a panel that
 /// holds no control (a plain Border drawn over a list); a list hidden on purpose (not shown is not squeezed); colours, focus, or whether
 /// the words are the right ones; a control whose box is whole but whose template draws outside it.
 ///
 /// A same-class fault it would miss: a Border with only a TextBlock in it, drawn over the bottom rows of a list, hides those rows while
-/// the list keeps its height and no control overlaps another.
+/// the list keeps its height and no control overlaps another. And for rule 5: a status drawn as plain text with no rounded Border round
+/// it (a thumbnail's "Not ready yet") is not a pill, and is not checked.
 /// </summary>
 internal static class LayoutFaults
 {
@@ -113,6 +117,49 @@ internal static class LayoutFaults
                 if (Rect.Intersect(boxes[controls[i]], boxes[controls[j]]) is { IsEmpty: false, Width: > 0.5, Height: > 0.5 })
                     faults.Add($"{NameOf(controls[i])} and {NameOf(controls[j])} overlap");
 
+        // (5) A pill in a list's rows. The rows themselves are left alone above (they scroll, and their text trims by design), but a pill is
+        // one word that is whole or wrong: cut inside the pill, cut by the cell the pill is in, or pushed out of the side of its list.
+        foreach (var pill in shown.OfType<Border>().Where(IsPill))
+        {
+            if (Ancestors(pill, root).FirstOrDefault(a => a is DataGridRow or ListBoxItem) is not { } row) continue;
+            var word = Find<TextBlock>(pill).Single(x => x.IsVisible && !string.IsNullOrEmpty(x.Text));
+            if (Allowed(word, root, rules)) continue;
+            var list = Ancestors(row, root).FirstOrDefault(a => a is DataGrid or ListBox);
+            var where = $"in a row of {(list is null ? "a list" : list.Name.Length > 0 ? list.Name : list.GetType().Name)}";
+            var probe = new TextBlock
+            {
+                Text = word.Text, FontFamily = word.FontFamily, FontSize = word.FontSize, FontWeight = word.FontWeight, FontStyle = word.FontStyle,
+                FontStretch = word.FontStretch, Padding = word.Padding,
+            };
+            probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var has = LayoutInformation.GetLayoutClip(word) is { } wordClip ? Math.Min(word.ActualWidth, wordClip.Bounds.Width) : word.ActualWidth;
+            if (probe.DesiredSize.Width > has + 1)
+            {
+                faults.Add(FormattableString.Invariant($"the pill \"{Short(word.Text)}\" is cut (its word has {has:0} of {probe.DesiredSize.Width:0} px) {where}"));
+                continue;
+            }
+
+            // The room each element from the pill up to its row was given: a layout clip narrower than the pill cuts it.
+            var cut = false;
+            foreach (var at in Ancestors(pill, root).TakeWhile(a => !ReferenceEquals(a, row)).Prepend(pill))
+            {
+                if (LayoutInformation.GetLayoutClip(at) is not { } clip) continue;
+                var inside = ReferenceEquals(at, pill) ? new Rect(pill.RenderSize) : pill.TransformToAncestor(at).TransformBounds(new Rect(pill.RenderSize));
+                var seen = Rect.Intersect(inside, clip.Bounds);
+                if (!seen.IsEmpty && seen.Width + 1 >= inside.Width) continue;
+                faults.Add(FormattableString.Invariant($"the pill \"{Short(word.Text)}\" is cut by its cell ({(seen.IsEmpty ? 0 : seen.Width):0} of {inside.Width:0} px wide) {where}"));
+                cut = true;
+                break;
+            }
+
+            if (cut || list is null) continue;
+            // The side of the list: a column pushed past it is cut by the list's own scrolling box (up and down the rows scroll, so only the sides).
+            var view = Ancestors(pill, root).OfType<ScrollContentPresenter>().FirstOrDefault() ?? list;
+            var box = pill.TransformToAncestor(view).TransformBounds(new Rect(pill.RenderSize));
+            if (box.Left < -0.5 || box.Right > view.ActualWidth + 0.5)
+                faults.Add(FormattableString.Invariant($"the pill \"{Short(word.Text)}\" leaves the side of its list ({box.Left:0} to {box.Right:0} of {view.ActualWidth:0} px) {where}"));
+        }
+
         return faults;
     }
 
@@ -133,6 +180,12 @@ internal static class LayoutFaults
     }
 
     private static bool IsControl(FrameworkElement x) => x is ButtonBase or TextBox or ComboBox or DataGrid or ListBox or Slider;
+
+    /// <summary>A pill: a small Border with rounded corners that holds one shown word (one TextBlock with text) and no control - a status
+    /// ("Approved", "Not ready yet"). A thumbnail's rounded frame holds several texts and is not one.</summary>
+    private static bool IsPill(Border x)
+        => x.CornerRadius.TopLeft >= 6 && x.ActualHeight <= 40 && !Find<FrameworkElement>(x).Any(IsControl)
+           && Find<TextBlock>(x).Count(t => t.IsVisible && !string.IsNullOrEmpty(t.Text)) == 1;
 
     private static bool InsideRows(DependencyObject x, FrameworkElement root)
         => Ancestors(x, root).Any(a => a is DataGridRow or ListBoxItem or ComboBoxItem or DataGridColumnHeader or ScrollContentPresenter || a.TemplatedParent is ScrollBar);

@@ -214,6 +214,53 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         Assert.Contains("Built sheets that are not catalogue sheets, so their PDF was not stored: D1.01", StandardDetailsWindow.BuildMasterPublishSummary(second));
     }
 
+    /// <summary>Ian 22 Dec (#159928): the publish captures every catalogue sheet the built MASTER holds, not only the sheets it built - D1.03
+    /// is in the file and in no office set, so it was never captured again and the Sheets tab showed 30 Oct's picture. A catalogue sheet
+    /// the file does NOT hold is not asked for, is named in the summary, and stops nothing.
+    /// Covers: the sheets request goes to the built temp; which sheets are exported, in order; what is stored; the summary's lines; the
+    /// MASTER is replaced. Does not cover: Revit's own export of a sheet that holds no catalogue viewport (the fake bridge draws a box for
+    /// any sheet asked), or the live catalogue's sheet list. A same-class fault it would NOT catch: a catalogue entry whose sheet NUMBER
+    /// is out of date - it reads as "not in the MASTER file" and the summary line is the only sign.</summary>
+    [Fact]
+    public async Task Every_catalogue_sheet_in_the_built_file_is_captured_and_one_not_in_it_is_named_and_stops_nothing()
+    {
+        _bridge.ExportPdfs = true;
+        _bridge.SheetsInFile.AddRange(new[] { "D1.03", "Z0.00" }); // D1.03: a catalogue sheet in no office set; Z0.00: not a catalogue sheet
+        _catalogue.SheetKeys["D1.03"] = "KOR-D-02003";
+        _catalogue.SheetKeys["D1.09"] = "KOR-D-02009"; // in the catalogue, not in the file
+
+        var result = await PublishAsync();
+
+        Assert.Contains(".publishing.", _bridge.All("query").Single(r => r["kind"]!.GetValue<string>() == "sheets")["docPath"]!.GetValue<string>());
+        Assert.Equal(new[] { "D1.01", "D1.03" }, _bridge.SheetsExported.Select(x => x.Split(' ')[0]));
+        Assert.Equal(new[] { "KOR-D-00001", "KOR-D-00002", "KOR-D-02001", "KOR-D-02003" }, _recorder.DrawingKeys!.OrderBy(x => x));
+        Assert.Equal(new[] { "D1.01", "D1.03" }, result.SheetCapture!.Captured);
+        Assert.Empty(result.SheetCapture.NotInCatalogue);
+        Assert.Equal(new[] { "D1.09" }, result.SheetCapture.NotInFile);
+        var summary = StandardDetailsWindow.BuildMasterPublishSummary(result);
+        Assert.Contains("Sheet PDFs captured: 2", summary);
+        Assert.Contains("Catalogue sheets that are not in the MASTER file, so no PDF was captured for them: D1.09", summary);
+        Assert.Equal("built master", File.ReadAllText(_master));
+    }
+
+    /// <summary>The rule alone: built or in the file, and in the catalogue, is captured under the FILE's spelling of the number; built and
+    /// not in the catalogue is named; in the catalogue and in neither is named.</summary>
+    [Fact]
+    public void The_sheets_to_capture_are_the_catalogue_sheets_built_or_in_the_file()
+    {
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["D1.01"] = "KOR-D-02001", ["d1.03"] = "KOR-D-02003", ["D1.09"] = "KOR-D-02009" };
+
+        var (wanted, notInCatalogue, notInFile) = MasterPublisher.SheetsToCapture(new[] { "D1.01", "D9.99" }, keys, new[] { "D1.01", "D1.03", "Z0.00" });
+
+        Assert.Equal(new[] { "D1.01", "D1.03" }, wanted);
+        Assert.Equal(new[] { "D9.99" }, notInCatalogue);
+        Assert.Equal(new[] { "D1.09" }, notInFile);
+
+        var none = MasterPublisher.SheetsToCapture(Array.Empty<string>(), keys, Array.Empty<string>());
+        Assert.Empty(none.Wanted);
+        Assert.Equal(new[] { "D1.01", "d1.03", "D1.09" }, none.NotInFile);
+    }
+
     [Theory]
     [InlineData("fails")]
     [InlineData("another sheet")]
@@ -1499,6 +1546,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
         internal string[]? SheetExportNames { get; set; }
         internal bool SheetExportFails { get; set; }
 
+        /// <summary>22 Dec: the sheet numbers the built file answers query kind=sheets with (the built sheet, unless a test adds more).</summary>
+        internal List<string> SheetsInFile { get; } = new() { Sheet };
+
         /// <summary>F33: the connector answers viewsignature with no signature (as before bridge 1.0.86).</summary>
         internal bool NoSignature { get; set; }
 
@@ -1636,6 +1686,9 @@ public sealed class MasterPublisherSheetBuildTests : IAsyncDisposable
                     // Bridge 1.0.86: the view's content signature, 64 lower-case hex; null answers as a connector before 1.0.86 (no signature).
                     var signed = r["viewId"]!.GetValue<long>();
                     return NoSignature ? (object)new { view = "x", id = signed } : new { view = "x", id = signed, signature = new string((char)('a' + signed % 6), 64) };
+                case "query" when S("kind") == "sheets":
+                    // As BridgeExec.QuerySheets answers: "count" and each sheet's id, number, name and placed views.
+                    return new { count = SheetsInFile.Count, sheets = SheetsInFile.Select((n, i) => new { id = 5000L + i, number = n, name = "TYPICAL DETAILS", views = Array.Empty<object>() }).ToArray() };
                 case "query" when S("kind") == "views":
                     return new
                     {

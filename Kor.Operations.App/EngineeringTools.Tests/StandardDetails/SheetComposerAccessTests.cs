@@ -18,13 +18,16 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 public sealed class SheetComposerAccessTests
 {
     [Theory]
-    //          busy   hasName  pdf
-    [InlineData(false, true,    true)]
-    [InlineData(true,  true,    false)]
-    [InlineData(false, false,   false)]
-    [InlineData(true,  false,   false)]
-    public void Create_pdf_sheet_needs_a_name_and_an_idle_window(bool busy, bool hasSheetName, bool enabled)
-        => Assert.Equal(enabled, SheetComposerWindow.CanCreatePdfSheet(busy, hasSheetName));
+    //          busy   hasName  details  pdf
+    [InlineData(false, true,    1,       true)]
+    [InlineData(true,  true,    1,       false)]
+    [InlineData(false, false,   1,       false)]
+    [InlineData(true,  false,   1,       false)]
+    // Row 10472: and a detail on the sheet. The count is always given (ledger row 37: a default of 1 let this rule go untested).
+    [InlineData(false, true,    0,       false)]
+    [InlineData(false, true,    12,      true)]
+    public void Create_pdf_sheet_needs_a_name_a_detail_and_an_idle_window(bool busy, bool hasSheetName, int placements, bool enabled)
+        => Assert.Equal(enabled, SheetComposerWindow.CanCreatePdfSheet(busy, hasSheetName, placements));
 
     [Theory]
     // A disabled button must always be accompanied by the reason. Jim hit exactly the second row on
@@ -36,6 +39,19 @@ public sealed class SheetComposerAccessTests
     [InlineData(true, true, 2, "Working…")]
     public void A_blocked_action_says_what_is_missing(bool busy, bool hasName, int placements, string expected)
         => Assert.Equal(expected, SheetComposerWindow.DescribeActionState(busy, hasName, placements));
+
+    [Fact]
+    public void Fit_layout_says_why_it_is_greyed_by_one_rule()
+    {
+        // Ledger row 30: the rule is written once (SetFrame had its own copy, without the empty sheet's reason).
+        Assert.Equal("No detail on this sheet to arrange.", SheetComposerWindow.FitLayoutTip(office: false, placements: 0));
+        Assert.Equal("Arrange the sheet's details evenly in the drawing area.", SheetComposerWindow.FitLayoutTip(office: false, placements: 2));
+        Assert.Equal(SheetComposerWindow.OfficeKeepsItsLayout, SheetComposerWindow.FitLayoutTip(office: true, placements: 0));
+        Assert.Equal(SheetComposerWindow.OfficeKeepsItsLayout, SheetComposerWindow.FitLayoutTip(office: true, placements: 5));
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "Kor.Operations.App", "StandardDetails", "SheetComposerWindow.xaml.cs"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(source, "FitLayoutButton\\.ToolTip\\s*="));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(source, "FitLayoutButton\\.IsEnabled\\s*="));
+    }
 
     [Fact]
     public void Create_pdf_sheet_says_when_the_project_number_is_what_it_still_needs()

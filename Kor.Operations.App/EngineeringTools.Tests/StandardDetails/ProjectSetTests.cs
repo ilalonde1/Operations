@@ -424,6 +424,24 @@ public sealed class ProjectSetTests
         }
     }
 
+    /// <summary>Cleanup row 36 (22 Dec): the flag the read sets is USED - a set read from a database without db 213 gives Compose Sheet a
+    /// line for its status when a job sheet is opened; a set read with job titles gives none, and neither does an office set (its sheets
+    /// carry no job titles on any database). DOES NOT: prove the window shows the line (SheetComposerWindow's open-sheet handler adds it).</summary>
+    [Fact]
+    public void A_set_read_without_job_titles_says_so_for_a_job_sheet_only()
+    {
+        var held = new ProjectSetContent(Array.Empty<ProjectSheetRow>(), Array.Empty<ProjectPlacementRow>());
+        Assert.True(held.JobTitlesStored);
+        Assert.Null(held.JobTitlesNote(office: false));
+        Assert.Null(held.JobTitlesNote(office: true));
+
+        var notHeld = held with { JobTitlesStored = false };
+        Assert.Equal(ProjectSetContent.JobTitlesNotHeld, notHeld.JobTitlesNote(office: false));
+        Assert.Null(notHeld.JobTitlesNote(office: true));
+        Assert.Contains("does not hold job titles yet", ProjectSetContent.JobTitlesNotHeld);
+        Assert.Contains("Tell the Standard Details gatekeeper", ProjectSetContent.JobTitlesNotHeld);
+    }
+
     /// <summary>Cold look 22 Dec: the read's fallback for a database WITHOUT db 213, driven with a real missing column on the live view (a
     /// name that does not exist stands in for JobTitle): SQL Server's error is the 207 the fallback catches, the read is run again without
     /// it, and the exact query the app uses before 213 (PlacementsSqlHead + PlacementsSqlTail) runs on the live view. Any other error is

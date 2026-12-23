@@ -7,7 +7,7 @@
         MinWidth="1200" MinHeight="728"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource App.Background}"
-        Loaded="Window_Loaded" Closing="Window_Closing" SizeChanged="WindowHeight_Changed">
+        Loaded="Window_Loaded" Closing="Window_Closing">
     <Window.Resources>
         <LinearGradientBrush x:Key="DialogHero" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#FFF7F2EF" Offset="0"/>
@@ -156,9 +156,11 @@
                         <TextBlock x:Name="GuideAsideText" Margin="12,1,0,0" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                    Foreground="{StaticResource Text.Secondary}"/>
                     </DockPanel>
+                    <!-- One line as a rule; a long line (22 Dec: the "no job titles" note after "Opened ...") goes onto a second instead of
+                         being cut at 1366 - cut only past two lines, and the tooltip has it whole. -->
                     <TextBlock x:Name="SummaryText"
                                Text="Approved details load from KorStandards."
-                               Margin="0,1,0,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text.Secondary}"
+                               Margin="0,1,0,0" FontSize="12" TextWrapping="Wrap" MaxHeight="32" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text.Secondary}"
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
             </Border>
@@ -357,6 +359,12 @@
                             <Border x:Name="FindRing" Grid.Row="1" Style="{StaticResource GuideRing}" Margin="0,2,0,0">
                                 <local:DetailsBrowser x:Name="FindBrowser"/>
                             </Border>
+                            <!-- Ledger row 33: what an empty list says, where the list is (the line at the top of the window said it alone, and
+                                 a list gone blank read as a fault). Over the browser, not in it: List or Thumbnails, the same words in the same
+                                 place, below the search box and the filters. Set by LoadDetailsAsync (NothingListed). -->
+                            <TextBlock x:Name="FindEmptyText" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center"
+                                       VerticalAlignment="Top" Margin="24,190,24,0" MaxWidth="360" FontSize="13.5" Foreground="{StaticResource Text.Secondary}"
+                                       TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                         </Grid>
                     </Border>
                 </Grid>
@@ -521,8 +529,6 @@
                                     <Button x:Name="FitLayoutButton" Content="Fit layout" Style="{StaticResource ComposeButton}" VerticalAlignment="Center"
                                             Click="FitLayout_Click" ToolTip="Arrange the sheet's details evenly in the drawing area."
                                             ToolTipService.ShowOnDisabled="True"/>
-                                    <Button x:Name="RemoveDetailButton" Margin="6,0,0,0" Content="Remove detail" Style="{StaticResource ComposeButton}" Click="Remove_Click" VerticalAlignment="Center" ToolTipService.ShowOnDisabled="True"
-                                            ToolTip="Take the detail picked below off this sheet."/>
                                     <CheckBox x:Name="MoreCheckBox" Content="More" VerticalAlignment="Center" Margin="10,0,0,0"
                                               Checked="More_Changed" Unchecked="More_Changed" ToolTip="Show Snap and each detail's X mm, Y mm and Size."/>
                                 </StackPanel>
@@ -542,7 +548,7 @@
                             </WrapPanel>
                             <Border Grid.Row="2" Style="{StaticResource GuideRing}" Height="152"> <!-- 5 rows and the headings -->
                         <!-- Griffin 1.2 / 3.3 (row 10472): drag a row to change the order (stored as the placements' order, db 208
-                             SaveProjectSheet takes the array's order); the x at the end of a row takes that detail off, as Remove detail does. -->
+                             SaveProjectSheet takes the array's order); the x at the end of a row takes that detail off (the one way since 22 Dec: the "Remove detail" button is gone, Ian #159928). -->
                         <DataGrid x:Name="PlacementsGrid" Background="White" CellEditEnding="PlacementsGrid_CellEditEnding" BeginningEdit="PlacementsGrid_BeginningEdit"
                                   GotKeyboardFocus="PlacementsGrid_GotFocus" LostKeyboardFocus="PlacementsGrid_LostFocus" AutoGenerateColumns="False"
                                   CanUserAddRows="False" CanUserDeleteRows="False" HorizontalScrollBarVisibility="Auto"

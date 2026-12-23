@@ -105,4 +105,10 @@
     <!-- UseWPF drops System.IO from the SDK implicit usings; three Codex test files in a row failed on it. -->
     <Using Include="System.IO" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Keeps test windows off the desktop and away from the keyboard (22 Dec 2026). One source for both test assemblies that open
+         windows: the guard and its module initializer, and the guard's own tests. -->
+    <Compile Include="..\EngineeringTools.Tests\TestWindows.cs" Link="TestWindows.cs" />
+    <Compile Include="..\EngineeringTools.Tests\StandardDetails\TestWindowGuardTests.cs" Link="TestWindowGuardTests.cs" />
+  </ItemGroup>
 </Project>
