@@ -2297,9 +2297,9 @@
                                             Recent months with revenue &lt; 40% of historical median are flagged as not yet fully invoiced. Shown as amber bars in the chart and EXCLUDED from baseline/trend/seasonal computation so they don't drag the forecast down.
                                         </TextBlock>
 
-                                        <TextBlock Text="2. Per-month forecast formula" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,2" Foreground="#7C3AED"/>
-                                        <TextBlock Text="forecast[i] = (baseline + slope × i) × seasonal_index[month]"
-                                                   TextWrapping="Wrap" FontSize="11" FontFamily="Consolas" Margin="6,0,0,6"/>
+                                        <TextBlock Text="2. How each month is forecast" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,2" Foreground="#7C3AED"/>
+                                        <TextBlock Text="Each forecast month is the baseline plus the trend slope times the number of months ahead, multiplied by that calendar month's seasonal index."
+                                                   TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,6"/>
 
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                             <Run FontWeight="SemiBold">Baseline:</Run>
@@ -2551,7 +2551,7 @@
                                     <TextBlock Text="partial" FontSize="9" Foreground="#92400E" FontWeight="SemiBold"/>
                                 </Border>
                                 <Border Background="#E9D5FF" CornerRadius="3" Padding="6,2" Margin="0,0,4,0" VerticalAlignment="Center"
-                                        ToolTip="Forecast fee billed from the seasonal trend model. Each month: (baseline + slope × i) × seasonal_index. Assumes the firm continues to win new work at historical pace — not capped by backlog.">
+                                        ToolTip="Forecast fee billed from the seasonal trend model. Each month is the baseline plus the trend slope times the number of months ahead, multiplied by that calendar month's seasonal index. Assumes the firm continues to win new work at historical pace — not capped by backlog.">
                                     <TextBlock Text="forecast" FontSize="9" Foreground="#581C87" FontWeight="SemiBold"/>
                                 </Border>
                                 <TextBlock Text="(scaled to highest month — hover bars for exact $)" Foreground="{StaticResource Text.Secondary}"

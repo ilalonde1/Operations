@@ -134,7 +134,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows relative partner contribution to firmwide billings.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Bar width = partner selected-year billings divided by the highest partner total.",
+                "Each bar is as wide as the partner's selected-year billings divided by the highest partner total.",
             Formula = "Bar width = partner total / MAX(partner total)"
         };
         d["BM_YoyChart"] = new FinancialMetricDefinition
@@ -147,7 +147,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Makes partner-level growth and decline visible without sorting the grid.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Bar width = absolute YoY delta divided by the largest absolute partner delta.",
+                "Each bar is as wide as the size of the partner's year-over-year change, up or down, divided by the largest such change among the partners.",
             Formula = "Bar width = |YoY| / MAX(|YoY|)"
         };
         d["BM_60MoChart"] = new FinancialMetricDefinition

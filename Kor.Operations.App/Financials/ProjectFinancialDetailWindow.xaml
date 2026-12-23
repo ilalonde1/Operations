@@ -426,7 +426,7 @@
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Backlog %" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="Unbilled fee as a percentage of total fee. (Fee - Fee Billed) / Fee."/>
+                                           ToolTip="Unbilled fee as a percentage of total fee: the fee less the fee billed, divided by the fee."/>
                                 <TextBlock Text="{Binding BacklogPercentText}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">

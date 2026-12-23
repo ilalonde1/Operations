@@ -540,6 +540,36 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Equal("Jan-26", PnlPresenterParts.MonthHeading("Jan-26 (202601)"));
     }
 
+    /// <summary>Item 3: five calculations that tooltips gave as a line of code are sentences, and each keeps its rule.</summary>
+    [Fact]
+    public void SecondLook3_TooltipCalculations_AreSentences_AndKeepTheirRules()
+    {
+        const string month = "the baseline plus the trend slope times the number of months ahead, multiplied by that calendar month's seasonal index.";
+        var window = Src("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
+        Assert.DoesNotContain("seasonal_index", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("forecast[i]", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("Per-month forecast formula", window, StringComparison.Ordinal);
+        Assert.Contains("<TextBlock Text=\"Each forecast month is " + month + "\"", window, StringComparison.Ordinal);
+        Assert.Contains("Forecast fee billed from the seasonal trend model. Each month is " + month + " Assumes", window, StringComparison.Ordinal);
+        // The three parts the sentence names are still defined beside it.
+        foreach (var part in new[] { ">Baseline:</Run>", ">Trend slope:</Run>", ">Seasonal index:</Run>" }) Assert.Contains(part, window, StringComparison.Ordinal);
+
+        var d = FinancialMetricDefinitions.Definitions;
+        Assert.Contains("Sum of monthly forecasts. Each month is " + month, d["Forecast_Next3"].Description, StringComparison.Ordinal);
+        Assert.StartsWith("The change from Prior to Current (Current less Prior), divided by Prior. Blank when there is no Prior, when Prior is 0,",
+            d["GlPnL_MoMPct"].Description.Substring(d["GlPnL_MoMPct"].Description.IndexOf("HOW IT IS CALCULATED:\n", StringComparison.Ordinal) + 22), StringComparison.Ordinal);
+        Assert.EndsWith("Each bar is as wide as the partner's selected-year billings divided by the highest partner total.", d["BM_12MoChart"].Description, StringComparison.Ordinal);
+        Assert.EndsWith("Each bar is as wide as the size of the partner's year-over-year change, up or down, divided by the largest such change among the partners.", d["BM_YoyChart"].Description, StringComparison.Ordinal);
+        var written = d.Where(kv => !kv.Key.StartsWith("Bd", StringComparison.Ordinal))
+            .Where(kv => Regex.IsMatch(kv.Value.Description, @"\b\w+\[\w+\]|seasonal_index|\bBar width =|\bMoM %? =")).Select(kv => kv.Key).ToList();
+        Assert.True(written.Count == 0, "a calculation written as code: " + string.Join(", ", written));
+
+        Assert.Contains("ToolTip=\"Unbilled fee as a percentage of total fee: the fee less the fee billed, divided by the fee.\"", Src("Kor.Operations.App", "Financials", "ProjectFinancialDetailWindow.xaml"), StringComparison.Ordinal);
+        var delivery = Src("Kor.Operations.App", "Financials", "DeliveryConfidenceCalculator.cs");
+        Assert.DoesNotContain("(burn - billed)", delivery, StringComparison.Ordinal);
+        Assert.Contains("Burn vs billed gap: {PercentText.Of(gap)} (the share of hours spent less the share of fee billed)", delivery, StringComparison.Ordinal);
+    }
+
     /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
     [Fact]
     public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()

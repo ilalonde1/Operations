@@ -137,7 +137,7 @@ namespace Kor.Operations.Financials
 
             return $@"Fee billed: {feeBilledText} of {feeText} ({PercentText.Share(pctFeeBilled, fee)})
 Hours spent: {hoursSpentText} of {hoursBudgetedText} ({PercentText.Share(pctHoursSpent, hoursBudgeted)})
-Burn vs billed gap: {PercentText.Of(gap)} (burn - billed)
+Burn vs billed gap: {PercentText.Of(gap)} (the share of hours spent less the share of fee billed)
 Remaining engineering hours: {remainingEngText} (watch threshold {watchThresholdText})";
         }
 

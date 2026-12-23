@@ -224,7 +224,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Short-horizon cash visibility for billing-cycle planning and CFO conversations. The most reliable forecast window since seasonality and trend signals are strongest in the near term.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sum of monthly forecasts. Each month: (baseline + slope × i) × seasonal_index. Assumes the firm continues to win new work at historical pace — NOT capped by backlog.\n\n" +
+                "Sum of monthly forecasts. Each month is the baseline plus the trend slope times the number of months ahead, multiplied by that calendar month's seasonal index. Assumes the firm continues to win new work at historical pace — NOT capped by backlog.\n\n" +
                 "  • Baseline = (3 × trailing-6mo median + 1 × trailing-12mo median) / 4 (median is robust to lumpy invoicing)\n" +
                 "  • Slope = Theil-Sen median slope on the trailing 12 months, clamped to ±15% of baseline\n" +
                 "  • Seasonal index = each calendar month's median ÷ overall median, damped 50% toward 1.0",
