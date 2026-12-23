@@ -107,6 +107,37 @@ public sealed class LayoutAndFormatsRow10707Tests
         catch (Xunit.Sdk.TrueException) when (new FileInfo(path).Length > floor) { }
     }
 
+    // ── F6 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    private static List<GlProfitLossService.LedgerTransactionDrilldownRow> Ledger() => Enumerable.Range(0, 30).Select(i =>
+        new GlProfitLossService.LedgerTransactionDrilldownRow("AR", 202611, new DateTime(2026, 11, 30), $"000{43000 + i}", "Example (West Tower) Developments Limited Partnership",
+            "4001.00", "IN", "Invoice Posting", i == 1 ? -12000m : 34200m, 1) { PostSeq = i < 25 ? 1 : 2 }).ToList();
+
+    [Fact]
+    public void F6_TheLedgerDrill_ShowsDatesAndAmounts_AndNothingIsCutOff() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var rows = Ledger();
+        var tie = GlProfitLossService.TieToPostedLine(rows, rows.Where(r => r.PostSeq == 1).Sum(r => r.Amount));
+        var plain = GlProfitLossView.DrilldownGrid(tie.Rows);
+        plain.Measure(new Size(1200, 400));
+        Assert.Equal("2026-11-30", Cell(Column(plain, "Date"), rows[0]));
+        Assert.Equal(34200m.ToString("C0"), Cell(Column(plain, "Amount"), rows[0]));
+        Assert.Equal(("TransDate", "Amount"), (Column(plain, "Date").SortMemberPath, Column(plain, "Amount").SortMemberPath));
+
+        var make = typeof(GlProfitLossView).GetMethod("DrilldownWindow", Any);
+        Assert.True(make != null, "the drill window cannot be drawn without being shown");
+        var subtitle = $"{tie.Summary} | Org CAD, amounts in CAD";
+        var window = (Window)make!.MakeGenericMethod(typeof(GlProfitLossService.LedgerTransactionDrilldownRow))
+            .Invoke(null, new object?[] { null, "Revenue - Nov-26 (202611)", subtitle, tie.Rows, null })!;
+        Render(window, Path.Combine(Dir, "f6-gl-drill.png"));
+        var root = (FrameworkElement)window.Content;
+        var words = All<TextBlock>(root).Single(t => t.Text == subtitle);
+        Assert.Equal(TextWrapping.Wrap, words.TextWrapping);
+        Assert.True(words.ActualHeight > 25, $"the subtitle is on one line ({words.ActualHeight:0} px high)");
+        var grid = All<DataGrid>(root).Single();
+        var needed = grid.Columns.Sum(c => c.ActualWidth);
+        Assert.True(needed <= grid.ActualWidth, $"the columns need {needed:0} px, the grid has {grid.ActualWidth:0}");
+    });
+
     // ── F14 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void F14_NothingToDivideBy_IsADash_AndRoundedToNothing_IsZeroWithoutASign() => FinancialsWindowRenderTests.WithTheApp(() =>
