@@ -192,4 +192,40 @@ public sealed class SmallFaultsRow10707Tests
         Assert.Equal(red, Colour(Cell("BillablePct", none)));
     });
 
+    // ── Item 4, the Overview's totals strip ─────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(1536)]
+    [InlineData(1900)]
+    public void Item4_TheTotalsStrip_IsDrawnAtItsFullSize_WithEveryFigure(int width) => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        // Made up, each as long as a real one.
+        typeof(FinancialsViewModel).GetProperty("Headline", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(vm, new FinancialsHeadlineKpis
+        {
+            Projects = 777, WonProjects = 444, InPursuitProjects = 188, PromotionalProjects = 138, OverheadProjects = 7,
+            TotalFees = 44_444_444, TotalFeeBilled = 22_222_000, TotalUnpostedFeeBilled = 222, TotalUnbilled = 22_222_222, PercentFeeUnbilled = 0.5,
+            HoursSpent = 144_444.4, HoursBudgeted = 188_888.8, PercentHoursSpent = 0.76, HoursLeft = 77_777, HoursOver = 33_333,
+            JobsWithHoursLeft = 188, JobsOverHours = 88, JobsWithNoBudget = 444, TeamDaysRemaining = 444.44, ProductionHeadcount = 22,
+        });
+        vm.SectionIndex = 0;
+        var window = new FinancialsWindow(vm);
+        Draw(window, $"overview-{width}", width);
+        DependencyObject strip = Under((DependencyObject)window.Content).OfType<TextBlock>().Single(t => TextOf(t) == "Team-Days Remaining");
+        while (strip is not Viewbox) strip = VisualTreeHelper.GetParent(strip);
+        var drawn = Under(strip).OfType<TextBlock>().ToList();
+        foreach (var words in new[] { "Money", "Hours", "Remaining work", "Projects, active in Deltek", "Total Fees (lifetime)", "Total Fee Billed (lifetime)", "Total Unbilled (lifetime)",
+                     "% Fee Unbilled", "Hours Spent", "Hours Budgeted", "% Hours Spent", "Hours Left and Hours Over", "Team-Days Remaining",
+                     "777", vm.Headline.ProjectsSplitText, vm.Headline.HoursLeftText, vm.Headline.HoursOverText, vm.Headline.HoursLeftOverNote, vm.Headline.TeamDaysText, vm.Headline.TeamDaysNote })
+            Assert.Contains(words, drawn.Select(TextOf));
+        Rect In(TextBlock t, Rect r) => t.TransformToAncestor((Visual)strip).TransformBounds(r);
+        var scale = In(drawn[0], new Rect(0, 0, 100, 100)).Width / 100;   // one scale for the whole strip
+        Assert.True(scale > 0.999, $"at {width} the strip is drawn at {scale:P0} of its size");
+        // No figure lies over another.
+        var boxes = drawn.Where(t => t.ActualWidth > 2 && t.ActualHeight > 2).Select(t => (Text: TextOf(t), Box: In(t, new Rect(1, 1, t.ActualWidth - 2, t.ActualHeight - 2)))).ToList();
+        for (var i = 0; i < boxes.Count; i++)
+            for (var j = i + 1; j < boxes.Count; j++)
+                Assert.False(boxes[i].Box.IntersectsWith(boxes[j].Box), $"\"{boxes[i].Text}\" is drawn over \"{boxes[j].Text}\"");
+    });
 }
