@@ -66,6 +66,8 @@ public sealed class CollectionExposureTool
                 scope = "firm-wide: every job with open AR, active or closed, over the billing of every client job; the Executive Summary's figure counts active jobs in its scope only and reads lower",
                 ratio = ratio,
                 arOutstandingCadEquiv = arOutstanding,
+                // Row 10652: what the receivables assume that accounting has not confirmed.
+                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed },
                 billed90CadEquiv = billed90,
                 billed30CadEquiv = rb.Billed30,
                 latestPeriod = rb.LatestPeriod,

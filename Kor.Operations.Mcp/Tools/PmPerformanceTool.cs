@@ -100,6 +100,8 @@ public sealed class PmPerformanceTool
                         avgMonthsToFirstBill = r.AvgMonthsToFirstBill,
                         pctBilledWithin6Months = r.PctBilledWithin6Months,
                     }),
+                // Row 10652: what totalSubCost assumes that accounting has not confirmed.
+                assumptionsNotConfirmed = new[] { Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostOnJobs },
                 methodology =
                     "Canonical KOR PM performance per PmPerformanceService. Groups by PM the projects the Analytics screen shows by default (production hours and a fee); " +
                     "totalFeeBilledWithUnposted = every invoice of the jobs, LedgerAR (the screen's Billed column); totalFeeBilled = the part in months Deltek has posted; " +

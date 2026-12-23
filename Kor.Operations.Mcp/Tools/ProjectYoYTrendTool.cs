@@ -72,6 +72,8 @@ public sealed class ProjectYoYTrendTool
                     activeFeePct = r.ActiveFeePct,
                     inProgress = r.IsInProgress,
                 }),
+                // Row 10652: what the supplier cost and receivables figures assume that accounting has not confirmed.
+                assumptionsNotConfirmed = new[] { Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostOnJobs, Kor.Operations.Financials.FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed },
                 methodology =
                     "Canonical KOR YoY aggregation per YearTrendService. Groups projects by OpenYear. " +
                     "Deltek holds an opening date only from a first month (`openDateCoverage` names it and counts the jobs with none, which are in no row): " +

@@ -93,7 +93,23 @@ public sealed class AssumptionsNotConfirmedTests
         var a = FinancialCaveats.AssumeSupplierCostOnJobs;
         foreach (var key in new[] { "ProjectProfit", "ProjectMargin", "Hist_SubCost", "Client_Profit" })
             Assert.Contains(a, Def(key));
-        Assert.Contains("assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs }", Tool("ProjectDetailTool.cs"));
+        foreach (var tool in new[] { "ProjectDetailTool.cs", "AtRiskProjectsTool.cs" })   // the second returns marginPct (review 6644)
+            Assert.Contains("assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs }", Tool(tool));
+    }
+
+    /// <summary>Review 6644 found two tools that return a marked figure with no mark. The class, checked whole: a tool whose
+    /// answer names supplier cost, a job's margin, receivables outstanding, cash or a P&amp;L net carries the field.
+    /// DOES NOT COVER: a tool that returns such a figure under a field name not listed here; FirmHealthTool's labour margin
+    /// (revenue less labour, which none of the eight touches) is left out on purpose.</summary>
+    [Fact]
+    public void EveryMcpTool_ThatReturnsAMarkedFigure_CarriesTheAssumptions()
+    {
+        var fields = new[] { "subCost =", "totalSubCost =", "marginPct =", "arOutstandingCadEquiv =", "totalArOutstanding =", "firmwideOutstandingCadEquiv =", "totals = new { revenue", "combinedCadEquivalent" };
+        var dir = Path.Combine(Root, "Kor.Operations.Mcp", "Tools");
+        var returning = Directory.EnumerateFiles(dir, "*.cs").Where(f => fields.Any(x => File.ReadAllText(f).Contains(x, StringComparison.Ordinal))).Select(f => Path.GetFileName(f)!).OrderBy(f => f, StringComparer.Ordinal).ToList();
+        Assert.Equal(new[] { "ArTool.cs", "AtRiskProjectsTool.cs", "BilledPnLTool.cs", "CashTool.cs", "CollectionExposureTool.cs", "DmPerformanceTool.cs", "GlPnLTool.cs", "PmPerformanceTool.cs", "ProjectDetailTool.cs", "ProjectYoYTrendTool.cs" }, returning);
+        foreach (var f in returning)
+            Assert.Contains("assumptionsNotConfirmed = ", Tool(f));
     }
 
     [Fact]
@@ -108,6 +124,8 @@ public sealed class AssumptionsNotConfirmedTests
         Assert.Contains(other, Def("Billed_Net"));
         Assert.Contains(before, Def("Billed_Net"));
         Assert.DoesNotContain(dividend, Def("Billed_Net"));   // Billed never holds account 4500
+        // The Net Income card's definition serves both bases, so it says which one the account 4500 sentence is about (review 6644).
+        Assert.Contains("On Posted GL only (Billed never holds account 4500): " + dividend, Def("GlPnL_NetIncomePeriod"));
         Assert.Equal(new[] { FinancialCaveats.AssumeLabourCostingUnderRevenue, other, dividend, before }, FinancialCaveats.PostedPnlAssumptions);
         Assert.Equal(new[] { other, before }, FinancialCaveats.BilledPnlAssumptions);
         // The Net Income tile's caption: after the bad debt note, the assumptions behind a firmwide GL Net Income.
@@ -152,7 +170,8 @@ public sealed class AssumptionsNotConfirmedTests
         Assert.Contains(a, Def("Exec_ArOutstanding"));
         Assert.Contains(a, ArWording.HeadlineTip);
         Assert.Contains("collectionsDetail + \" \" + FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed,", Exec);
-        Assert.Contains("assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed }", Tool("ArTool.cs"));
+        foreach (var tool in new[] { "ArTool.cs", "CollectionExposureTool.cs" })   // the second returns AR outstanding (review 6644)
+            Assert.Contains("assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed }", Tool(tool));
     }
 
     [Fact]

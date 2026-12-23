@@ -121,7 +121,8 @@ internal static partial class FinancialMetricDefinitions
                 "For Posted GL the sign depends on Flip Sign; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
                 "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote + "\n\n" +
-                FinancialCaveats.AssumeOtherIncomeCreditIsIncome + "\n\n" + FinancialCaveats.AssumeDividendAccountWhollyLeftOut + "\n\n" + FinancialCaveats.AssumeBeforeAccountantsAdjustments,
+                FinancialCaveats.AssumeOtherIncomeCreditIsIncome + "\n\n" +
+                "On Posted GL only (Billed never holds account 4500): " + FinancialCaveats.AssumeDividendAccountWhollyLeftOut + "\n\n" + FinancialCaveats.AssumeBeforeAccountantsAdjustments,
             Formula = ""
         };
         d["GlPnL_NetMarginPeriod"] = new FinancialMetricDefinition
