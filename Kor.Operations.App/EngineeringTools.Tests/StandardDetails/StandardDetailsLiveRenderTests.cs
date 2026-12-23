@@ -286,8 +286,12 @@ public sealed class StandardDetailsLiveRenderTests
 
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The live Standard Details render did not finish within three minutes.");
-        if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
+        // The usual roles go back whatever the render did, also when it did not finish: a timeout left this process a gatekeeper for the
+        // tests after it (the Join's assert threw before the roles were put back).
+        bool ended;
+        try { ended = thread.Join(TimeSpan.FromMinutes(3)); }
+        finally { if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles); }
+        Assert.True(ended, "The live Standard Details render did not finish within three minutes.");
         Assert.True(failure is null, $"The live Standard Details render failed: {failure}");
         File.WriteAllText(Path.Combine(outputDirectory, "summary.txt"), summary);
         // exactly the five collections, each with sheets in it: an empty collection is never listed
@@ -452,7 +456,7 @@ public sealed class StandardDetailsLiveRenderTests
 
     /// <summary>
     /// Row 9677: the 9 Dec walk's screens again, on the real windows and the live catalogue, rendered to walk9-*.png to look at
-    /// (%TEMP%\kor-standard-details-live): the Parts header (9), the Standards Registers as an approver sees them - subtitle (3),
+    /// (%TEMP%\kor-standard-details-live): the Parts header (9), the registers window as an approver sees it - subtitle (3),
     /// Details (4), Components (5) and Catalogue history (6) - and the composer's View column (7). Read only: the registers are
     /// given a promoter object on the READ connection so their approver buttons show; nothing is pressed. The disabled Approve
     /// (8) is StandardDetailsWindowUiTests.Off_looks_off_and_cut_text_says_so (approve-off-on.png): showing it here would need
@@ -562,8 +566,10 @@ public sealed class StandardDetailsLiveRenderTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromMinutes(3)), "The walk 9 Dec screens did not finish within three minutes.");
-        if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles);
+        bool ended; // the usual roles go back also when the walk did not finish (as in Sheets_tab_lists_the_cover_sheets_live)
+        try { ended = thread.Join(TimeSpan.FromMinutes(3)); }
+        finally { if (usualRoles is not null) StandardDetailsEngineerWalkTests.SetRoles(usualRoles); }
+        Assert.True(ended, "The walk 9 Dec screens did not finish within three minutes.");
         Assert.True(failure is null, $"The walk 9 Dec screens failed: {failure}");
         var summary = $"parts: {parts}\nsubtitle: {subtitle}\ndetails: {details}\ncomponents: {components}\nhidden columns: {hidden}\nmy proposals: {myProposals}\n" +
                       $"history: {history}, {historyRows} rows, {captureRows} capture lines, {artRows} Png/Pdf lines; headers {headers}\npublish lines: {publishLines}";
@@ -575,7 +581,10 @@ public sealed class StandardDetailsLiveRenderTests
         Assert.Equal("Catalogue changes", history); // the GovernanceLog view, as on the 9 Dec walk; else artRows proves nothing
         Assert.Equal(0, artRows);
         // Polish item 20: a publish's capture is a publish line, never "628 details" under Detail #.
-        Assert.True(publishLines.Length == 0 || publishLines.StartsWith("Drawing captured - ", StringComparison.Ordinal), publishLines);
+        // It needs a publish among the lines read: with none this check passed on nothing, so none is now a failure that says so (22 Dec the
+        // latest 1,000 lines hold three). Not covered: a publish older than the lines the window reads.
+        Assert.True(publishLines.Length > 0, "No Publish line among the catalogue history's latest lines: how a publish's capture is shown was not checked by this run.");
+        Assert.StartsWith("Drawing captured - ", publishLines);
     }
 
     /// <summary>

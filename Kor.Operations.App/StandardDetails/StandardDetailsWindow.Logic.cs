@@ -1484,7 +1484,8 @@ public partial class StandardDetailsWindow
     }
 
     /// <summary>Gatekeeper > Registers and catalogue history (Ian 22 Dec, Griffin 4: out of Tools). The window itself shows the three
-    /// registers to a gatekeeper only, so the old hidden RegistersButton wired here cannot show them to anyone else either.</summary>
+    /// registers to a gatekeeper only. This menu line is the handler's one caller: the old hidden Registers button that was also wired here
+    /// is gone (cleanup before V42, ledger row 53).</summary>
     private async void Registers_Click(object sender, RoutedEventArgs e) => await OpenRegistersAsync(showProposals: false);
 
     /// <summary>Row 10369: the gatekeeper's Proposals list is the Registers' Proposals tab (the window that already lists, approves and
@@ -1675,8 +1676,10 @@ public partial class StandardDetailsWindow
             }
 
             await LoadDocumentsUiAsync();
-            var refreshed = CatalogRows.FirstOrDefault(x => x.IsDetail && string.Equals(x.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase));
-            if (refreshed is not null)
+            // The line the person had chosen: the same detail in the same subject group (the browser's rule, as the minute's re-read uses
+            // it), not the detail's first group - a detail chosen under a later group jumped to its first one when its type was set.
+            var refreshed = Browser.SameLine(detail);
+            if (refreshed is { IsDetail: true } && string.Equals(refreshed.DetailNumber, detailNumber, StringComparison.OrdinalIgnoreCase))
             {
                 DocumentsGrid.SelectedItem = refreshed;
                 Browser.ScrollToRow(refreshed);

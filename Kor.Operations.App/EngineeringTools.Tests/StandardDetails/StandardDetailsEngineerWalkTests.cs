@@ -117,6 +117,12 @@ public sealed class StandardDetailsEngineerWalkTests
         Assert.NotEmpty(toggles);
         Assert.All(toggles, x => Assert.False(x.IsChecked == true, "a group is open at first"));
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-groups-closed.png"));
+        // Ledger row 47: with every group closed (no row built) the headings are all there and the columns fill the list.
+        Assert.Empty(CutHeadings(window));
+        var headingsRow = StandardDetailsLiveRenderTests.Descendants<DataGridColumnHeadersPresenter>(window.DocumentsGrid).First().ActualWidth;
+        var columns = window.DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible).Sum(x => x.ActualWidth);
+        Say(FormattableString.Invariant($"every group closed: columns {columns:0} of {headingsRow:0} wide"));
+        Assert.InRange(columns, headingsRow - 2, headingsRow + 2);
 
         // A group opened by the person stays open while the list is read again by itself (the catalogue moved).
         var slabs = toggles.First(x => ((ListSubgroup)((CollectionViewGroup)x.DataContext).Name).Name == "Slabs");
@@ -188,6 +194,47 @@ public sealed class StandardDetailsEngineerWalkTests
         Say($"double-clicked {second.DetailNumber} chosen in {second.Subgroup?.Key}: selected in {(window.DocumentsGrid.SelectedItem as DocumentRow)?.Subgroup?.Key}");
         Assert.Same(second, window.DocumentsGrid.SelectedItem);
         StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-groups-double-clicked.png"));
+    });
+
+    /// <summary>Ledger row 54 (the chip changed during a search was walked on Details only): on Sheets too, a chip changed while a search
+    /// is on finds anew and the collections it newly found are open, not counted under closed headings; with the search cleared they are
+    /// closed again, as before it. Not covered: the composer's Find details (its own tests).</summary>
+    [Fact]
+    public void A_chip_changed_during_a_search_on_Sheets_opens_what_it_newly_found() => Walk("sheets-chip", window =>
+    {
+        RadioButton Chip(string name) => ((Panel)window.ChipAll.Parent).Children.OfType<RadioButton>().First(x => (string?)x.Content == name);
+        bool Only(string collections) => window.Browser.Rows.Count > 0 && window.Browser.Rows.All(x => x.IsSheet && x.GroupName.StartsWith(collections, StringComparison.OrdinalIgnoreCase));
+        List<GroupToggle> Headings() => StandardDetailsLiveRenderTests.Descendants<GroupToggle>(window.DocumentsGrid).Where(x => x.IsVisible).ToList();
+        window.SheetsTab.IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => window.Browser.Rows.Count == _sheetRows, TimeSpan.FromSeconds(30));
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+        Assert.NotEmpty(Headings());
+        Assert.All(Headings(), x => Assert.False(x.IsChecked == true, "a collection is open at first"));
+
+        Chip("Concrete").IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => Only("Concrete") && window.Browser.Rows.Count < _sheetRows, TimeSpan.FromSeconds(30));
+        var concrete = window.Browser.Rows.Count;
+        window.SearchBox.Text = "typical";
+        StandardDetailsLiveRenderTests.Pump(() => Only("Concrete") && window.Browser.Rows.Count < concrete, TimeSpan.FromSeconds(30));
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+        Say($"\"typical\", Concrete: {window.Browser.Rows.Count} of {concrete} sheets, {Headings().Count} collections in view, {Headings().Count(x => x.IsChecked == true)} open");
+        Assert.True(Only("Concrete") && window.Browser.Rows.Count < concrete, "the search did not narrow the Concrete sheets");
+        Assert.All(Headings(), x => Assert.True(x.IsChecked == true, "a collection the search found is closed"));
+
+        Chip("Wood Frame").IsChecked = true;
+        StandardDetailsLiveRenderTests.Pump(() => Only("Wood"), TimeSpan.FromSeconds(30));
+        StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(300));
+        var wood = Headings();
+        Say($"\"typical\", Concrete then Wood Frame: {window.Browser.Rows.Count} sheets, {wood.Count} collections in view, {wood.Count(x => x.IsChecked == true)} open");
+        Assert.True(Only("Wood"), "the chip did not change what the search found");
+        Assert.NotEmpty(wood);
+        Assert.All(wood, x => Assert.True(x.IsChecked == true, "a collection found after the chip changed is closed"));
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(_pictures, "walk-sheets-search-chip.png"));
+
+        window.SearchBox.Text = "";
+        StandardDetailsLiveRenderTests.Pump(() => Only("Wood") && window.Browser.Rows.Count > 0 && Headings().All(x => x.IsChecked != true), TimeSpan.FromSeconds(30));
+        Say($"the search cleared: {Headings().Count(x => x.IsChecked == true)} of {Headings().Count} collections open");
+        Assert.All(Headings(), x => Assert.False(x.IsChecked == true, "a collection stayed open after the search was cleared"));
     });
 
     [Fact]
@@ -701,6 +748,11 @@ public sealed class StandardDetailsEngineerWalkTests
     // A heading is cut when a word of it is wider than the room it has, or when its column leaves the list.
     private static IEnumerable<string> CutHeadings(StandardDetailsWindow window)
     {
+        // Every shown column that has a heading shows it (cleanup before V42: a list with no row built drew no headings at all once its
+        // title column had a width in pixels, and nothing here looked for a heading that is not there).
+        var shown = StandardDetailsLiveRenderTests.Descendants<DataGridColumnHeader>(window.DocumentsGrid).Where(x => x.IsVisible && x.ActualWidth > 0 && x.Content is string { Length: > 0 }).Select(x => (string)x.Content).ToList();
+        foreach (var column in window.DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible && x.Header is string { Length: > 0 }))
+            if (!shown.Contains((string)column.Header)) yield return $"the heading {column.Header} is not shown";
         foreach (var heading in StandardDetailsLiveRenderTests.Descendants<DataGridColumnHeader>(window.DocumentsGrid).Where(x => x.IsVisible && x.Content is string { Length: > 0 }))
         {
             var text = StandardDetailsLiveRenderTests.Descendants<TextBlock>(heading).Single();

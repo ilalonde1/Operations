@@ -538,8 +538,8 @@ public sealed class StandardDetailsWindowUiTests
         const string Four = "Details Register, Components Register, Catalogue history, Proposals";
         Assert.Equal(new[]
         {
-            $"gatekeeper, registers: Standards Registers / Standards Registers; tabs {Four}; selected none yet (the first, once shown); lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
-            $"gatekeeper, proposals: Standards Registers / Standards Registers; tabs {Four}; selected Proposals; lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
+            $"gatekeeper, registers: Registers and catalogue history / Registers and catalogue history; tabs {Four}; selected none yet (the first, once shown); lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
+            $"gatekeeper, proposals: Registers and catalogue history / Registers and catalogue history; tabs {Four}; selected Proposals; lists open; Show box Visible; {RegistersWindow.Subtitle(true)}",
             "gatekeeper, my proposals: My proposals / My proposals; tabs ; selected Proposals; lists mine; Show box Visible; "
                 + "What people proposed for the catalogue. It opens on your own; the box above the list changes it to the open ones to decide, or all of them.",
             "engineer, registers: My proposals / My proposals; tabs ; selected Proposals; lists mine; Show box Collapsed; What you proposed for the catalogue. The gatekeeper decides each one.",
@@ -1131,6 +1131,464 @@ public sealed class StandardDetailsWindowUiTests
         var source = File.ReadAllText(Path.Combine(SourceFolder(), "StandardDetailsWindow.xaml.cs"));
         Assert.DoesNotContain("next parts render", source);
         Assert.Contains("\"No picture of this part is stored.\"", source);
+    }
+
+    // ---- The Details browser on its own (cleanup before V42, ledger rows 39-52): shown off the screen with rows of the test's own, no
+    //      database. What these do NOT cover: the real catalogue's widths and words (the live walk's pictures), and the composer's own
+    //      window around the compact browser (ComposeGuideWindowTests). ----
+
+    private static DocumentRow Line(DetailsBrowserSession session, int n, string discipline, bool ready = true) => new()
+    {
+        Picks = session.Picks, IsDetail = true, DetailNumber = $"KOR-D-{n:00000}", Title = $"TYPICAL DETAIL NUMBER {n} WITH A TITLE LONG ENOUGH TO WRAP ON A SMALL TILE",
+        Discipline = discipline, GroupName = discipline, Kind = "typical", StatusLabel = ready ? "Approved" : "Pending", ShowsStatus = false,
+        NotReadyText = ready ? "" : "Not ready yet", CapturedDay = "18 Dec 2026",
+    };
+
+    private static List<DocumentRow> Lines(DetailsBrowserSession session, int count, Func<int, bool>? ready = null)
+        => Enumerable.Range(1, count).Select(n => Line(session, n, n % 2 == 1 ? "Concrete" : "Steel", ready?.Invoke(n) ?? true)).ToList();
+
+    /// <summary>A browser in a window off the screen, on its own STA thread. <paramref name="before"/> runs before it is shown (MakeCompact
+    /// must). The saved view goes to a file of the test's own, never the view of whoever runs it.</summary>
+    private static void WithBrowser(Action<Window, DetailsBrowser> steps, Action<DetailsBrowser>? before = null, double width = 1200, double height = 700)
+    {
+        Exception? failure = null;
+        var usual = StandardDetailsView.StatePath;
+        StandardDetailsView.StatePath = Path.Combine(Path.GetTempPath(), $"kor-sd-view-{Guid.NewGuid():N}.json");
+        var thread = new Thread(() =>
+        {
+            Window? window = null;
+            try
+            {
+                if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                var theme = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute);
+                if (!Application.Current!.Resources.MergedDictionaries.Any(d => d.Source == theme))
+                    Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = theme });
+                var browser = new DetailsBrowser { LoadArt = _ => Task.FromResult<byte[]?>(null) };
+                before?.Invoke(browser);
+                window = new Window
+                {
+                    Content = browser, Left = -20000, Top = -20000, Width = width, Height = height,
+                    ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual,
+                };
+                window.Show();
+                browser.IsReady = true;
+                steps(window, browser);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { window?.Close(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        var ended = thread.Join(TimeSpan.FromMinutes(2));
+        try { File.Delete(StandardDetailsView.StatePath); } catch (IOException) { /* a stray temp file is no fault of the browser */ }
+        StandardDetailsView.StatePath = usual;
+        Assert.True(ended, "The browser's steps did not finish within two minutes.");
+        Assert.True(failure is null, $"The browser failed: {failure}");
+    }
+
+    private static void Settle(int milliseconds = 300) => StandardDetailsLiveRenderTests.Pump(() => false, TimeSpan.FromMilliseconds(milliseconds));
+
+    /// <summary>What a test read, written beside its pictures (xUnit cuts a long line short).</summary>
+    private static void Said(string name, IEnumerable<string> lines)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(folder);
+        File.WriteAllLines(Path.Combine(folder, name), lines);
+    }
+
+    private static void Picture(Window window, string name)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "kor-standard-details-live");
+        Directory.CreateDirectory(folder);
+        StandardDetailsLiveRenderTests.Render(window, Path.Combine(folder, name));
+    }
+
+    private static List<System.Windows.Controls.TextBlock> Texts(DependencyObject under, string text)
+        => StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.TextBlock>(under).Where(x => x.IsVisible && x.Text == text).ToList();
+
+    /// <summary>Ledger rows 39, 40, 41. A thumbnail's tick says what it does under the pointer in both hosts (the markup bound to a
+    /// property WPF could not read, so it said nothing); the compact host's list tick has its name for a screen reader; and the line under
+    /// the status says what it is: the capture day in the window, the current sheet in the composer.
+    /// DOES NOT cover: the words the composer itself gives (SheetComposerWindow sets CompactTickTip), nor a tooltip actually opening under a
+    /// mouse. Same-class fault it would miss: another markup binding to an internal property of the browser (XamlBindingPathTests reads
+    /// names, not their visibility).</summary>
+    [Fact]
+    public void The_ticks_and_the_line_under_the_status_say_what_they_are()
+    {
+        var seen = new List<string>();
+        foreach (var compact in new[] { false, true })
+            WithBrowser((window, browser) =>
+            {
+                var session = browser.Session;
+                browser.Rows = Lines(session, 6);
+                browser.ShowSections(null, "");
+                StandardDetailsLiveRenderTests.Pump(() => StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.CheckBox>(browser.ThumbnailList).Any(x => x.IsVisible), TimeSpan.FromSeconds(10));
+                var tileTick = StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.CheckBox>(browser.ThumbnailList).First(x => x.IsVisible);
+                seen.Add($"{(compact ? "compact" : "window")} tile tick: {((FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(tileTick)).ToolTip ?? "(none)"} / {System.Windows.Automation.AutomationProperties.GetName(tileTick)}");
+
+                if (compact) browser.IndividualSwitch.IsChecked = true; // in a compact host the thumbnails take the list's place
+                browser.ListStatusColumn.Visibility = Visibility.Visible;
+                StandardDetailsLiveRenderTests.Pump(() => Texts(browser.DocumentsGrid, "18 Dec 2026").Count > 0, TimeSpan.FromSeconds(10));
+                var listTick = StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.CheckBox>(browser.DocumentsGrid).First(x => x.IsVisible && x.DataContext is DocumentRow);
+                seen.Add($"{(compact ? "compact" : "window")} list tick: {((FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(listTick)).ToolTip ?? "(none)"} / {System.Windows.Automation.AutomationProperties.GetName(listTick)}");
+                seen.Add($"{(compact ? "compact" : "window")} day: {Texts(browser.DocumentsGrid, "18 Dec 2026").Select(x => x.ToolTip ?? "(none)").First()}");
+            }, before: compact ? b => { b.CompactTickTip = "Tick to put it on this sheet."; b.MakeCompact(); } : null);
+
+        Assert.Equal(new[]
+        {
+            "window tile tick: Tick to add it to your PDF / Pick KOR-D-00001",
+            "window list tick: Tick to add it to your PDF / Pick KOR-D-00001",
+            "window day: The day this drawing was last captured from Revit. Publishing captures it again, changed or not.",
+            "compact tile tick: Tick to put it on this sheet. / Pick KOR-D-00001",
+            "compact list tick: Tick to put it on this sheet. / Pick KOR-D-00001",
+            "compact day: The sheet this detail is on now in the authoring model.",
+        }, seen);
+    }
+
+    /// <summary>Ledger row 42 (and the direct test of SelectKeepingGroups row 54 asked for). After the list was read again by itself and the
+    /// same row selected quietly, a smaller window still brings the selected row back into view (the re-read forgot the row had been in
+    /// view); and a row that starts under the column headings is not "in view".
+    /// DOES NOT cover: the window's own re-read (ReadCatalogueAgainAsync needs the catalogue: the live render test's "a moved catalogue
+    /// mark" step) or a list in groups. Same-class fault it would miss: the row left out of view by a resize of the divider alone.</summary>
+    [Fact]
+    public void After_the_list_reads_itself_again_a_smaller_window_still_shows_the_selected_row()
+    {
+        Assert.True(DetailsBrowser.WhollyInView(rowTop: 38, rowHeight: 48, headingsFoot: 38, listHeight: 400));
+        Assert.False(DetailsBrowser.WhollyInView(rowTop: 20, rowHeight: 48, headingsFoot: 38, listHeight: 400)); // its top 18 px are under the headings
+        Assert.False(DetailsBrowser.WhollyInView(rowTop: 380, rowHeight: 48, headingsFoot: 38, listHeight: 400)); // its foot is under the list's
+        Assert.True(DetailsBrowser.WhollyInView(rowTop: 0, rowHeight: 48, headingsFoot: 0, listHeight: 48)); // a list with no headings shown
+
+        string seen = "";
+        WithBrowser((window, browser) =>
+        {
+            browser.IndividualSwitch.IsChecked = true;
+            browser.Rows = Lines(browser.Session, 40);
+            browser.ShowSections(null, "");
+            Settle();
+            browser.DocumentsGrid.SelectedItem = browser.Rows[5];
+            Settle();
+            seen = $"chosen in view {browser.SelectedRowInView()}";
+
+            // The minute's read: new rows, the same detail selected quietly, the list where it was (it had not been scrolled).
+            var again = Lines(browser.Session, 40);
+            browser.Rows = again;
+            browser.ShowSections(null, "");
+            browser.SelectKeepingGroups(again[5]);
+            Settle();
+            seen += $"; after the re-read in view {browser.SelectedRowInView()}";
+            window.Height = 330;
+            Settle(600);
+            seen += $"; in the smaller window in view {browser.SelectedRowInView()}, selected {(browser.DocumentsGrid.SelectedItem as DocumentRow)?.DetailNumber}";
+        });
+        Assert.Equal("chosen in view True; after the re-read in view True; in the smaller window in view True, selected KOR-D-00006", seen);
+    }
+
+    /// <summary>Ledger row 44. A type on Details opens the groups it found; a search typed and cleared on Sheets then puts back the Sheets
+    /// tab's collections only - the Details groups the type holds open stay open (one search state for both tabs closed them); clearing the
+    /// type closes them again, and a collection opened before the Sheets search and closed by hand during it stays closed after it.
+    /// DOES NOT cover: the window's own calls (StandardDetailsWindow.ApplyDocumentsItemsSource passes the tab and the filters: the live
+    /// walk). Same-class fault it would miss: two tabs whose groups carry the same name.</summary>
+    [Fact]
+    public void A_search_cleared_on_one_tab_leaves_the_other_tabs_groups_as_they_are()
+    {
+        var seen = new List<string>();
+        WithBrowser((window, browser) =>
+        {
+            var session = browser.Session;
+            var details = Lines(session, 6);
+            var groups = details.Select((x, i) => new DetailGroupMembership(x.DetailNumber, i < 3 ? "Slabs" : "Walls", i < 3 ? 1 : 2)).ToList();
+            var sheets = Enumerable.Range(1, 4).Select(n => new DocumentRow { Picks = session.Picks, IsDetail = true, IsSheet = true, DetailNumber = $"KOR-D-0900{n}", Title = $"S1.0{n} TYPICAL DETAILS", GroupName = n < 3 ? "Tower D" : "Tower E" }).ToList();
+            void Say(string when) => seen.Add($"{when}: {string.Join(", ", browser.OpenGroups.OrderBy(x => x, StringComparer.Ordinal))}");
+            void ShowSheets(string filters)
+            {
+                browser.Rows = sheets;
+                var view = new System.Windows.Data.ListCollectionView(sheets);
+                view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(DocumentRow.GroupName)));
+                browser.DocumentsGrid.ItemsSource = view;
+                browser.OpenForFilters("sheets", filters);
+            }
+
+            GroupToggle Toggle(string name) => StandardDetailsLiveRenderTests.Descendants<GroupToggle>(browser.DocumentsGrid).First(x => x.IsVisible && (string)((System.Windows.Data.CollectionViewGroup)x.DataContext).Name == name);
+
+            void ShowDetails(string filters)
+            {
+                browser.Rows = details;
+                browser.ShowSections(groups, filters);
+            }
+
+            ShowDetails("");
+            Say("details, nothing looked for");
+            ShowDetails("|typical|");
+            Say("details, a type");
+            ShowSheets("");
+            Settle();
+            Toggle("Tower D").IsChecked = true; // opened by hand before the search
+            Say("sheets, a collection opened");
+            ShowSheets("s1|");
+            Say("sheets, a search");
+            Settle();
+            Toggle("Tower D").IsChecked = false; // and closed by hand during it: the latest choice wins when the search is cleared
+            ShowSheets("");
+            Say("sheets, the search cleared");
+            ShowDetails("|typical|");
+            Say("back on details, the type still on");
+            ShowDetails("");
+            Say("details, the type cleared");
+        });
+        Assert.Equal(new[]
+        {
+            "details, nothing looked for: ",
+            "details, a type: Concrete / Slabs, Concrete / Walls, Steel / Slabs, Steel / Walls",
+            "sheets, a collection opened: Concrete / Slabs, Concrete / Walls, Steel / Slabs, Steel / Walls, Tower D",
+            "sheets, a search: Concrete / Slabs, Concrete / Walls, Steel / Slabs, Steel / Walls, Tower D, Tower E",
+            "sheets, the search cleared: Concrete / Slabs, Concrete / Walls, Steel / Slabs, Steel / Walls",
+            "back on details, the type still on: Concrete / Slabs, Concrete / Walls, Steel / Slabs, Steel / Walls",
+            "details, the type cleared: ",
+        }, seen);
+    }
+
+    /// <summary>Ledger rows 47 and 48, one class: the list's columns did not follow the list's width. With every group closed (no row built)
+    /// the title stayed at its least width and the right of the list was empty; after the list was made narrower the title kept its old
+    /// width and the last column was pushed out of the list. At each step - also after a host hides or shows a column by itself - the
+    /// shown columns fill the headings' row, no more and no less.
+    /// DOES NOT cover: the window's own widths and its DISCIPLINE column coming and going (the live walk: Nothing_is_cut_in_a_small_window
+    /// and the pictures). Same-class fault it would miss: columns right in width but drawn in the wrong order.</summary>
+    [Fact]
+    public void The_lists_columns_fill_the_list_whatever_is_open_and_however_wide_it_is()
+    {
+        var seen = new List<string>();
+        WithBrowser((window, browser) =>
+        {
+            browser.IndividualSwitch.IsChecked = true;
+            var details = Lines(browser.Session, 30);
+            var groups = details.Select((x, i) => new DetailGroupMembership(x.DetailNumber, i < 15 ? "Slabs" : "Walls", i < 15 ? 1 : 2)).ToList();
+            browser.Rows = details;
+            browser.ShowSections(groups, "");
+            void Say(string when)
+            {
+                Settle(500);
+                var room = StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter>(browser.DocumentsGrid).First().ActualWidth;
+                var used = browser.DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible).Sum(x => x.ActualWidth);
+                var headings = StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.Primitives.DataGridColumnHeader>(browser.DocumentsGrid).Where(x => x.IsVisible && x.ActualWidth > 0 && x.Content is string { Length: > 0 }).Select(x => (string)x.Content).ToList();
+                var wanted = browser.DocumentsGrid.Columns.Where(x => x.Visibility == Visibility.Visible && x.Header is string { Length: > 0 }).Select(x => (string)x.Header).ToList();
+                seen.Add($"{when}: {(Math.Abs(used - room) <= 2 ? "the columns fill the list" : FormattableString.Invariant($"columns {used:0} of {room:0}"))}{(headings.SequenceEqual(wanted) ? "" : $", headings shown [{string.Join(", ", headings)}] of [{string.Join(", ", wanted)}]")}");
+            }
+
+            Say("every group closed");
+            Picture(window, "browser-columns-groups-closed.png");
+            window.Width = 1400;
+            Say("wider, still closed");
+            StandardDetailsLiveRenderTests.Descendants<GroupToggle>(browser.DocumentsGrid).First(x => x.IsVisible).IsChecked = true;
+            Say("a group opened");
+            window.Width = 1000;
+            Say("narrower with rows");
+            Picture(window, "browser-columns-narrower.png");
+            window.Width = 1300;
+            Say("wider with rows");
+            browser.Rows = Lines(browser.Session, 30); // read again: every group closed, no row built
+            browser.ShowSections(groups, "");
+            foreach (var toggle in StandardDetailsLiveRenderTests.Descendants<GroupToggle>(browser.DocumentsGrid).Where(x => x.IsChecked == true).ToList()) toggle.IsChecked = false;
+            Say("closed again after a re-read");
+            browser.ListStatusColumn.Visibility = Visibility.Collapsed; // a host changes a column by itself and calls nothing (the composer does)
+            Say("closed, the status column hidden");
+            browser.ListStatusColumn.Visibility = Visibility.Visible;
+            Say("closed, the status column shown again");
+        });
+        Said("browser-columns.txt", seen);
+        Assert.Equal(new[] { "every group closed", "wider, still closed", "a group opened", "narrower with rows", "wider with rows", "closed again after a re-read", "closed, the status column hidden", "closed, the status column shown again" }.Select(x => x + ": the columns fill the list"), seen);
+    }
+
+    /// <summary>Ledger row 49. A thumbnail that says "Not ready yet" (or, for a gatekeeper, its status) still shows two lines of its title,
+    /// as one that says nothing does (the note took one of the title's two lines); the tiles of a row end level; and each tick stays on
+    /// its number's line. Rendered to browser-tiles-note.png.
+    /// DOES NOT cover: a title longer than two lines (cut with "...", whole under the pointer, by design) or the real drawings.
+    /// Same-class fault it would miss: a note long enough to wrap onto a second line of its own.</summary>
+    [Fact]
+    public void A_thumbnail_with_a_note_still_shows_two_lines_of_its_title()
+    {
+        string seen = "";
+        WithBrowser((window, browser) =>
+        {
+            browser.ThumbnailSizeSlider.Value = 140;
+            browser.Rows = Lines(browser.Session, 12, ready: n => n != 2);
+            browser.ShowSections(null, "");
+            StandardDetailsLiveRenderTests.Pump(() => Texts(browser.ThumbnailList, "KOR-D-00002").Count > 0, TimeSpan.FromSeconds(10));
+            Settle();
+            Picture(window, "browser-tiles-note.png");
+            var plain = Texts(browser.ThumbnailList, browser.Rows[0].Title).Single();
+            var noted = Texts(browser.ThumbnailList, browser.Rows[1].Title).Single();
+            double Foot(FrameworkElement of) => of.TranslatePoint(new Point(0, of.ActualHeight), browser.ThumbnailList).Y;
+            double Middle(FrameworkElement of) => of.TranslatePoint(new Point(0, of.ActualHeight / 2), browser.ThumbnailList).Y;
+            var tiles = StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.Button>(browser.ThumbnailList).Where(x => x.IsVisible && x.DataContext is ThumbnailTile { Number: "KOR-D-00001" or "KOR-D-00002" }).ToList();
+            var ticks = StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.CheckBox>(browser.ThumbnailList).Where(x => x.IsVisible && x.DataContext is ThumbnailTile { Number: "KOR-D-00001" or "KOR-D-00002" }).ToList();
+            var offLine = ticks.Select(t => Math.Abs(Middle(t) - Middle(Texts(browser.ThumbnailList, ((ThumbnailTile)t.DataContext).Number).Single()))).Max();
+            seen = FormattableString.Invariant($"note \"{Texts(browser.ThumbnailList, "Not ready yet").Count}\"; title lines: plain {Math.Round(plain.ActualHeight / 16)}, noted {Math.Round(noted.ActualHeight / 16)}; ")
+                 + FormattableString.Invariant($"tiles end {(Math.Abs(Foot(tiles[0]) - Foot(tiles[1])) < 0.5 ? "level" : "apart")}; ticks off their number's line by {(offLine <= 3 ? "nothing" : offLine.ToString("0"))}");
+        }, width: 1300);
+        Assert.Equal("note \"1\"; title lines: plain 2, noted 2; tiles end level; ticks off their number's line by nothing", seen);
+    }
+
+    /// <summary>Ledger row 52 (first part). Pictures that could not be read are asked for again each minute; that rebuilt the thumbnails
+    /// and threw the pane back to the selected one while the person was scrolled somewhere else. The pane stays where it is.
+    /// DOES NOT cover: the pictures themselves coming on the second try (DetailThumbnailsTests). Same-class fault it would miss: the
+    /// pane moving when the slider changes the number of tiles in a row (meant: the selected one is shown).</summary>
+    [Fact]
+    public void Asking_again_for_unread_pictures_leaves_the_thumbnails_where_they_were_scrolled()
+    {
+        string seen = "";
+        WithBrowser((window, browser) =>
+        {
+            browser.ThumbnailSizeSlider.Value = 140;
+            browser.Rows = Lines(browser.Session, 80);
+            browser.ShowSections(null, "");
+            StandardDetailsLiveRenderTests.Pump(() => Texts(browser.ThumbnailList, DetailThumbnails.Unread).Count > 0, TimeSpan.FromSeconds(10));
+            var scroller = StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.ScrollViewer>(browser.ThumbnailList).First();
+            browser.DocumentsGrid.SelectedItem = browser.Rows[0]; // a detail is selected, at the top: the rebuilt pane went back to it
+            Settle();
+            scroller.ScrollToVerticalOffset(420);
+            StandardDetailsLiveRenderTests.Pump(() => Texts(browser.ThumbnailList, DetailThumbnails.Unread).Count > 0 && scroller.VerticalOffset > 400, TimeSpan.FromSeconds(10));
+            var before = scroller.VerticalOffset;
+            browser.ForgetUnreadPictures();
+            Settle(600);
+            seen = FormattableString.Invariant($"scrolled {before:0} before, {StandardDetailsLiveRenderTests.Descendants<System.Windows.Controls.ScrollViewer>(browser.ThumbnailList).First().VerticalOffset:0} after");
+        }, before: b => b.LoadArt = _ => Task.FromException<byte[]?>(new IOException("the share is away")));
+        Assert.Equal("scrolled 420 before, 420 after", seen);
+    }
+
+    /// <summary>Ledger row 54: ReturnToSavedView had no test of its own. A detail shown on its own without the person choosing it
+    /// (ShowIndividual: a double-click, a jump from a sheet) leaves Thumbnails saved; going back shows Thumbnails again and saves nothing.
+    /// DOES NOT cover: the window's calls of it (Back to the sheet, a tab: the live walk).</summary>
+    [Fact]
+    public void Going_back_shows_the_saved_view_again_and_saves_nothing()
+    {
+        string seen = "";
+        WithBrowser((window, browser) =>
+        {
+            browser.Rows = Lines(browser.Session, 4);
+            browser.ShowSections(null, "");
+            browser.ShowIndividual();
+            seen = $"shown alone: individual {browser.IndividualSwitch.IsChecked}, saved thumbnails {browser.View.Thumbnails}, file {File.Exists(StandardDetailsView.StatePath)}";
+            browser.ReturnToSavedView();
+            seen += $"; back: thumbnails {browser.ThumbnailsSwitch.IsChecked}, shown {browser.ShowsThumbnails}, file {File.Exists(StandardDetailsView.StatePath)}";
+            browser.IndividualSwitch.IsChecked = true; // the person's own choice is saved
+            seen += $"; chosen: saved thumbnails {browser.View.Thumbnails}, file {File.Exists(StandardDetailsView.StatePath)}";
+        });
+        Assert.Equal("shown alone: individual True, saved thumbnails True, file False; back: thumbnails True, shown True, file False; chosen: saved thumbnails False, file True", seen);
+    }
+
+    /// <summary>Ledger row 51: the layout check's rule for a pill in a list's rows (LayoutFaults rule 5), on a grid of the test's own. A
+    /// pill narrower than its word, and a pill wider than the cell it is in, are each named; a pill that fits is not.
+    /// DOES NOT cover: the real lists (the walk runs the same check on the main window at every size, ComposeGuideWindowTests on the
+    /// composer). Same-class fault it would miss: a pill cut by a clip that is not a layout clip (a Clip geometry set by hand).</summary>
+    [Fact]
+    public void The_layout_check_names_a_pill_cut_in_a_lists_row()
+    {
+        var faults = new List<string>();
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            Window? window = null;
+            try
+            {
+                System.Windows.Controls.DataGridTemplateColumn Pills(string header, double pill, double column)
+                {
+                    var border = new FrameworkElementFactory(typeof(System.Windows.Controls.Border));
+                    border.SetValue(System.Windows.Controls.Border.CornerRadiusProperty, new CornerRadius(11));
+                    border.SetValue(System.Windows.Controls.Border.PaddingProperty, new Thickness(10, 4, 10, 4));
+                    border.SetValue(FrameworkElement.WidthProperty, pill);
+                    border.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+                    border.SetValue(System.Windows.Controls.Border.BackgroundProperty, Brushes.Honeydew);
+                    var text = new FrameworkElementFactory(typeof(System.Windows.Controls.TextBlock));
+                    text.SetBinding(System.Windows.Controls.TextBlock.TextProperty, new System.Windows.Data.Binding("."));
+                    border.AppendChild(text);
+                    return new System.Windows.Controls.DataGridTemplateColumn { Header = header, Width = column, CellTemplate = new DataTemplate { VisualTree = border } };
+                }
+
+                foreach (var (name, pill, column) in new[] { ("fits", 94.0, 140.0), ("narrow pill", 40.0, 140.0), ("narrow column", 94.0, 50.0) })
+                {
+                    var grid = new System.Windows.Controls.DataGrid { Name = "PillGrid", AutoGenerateColumns = false, IsReadOnly = true, ItemsSource = new[] { "Approved", "Pending" } };
+                    grid.Columns.Add(Pills("STATUS", pill, column));
+                    grid.Columns.Add(new System.Windows.Controls.DataGridTextColumn { Header = "NEXT", Binding = new System.Windows.Data.Binding("Length"), Width = 80 });
+                    window = new Window { Content = new System.Windows.Controls.Border { Child = grid }, Left = -20000, Top = -20000, Width = 400, Height = 300, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+                    window.Show();
+                    Settle();
+                    faults.Add($"{name}: {string.Join("; ", LayoutFaults.Of((FrameworkElement)window.Content, new LayoutRules { CheckLists = false }).Where(x => x.StartsWith("the pill", StringComparison.Ordinal)))}"); // a bare grid's own template parts are not this test's
+                    window.Close();
+                    window = null;
+                }
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { window?.Close(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The grids were not built within a minute.");
+        Assert.True(failure is null, $"The grids failed: {failure}");
+        Said("browser-pill-rule.txt", faults);
+        Assert.Equal(3, faults.Count);
+        Assert.Equal("fits: ", faults[0]);
+        Assert.Matches("^narrow pill: the pill \"Approved\" is cut \\(its word has \\d+ of \\d+ px\\) in a row of PillGrid; the pill \"Pending\" is cut \\(its word has \\d+ of \\d+ px\\) in a row of PillGrid$", faults[1]);
+        Assert.Matches("^narrow column: the pill \"Approved\" is cut by its cell \\(\\d+ of \\d+ px wide\\) in a row of PillGrid; the pill \"Pending\" is cut by its cell \\(\\d+ of \\d+ px wide\\) in a row of PillGrid$", faults[2]);
+    }
+
+    /// <summary>Ledger row 45 (and the direct test of FitActionRow row 54 asked for). Reject and Approve just shown have no width until the
+    /// next layout, so the row under the drawing was fitted as if they were not there and Export to CAD stayed out, over them, until the
+    /// next click or resize. Once they are laid out the row is fitted again: Export to CAD goes under "...".
+    /// The window is built and never shown (no database); its content is shown in a plain window. DOES NOT cover: the widths of the real
+    /// window (the live walk's Nothing_is_cut_in_a_small_window).
+    /// Same-class fault it would miss: another button added to the row and shown late, which the fit does not count.</summary>
+    [Fact]
+    public void The_row_under_the_drawing_is_fitted_again_once_Reject_and_Approve_have_a_width()
+    {
+        string seen = "";
+        Exception? failure = null;
+        Window? host = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                var theme = new Uri("pack://application:,,,/Kor.Operations.App;component/Themes/KorTheme.xaml", UriKind.Absolute);
+                if (!Application.Current!.Resources.MergedDictionaries.Any(d => d.Source == theme))
+                    Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = theme });
+                const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var window = new StandardDetailsWindow(); // built, never shown: its Loaded (the database) never runs
+                // Its content is shown in a plain window off the screen: a part is "visible" to WPF (IsVisible, which the fit reads) only on a screen.
+                var root = (FrameworkElement)window.Content;
+                window.Content = null;
+                host = new Window { Content = root, Left = -20000, Top = -20000, Width = 1100, Height = 700, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+                host.Show();
+                void Lay()
+                {
+                    root.UpdateLayout();
+                    Settle(100);
+                    root.UpdateLayout();
+                }
+
+                var fit = typeof(StandardDetailsWindow).GetMethod("FitActionRow", Private)!;
+                window.DetailPaneColumn.Width = new GridLength(380); // a narrow pane: Open PDF, Export to CAD, Reject and Approve cannot share one row
+                typeof(StandardDetailsWindow).GetField("_exportCadShown", Private)!.SetValue(window, true);
+                Lay();
+                fit.Invoke(window, null);
+                Lay();
+                seen = $"row {(window.ActionRow.ActualWidth > 0 ? "laid out" : "not laid out")}; no decide buttons: more {window.MoreActionsButton.Visibility}";
+                window.RejectButton.Visibility = Visibility.Visible;
+                window.ApproveButton.Visibility = Visibility.Visible;
+                fit.Invoke(window, null); // as the window fits the row the moment it shows them, before any layout
+                seen += $"; just shown: more {window.MoreActionsButton.Visibility}";
+                Lay();
+                Lay();
+                seen += $"; after the layout: more {window.MoreActionsButton.Visibility}, Export to CAD {window.ExportCadButton.Visibility}";
+                Said("browser-action-row.txt", new[] { seen, FormattableString.Invariant($"row {window.ActionRow.ActualWidth:0} wide, decide {window.DecideButtons.ActualWidth:0} (desired {window.DecideButtons.DesiredSize.Width:0}), Open PDF {window.OpenSheetPdfButton.Visibility} {window.OpenSheetPdfButton.Width:0}, pane {window.DetailPaneColumn.ActualWidth:0}") });
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { host?.Close(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromMinutes(1)), "The window was not built within a minute.");
+        Assert.True(failure is null, $"The window failed: {failure}");
+        Assert.Equal("row laid out; no decide buttons: more Collapsed; just shown: more Collapsed; after the layout: more Visible, Export to CAD Collapsed", seen);
     }
 
     private static string SourceFolder()
