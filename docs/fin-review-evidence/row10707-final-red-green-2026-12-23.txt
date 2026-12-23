@@ -86,3 +86,40 @@ LEFT AS THEY ARE, reported:
   "The average US dollar rate of the year" without the final or configured case, the same looseness as item 3, still in
   three definitions: BM_12MoTotal, Exec_CashPosition, StaffUtil_LaborCost (Ask AI's Cash text and the cash tool say the same).
   Ask AI's Collection Exposure text carries a dated reading (21 Dec 2026: 1.85, 1.22, 0.94; 830,551 on 37 jobs).
+
+AT d4e2299b (the six items and this file), in a clean detached worktree (start 01:17:18):
+  Passed!  - Failed:     0, Passed:  1475, Skipped:     0, Total:  1475, Duration: 5 m 50 s - Kor.Operations.App.Tests.dll (net8.0)
+  Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+  Passed!  - Failed:     0, Passed:    23, Skipped:     0, Total:    23, Duration: 169 ms - Kor.Operations.FileSync.Service.Tests.dll (net8.0)
+
+AFTER REVIEW (rows 6732 to 6739: 8 of 8 approve, 4 minor). Two of the minors are fixed in the commit that adds these lines:
+  the year-over-year definition left out the first days of a year (FxRates.ForYear case d: the year before's average);
+  the cash tool's own text still said no per-account reclassification is applied (CashTool.cs).
+RED, the two widened tests on d4e2299b:
+  start 01:26:22 slot  head d4e2299b6
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final5_StaffUtilizationSaysADash_WhereTheScreenDrawsOne_AndAskAisTextAgreesWithTheDefinitions [13 ms]
+     Assert.DoesNotContain() Failure: Sub-string found
+  String: ···"+\r\n                "reclassification is a"···
+  Found:  "reclassification is applied (Financials.C"···
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final3_TheYearOverYearDefinition_NamesTheRate_InTheRateNotesWords [< 1 ms]
+     Assert.Contains() Failure: Sub-string not found
+  String:    "WHAT:\nChange in billings between the sele"···
+  Not found: "before the first daily rate of a year is "···
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final1_TheBacklogDefinition_SaysAskAiHasThisCardsFigure_AndAFirmWideOne [< 1 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final4_TheStatusDefinition_NamesTheCodesTheScreenPutsInWords_AndNoOther [2 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final2_TheCashDefinition_StaysTrue_WhenAnAccountIsListedAsUsDollars [< 1 ms]
+  Total tests: 5
+       Passed: 3
+       Failed: 2
+   Total time: 2.6855 Seconds
+  EXIT 1 01:26:48 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~WordsAndLabelsRow105
+GREEN, with the two fixes: WordsAndLabelsRow10571Tests, SmallFaultsRow10707Tests, LayoutAndFormatsRow10707Tests, the class
+checks, PartnerPlainWordsRow10707Tests, WordingLeftovers22DecTests, MarksBeforePartnersTests; then Kor.Operations.Mcp.Tests
+(13 skipped: tests that skip themselves in this filter, not run here):
+  start 01:27:02 slot  head d4e2299b6
+  Passed!  - Failed:     0, Passed:   210, Skipped:    13, Total:   223, Duration: 23 s - Kor.Operations.App.Tests.dll (net8.0)
+  Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+The app filter was NOT run again after this last commit (two runs allowed, both used: 0eac1c7d and d4e2299b); the commit
+changes two texts and two tests, covered by the run above.
+LEFT, the review's third minor: tools/MorningBrief/MorningFacts.cs:401 writes the billed shares of an over-budget job itself
+and does not read the new "has a fee" flag, so the morning brief still writes a zero share for a job with no fee.

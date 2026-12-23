@@ -426,7 +426,7 @@ public sealed class WordsAndLabelsRow10571Tests
     {
         // The rate note's own words (FxRates.ForYear): a final rate, the average of the published daily rates, provisional, the configured rate.
         var note = Src("Kor.Operations.Business", "FxRates.cs");
-        foreach (var words in new[] { "The accountants' final rate for {year}.", "published daily rates of {year} (Bank of Canada).", "Provisional until the year closes.", "The configured rate is used." })
+        foreach (var words in new[] { "The accountants' final rate for {year}.", "published daily rates of {year} (Bank of Canada).", "Provisional until the year closes.", "The configured rate is used.", "No daily rate is stored for {year} yet, so the average of the {previous.Count} published daily rates of {year - 1} is used" })
             Assert.Contains(words, note, StringComparison.Ordinal);
         var text = Definition("BM_YoyDelta");
         Assert.DoesNotContain("converted at the average USD/CAD rate of the year each was invoiced in, so", text, StringComparison.Ordinal);
@@ -434,6 +434,7 @@ public sealed class WordsAndLabelsRow10571Tests
                  {
                      "the accountants' final rate for a closed year when one is entered", "the average of the Bank of Canada's published daily rates of that year",
                      "provisional until the year closes", "the configured rate when no published rate applies", "so the two years can carry different rates",
+                     "before the first daily rate of a year is stored, the average of the year before",   // review 6734: the first days of a year
                  })
             Assert.Contains(words, text, StringComparison.Ordinal);
     }
@@ -468,5 +469,9 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("except an account listed in the Financials.Cash.UsdAccounts setting, which is counted as USA whatever its org", ask, StringComparison.Ordinal);
         Assert.Contains("It is NOT the Executive Summary's Backlog card, which is over the scope on screen (the hot list or All active)", ask, StringComparison.Ordinal);
         foreach (var tool in new[] { "USE THE `get_cash_position` TOOL", "USE THE `get_backlog` TOOL" }) Assert.Contains(tool, ask, StringComparison.Ordinal);
+        // Review 6736: the cash tool sends its own text of the rule with every answer; it says the same.
+        var cashTool = Src("Kor.Operations.Mcp", "Tools", "CashTool.cs");
+        Assert.DoesNotContain("reclassification is applied (Financials.Cash.UsdAccounts override is empty by default)", cashTool, StringComparison.Ordinal);
+        Assert.Contains("which is counted as USA whatever its org (the list is empty by default)", cashTool, StringComparison.Ordinal);
     }
 }
