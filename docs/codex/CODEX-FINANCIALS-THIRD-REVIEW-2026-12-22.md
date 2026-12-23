@@ -6,7 +6,7 @@ without a fetch) origin/develop was still at the first pin, 2fbbc96a. The full s
 and every count of files in them was measured again at that commit, with one
 `git diff --name-status <BEFORE> <FIXED>` and one `git ls-tree -r -l <FIXED>`, and is labelled "measured at the pin". "The
 first pin" in these files means 2fbbc96a, the commit this brief was first written for. The brief named two commits between
-the two: 2d6be56b (23 Dec, 01:40) and 892d6389 (23 Dec, 13:23). The 21 commits between those are the second look's wording
+the two, 2d6be56b and 892d6389, both made on 23 Dec. The 21 commits between those are the second look's wording
 and format fixes; the 4 after 892d6389 are the last fixes, with a new case of the US dollar rate rule (task 1).
 
 WARNING, read first: this brief was written by a Claude session (a worker for the Operations lead), a potentially distrusted
