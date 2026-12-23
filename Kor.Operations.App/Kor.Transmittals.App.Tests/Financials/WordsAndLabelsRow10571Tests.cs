@@ -403,4 +403,18 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.DoesNotContain("Ask AI's backlog figure is, over every active project", text, StringComparison.Ordinal);
         Assert.Contains("Ask AI is given this card's figure, for the scope shown, and can also work out a firm-wide one, over every active project", text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Final2_TheCashDefinition_StaysTrue_WhenAnAccountIsListedAsUsDollars()
+    {
+        // The rule in the code: an account on the list is counted as USA whatever its org; with no list, every account by its org.
+        Assert.Contains("if (MatchesAccountSet(b.Account, usdAccounts)) return \"USA\";", Src("Kor.Operations.Business", "CashFinancialsService.cs"), StringComparison.Ordinal);
+        var (text, formula) = (Definition("Exec_CashPosition"), Formula("Exec_CashPosition"));
+        Assert.DoesNotContain("so no account is moved to another currency", text, StringComparison.Ordinal);
+        Assert.Contains("unless it has been listed as a US dollar account", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("is empty", formula, StringComparison.Ordinal);
+        Assert.Contains("except an account listed as a US dollar account", formula, StringComparison.Ordinal);
+        foreach (var t in new[] { text, formula }) Assert.DoesNotContain("UsdAccounts", t, StringComparison.Ordinal);   // no setting is named
+        Assert.EndsWith(FinancialCaveats.AssumeCashIncludes1120, text, StringComparison.Ordinal);   // the assumption keeps its mark
+    }
 }

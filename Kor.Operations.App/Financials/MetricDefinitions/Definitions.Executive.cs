@@ -23,8 +23,8 @@ internal static partial class FinancialMetricDefinitions
                 "same accounts and orgs over the last three accounting periods up to today, less what the general ledger already holds for them, added to the matching " +
                 "org so the headline holds the entries of the current month that are not in the general ledger yet (Deltek's general ledger is posted month by month). The USA balance is converted to CAD at the average US dollar rate of the year the balance date is in (a balance at a date, not a year's activity). " +
                 "Deltek keeps each bank account in the currency of its own org, " +
-                "so no account is moved to another currency.\n\n" + FinancialCaveats.AssumeCashIncludes1120,
-            Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount, last three periods up to today, less GLSummary for the same periods, for each CFGBanks-registered (Account, Org) pair; bucket by CFGBanks.Org; USA bucket × the rate of the balance date's year; no per-account currency override (Financials.Cash.UsdAccounts is empty)"
+                "so an account is counted in the currency of its org unless it has been listed as a US dollar account, which is counted with the USA balance whatever its org.\n\n" + FinancialCaveats.AssumeCashIncludes1120,
+            Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount, last three periods up to today, less GLSummary for the same periods, for each CFGBanks-registered (Account, Org) pair; bucket by CFGBanks.Org, except an account listed as a US dollar account (USA bucket whatever its org); USA bucket × the rate of the balance date's year"
         };
         d["Exec_Liquidity"] = new FinancialMetricDefinition
         {
