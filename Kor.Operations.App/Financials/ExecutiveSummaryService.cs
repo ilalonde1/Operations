@@ -60,9 +60,13 @@ namespace Kor.Operations.Financials
                 : string.Format(CultureInfo.CurrentCulture, " {0:C0} CAD-equivalent of open AR has no due or invoice date, {1}", undated, then);
         }
 
-        /// <summary>Finding 16 (row 10464): what the Net Service Revenue holds, and the two USD rates behind the ratio.</summary>
+        /// <summary>Row 10571, item 7: the title of the alert that has no measure yet (it was "Backlog Declining").</summary>
+        internal const string BacklogTrendAlertTitle = "Backlog Trend";
+
+        /// <summary>Finding 16 (row 10464): what the Net Service Revenue holds, and the two USD rates behind the ratio.
+        /// Row 10571, item 11: it said the reimbursed expenses were "about 1% of it", a share written in and not computed.</summary>
         internal const string NsrBasisText =
-            "Net Service Revenue is every invoice line on the billing accounts, so it includes reimbursed expenses (accounts 4210 and 4220, about 1% of it). " +
+            "Net Service Revenue is every invoice line on the billing accounts, so it includes reimbursed expenses (accounts 4210 and 4220). " +
             "USD is converted at the fixed rate of these screens, while Deltek costs hours on USA jobs at the rate of the day.";
 
         /// <summary>Finding 1 (row 10464): the dividend from KOR's own US company, named where it is left out.</summary>
@@ -580,7 +584,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Backlog",
                     $"{headline.TotalUnbilled:C0}",
-                    "Fee remaining not yet billed across the current scope (watchlist or all-active per Scope toggle): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
+                    "Fee remaining not yet billed across the current scope (the hot list or All active, as picked on the Overview): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
                     "",
                     null,
                     null,
@@ -627,7 +631,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Billings To Date",
                     $"{headline.TotalFeeBilledWithUnposted:C0}",
-                    "Lifetime fee billed across the current scope (watchlist or all-active per Scope toggle). It is the jobs' invoices in Deltek (LedgerAR), current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : "") + " " + FxYearSplit.InTheDetail,
+                    "Lifetime fee billed across the current scope (the hot list or All active, as picked on the Overview). It is the jobs' invoices in Deltek (LedgerAR), current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : "") + " " + FxYearSplit.InTheDetail,
                     "",
                     null,
                     null,
@@ -777,7 +781,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     Title: "Portfolio Delivery Risk",
                     ValueText: $"{critical + atRisk:N0} projects",
-                    SubText: "Count of projects rated Critical or At Risk by Delivery Risk (current scope: watchlist or all-active per Scope toggle).",
+                    SubText: "Count of projects rated Critical or At Risk by Delivery Risk (current scope: the hot list or All active, as picked on the Overview).",
                     StatusMessage: "",
                     DeliveryRiskRows: riskRows,
                     Scope: ScopeKind.Scoped);
@@ -816,7 +820,7 @@ namespace Kor.Operations.Financials
                     "Projects Over Budget",
                     $"{over.Count:N0}",
                     over.Count > 0
-                        ? $"Jobs {OverBudgetNames.Engineering}. Top: {string.Join(", ", top3)} (current scope: watchlist or all-active per Scope toggle)."
+                        ? $"Jobs {OverBudgetNames.Engineering}. Top: {string.Join(", ", top3)} (current scope: the hot list or All active, as picked on the Overview)."
                         : $"No projects currently {OverBudgetNames.Engineering} (current scope).",
                     "",
                     projectRows,
@@ -1286,10 +1290,11 @@ namespace Kor.Operations.Financials
                 }
             }
 
-            // Backlog declining - requires history not currently available.
+            // Backlog trend - requires history not currently available. Row 10571, item 7: it was titled "Backlog Declining"
+            // on every load, though nothing is measured; the title now names the check and the line says it is not measured.
             list.Add(CreateAlert(
-                "Backlog Declining",
-                "Not currently sourced (no historical backlog series is loaded today)."));
+                BacklogTrendAlertTitle,
+                "Not measured: this window does not yet compare the backlog with earlier weeks, so it cannot say whether the backlog is rising or falling."));
 
             // Optional: billing lag vs burn (local)
             if (headline != null)

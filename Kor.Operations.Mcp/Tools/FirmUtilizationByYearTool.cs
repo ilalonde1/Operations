@@ -64,8 +64,8 @@ public sealed class FirmUtilizationByYearTool
                 methodology =
                     "Canonical KOR firmwide utilization per FirmAnalyticsService. Aggregates tkDetail RegHrs + " +
                     "OvtHrs + SpecialOvtHrs by YEAR(TransDate). Billable excludes LaborCode 70 (Admin) and 80 " +
-                    "(NonBillable) and overhead WBS prefixes ([A-Z]%, 9[A-Z]%, 99%). Approved time only " +
-                    "(LineItemApprovalStatus != 'R'). Same calculation as the WPF YoY Trend tab's " +
+                    "(NonBillable) and overhead WBS prefixes ([A-Z]%, 9[A-Z]%, 99%). Every timesheet line counts except " +
+                    "a rejected one (LineItemApprovalStatus != 'R'): time not yet approved is included. Same calculation as the WPF YoY Trend tab's " +
                     "FirmBillablePct column.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

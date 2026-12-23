@@ -151,7 +151,7 @@ public sealed class DrillSumsToParentTests
             ["Alert|AR > 60 Days|ArOutstandingRows"] = ("Sum", "D61", c => Near(c.D.ArOver60, Alert(c, "AR > 60 Days").ArOutstandingRows!.Sum(r => r.Total))),
             ["Alert|AR > 60 Days|ArInvoiceRows"] = ("Sum", "D61", c => Near(c.D.ArOver60, Alert(c, "AR > 60 Days").ArInvoiceRows!.Sum(r => r.Balance))),
             ["Alert|Projects Over Budget|ProjectDrilldownRows"] = ("Count", "", c => SameCount(Alert(c, "Projects Over Budget").Message, Alert(c, "Projects Over Budget").ProjectDrilldownRows!.Count)),
-            ["Alert|Backlog Declining|BacklogRows"] = ("Sum", "", c => Near(c.Snap.Headline.TotalUnbilled, Alert(c, "Backlog Declining").BacklogRows!.Sum(r => r.Backlog), "against the Backlog tile (the alert has no figure)")),
+            ["Alert|Backlog Trend|BacklogRows"] = ("Sum", "", c => Near(c.Snap.Headline.TotalUnbilled, Alert(c, "Backlog Trend").BacklogRows!.Sum(r => r.Backlog), "against the Backlog tile (the alert has no figure)")),
             ["Alert|Billing Lagging Burn|BudgetBurnRows"] = ("Members", "D65", BurnAlertListsTheProjectThatFiresIt),
         };
 

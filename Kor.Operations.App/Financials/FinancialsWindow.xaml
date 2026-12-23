@@ -963,10 +963,10 @@
                             </Style>
                         </DataGrid.RowStyle>
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Hotlist" Width="60" SortMemberPath="IsOnHotlist">
+                            <DataGridTemplateColumn Header="Hot list" Width="60" SortMemberPath="IsOnHotlist">
                                 <DataGridTemplateColumn.HeaderStyle>
                                     <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                        <Setter Property="ToolTip" Value="Toggle Deltek Hotlist (CustWatchlist) — click to add/remove project. Changes sync to Deltek within ~5 seconds."/>
+                                        <Setter Property="ToolTip" Value="Toggle the Deltek hot list (the CustWatchlist field) — click to add/remove project. Changes sync to Deltek within ~5 seconds."/>
                                     </Style>
                                 </DataGridTemplateColumn.HeaderStyle>
                                 <DataGridTemplateColumn.CellTemplate>
@@ -975,7 +975,7 @@
                                             <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
                                                       IsChecked="{Binding IsOnHotlist, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                       Click="HotlistCheckbox_Click"
-                                                      ToolTip="{Binding HotlistSyncError, FallbackValue='Toggle Hotlist (syncs to Deltek)'}"/>
+                                                      ToolTip="{Binding HotlistSyncError, FallbackValue='Toggle the hot list (syncs to Deltek)'}"/>
                                             <Border.Style>
                                                 <Style TargetType="Border">
                                                     <Style.Triggers>

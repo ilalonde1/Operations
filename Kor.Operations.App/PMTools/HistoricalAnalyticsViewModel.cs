@@ -462,7 +462,7 @@ namespace Kor.Operations.PMTools
         /// <summary>Row 10572, item 2: the Margin column's tooltip. The words are what they were; the last sentence says the
         /// overhead in it rests on a rate accounting has not confirmed (the Cost cell beside it says the same).</summary>
         public const string MarginColumnTip =
-            "Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule. CAD. Negative margins display in red. " + Kor.Operations.Financials.FinancialCaveats.AssumeOverheadRateShort;
+            "Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule (the Overview's Margin is this as a percent of what was billed). CAD. A loss displays in red. " + Kor.Operations.Financials.FinancialCaveats.AssumeOverheadRateShort;
 
         internal const string SavedQuartersLabel = "Saved quarterly grades";
 

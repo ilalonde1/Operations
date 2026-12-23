@@ -81,6 +81,7 @@ namespace Kor.Operations.PMTools
             var groupLabel = byDrafter ? "Drafter Groups" : byDraftingManager ? "Drafting Mgr Groups" : "PM Groups";
             var ws = wb.Worksheets.Add(groupLabel);
 
+            basis += RepeatedJobsNote(groups);   // row 10571, item 10: before the rate note, which ends the line
             WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, WithRateNote(basis, JobsOnce(groups)));
 
             string[] headers = { byDrafter ? "Group (Drafter, last 4 weeks)" : byDraftingManager ? "Group (Drafting Mgr)" : "PM", "Project #", "Project Name", "Phase", "Const Type", "Category", "Draft Type",
@@ -129,6 +130,7 @@ namespace Kor.Operations.PMTools
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Workload Meeting");
 
+            basis += RepeatedJobsNote(groups);   // row 10571, item 10
             WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, WithRateNote(basis, JobsOnce(groups)));
 
             string[] headers = { "Priority", "Project #", "Project Name", "PM", "Phase", "Const Type",
@@ -321,7 +323,32 @@ namespace Kor.Operations.PMTools
             // widen the first column).
             ws.Cell(2, 1).Value = basis;
             ws.Cell(2, 1).Style.Font.Italic = true;
-            ws.Range(2, 1, 2, 14).Merge();
+            ws.Range(2, 1, 2, BasisColumns).Merge();
+        }
+
+        /// <summary>The columns the basis line under a title is merged over.</summary>
+        internal const int BasisColumns = 14;
+
+        /// <summary>Row 10571, item 9: the basis line wraps and its row is high enough to show it whole (it ran on one line and was cut
+        /// at the fourteenth column). Called once the columns have their widths; Excel does not fit a merged row by itself.</summary>
+        internal static void FitBasis(IXLWorksheet ws)
+        {
+            var note = ws.Cell(2, 1);
+            note.Style.Alignment.WrapText = true;
+            note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            var width = Enumerable.Range(1, BasisColumns).Sum(c => ws.Column(c).Width);
+            ws.Row(2).Height = 15 * (Math.Ceiling(note.GetString().Length / Math.Max(width, 1)) + 1);
+        }
+
+        /// <summary>Row 10571, item 10: grouped by drafter, a job stands under every drafter with time on it, so it is listed more
+        /// than once and the groups' totals add up to more than the jobs do. The sheet says how many; empty when no job repeats.</summary>
+        internal static string RepeatedJobsNote(IReadOnlyList<PmGroupViewModel> groups)
+        {
+            var perJob = groups.SelectMany(g => g.Projects.Select(p => p.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase))
+                .GroupBy(w => w, StringComparer.OrdinalIgnoreCase).ToList();
+            var repeated = perJob.Count(g => g.Count() > 1);
+            return repeated == 0 ? ""
+                : $" {repeated:N0} of the {perJob.Count:N0} job{(perJob.Count == 1 ? "" : "s")} here {(repeated == 1 ? "is" : "are")} listed under more than one group, once for each person with time on {(repeated == 1 ? "it" : "them")}: add the jobs, not the group totals, or {(repeated == 1 ? "it is" : "they are")} counted more than once.";
         }
 
         private static void WriteHeaderRow(IXLWorksheet ws, int row, string[] headers)
@@ -342,6 +369,7 @@ namespace Kor.Operations.PMTools
             var lastRow = ws.LastRowUsed()?.RowNumber() ?? headerRow;
             ws.Range(headerRow, 1, lastRow, columnCount).SetAutoFilter();
             ws.Columns(1, columnCount).AdjustToContents();
+            FitBasis(ws);
         }
 
         private static void WriteBudgetCell(IXLCell cell, double budget, bool isEstimated)

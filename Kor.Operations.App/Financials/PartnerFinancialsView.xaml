@@ -105,6 +105,8 @@
                     </TextBlock>
                     <TextBlock Text="{Binding YoyBasisText}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
                     <TextBlock Text="{x:Static fin:PartnerFinancialsViewModel.ScopeText}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    <!-- Row 10571, item 2: this screen says Jim where Deltek and the other screens say James. -->
+                    <TextBlock Text="{x:Static fin:PartnerFinancialsViewModel.NameNote}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0"/>
                     <!-- D90 (Codex 20 Dec): a configured USD to CAD rate or year entry that could not be read says so, as the Financials window does. -->
                     <TextBlock Text="{Binding FxConfigWarning}" FontSize="12" TextWrapping="Wrap" Foreground="#B45309"
                                Margin="0,4,0,0"

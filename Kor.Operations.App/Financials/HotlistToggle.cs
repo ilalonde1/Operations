@@ -44,7 +44,7 @@ namespace Kor.Operations.Financials
             catch (Exception ex)
             {
                 row.IsOnHotlist = !row.IsOnHotlist;
-                return Task.FromResult(new Result(Outcome.Unavailable, $"Watchlist sync service is unavailable:\n{ex.Message}", "Watchlist Sync Unavailable"));
+                return Task.FromResult(new Result(Outcome.Unavailable, $"The hot list sync service is unavailable:\n{ex.Message}", "Hot List Sync Unavailable"));
             }
             return ToggleAsync(row, sync, Environment.UserName, ct);
         }
@@ -64,15 +64,15 @@ namespace Kor.Operations.Financials
                     row.HotlistSyncError is null
                         ? $"The hot-list change for {row.Wbs1} is still being applied in Deltek. Wait for it to finish."
                         : $"Deltek had not confirmed the hot-list change for {row.Wbs1} after {Timeout.TotalSeconds:0} seconds. Press Refresh to see whether it was applied, then try again.",
-                    "Hotlist Change In Progress");
+                    "Hot List Change In Progress");
             }
 
             if (!sync.IsConfigured)
             {
                 row.IsOnHotlist = previousState;
                 return new Result(Outcome.Unavailable,
-                    "Watchlist sync is not configured in App.config (WatchlistSync.ServiceUrl / Username / Password).",
-                    "Watchlist Sync Not Configured");
+                    "Hot list sync is not configured in App.config (WatchlistSync.ServiceUrl / Username / Password).",
+                    "Hot List Sync Not Configured");
             }
 
             row.HotlistSyncState = HotlistSyncState.Pending;
@@ -91,7 +91,7 @@ namespace Kor.Operations.Financials
                     row.IsOnHotlist = previousState;
                     row.HotlistSyncState = HotlistSyncState.Error;
                     row.HotlistSyncError = result.ErrorMessage ?? "Deltek rejected the change.";
-                    return new Result(Outcome.Rejected, $"Failed to update Hotlist on {row.Wbs1}:\n\n{row.HotlistSyncError}", "Hotlist Sync Failed");
+                    return new Result(Outcome.Rejected, $"Failed to update the hot list on {row.Wbs1}:\n\n{row.HotlistSyncError}", "Hot List Sync Failed");
                 }
                 // Still pending at the timeout: keep the optimistic tick, say so on the row.
                 row.HotlistSyncState = HotlistSyncState.Pending;
@@ -109,7 +109,7 @@ namespace Kor.Operations.Financials
                 row.IsOnHotlist = previousState;
                 row.HotlistSyncState = HotlistSyncState.Error;
                 row.HotlistSyncError = ex.Message;
-                return new Result(Outcome.Failed, $"Failed to update Hotlist on {row.Wbs1}:\n\n{ex.Message}", "Hotlist Sync Failed");
+                return new Result(Outcome.Failed, $"Failed to update the hot list on {row.Wbs1}:\n\n{ex.Message}", "Hot List Sync Failed");
             }
         }
     }

@@ -122,7 +122,7 @@ public sealed class ProjectDetailTool
                     draftingType = row.DraftingType,
                     revenueTimeline = row.RevenueTimeline?.Select(p => new
                     {
-                        period = p.Period,
+                        period = p.PeriodText,   // row 10571, item 5: Deltek's period 0 reads "Opening balance", not "0"
                         billed = p.Billed,
                     }),
                 },

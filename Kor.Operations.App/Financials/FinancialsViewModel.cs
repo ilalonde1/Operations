@@ -535,7 +535,9 @@ namespace Kor.Operations.Financials
         internal FinancialsSnapshot? LastSnapshot { get; private set; }
         // Before any load has finished there are no rows to name, so it is the scope picked (it read Watchlist whatever was picked).
         internal string ShownScopeKey => (_shownWatchlistOnly ?? _showWatchlistOnly) ? PortfolioSnapshotScope.Watchlist : PortfolioSnapshotScope.AllActive;
-        internal string ShownScopeLabel => (_shownWatchlistOnly ?? _showWatchlistOnly) ? "Watchlist" : "All Active";
+        /// <summary>Row 10571, item 2: the scope's name on screen is the button's, "Hot list" (the line under it read "Scope: Watchlist").</summary>
+        internal const string HotListScopeLabel = "Hot list";
+        internal string ShownScopeLabel => (_shownWatchlistOnly ?? _showWatchlistOnly) ? HotListScopeLabel : "All Active";
 
         /// <summary>
         /// The Executive Summary tab was pressed. D03 (Codex 20 Dec): the summary is built from the rows on screen and labelled
@@ -865,7 +867,7 @@ namespace Kor.Operations.Financials
             _isLoading = true;
             ErrorMessage = "";
             NotifyLoadState();
-            if (IsSwitchingScope) ExecutiveSummary.SetScope(watchlistOnly ? "Watchlist" : "All Active", null);
+            if (IsSwitchingScope) ExecutiveSummary.SetScope(watchlistOnly ? HotListScopeLabel : "All Active", null);
             // Clicked back before the other scope came in: the rows and figures on screen are this scope's again.
             else if (_shownWatchlistOnly is not null) ExecutiveSummary.SetScope(ShownScopeLabel, Rows.Count);
 
@@ -888,7 +890,7 @@ namespace Kor.Operations.Financials
                 _appliedTargetRateBudget = _odbcOptions?.UseTargetRateBudget ?? _useTargetRateBudget;
                 if (_odbcOptions is not null) _appliedRates = (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate);
                 OnPropertyChanged(nameof(IsAppliedTargetRateBudget));
-                ExecutiveSummary.SetScope(watchlistOnly ? "Watchlist" : "All Active", Rows.Count);
+                ExecutiveSummary.SetScope(watchlistOnly ? HotListScopeLabel : "All Active", Rows.Count);
 
                 Headline = snap.Headline;
                 MaxPostedPeriod = snap.MaxPostedPeriod;
@@ -1245,7 +1247,7 @@ namespace Kor.Operations.Financials
             var headlineBilled = _headline.HasUnpostedBilling
                 ? $"Billed: ${_headline.TotalFeeBilled:N0} in posted months, ${_headline.TotalFeeBilledWithUnposted:N0} in all, including ${_headline.TotalUnpostedFeeBilled:N0} of invoices issued but not yet posted ({_headline.PercentFeeUnbilled:P0} of the fee unbilled, counting both)"
                 : $"Billed: ${_headline.TotalFeeBilled:N0} ({_headline.PercentFeeUnbilled:P0} unbilled)";
-            sb.AppendLine($"Projects shown ({(ShownScopeKey == PortfolioSnapshotScope.Watchlist ? "Watchlist: the Deltek hot list only, not every active project" : "all active projects")}): {rowsSnapshot.Length} projects, Total Fee: ${_headline.TotalFees:N0} CAD-equivalent, " +
+            sb.AppendLine($"Projects shown ({(ShownScopeKey == PortfolioSnapshotScope.Watchlist ? "Hot list: the Deltek hot list only, not every active project" : "all active projects")}): {rowsSnapshot.Length} projects, Total Fee: ${_headline.TotalFees:N0} CAD-equivalent, " +
                 $"{headlineBilled}, " +
                 $"Hours Spent: {_headline.HoursSpent:N0} (every job); Hours Budgeted: {_headline.HoursBudgeted:N0}; {_headline.PercentHoursSpent:P0} of the budget spent ({_headline.HoursSpentOnBudgetedJobs:N0} engineering plus drafting hours on the jobs that have a budget); {_headline.HoursLeftText}, {_headline.HoursOverText} ({_headline.HoursLeftOverNote})");
             // Active vs In-Collections split — match the headline tile so AI
@@ -1297,7 +1299,7 @@ namespace Kor.Operations.Financials
                 sb.Append($"Fee: ${r.TotalFeeCad:N0} CAD | {rowBilled} | ");
                 sb.Append($"Eng: {r.EngHrs:N0}/{r.EngBudget:N0} ({r.EngPercentText}) | ");   // row 10572: a dash on a job with no budget, as on the grid
                 sb.Append($"Draft: {r.DraftHrs:N0}/{r.DraftBudget:N0} ({r.DraftPercentText})");
-                if (r.IsOnHotlist) sb.Append(" [HOTLIST]");
+                if (r.IsOnHotlist) sb.Append(" [HOT LIST]");
                 sb.AppendLine();
             }
 

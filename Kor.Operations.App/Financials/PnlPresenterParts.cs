@@ -157,6 +157,9 @@ namespace Kor.Operations.Financials
         /// <summary>B9 (row 10464): what a month cell with no figure shows, on screen and in the workbook (a month that has not begun).</summary>
         internal const string NoFigure = "—";
 
+        /// <summary>Row 10571, item 9: said in a P&amp;L workbook whose TTM column holds nothing, in the dictionary's words for the rule.</summary>
+        internal const string TtmBlankNote = "The TTM column is blank: TTM is the 12 months ending at Current, and the range chosen holds fewer than 12 months up to it.";
+
         private static DataGridTemplateColumn MakeNumericTemplateColumn(object header, string bindingPath, string format, double width, string? nullText = null)
         {
             var text = new FrameworkElementFactory(typeof(TextBlock));
@@ -347,6 +350,14 @@ namespace Kor.Operations.Financials
             var assumptionsRow = row + 1;
             ws.Cell(assumptionsRow, 1).Value = assumptions;
             ws.Cell(assumptionsRow, 1).Style.Font.Italic = true;
+            // Row 10571, item 9: a TTM column with nothing in it said nothing of why. The line under the assumptions says it.
+            var ttmBlank = snap.Rows.Length > 0 && snap.Rows.All(r => r.TTM is null);
+            var ttmRow = row + 2;
+            if (ttmBlank)
+            {
+                ws.Cell(ttmRow, 1).Value = TtmBlankNote;
+                ws.Cell(ttmRow, 1).Style.Font.Italic = true;
+            }
             row += 3;
 
             var headers = new List<string> { "Section", "Line Item" };
@@ -442,6 +453,13 @@ namespace Kor.Operations.Financials
             assumptionsNote.Style.Alignment.WrapText = true;
             assumptionsNote.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
             ws.Row(assumptionsRow).Height = 15 * (Math.Ceiling(assumptions.Length / noteWidth) + 1);
+            if (ttmBlank)
+            {
+                var ttmNote = ws.Range(ttmRow, 1, ttmRow, headers.Count).Merge();
+                ttmNote.Style.Alignment.WrapText = true;
+                ttmNote.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+                ws.Row(ttmRow).Height = 15 * (Math.Ceiling(TtmBlankNote.Length / noteWidth) + 1);
+            }
 
             wb.SaveAs(path);
         }

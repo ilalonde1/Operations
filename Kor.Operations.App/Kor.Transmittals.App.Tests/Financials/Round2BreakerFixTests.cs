@@ -208,7 +208,7 @@ public sealed class Round2BreakerFixTests
         Assert.Equal(1, vm.SectionIndex);
         Assert.True(vm.IsAllActive);
         Assert.Equal(Visibility.Collapsed, vm.ExecutiveSummary.FiguresVisibility);
-        Assert.DoesNotContain("Watchlist", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
+        Assert.DoesNotContain("Hot list", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
 
         // B4: Copy Summary has no figures to copy, and its text never states a count nobody read.
         Assert.DoesNotContain("0 projects", vm.ExecutiveSummary.BuildMarkdownSummary(), StringComparison.Ordinal);
@@ -217,14 +217,14 @@ public sealed class Round2BreakerFixTests
         await load; await tab;
         // The read failed (no Deltek): the button and the summary are the hot list's again, and it can be copied.
         Assert.False(vm.IsAllActive);
-        Assert.Contains("Watchlist", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
+        Assert.Contains("Hot list", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
     }, timeoutSeconds: 120);
 
     [Fact]
     public void B4_ACopiedScopedTile_NamesTheScopeOfItsFigure()
     {
         var summary = FinancialsR3OverviewTests.NewVm(out _).ExecutiveSummary;
-        summary.SetScope("Watchlist", 1);
+        summary.SetScope("Hot list", 1);
         var hot = (string)Call(summary, "ScopeLineFor", "Scoped")!;
         summary.SetScope("All Active", 2);
         var all = (string)Call(summary, "ScopeLineFor", "Scoped")!;

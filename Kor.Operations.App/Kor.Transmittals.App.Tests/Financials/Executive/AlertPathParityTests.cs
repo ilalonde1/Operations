@@ -24,7 +24,7 @@ public sealed class AlertPathParityTests
 
         var result = ExecutiveSummaryTestSupport.Build(snap);
         var kpi = ExecutiveSummaryTestSupport.Kpi(result, "Backlog");
-        var alert = ExecutiveSummaryTestSupport.Alert(result, "Backlog Declining");
+        var alert = ExecutiveSummaryTestSupport.Alert(result, "Backlog Trend");
 
         var kpiRowSum = kpi.BacklogRows!.Sum(r => r.Backlog);
         var alertRowSum = alert.BacklogRows!.Sum(r => r.Backlog);

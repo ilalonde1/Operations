@@ -15,7 +15,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Rows are grouped by partner. Partner rows can be expanded to show the projects that contributed invoiced revenue in the selected period.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Matches Daler Singh's Financial Performance deck by showing which partners and projects drove billings.\n\n" +
+                "Matches the accounting team's Financial Performance deck by showing which partners and projects drove billings.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "LedgerAR invoiced revenue of client jobs is grouped by PR.Principal, with project rows grouped by LedgerAR.WBS1 and PR.Name. Staff, partner and intercompany numbers (starting with a letter, 9 then a letter, or 99) are left out. Deltek keeps only the principal a job has today, so every year of its billing is credited to that partner.",
             Formula = "GROUP BY PR.Principal, LedgerAR.WBS1, PR.Name"
@@ -54,7 +54,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Total invoiced revenue for the selected calendar year.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "This is the primary partner-production number from Daler's deck.\n\n" +
+                "This is the primary partner-production number from the accounting team's deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Sums LedgerAR.Amount with sign flipped for TransType='IN' and revenue account prefixes 4001, 4003, 4210, 4220, and 4240, grouped by PR.Principal. The combined grid converts USA rows at the average USD/CAD rate of the year each was invoiced in, on both pages.",
             Formula = "SUM(-LedgerAR.Amount) WHERE TransType='IN' AND LEFT(Account,4) IN (4001,4003,4210,4220,4240)"
@@ -210,7 +210,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Selects the reporting year for the Partner Financials grids and YoY page. The list runs from 2024 to this year, plus any earlier year found in the data loaded.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Daler's deck is year-based, not trailing-12 based.\n\n" +
+                "The accounting team's deck is year-based, not trailing-12 based.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "The selected year loads LedgerAR periods year*100+1 through year*100+12. The YoY page compares those months to the same months in the prior year.",
             Formula = "Period BETWEEN YYYY01 AND YYYY12"
@@ -223,7 +223,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "The selected year's USD/CAD rate is provisional: the year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. The tooltip names the rate, the days it rests on and the last date. Before the rate tables are set up every year uses its configured rate, and a prior-year row uses its OWN year's configured rate too: on the 2026 page the 2025 rows use the configured 2025 rate (until 22 Dec 2026 they used the 2026 one there), so the two pages agree on 2025.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "A provisional CAD-equivalent total should not be read as reconciled to Daler's final deck.\n\n" +
+                "A provisional CAD-equivalent total should not be read as reconciled to the accounting team's final deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Shown when the rule (FxRates.ForYear) marks the selected year's rate provisional. A year whose rate is entered as final shows no badge; for 2025 read this with it:\n\n" + FinancialCaveats.UsRateAwaitingNote,
             Formula = "IsProvisional == true"

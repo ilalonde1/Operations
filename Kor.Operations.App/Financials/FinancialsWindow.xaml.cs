@@ -332,6 +332,9 @@ namespace Kor.Operations.Financials
             }
         }
 
+        /// <summary>Row 10571, item 9: the heading of the hidden column the row colours are worked from (it was "SeverityScore").</summary>
+        internal const string ColourKeyHeading = "Row colour key (0 red, 1 amber, 3 green)";
+
         /// <summary>The utilization workbook, one discipline (the other list null). Fee is in CAD, a USA job's converted at the
         /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in USD, and the header now names the currency.</summary>
         internal static void WriteUtilizationWorkbook(string path, IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate, string basis)
@@ -354,7 +357,7 @@ namespace Kor.Operations.Financials
                     "Fee (CAD)",
                     "% Billed",
                     "Delivery Risk",
-                    "SeverityScore"
+                    ColourKeyHeading
                 }
                 : new[]
                 {
@@ -369,7 +372,7 @@ namespace Kor.Operations.Financials
                     "Fee (CAD)",
                     "% Billed",
                     "Delivery Risk",
-                    "SeverityScore"
+                    ColourKeyHeading
                 };
 
             for (var c = 0; c < headers.Length; c++)
@@ -464,8 +467,8 @@ namespace Kor.Operations.Financials
                 // V2 (second code review): the table begins at the headings in row 3. Built from the used range, its header row was the title.
                 PnlPresenterParts.MakeTable(ws.Range(3, 1, rowCount, headers.Length));
 
-                var severityCol = headers.Length; // SeverityScore
-                var dataColsEnd = headers.Length - 1; // exclude SeverityScore from visible range
+                var severityCol = headers.Length; // the colour key (ColourKeyHeading)
+                var dataColsEnd = headers.Length - 1; // the colour key is not in the range that is coloured
                 var severityLetter = XLHelper.GetColumnLetterFromNumber(severityCol);
                 var visibleRange = ws.Range(4, 1, rowCount, dataColsEnd);
 
@@ -481,10 +484,13 @@ namespace Kor.Operations.Financials
                     .WhenIsTrue($"=${severityLetter}4=3")
                     .Fill.SetBackgroundColor(xlGreen);
 
-                ws.Column(severityCol).Hide();
             }
 
             ws.Columns(1, headers.Length).AdjustToContents();
+            // Row 10571, item 9: the column the row colours are worked from is hidden whether or not there are rows (with none it
+            // stood in view), and its heading is words, not "SeverityScore"; the basis line under the title wraps.
+            ws.Column(headers.Length).Hide();
+            Kor.Operations.PMTools.PmToolsExportService.FitBasis(ws);
             wb.SaveAs(path);
         }
 

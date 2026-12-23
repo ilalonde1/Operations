@@ -925,7 +925,7 @@ public sealed class MetricDetailVm : ObservableObject
 
             (MetricKind.Alert, "AR > 60 Days") => "Alert_ArOver60",
             (MetricKind.Alert, "Projects Over Budget") => "Alert_ProjectsOverBudget",
-            (MetricKind.Alert, "Backlog Declining") => "Alert_BacklogDeclining",
+            (MetricKind.Alert, "Backlog Trend") => "Alert_BacklogDeclining",
             (MetricKind.Alert, "Billing Lagging Burn") => "Alert_BillingLaggingBurn",
             _ => string.Empty
         };

@@ -524,6 +524,7 @@ namespace Kor.Operations.Financials
         {
             public string Source { get; }
             public string Date { get; }
+            [DisplayName("Document")]   // row 10571, item 12: the heading was the property's name
             public string DocumentNo { get; }
             public string Counterparty { get; }
             public string Account { get; }
@@ -570,7 +571,7 @@ namespace Kor.Operations.Financials
                     return;
 
                 var title = $"{lineItem} Breakdown";
-                var ownRevenue = _postedDrillPresenter.CurrentResult is { } shown && OtherNetsRevenue(shown, lineItem) is { } revenue ? $" | % Rev is of {revenue:C0}, the revenue on this row's basis" : "";
+                var ownRevenue = _postedDrillPresenter.CurrentResult is { } shown ? OtherNetsRevenueNote(shown, lineItem) : "";
                 var subtitle = $"{contributors.Count:N0} contributing line items{ownRevenue} | {_postedDrillPresenter.AppliedBasis}";
                 ShowDrilldownWindow(title, subtitle, contributors);
                 return;
@@ -602,11 +603,20 @@ namespace Kor.Operations.Financials
         private static decimal? OtherNetsRevenue(GlProfitLossService.BuildResult result, string lineItem)
         {
             if (lineItem is not (GlProfitLossService.NetWithOwnDividend or GlProfitLossService.NetWithoutOwnDividend)) return null;
-            decimal Total(string line) => result.Table.Rows.Cast<DataRow>()
+            // Row 10571, item 15: with no complete month in the range the totals hold no Current figure (the cells are dashes). A
+            // missing figure read as 0, so the drill said "% Rev is of $0" above dashes. No figure, no revenue to be a share of.
+            decimal? Total(string line) => result.Table.Rows.Cast<DataRow>()
                 .Where(r => Convert.ToString(r["RowKind"]) == "GrandTotal" && Convert.ToString(r["LineItem"]) == line)
-                .Select(r => ReadDecimal(r, "Current")).FirstOrDefault();
-            return GlProfitLossService.RevenueOnTheOtherNetsBasis(Total("Total Revenue"), Total(lineItem), Total("Net Income"));
+                .Select(r => ReadNullable(r, "Current")).FirstOrDefault();
+            return Total("Total Revenue") is { } revenue && Total(lineItem) is { } otherNet && Total("Net Income") is { } net
+                ? GlProfitLossService.RevenueOnTheOtherNetsBasis(revenue, otherNet, net) : null;
         }
+
+        /// <summary>The part of the second net row's drill subtitle that says what its % Rev is a share of; empty for every other row.</summary>
+        internal static string OtherNetsRevenueNote(GlProfitLossService.BuildResult result, string lineItem)
+            => lineItem is not (GlProfitLossService.NetWithOwnDividend or GlProfitLossService.NetWithoutOwnDividend) ? ""
+                : OtherNetsRevenue(result, lineItem) is { } revenue ? $" | % Rev is of {revenue:C0}, the revenue on this row's basis"
+                : " | % Rev is not shown: no month in the range is complete";
 
         private List<PnLContributorRow> BuildContributorRows(string rowKind, string lineItem, string section)
         {

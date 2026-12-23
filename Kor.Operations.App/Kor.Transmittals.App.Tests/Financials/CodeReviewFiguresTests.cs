@@ -137,7 +137,7 @@ public sealed class CodeReviewFiguresTests
     }
 
     [Theory]
-    [InlineData(0, "says nothing about overdue invoices")]
+    [InlineData(0, "says nothing about invoices over 90 days old")]
     [InlineData(3, "may be incomplete")]
     public void AFailedAgeingRead_SaysWhatTheRunStillHolds(int alreadyListed, string says)
     {

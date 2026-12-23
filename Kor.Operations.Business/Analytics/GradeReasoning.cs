@@ -18,6 +18,9 @@ public static class GradeReasoning
     /// <summary>Fewest hours on one job for it to be named.</summary>
     public const double MinJobHours = 40;
 
+    /// <summary>How a part that shows as 0.0 points begins (row 10571, item 3).</summary>
+    private const string AboutTypicalOn = "About typical on ";
+
     public static string Write(EmployeeSummaryRow r, double typicalBillable, double typicalValue)
     {
         var name = FirstName(r.EmployeeName);
@@ -58,9 +61,10 @@ public static class GradeReasoning
             $"Score {r.ProductivityScore.ToString("N0", Ic)} ({r.ProductivityGrade}), {r.Band.ToLowerInvariant()} for {aRole}; likely range {r.ScoreLow.ToString("N0", Ic)}–{r.ScoreHigh.ToString("N0", Ic)}. " +
             $"Typical = {PerformanceScoring.TypicalScore:0}, the median graded {role} on each measure.",
         };
-        foreach (var g in good) bullets.Add("Did well on " + g.Text + ".");
+        // Row 10571, item 3: a part that shows as 0.0 points is neither strong nor weak; it read "Did well on ... (+0.0 pts)".
+        foreach (var g in good) bullets.Add((Shown(g.Pts) == 0 ? AboutTypicalOn : "Did well on ") + g.Text + ".");
         foreach (var w in weak)
-            bullets.Add((good.Count > 0 ? "Not as strong on " : "Weaker on ") + w.Text + ".");
+            bullets.Add((Shown(w.Pts) == 0 ? AboutTypicalOn : good.Count > 0 ? "Not as strong on " : "Weaker on ") + w.Text + ".");
         // Round 3, Q2 (21 Dec 2026): the sum uses EVERY point shown, the strong and the weak, each as shown (one decimal, as in
         // the equation on the same panel). It summed the weak points only, rounded to whole points: "+3 pts", "−3 pts", then
         // "brought the overall down by 3 points" at a score of 76 against a typical 75.
@@ -159,7 +163,8 @@ public static class GradeReasoning
 
     /// <summary>A part this far from typical (100), in either direction, is named as more or less in the synopsis; closer is
     /// "about". <see cref="Write"/> sorts by sign alone and gives the points, so a part at 101 can read "about" in the bold
-    /// line and "did well on ... (+0 pts)" below it: the line rounds, the text is exact.</summary>
+    /// line and "did well on" with a fraction of a point below it: the line rounds, the text is exact. A part that shows
+    /// as 0.0 points reads "About typical on" there (row 10571, item 3; it read "did well on ... (+0 pts)").</summary>
     public const double SynopsisMargin = 3;
     /// <summary>A "Typical" score at least this far from 75 is called above or below "on the estimate"; the same 5 points at
     /// which <see cref="Write"/> already says "the range crosses typical".</summary>

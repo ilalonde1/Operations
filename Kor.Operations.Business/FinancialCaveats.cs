@@ -71,10 +71,10 @@ public static class FinancialCaveats
     public const int UsRateAwaitingYear = 2025;
     public const decimal UsRateAwaiting = 1.3985m;
     /// <summary>Question 4, beside the rate wherever it is named (FxRates.YearNote).</summary>
-    public const string UsRateAwaitingShort = "worked out from Daler's 2025 figures, " + NotConfirmed;
+    public const string UsRateAwaitingShort = "worked out from the accounting team's 2025 figures, " + NotConfirmed;
     /// <summary>Question 4, in full: in the rate's reason and in the definitions that call a closed year's rate final.</summary>
     public const string UsRateAwaitingNote =
-        "Assumption, " + NotConfirmed + ": the 2025 US dollar rate of 1.3985 (the rate entered as final for 2025; where the rate tables are not set up yet the configured rate is used instead and is marked provisional) was worked out from Daler's 2025 Financial Performance figures; the accountants have not given a rate. " +
+        "Assumption, " + NotConfirmed + ": the 2025 US dollar rate of 1.3985 (the rate entered as final for 2025; where the rate tables are not set up yet the configured rate is used instead and is marked provisional) was worked out from the accounting team's 2025 Financial Performance figures; the accountants have not given a rate. " +
         "If their final rate is the Bank of Canada's average for 2025 instead, 2025 US billing shown in Canadian dollars moves by about 550.";
 
     /// <summary>Question 5: the whole of account 4500 is left out over all orgs, the two entries on it that are not dividends included.</summary>
@@ -89,12 +89,12 @@ public static class FinancialCaveats
 
     /// <summary>Question 8: App.config credits the accounting team (14 May 2026) with putting account 1120 in; the May deck leaves it out.</summary>
     public const string AssumeCashIncludes1120 =
-        "Assumption, on a note of 14 May 2026 and " + NotConfirmed + ": operating cash is accounts 1110, 1120 and 1170. Daler's May 2026 deck counts 1110 and 1170 only. " +
+        "Assumption, on a note of 14 May 2026 and " + NotConfirmed + ": operating cash is accounts 1110, 1120 and 1170. The accounting team's May 2026 deck counts 1110 and 1170 only. " +
         "If account 1120 does not belong, Cash is lower by the balance of account 1120.";
 
     /// <summary>Question 9: the P&amp;Ls show Deltek, before what the accountants adjust outside it.</summary>
     public const string AssumeBeforeAccountantsAdjustments =
-        "Assumption, " + NotConfirmed + ": expenses and Net Income are what Deltek holds, before the adjustments made outside Deltek (the monthly Other Expense in Daler's deck, 119,052 a month, is a manual number; amortisation is booked once at year end), so they do not match Daler's deck. " +
+        "Assumption, " + NotConfirmed + ": expenses and Net Income are what Deltek holds, before the adjustments made outside Deltek (the monthly Other Expense in the accounting team's deck, 119,052 a month, is a manual number; amortisation is booked once at year end), so they do not match the accounting team's deck. " +
         "No figure here moves on this; when the adjustments are given each month they can be shown.";
 
     // ── Row 10572 (22 Dec 2026), one block: two assumptions that are not among the questions above ──
@@ -145,4 +145,14 @@ public static class FinancialCaveats
     /// <summary>P12: "utilization" means the billable share everywhere; the Staff Utilization screen's hours against the
     /// 37.5 hour week have this name.</summary>
     public const string HoursVsTarget = "Hours vs Target %";
+
+    // ── Row 10571 (22 Dec 2026): words and labels ──
+    /// <summary>Item 2: Partner Financials shows this partner by the name he goes by, as the accounting team's deck does; Deltek, and
+    /// so every other Financials screen, has his full first name. An assumption, for Ian to rule on (one name everywhere, or
+    /// this): until then the screen that differs says the two are one person. PartnerFinancialsViewModel.DisplayAliases
+    /// holds the pair; a test fails if the two drift apart.</summary>
+    public const string PartnerShownAs = "Jim DesRoches", PartnerInDeltek = "James DesRoches";
+    public const string PartnerShownByAnotherName =
+        PartnerShownAs + " is shown here by the name he goes by; Deltek, and the other Financials screens, list him as " + PartnerInDeltek + ". They are one person. " +
+        "(An assumption: which name to use on every screen is not yet decided.)";
 }

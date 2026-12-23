@@ -8,7 +8,18 @@ namespace Kor.Operations.PMTools;
 /// Loaded from PRSummaryMain grouped by WBS1 + Period.
 /// </summary>
 /// <summary>A job's invoices in one accounting month (finding 9: it held Deltek's posted "earned" beside its posted Billed).</summary>
-public sealed record PeriodRevenue(string Period, double Billed);
+public sealed record PeriodRevenue(string Period, double Billed)
+{
+    /// <summary>What Deltek's period 0 is called where a period is shown or returned (row 10571, item 5).</summary>
+    public const string OpeningPeriodLabel = "Opening balance";
+
+    /// <summary>The period as shown: its YYYYMM number, or <see cref="OpeningPeriodLabel"/> for Deltek's period 0 (invoices carried
+    /// in when the ledger began, which belong to no month). The invoices-by-month list showed it as month "0".</summary>
+    public string PeriodText => IsOpeningPeriod(Period) ? OpeningPeriodLabel : Period;
+
+    /// <summary>True for Deltek's period 0, however many zeros it is written with.</summary>
+    public static bool IsOpeningPeriod(string? period) => !string.IsNullOrWhiteSpace(period) && period.Trim().Trim('0').Length == 0;
+}
 
 /// <summary>
 /// Firm-wide billable utilization computed from ALL tkDetail hours (no WBS1 filter).

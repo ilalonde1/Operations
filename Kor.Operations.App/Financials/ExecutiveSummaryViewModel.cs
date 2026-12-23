@@ -408,7 +408,7 @@ namespace Kor.Operations.Financials
         /// two amounts under the same words ("the hot list or All active, as chosen"). Empty for a firm-wide tile.</summary>
         internal string ScopeLineFor(string scopeBadgeText)
             => string.IsNullOrEmpty(scopeBadgeText) || string.IsNullOrEmpty(ScopeLabel) ? ""
-                : $"Scope of this figure: {(ScopeLabel == "Watchlist" ? "the Deltek hot list only, not every active job" : "all active jobs")}"
+                : $"Scope of this figure: {(ScopeLabel == FinancialsViewModel.HotListScopeLabel ? "the Deltek hot list only, not every active job" : "all active jobs")}"
                     + (_scopeCountKnown ? $" ({ScopeProjectCount:N0} project{(ScopeProjectCount == 1 ? "" : "s")})." : ".");
 
         public string BuildMarkdownSummary()

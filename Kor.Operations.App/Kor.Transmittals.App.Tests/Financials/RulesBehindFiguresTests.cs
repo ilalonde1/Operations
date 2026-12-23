@@ -80,7 +80,7 @@ public sealed class RulesBehindFiguresTests
             Assert.Contains(FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + a, Def(key));   // each rests on supplier costs too, and says both
         }
         // The Analytics Margin column: its tooltip is the words it had, plus the short mark.
-        Assert.Equal("Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule. CAD. Negative margins display in red. " + Caveat("AssumeOverheadRateShort"),
+        Assert.Equal("Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule (the Overview's Margin is this as a percent of what was billed). CAD. A loss displays in red. " + Caveat("AssumeOverheadRateShort"),
             (string)typeof(HistoricalAnalyticsViewModel).GetField("MarginColumnTip", Any)?.GetValue(null)!);
         Assert.Contains("<Setter Property=\"ToolTip\" Value=\"{x:Static local:HistoricalAnalyticsViewModel.MarginColumnTip}\"/>", Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml"));
         // The class, checked whole: a tool whose answer holds a job margin or its overhead carries the sentence (2 tools on 22 Dec).

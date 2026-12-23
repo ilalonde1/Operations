@@ -813,7 +813,7 @@ public sealed class FailedReadScreenClassTests
         Assert.Contains("still shows the hot list", vm.ErrorMessage, StringComparison.Ordinal);
         Assert.Equal(Visibility.Visible, vm.TotalsVisibility);
         Assert.Equal(Visibility.Visible, vm.ExecutiveSummary.FiguresVisibility);
-        Assert.Contains("Watchlist", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
+        Assert.Contains("Hot list", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
     }, timeoutSeconds: 120);
 
     /// <summary>Code review 21 Dec: the other scope is picked and the first one clicked again before either load ends, and the
@@ -828,12 +828,12 @@ public sealed class FailedReadScreenClassTests
         Assert.Contains("All Active", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
         vm.ShowWatchlistOnly = true;
         var back = vm.RefreshAsync(true, CancellationToken.None);
-        Assert.Contains("Watchlist", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);   // while it is read, too
+        Assert.Contains("Hot list", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);   // while it is read, too
         Assert.Equal(Visibility.Visible, vm.ExecutiveSummary.FiguresVisibility);
         await Task.WhenAll(away, back);                                  // no such source: both fail
         Assert.NotEqual("", vm.ErrorMessage);
         Assert.True(vm.IsWatchlistOnly);
-        Assert.Contains("Watchlist  1 projects", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
+        Assert.Contains("Hot list  1 projects", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
         Assert.Equal(Visibility.Visible, vm.ExecutiveSummary.FiguresVisibility);
         Assert.DoesNotContain("All Active", ((Kor.Operations.Services.IAiContextProvider)vm.ExecutiveSummary).BuildContext(), StringComparison.Ordinal);
     }, timeoutSeconds: 120);

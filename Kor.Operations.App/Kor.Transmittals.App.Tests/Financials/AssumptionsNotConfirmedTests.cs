@@ -204,7 +204,7 @@ public sealed class AssumptionsNotConfirmedTests
         Assert.False(r.IsProvisional);
         Assert.Equal(FxRateBasis.FinalEntered, r.Basis);
         // The words say where it came from and that it is not confirmed.
-        Assert.Equal("2025 1.3985 (worked out from Daler's 2025 figures, not yet confirmed by accounting)", FxRates.YearNote(r));
+        Assert.Equal("2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting)", FxRates.YearNote(r));
         Assert.Equal("Entered as the final rate for 2025. " + FinancialCaveats.UsRateAwaitingNote, r.Reason);
         Assert.DoesNotContain("The accountants' final rate", r.Describe());
         // The definitions that call a closed year's rate final say the same of 2025.

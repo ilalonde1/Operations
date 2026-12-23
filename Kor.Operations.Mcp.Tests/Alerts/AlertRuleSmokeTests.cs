@@ -108,7 +108,7 @@ public sealed class AlertRuleSmokeTests
         }
         var alert = Assert.Single(alerts);
         Assert.Equal("AR ageing could not be read", alert.Title);
-        Assert.Contains("says nothing about overdue invoices", alert.Body, StringComparison.Ordinal);
+        Assert.Contains("says nothing about invoices over 90 days old", alert.Body, StringComparison.Ordinal);
     }
 
     [Theory]
