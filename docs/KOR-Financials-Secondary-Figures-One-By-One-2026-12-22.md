@@ -28,7 +28,7 @@ Four outcomes:
 |---|---|
 | Compared | The proof reads this property, or the number this text formats, and compares it with Deltek in the group named. |
 | Made from compared figures | The screen itself makes the item from figures that are each compared: two shares joined in one text, a count of the rows listed under it, a colour set from a compared figure and a fixed limit, a figure the page repeats from the job's row. The item itself is not read by the proof. Counted apart, not as compared. |
-| NOT COMPARED | A figure with no comparison at the base. Part (b) below says what was done with each. |
+| NOT COMPARED | A figure with no comparison at the base (893b589d). Part (b) below says what was done with each. |
 | Not a figure | Words, a switch, a search box, the row's key (a job number, a month, a name that the comparison is keyed on), a notice about the read. Listed so that the walk can be checked; not counted. |
 
 A figure counted here is one binding or one made-in-code item of one screen, whatever the number of rows it has. So these
@@ -66,37 +66,59 @@ counts are not the 319: one comparison group often serves several screen items, 
 
 Compared: 444 of 533. Made on screen from compared figures: 64. Not compared at the base: 25.
 
-## The figures not compared at the base (25 items)
+## Part (b): the 25 items not compared at the base, and what was done with each
 
-Part (b), in the commits after this one, deals with each: a comparison added, or a stated reason.
+| Outcome | Items |
+|---|---:|
+| A comparison written on both sides and registered in `proof-groups.txt`. **Not yet run live** | 20 |
+| Made from a figure now compared (the project page repeats the job row's two colours) | 2 |
+| A stated reason, **for Ian to accept or refuse** (not among the 27 accepted) | 3 |
+| Left with nothing | 0 |
+| **All** | **25** |
 
-| Binding or item | Where | What it shows |
-|---|---|---|
-| `details: Eng / Draft Split, the drafting share` | HistoricalAnalyticsViewModel.cs:544 | the drafting share of a person's production hours |
-| `the job's US dollars billed, by the year invoiced` | ProjectFinancialDetailWindow.xaml.cs:52 | the US dollars billed on this job, by the year invoiced |
-| `entries of a month: Date` | GlProfitLossService.cs:186 | the date of each listed entry (the latest date of the entries it groups) |
-| `under the title: the number of entries not yet in the posted GL` | GlProfitLossService.cs:212 | how many listed entries are marked as not yet in the posted GL |
-| `WatchlistCountDisplay` | FinancialsWindow.xaml:223T | the number of jobs on each of the two scope buttons |
-| `AllActiveCountDisplay` | FinancialsWindow.xaml:235T | the number of jobs on each of the two scope buttons |
-| `FxRateNote` | FinancialsWindow.xaml:505T | the US dollar rate in use, in words |
-| `LaborCodeNote` | FinancialsWindow.xaml:511T | a warning with the hours and cost on a labour code no column holds; shown only when Deltek has any |
-| `HealthStatus` | FinancialsWindow.xaml:950B,953B,956B,959B | the colour of a job's row in the grid, by its delivery risk |
-| `MultiplierTier` | FinancialsWindow.xaml:1060B,1063B,1066B,1078B | the colour of the Multiplier cell in the grid |
-| `MarginTier` | FinancialsWindow.xaml:1108B,1111B,1114B,1126B,1154B,1158B | the colour of the Margin cell in the grid |
-| `ClientsLeftOutNote` | FinancialsWindow.xaml:1677T | the clients with a project that are not listed, with their projects and active projects |
-| `ClientName` | FinancialsWindow.xaml:1837T,1837T | the client's name in the list and above the opened client |
-| `SelectedClient.ClientName` | FinancialsWindow.xaml:2103T | the client's name in the list and above the opened client |
-| `SelectedClientFxSplit` | FinancialsWindow.xaml:2106T | the opened client's US dollars billed, by the year invoiced |
-| `ForecastHistoryNote` | FinancialsWindow.xaml:2270T | a warning with the billing the history could not place in a month; shown only when there is any |
-| `FxSplitText` | MetricDetailWindow.xaml:52T | the US dollars billed on the jobs of the Billings table, by the year invoiced |
-| `BudgetBurnSummaryText` | MetricDetailWindow.xaml:908T | the line above the budget burn table: the burn of the listed projects and how many are over budget |
-| `CurrencyNote` | ProjectFinancialDetailWindow.xaml:211T | the US dollar rate a US job's amounts were converted at, in words |
-| `MultiplierTier` | ProjectFinancialDetailWindow.xaml:290B,293B,296B,308B | the colour of the Multiplier and Margin figures on the page (the row's own, xaml.cs:830-831) |
-| `MarginTier` | ProjectFinancialDetailWindow.xaml:332B,335B,338B,350B,372B,375B | the colour of the Multiplier and Margin figures on the page (the row's own, xaml.cs:830-831) |
-| `TotalHrs` | StaffHoursDetailWindow.xaml:250B | the Total column of the weeks list |
-| `ConfidenceLevel` | WorkloadMeetingWindow.xaml:879B,882B,885B,888B,1345B,1348B,1351B,1354B,1366B,1369B,1373B,1377B | the delivery risk of each job in the list, as a word and a colour |
-| `BudgetTooltip` | WorkloadMeetingWindow.xaml:1131T,1217T | the tooltip of a job's hours budget: how the budget was made, with the number of similar jobs when it was made from them |
-| `DeliveryRisk` | WorkloadMeetingWindow.xaml:1361T | the delivery risk of each job in the list, as a word and a colour |
+So after this branch: 444 compared, 20 with a comparison that has not yet run live, 66 made on screen from compared figures,
+3 on a stated reason, of 533. The 20 are not counted as proved: the live comparison could not start on this base, so their
+first live run is the release gate's. A figure that differs there is a finding to read, not a fault of the gate.
+
+The comparisons are in `AppFigures.Prove3.cs` (the app's side: the screens' own rows, view models and service calls) and
+`Independent.Prove3.cs` (worked from the raw rows by the written rule), 22 groups. The reasons are in `ScreenFigureReasons.cs`,
+filed by screen file and binding because these figures have no dictionary key.
+
+| Binding or item | Where | Outcome | Comparison group added, or the reason |
+|---|---|---|---|
+| `WatchlistCountDisplay`, `AllActiveCountDisplay` | FinancialsWindow.xaml:223, 235 | Comparison added | `1 Overview / {scope} / scope buttons, jobs counted [n]` |
+| `LaborCodeNote` | FinancialsWindow.xaml:511 | Comparison added | `1 Overview / {scope} / labour code warning, shown or not [n]`. Whether the warning shows is compared; the amounts it then names are not |
+| `HealthStatus` | FinancialsWindow.xaml:950-959 | Comparison added | `1 Overview / {scope} / grid row colour, delivery risk [n]` |
+| `MultiplierTier` | FinancialsWindow.xaml:1060-1078 | Comparison added | `1 Overview / {scope} / grid Multiplier colour [n]` |
+| `MarginTier` | FinancialsWindow.xaml:1108-1158 | Comparison added | `1 Overview / {scope} / grid Margin colour [n]` |
+| `MultiplierTier`, `MarginTier` | ProjectFinancialDetailWindow.xaml:290-375 | Made from compared | The page repeats the job row's two colours (xaml.cs:830-831), compared in the two groups above |
+| `FxRateNote` | FinancialsWindow.xaml:505 | Reason, for Ian | It says in words which US dollar rate the Overview uses. Deltek does not hold the rate: it is a KOR setting, and the proof's own side reads KOR's rate tables itself |
+| `CurrencyNote` | ProjectFinancialDetailWindow.xaml:211 | Reason, for Ian | It says in words the rate a US job's amounts were converted at. The same reason |
+| the job's US dollars by year | ProjectFinancialDetailWindow.xaml.cs:52 | Comparison added | `1 Overview / project page / US dollars by year [$]` and `... in CAD [$]` |
+| `FxSplitText` | MetricDetailWindow.xaml:52 | Comparison added | `2 Executive / {scope} / detail billings, US dollars by year [$]` and `... in CAD [$]` |
+| `BudgetBurnSummaryText` | MetricDetailWindow.xaml:908 | Comparison added | `2 Executive / {scope} / detail budget burn line share [%1]` and `detail budget burn line [n]` |
+| `ClientsLeftOutNote` | FinancialsWindow.xaml:1677 | Comparison added | `4 Clients / clients not listed [n]` (the clients, their projects, their active projects) |
+| `ClientName`, `SelectedClient.ClientName` | FinancialsWindow.xaml:1837, 2103 | Comparison added | `4 Clients / grid Client name [n]` |
+| `SelectedClientFxSplit` | FinancialsWindow.xaml:2106 | Comparison added | `4 Clients / client's US dollars by year [$]` and `... in CAD [$]` |
+| `ForecastHistoryNote` | FinancialsWindow.xaml:2270 | Reason, for Ian | A notice about the read (the accounting calendar not read, a period on no month, no month with a client invoice). What it warns of is compared: the chart's months and amounts |
+| drill list, Date | GlProfitLossService.cs:186 | Comparison added | `3 Billed P&L / {org} / drill latest date [n]`, `3 GL P&L / {org} / drill latest date [n]` |
+| drill list, entries not yet posted | GlProfitLossService.cs:212 | Comparison added | `3 GL P&L / {org} / drill not yet posted, entries [n]` |
+| `TotalHrs` of the weeks list | StaffHoursDetailWindow.xaml:250 | Comparison added | `8 Staff hours detail / 12 weeks / week Total [h]` |
+| `ConfidenceLevel`, `DeliveryRisk` | WorkloadMeetingWindow.xaml:879-888, 1345-1377, 1361 | Comparison added | `8 Workload Meeting / {scope} / job Delivery Risk [n]` |
+| `BudgetTooltip` | WorkloadMeetingWindow.xaml:1131, 1217 | Comparison added | `8 Workload Meeting / {scope} / job budget tooltip, similar jobs named [n]` |
+| people details, the drafting share | HistoricalAnalyticsViewModel.cs:544 | Comparison added | `9 Analytics / Performance Summary / Draft share [r]` |
+
+What the new comparisons do not cover, and a fault each would miss:
+
+- The three sets of US dollars by year compare the years and their Canadian value, not the sentence the screen writes them in.
+- The labour code warning is compared as shown or not shown, not the hours and cost it names when it shows.
+- The colours are compared as the word behind them (Critical, AtRisk, Healthy, NoData), not the colour the XAML paints for the word.
+- The budget tooltip is held to naming no similar jobs, which is right while budgets come from the target fee per hour. If that
+  setting changes, this comparison must change with it.
+- A client's US dollars are read once for each listed client, so this part adds one small Deltek read per listed client to a live run (the Total Clients tile read 1,137 on 22 December, FinancialsService.cs:2067).
+
+One comparison can be taken out without the others: delete its `Put` line on each side and its line in `proof-groups.txt`
+(and in `Prove3OfflineTests.Added`).
 
 ## Part (c): is the all-period sum of account 1205 the account's balance?
 
@@ -124,7 +146,7 @@ read. No figure moves and no code changed for this part.
 What this does not show: that the accounting team's balance sheet reports the same figure (an entry made outside Deltek, or one
 not yet posted, would not be in this table), and whether the allowance is enough. Both are for the accounting team.
 
-## Every figure, by group
+## Every figure, by group, as at the base
 
 ### Analytics, top cards: 14 of 15 compared
 
