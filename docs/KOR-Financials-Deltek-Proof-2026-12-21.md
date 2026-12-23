@@ -1,3 +1,145 @@
+# KOR Financials against Deltek: the result of 22 December 2026
+
+**On 22 December every Financials and Analytics figure on our list that can be checked against Deltek, and is in use, matched it.** Of the
+197 kinds of figure in our dictionary, 170 are proved against live Deltek, 27 rest on a stated reason, and none differs.
+The new version is not released yet. What is not proved is listed below.
+
+This section replaces the result of 21 December. That document is kept whole further down, under "Before the fixes (21 December)".
+Its count of 469 out of 652, and a count of 785 used on the morning of 22 December, are out of date.
+
+"The passing run" below means the comparison with live Deltek at commit 9500eb41, run from 14:52 to 15:00 on 22 December.
+
+## The result
+
+| Kinds of figure | Count | Source |
+|---|---:|---|
+| Proved against Deltek | 170 | passing run |
+| Accepted on a stated reason | 27 | passing run; accepted by Ian on 22 December |
+| Differ from Deltek | 0 | passing run |
+| **All** | **197** | passing run |
+
+One kind of figure can appear on several screens, or for several companies or years. Each appearance is a separate comparison:
+
+| Comparisons | Count | Source |
+|---|---:|---|
+| Match | 1,230 | passing run |
+| Differ (Collections, paused) | 2 | passing run |
+| Cannot be proved from Deltek (Collections, paused) | 2 | passing run |
+| Nothing to show on either side | 2 | passing run |
+| **All** | **1,236** | passing run |
+
+**Why "0 differ" and "2 differ" are both true:** the 2 comparisons that differ are on the paused Collections screen, and none of the
+197 kinds of figure depends on that screen.
+
+- **The 2 that differ** are the original and the outstanding amounts of invoices in Collections. They come from the older program still
+  on the server. The new version's own list of the same invoices matches Deltek on all 365 (passing run).
+- **The 2 that cannot be proved** count Collections cases that are not in Deltek, so there is nothing to compare them with (passing run).
+- **The 2 with nothing to show** are both on the staff performance list: "possible earlier ID" and "time corrections". Both sides were
+  compared, and neither has a row today (passing run).
+
+**Deltek did not change during the passing run.** The row counts and totals of nine Deltek tables were read before and after, and were
+the same (passing run). An earlier run at the same commit was refused for one reason only: Deltek changed while it was being read. In that run
+too, 170 were proved and none differed (project log, 22 December, 14:51).
+
+## The 27 that rest on a reason
+
+Ian accepted these on 22 December (decision record of that day). The groups are from the review record of 21 and 22 December; the passing run
+lists the same 27.
+
+| Why Deltek cannot prove it | Count |
+|---|---:|
+| It is held in KOR's Business Development database, not in Deltek | 16 |
+| It is a choice, a switch or a button, not a figure | 6 |
+| It is a weekly history that KOR saves and Deltek does not keep. Today's figure is proved; past weeks cannot be | 2 |
+| It shows no figure | 2 |
+| It is a badge about the US dollar rate, which is a KOR setting | 1 |
+| **All** | **27** |
+
+## The secondary figures
+
+Fourteen groups of smaller figures had not been compared before: details behind a total, averages, dates and lists
+(review record, 21 and 22 December). They were compared with live Deltek for the first time on the morning of 22 December.
+
+| First comparison, 22 December | Analytics, Clients, Forecast, Partner | Overview, project page, Executive, P&L, Staff, Workload, Inspections | All |
+|---|---:|---:|---:|
+| Match | 127 | 178 | 305 |
+| Differ | 9 | 3 | 12 |
+| Nothing to show on either side | 2 | 0 | 2 |
+| **Compared** | **138** | **181** | **319** |
+
+Source: the two comparison records of 22 December (10:33 and 10:31).
+
+**The 12 that differed had four causes** (comparison records and fix list, 22 December):
+
+- Lists of similar jobs, 6 figures: jobs with equal fees came in no fixed order, and a fee exactly on the limit was dropped. Fixed.
+- Jobs marked as earning a low rate, 1 figure: 159 were marked and 169 should have been. Fixed; the passing run has 169 on both sides.
+- The drafter view of the Workload Meeting, 3 figures: it read too many days, so it counted 77 drafters where Deltek had 66. Fixed.
+- Average months to the first bill, for project managers and for drafting managers, 2 figures: the number stayed and the wording was
+  corrected. It skips an invoice dated before the job opened, and the text now says so. The check was changed to follow the corrected wording.
+
+**The fix list had 19 items, not 12, because it counts something else.** Five items dealt with the 12 differing figures. The other 14 were labels,
+notes and blanks that could mislead, and one change that applied the first grading rule below to the lists of similar jobs. All 19 were done
+(fix list and project log, 22 December).
+
+All 319 are now part of the standing comparison, and all of them passed in the passing run: 317 match, and the same 2 have nothing to show.
+
+## Three grading rules
+
+Ian approved these on 22 December (decision record of that day). Deltek's timesheets start on 1 January 2019 but its billing starts earlier,
+so a job with work before that date has all its billing and only part of its hours.
+
+1. **Dollars per hour leaves those jobs out.** This covers 308 of 2,239 jobs (passing run).
+2. **For project and drafting managers, estimating is graded by the percent missed, not by the hours missed.** For example, missing by 10 hours on a 100-hour estimate counts the same
+   as missing by 100 hours on a 1,000-hour estimate.
+3. **The estimating and delivery grades leave the same jobs out,** because their hours are incomplete.
+
+Those jobs still count in every total (the rule's wording in the program at 9500eb41).
+
+## The software tests
+
+These check the program itself. They ran from 14:32 to 14:51 on 22 December at commit 9500eb41, before the passing run.
+
+| Tests | Passed | Failed | Skipped | All |
+|---|---:|---:|---:|---:|
+| Operations app | 2,340 | 1 | 53 | 2,394 |
+| Server | 164 | 0 | 0 | 164 |
+| Development tools | 4,450 | 3 | 0 | 4,453 |
+| File service | 104 | 0 | 0 | 104 |
+| **All** | **7,058** | **4** | **53** | **7,115** |
+
+Source: the full test run of 22 December, 14:32 to 14:51. None of the four failures tests a Financials figure:
+
+- `IntelReadServiceTests.IntelReadService_orgWithIntel_returnsBundle`: Business Development notes on a company. A known failure.
+- `EphemeralReadGuardTests.NoRunPathReadsAScratchpadApprovalsFileOrTranscript`: a rule about our own development files. A known failure.
+- `StartSplitLiveTests.LiveTheStatePartHoldsTheHandoversStateNowWholeAsGitShowsIt`, for KOR.RevitTools: another project's handover notes.
+  A known failure.
+- `BoardTagLiveTests.LiveTagOnlyReadsEveryOwnersTaggedRowsAndNamesNoOwner`: our own task board. It failed in the full run and passed when run alone
+  at 15:00 on the same commit.
+
+## What is not proved
+
+- **Collections and Compensation.** Both are paused and off the screens. The 4 open Collections comparisons above are part of this.
+- **The 27 figures on a stated reason,** including the past weeks of the two weekly histories.
+- **The headline figures and the score tables of 21 December.** The tables in the document below, and in the review record of 21 and 22 December, were
+  measured before the fixes of 22 December and were not read again at 9500eb41. Do not use them as today's figures.
+- **Figures nobody listed.** The list of secondary figures was made by eye, so one may have been missed (review record).
+- **Deltek's own entries.** A match means that our figure agrees with what Deltek holds. It does not mean that every entry in Deltek is right.
+- **Every way a release should be stopped.** A release must be refused when the comparison does not pass. On 22 December it was seen to refuse in four cases:
+  the live comparison was not switched on; an earlier package was to be reused and was not there; two comparisons were not reached; and Deltek changed
+  during the read. Two more cases, a made-up difference and Deltek being unreachable, were not shown that day at each of the three release steps.
+- **The version staff use now.** These results are for the new version at 9500eb41. It was not released, and the server was not updated, when this was written.
+
+## The US dollar rate change
+
+**All figures above were measured before this change.** They use 1.36 Canadian dollars for one US dollar, except on the partner pages, which use
+1.378457 on the 2026 page and 1.3985 on the 2025 page (passing run, and the rate comparison of 22 December).
+
+FX-RESULT-TO-FILL
+
+# Before the fixes (21 December)
+
+Everything below is the document of 21 December, unchanged. It describes the state before the fixes.
+
 # KOR Financials and Analytics: every shown figure proved against Deltek
 
 21 December 2026, live read at 17:32. Branch fin-r5-recon, base 3a462db8. Board row 10464.
