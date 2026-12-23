@@ -7,7 +7,7 @@
         MinWidth="1200" MinHeight="728"
         WindowStartupLocation="CenterOwner"
         Background="{StaticResource App.Background}"
-        Loaded="Window_Loaded" Closing="Window_Closing" SizeChanged="WindowHeight_Changed">
+        Loaded="Window_Loaded" Closing="Window_Closing">
     <Window.Resources>
         <LinearGradientBrush x:Key="DialogHero" StartPoint="0,0" EndPoint="1,1">
             <GradientStop Color="#FFF7F2EF" Offset="0"/>
@@ -357,6 +357,12 @@
                             <Border x:Name="FindRing" Grid.Row="1" Style="{StaticResource GuideRing}" Margin="0,2,0,0">
                                 <local:DetailsBrowser x:Name="FindBrowser"/>
                             </Border>
+                            <!-- Ledger row 33: what an empty list says, where the list is (the line at the top of the window said it alone, and
+                                 a list gone blank read as a fault). Over the browser, not in it: List or Thumbnails, the same words in the same
+                                 place, below the search box and the filters. Set by LoadDetailsAsync (NothingListed). -->
+                            <TextBlock x:Name="FindEmptyText" Grid.Row="1" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center"
+                                       VerticalAlignment="Top" Margin="24,190,24,0" MaxWidth="360" FontSize="13.5" Foreground="{StaticResource Text.Secondary}"
+                                       TextWrapping="Wrap" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                         </Grid>
                     </Border>
                 </Grid>

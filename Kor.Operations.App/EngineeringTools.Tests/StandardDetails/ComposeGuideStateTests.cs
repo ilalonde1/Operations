@@ -8,7 +8,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
 
 /// <summary>
 /// Which step the Compose Sheet guide says is next, for job sets, office sheets and people who may not save sets, from the
-/// facts alone (no window). Covers: the step, the one field or button it lights, its sentence, the bar's marks, and for
+/// facts alone (no window). Covers: the step, the one field or button it lights, its sentence, the bar's marks (also of steps done
+/// out of order, after the lit one), and for
 /// all combinations of the 17 facts that the bar has exactly one current step and that step is one this person has.
 /// Does not cover: that the window feeds the facts in truthfully or lights the control (ComposeGuideWindowTests).
 /// A same-class fault it would NOT catch: a step that is right by these rules but whose button is greyed for a reason the
@@ -104,6 +105,14 @@ public sealed class ComposeGuideStateTests
             // A step that says "press Save" or "Combine" must point at a button that can be pressed.
             if (state.CurrentTarget == GuideTarget.Save) Assert.True(state.CanSave, state.ToString());
             if (state.CurrentTarget == GuideTarget.Combine && !state.IsUpdate) Assert.True(state.CanCombine, state.ToString());
+            // Ledger row 21: a step after the current one is drawn done exactly when what it asks for is already there; Save and PDF never.
+            foreach (var ahead in steps.Where(s => s.Step > state.CurrentStep()))
+            {
+                if (ahead.Step == ComposeStep.Details) Assert.True(ahead.Look == (state.PlacementCount > 0 ? StepLook.Done : StepLook.Later), state.ToString());
+                if (ahead.Step == ComposeStep.Name) Assert.True((ahead.Look == StepLook.Done) == (state.HasSheetName && (!state.Office || state.HasShellNumber)), state.ToString());
+                if (ahead.Step is ComposeStep.Save or ComposeStep.Pdf) Assert.True(ahead.Look == StepLook.Later, state.ToString());
+                if (ahead.Step == ComposeStep.Notes && state.PlacementCount == 0) Assert.True(ahead.Look == StepLook.Later, state.ToString());
+            }
             checkedStates++;
         }
 
@@ -128,5 +137,18 @@ public sealed class ComposeGuideStateTests
         Assert.Equal("Every sheet needs it: it is printed on the PDF.", Empty.Aside());
         Assert.Equal(Empty.Aside(), NoRight.Aside());
         Assert.Equal("", NoRightJob.Aside());
+
+        // Ledger row 21 (cold look B5): work done out of order - a sheet named and a detail on it before the Project # - is drawn done,
+        // not "later", after the lit step. Save and PDF are never done ahead.
+        var early = Empty with { HasSheetName = true, PlacementCount = 1 };
+        Assert.Equal("1* 2 ✓ ✓ 5 6 7", Marks(early));
+        Assert.Equal("1* 2 ✓ ✓ ✓ 6 7", Marks(early with { HasNotes = true }));
+        Assert.Equal("1* 2 ✓ ✓ – 6 7", Marks(early with { NotesSkipped = true }));
+        Assert.Equal("1* ✓ ✓ ✓ 5 6 7", Marks(early with { HasChosenSet = true, IsUpdate = true, SheetCount = 1 }));
+        Assert.Equal("✓ 2* ✓ 4 5 6 7", Marks(Empty with { HasJobNumber = true, HasSheetName = true }));
+        Assert.Equal("1* ✓ ✓ 4 5", Marks(NoRight with { HasSheetName = true, PlacementCount = 1 }));
+        Assert.Equal("1* 2 3 4 5", Marks(NoRight with { HasNotes = true })); // a note with no detail on the sheet is not the Notes step done
+        Assert.Equal("✓ 2* ✓ 4", Marks(Office with { HasChosenSet = true, SetsFound = true, HasSheetName = true, PlacementCount = 2 })); // no shell # yet
+        Assert.Equal("Step 3: Name the sheet (done)", early.Steps()[2].SpokenName);
     }
 }

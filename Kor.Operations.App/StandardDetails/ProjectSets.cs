@@ -284,10 +284,22 @@ internal sealed record ProjectSetUiState(
         // Only a sheet on the canvas without a note has skipped Notes; with just saved work listed, nothing is known of its notes.
         return steps.Select((s, i) => new GuideStep(s.Step, i + 1, s.Label,
             s.Step == current ? StepLook.Current
-            : s.Step > current ? StepLook.Later
+            : s.Step > current ? AheadLook(s.Step)
             : s.Step == ComposeStep.Notes && !HasNotes && !OnlySavedWork ? StepLook.Skipped
             : StepLook.Done, IsLast: i == steps.Length - 1)).ToList();
     }
+
+    /// <summary>A step AFTER the lit one (ledger row 21): done when what it asks for is already there - the lit step is the first one
+    /// still missing, and a person may do things out of order (name the sheet and add a detail before typing the Project #). Drawn as
+    /// "later" it said that work was still to do. Save and PDF are never done ahead: a sheet is saved, and printed, as it then is.</summary>
+    private StepLook AheadLook(ComposeStep step) => step switch
+    {
+        ComposeStep.Set => HasSet ? StepLook.Done : StepLook.Later,
+        ComposeStep.Name => HasSheetName && (!Office || HasShellNumber) ? StepLook.Done : StepLook.Later,
+        ComposeStep.Details => PlacementCount > 0 ? StepLook.Done : StepLook.Later,
+        ComposeStep.Notes when PlacementCount > 0 => HasNotes ? StepLook.Done : NotesSkipped ? StepLook.Skipped : StepLook.Later,
+        _ => StepLook.Later,
+    };
 
     /// <summary>The field or button of a step: lit while it is the current step, and where the cursor goes when it is clicked.</summary>
     internal GuideTarget TargetOf(ComposeStep step) => step switch
