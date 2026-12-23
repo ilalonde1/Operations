@@ -94,7 +94,8 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
    - D06, labour codes (part 2): hours and labour cost add per job and code, and a code with no column is named on the
      Overview.
    - The assumption marks (the file in part 1; each part checks the screens of its area): the eight questions for the
-     accounting team and the overhead rate.
+     accounting team, the overhead rate, and one for the partners to confirm, the clients left out of Total Clients
+     (`AssumeClientsWithNothingNotCounted`, row 10572; the Clients screen, part 2).
    - Board rows 10571 (words and labels), 10572 (the rules behind figures: new-hire weeks in working days, a dash for
      no budget) and 10574 (comparisons for the secondary figures that had none; account 1205). Each part, its screens.
 
@@ -112,8 +113,11 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
    - Do the 27 stated reasons hold, each one (`ProofRegistry.Reasons`)? Ian accepted these on 22 Dec.
    - Do the 3 more reasons of row 10574 hold (`ScreenFigureReasons.Reasons`)? These are PROPOSED: Ian has not accepted
      them. Say so if a document or the code treats them as accepted.
-   - The documents give results for commits 9500eb41 and af7c9ed9, not for FIXED. Flag every sentence that reads as
-     if it covers the pinned commit, and every count you cannot rebuild from the registry at FIXED.
+   - The proof document gives results for commits 9500eb41 and af7c9ed9, not for FIXED. The secondary-figures
+     document is written on a third base, 893b589d (its line 3), and says itself that 20 of its comparisons were
+     written and registered but NOT YET RUN LIVE: do not read those 20 as proved, and say where a sentence does. Flag
+     every sentence that reads as if it covers the pinned commit, and every count you cannot rebuild from the registry
+     at FIXED.
    You cannot run the comparison. Judge what it compares, not whether it passes.
 
 4. THE ASSUMPTIONS. Is each mark in FinancialCaveats.cs shown wherever its figure is read in your area (screen, detail,
