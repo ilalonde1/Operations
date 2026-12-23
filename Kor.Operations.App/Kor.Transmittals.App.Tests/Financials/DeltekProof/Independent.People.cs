@@ -12,6 +12,21 @@ internal sealed partial class Independent
 {
     private static bool BillableTime(Time t) => t.Code is not (70 or 80) && ClientJob(t.W1);
 
+    /// <summary>The weeks a person was available in the <paramref name="days"/> ending <paramref name="today"/> (row 10572, item 6), worked
+    /// out here and not taken from the app: the days over 7 for a person hired on or before the first day, or with no hire date; from
+    /// a later hire date, the Mondays to Fridays from it to today over 5 (whole weeks times 5, plus the weekdays of the days left over).</summary>
+    internal static double StaffWeeks(DateTime today, int days, DateTime? hired)
+    {
+        var first = today.Date.AddDays(1 - days);
+        if (hired is not DateTime h || h.Date <= first) return days / 7.0;
+        var span = (today.Date.AddDays(1) - h.Date).Days;
+        if (span <= 0) return 0;
+        var weekdays = span / 7 * 5;
+        for (var i = 0; i < span % 7; i++)
+            if (h.Date.AddDays(i).DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)) weekdays++;
+        return weekdays / 5.0;
+    }
+
     private void Staff()
     {
         var active = _company.Where(c => c.Value.Active).Select(c => c.Key).ToList();
@@ -24,10 +39,8 @@ internal sealed partial class Independent
             {
                 double Since(int n) => byPerson[id].Where(t => t.Date >= _today.AddDays(1 - n)).Sum(t => t.Hours);
                 var rows = byPerson[id].Where(t => t.Date >= _today.AddDays(1 - days)).ToList();
-                // A13: availability starts at the hire date (EMCompany, raw): the days of the period on or after it, over 7.
-                var first = _today.AddDays(1 - days);
-                if (_company[id].Hired is DateTime hired && hired.Date > first) first = hired.Date;
-                var weeks = Math.Max(0, (_today.AddDays(1) - first).Days) / 7.0;
+                // A13: availability starts at the hire date (EMCompany, raw). Row 10572, item 6: from a hire date inside the period, in working days.
+                var weeks = StaffWeeks(_today, days, _company[id].Hired);
                 var hours = rows.Sum(t => t.Hours);
                 var leave = rows.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
                 var billable = rows.Where(BillableTime).Sum(t => t.Hours);

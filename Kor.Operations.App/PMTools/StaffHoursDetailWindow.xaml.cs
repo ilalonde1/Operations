@@ -98,7 +98,7 @@ namespace Kor.Operations.PMTools
             var parts = new List<string>
             {
                 $"{r.PeriodShortLabel} total: {r.PeriodHrs:0.0} hrs",
-                $"Avg: {r.PeriodAvg:0.0} hrs/wk", // D43 (Codex 20 Dec): was 0.1, a literal 1
+                $"Avg: {r.PeriodAvgText} hrs/wk", // D43 (Codex 20 Dec): was 0.1, a literal 1; row 10572: a dash when the hire date is after the hours
                 $"Hours vs target: {(r.UtilizationPct is double util ? util.ToString("P0") : r.Status)}",   // "No time" or "On leave"
                 $"Projects: {r.ProjectCount}",
                 $"Billable: {r.BillablePct?.ToString("P0") ?? "—"}",

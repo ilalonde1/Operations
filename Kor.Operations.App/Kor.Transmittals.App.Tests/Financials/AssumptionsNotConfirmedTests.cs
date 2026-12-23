@@ -94,7 +94,7 @@ public sealed class AssumptionsNotConfirmedTests
         foreach (var key in new[] { "ProjectProfit", "ProjectMargin", "Hist_SubCost", "Client_Profit" })
             Assert.Contains(a, Def(key));
         foreach (var tool in new[] { "ProjectDetailTool.cs", "AtRiskProjectsTool.cs" })   // the second returns marginPct (review 6644)
-            Assert.Contains("assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs }", Tool(tool));
+            Assert.Contains("assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs, FinancialCaveats.AssumeOverheadRate }", Tool(tool));   // row 10572 added the overhead rate
     }
 
     /// <summary>Review 6644 found two tools that return a marked figure with no mark. The class, checked whole: a tool whose

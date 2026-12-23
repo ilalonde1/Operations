@@ -97,6 +97,26 @@ public static class FinancialCaveats
         "Assumption, " + NotConfirmed + ": expenses and Net Income are what Deltek holds, before the adjustments made outside Deltek (the monthly Other Expense in Daler's deck, 119,052 a month, is a manual number; amortisation is booked once at year end), so they do not match Daler's deck. " +
         "No figure here moves on this; when the adjustments are given each month they can be shown.";
 
+    // ── Row 10572 (22 Dec 2026), one block: two assumptions that are not among the questions above ──
+    /// <summary>The overhead rate. 1.65 is a setting (Financials.PnL.OverheadRate); the December 2026 review of the books put the
+    /// rate they imply at about 1.10 and no record of where 1.65 came from was found. The rate is NOT changed here. What 1.10
+    /// would move: each job's Profit by 0.55 times its labour cost; 0.55 x 2,151,727.62 (the direct labour cost of 12 months,
+    /// which matched Deltek in the comparison of 21 December 2026) = 1,183,450.</summary>
+    public const string AssumeOverheadRate =
+        "Assumption, " + NotConfirmed + ": a job carries overhead at 1.65 times its labour cost, the firm's overhead rate, which is a setting. A review of the books in December 2026 put the rate they imply at about 1.10. " +
+        "At 1.10 each job's Profit is higher by 0.55 times its labour cost, and its Margin with it: about 1,183,450 on a year of work (the direct labour cost of 12 months was 2,151,728 as read on 21 December 2026).";
+    /// <summary>The same, beside the rate where a cost line names it (the Analytics Cost tooltip).</summary>
+    public const string AssumeOverheadRateShort =
+        "The overhead rate is an assumption, " + NotConfirmed + ": the books imply about 1.10, which would make the overhead a third lower.";
+
+    /// <summary>The Clients screen counts and lists a client only when one of its jobs has a fee, a billing or open AR (D13).
+    /// Whether the others count is the partners' to say (row 10572, item 9); the note under Total Clients gives their number.</summary>
+    public const string AssumeClientsWithNothingNotCounted =
+        "Assumption, not yet confirmed by the partners: a client with no fee, billing or open AR on any job is not counted in Total Clients and is not listed, though it has a project in Deltek. " +
+        "If such clients should count, Total Clients is higher by the number given under the figure. No dollar figure moves: those clients have no fee, billing or open AR to add.";
+    /// <summary>The line shown under that note; the sentence above is its tooltip.</summary>
+    public const string ClientsLeftOutMark = "Leaving them out is an assumption, not yet confirmed by the partners.";
+
     /// <summary>The assumptions behind the GL P&amp;L's totals and Net Income, and behind the Net Income tile: questions 1, 3, 5 and 9.</summary>
     public static IReadOnlyList<string> PostedPnlAssumptions { get; } = new[]
         { AssumeLabourCostingUnderRevenue, AssumeOtherIncomeCreditIsIncome, AssumeDividendAccountWhollyLeftOut, AssumeBeforeAccountantsAdjustments };
