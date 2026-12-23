@@ -126,10 +126,6 @@ public partial class SheetComposerWindow : Window
         }
         ApplySetChoices(Array.Empty<ProjectSetRow>(), null);
         ToggleBusy(false);
-        // The fold follows the window's height, resized by the person or fitted to the screen (WindowFit).
-        var height = DependencyPropertyDescriptor.FromProperty(HeightProperty, typeof(Window));
-        height.AddValueChanged(this, WindowHeight_Changed);
-        Closed += (_, _) => height.RemoveValueChanged(this, WindowHeight_Changed);
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -229,8 +225,9 @@ public partial class SheetComposerWindow : Window
         if (DetailsGrid.SelectedItem is DocumentRow) Add_Click(sender, new RoutedEventArgs());
     }
 
-    /// <summary>A person ticked or unticked a row in a browser of the session (here or the main window).</summary>
-    // async-void OK: the handler of the pick session's Ticked event (its own delegate, not an EventHandler), on the UI thread with
+    /// <summary>A person ticked or unticked a row in a browser of the session (here or the main window). Also called by
+    /// SaveToProject_Click, for each tick it held while Add to set was in flight.</summary>
+    // async-void OK: the handler of the pick session's Ticked event (its own delegate, not an EventHandler) and a plain call after a save, on the UI thread with
     // nothing to await it; AddDetailAsync catches its own failures and says them.
     private async void Picks_Ticked(DocumentRow row, bool on)
     {
@@ -297,11 +294,13 @@ public partial class SheetComposerWindow : Window
     }
 
     /// <summary>The composer's own Refresh, kept (row 10472, lead's (c)): the shared browser reads the list again only on a search, a chip or
-    /// the type, so a detail approved since is listed after Refresh (or a new search); Refresh also reads the drawings again.</summary>
+    /// the type, so a detail approved since is listed after Refresh (or a new search); Refresh also reads the drawings and the subject
+    /// groups again (ledger row 31: a detail moved to another group stayed under its old heading until the main window re-read).</summary>
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
         _allApproved = null;
         FindBrowser.ForgetPictures();
+        FindBrowser.Session.ForgetGroups();
         await LoadDetailsAsync();
     }
 
@@ -345,9 +344,11 @@ public partial class SheetComposerWindow : Window
             FindBrowser.ShowSections(groups, search.Length > 0 || kind is not null ? $"{search}|{kind}|{discipline}" : ""); // the chip too: changed during a search, what it newly found is opened
             var filtered = search.Length > 0 || discipline is not null || kind is not null;
             _listedSummary = ListedSummary(listed.Count, _allApproved?.Count, filtered);
-            SummaryText.Text = (listed.Count == 0 && filtered
-                    ? search.Length > 0 ? $"No approved detail matches \"{search}\"." : "No approved detail of that discipline or type."
-                    : _listedSummary)
+            // Ledger row 33: an empty list says so where the list is, not only in the line at the top of the window.
+            var nothing = NothingListed(listed.Count, search, filtered);
+            FindEmptyText.Text = nothing ?? string.Empty;
+            FindEmptyText.Visibility = nothing is null ? Visibility.Collapsed : Visibility.Visible;
+            SummaryText.Text = (nothing is not null && filtered ? nothing : _listedSummary)
                 + (_catalogRepository.LastComposerRowsSkipped > 0
                     ? $" {StandardDetailsWindow.Plural(_catalogRepository.LastComposerRowsSkipped, "catalogue row")} skipped: no detail number or no view to place."
                     : "");
@@ -380,6 +381,14 @@ public partial class SheetComposerWindow : Window
             ? $"Matches: {listed} of {StandardDetailsWindow.Plural(all, "approved detail")}."
             : $"Matches: {StandardDetailsWindow.Plural(listed, "approved detail")}.";
     }
+
+    /// <summary>What an empty Find details says, in the list's place and (for a search, a chip or a type) in the line at the top; null
+    /// when something is listed.</summary>
+    internal static string? NothingListed(int listed, string search, bool filtered)
+        => listed > 0 ? null
+            : search.Length > 0 ? $"No approved detail matches \"{search}\"."
+            : filtered ? "No approved detail of that discipline or type."
+            : "No approved detail to list.";
 
     private async void MasterAssignments_Checked(object sender, RoutedEventArgs e)
     {
@@ -463,11 +472,38 @@ public partial class SheetComposerWindow : Window
     // One add at a time: ticks made quickly (or in both windows) queue rather than look for room at the same moment.
     private readonly System.Threading.SemaphoreSlim _adding = new(1, 1);
 
+    // Ledger row 28: ticks that an OFFICE sheet refused (no MASTER known, no view recorded), said in one line - not a box each. They
+    // gather while adds are still queued (a group ticked at its heading is many ticks at once) and start again with the next add after.
+    private readonly System.Collections.Generic.List<string> _tickRefusals = new();
+    private int _addsQueued;
+
+    /// <summary>The one line for the ticks an office sheet refused.</summary>
+    internal static string TickRefusalLine(System.Collections.Generic.IReadOnlyList<string> refused)
+        => $"{StandardDetailsWindow.Plural(refused.Count, "ticked detail")} {(refused.Count == 1 ? "was" : "were")} not added and {(refused.Count == 1 ? "is" : "are")} unticked: "
+            + $"{string.Join("; ", refused.Take(3))}{(refused.Count > 3 ? "; …" : "")}";
+
+    /// <summary>Says why an office sheet cannot take a detail, by the route the add came by: a tick made before the window opened joins
+    /// <paramref name="quietly"/> (one line after them all, AddTickedAsync); a tick made since joins the one line of refused ticks; Add
+    /// or a double-click, the person's own act on that detail, gets the box.</summary>
+    private void RefuseForOffice(string number, string inShort, string inFull, bool fromTick, System.Collections.Generic.List<string>? quietly)
+    {
+        if (quietly is not null) quietly.Add($"{number}: {inShort}");
+        else if (fromTick)
+        {
+            _tickRefusals.Add($"{number}: {inShort}");
+            SummaryText.Text = TickRefusalLine(_tickRefusals);
+        }
+        else _tell(inFull, "Standard Details - Add Detail", MessageBoxImage.Warning);
+    }
+
     /// <summary>Puts an approved detail on the sheet: fitted, else into free space (Add, a double-click, or a tick). A tick that cannot be
     /// placed (no room, no view chosen, refused) is taken back, so the ticks stay what is on the sheet; one that is not an approved detail
     /// with a view stays ticked, and the line says so.</summary>
+    /// <param name="quietly">Given by AddTickedAsync only, for the ticks made before this window opened: what goes wrong is added to this
+    /// list instead of shown in a box, the tick is left as it was, and the caller says them all in one line.</param>
     private async Task AddDetailAsync(string number, bool fromTick, System.Collections.Generic.List<string>? quietly = null)
     {
+        if (_addsQueued++ == 0) _tickRefusals.Clear();
         await _adding.WaitAsync();
         var added = false;
         ToggleBusy(true);
@@ -494,15 +530,15 @@ public partial class SheetComposerWindow : Window
             {
                 if (_officeDocument is null)
                 {
-                    _tell(NoMasterForOfficeSheet, "Standard Details - Add Detail", MessageBoxImage.Warning);
+                    RefuseForOffice(number, "this PC does not know the MASTER file (tell Ian)", NoMasterForOfficeSheet, fromTick, quietly);
                     return;
                 }
 
                 var views = await _loadOccurrences(detail.DetailNumber);
                 if (views.Count == 0)
                 {
-                    _tell($"{detail.DetailNumber} has no view recorded in the MASTER ({_officeDocument}), so it cannot go on an office sheet. Nothing was added.",
-                        "Standard Details - Add Detail", MessageBoxImage.Warning);
+                    RefuseForOffice(detail.DetailNumber, $"no view recorded in the MASTER ({_officeDocument})",
+                        $"{detail.DetailNumber} has no view recorded in the MASTER ({_officeDocument}), so it cannot go on an office sheet. Nothing was added.", fromTick, quietly);
                     return;
                 }
 
@@ -546,7 +582,7 @@ public partial class SheetComposerWindow : Window
             PlacementsGrid.ScrollIntoView(row);
             SummaryText.Text = !fitted && FitsItself
                 ? $"Fit layout cannot keep more drawings readable on this sheet, so {row.DetailNumber} went into free space. Start a new sheet for more."
-                : $"Added {row.DetailNumber}.";
+                : $"Added {row.DetailNumber}." + (_tickRefusals.Count > 0 ? " " + TickRefusalLine(_tickRefusals) : ""); // the refused ticks of the same burst stay said
         }
         catch (Exception ex)
         {
@@ -563,6 +599,7 @@ public partial class SheetComposerWindow : Window
             }
 
             ToggleBusy(false);
+            _addsQueued--;
             _adding.Release();
         }
     }
@@ -1344,9 +1381,14 @@ public partial class SheetComposerWindow : Window
     private bool _instructionsFromSet; // the instructions box holds a chosen set's instructions, not the user's own
     private string _loadedSetName = string.Empty; // the set _loadedSetInstructions was read from, for the question that names it
     // Row 10595: the two reloads that never ask about typed instructions. After a save the set's own are shown (the save decided what
-    // the set holds); after Rename set what was typed stays (review 6078).
+    // the set holds); after Rename set or Remove sheet what was typed stays (review 6078) - for THAT set only (ledger row 24): when it
+    // is gone from the list (retired by someone else meanwhile) and another set is chosen in its place, the question is asked as ever.
     private bool _reloadTakesTheSets;
-    private bool _reloadKeepsTyped;
+    private int? _reloadKeepsTypedFor;
+    // Ledger row 23: the set the person last answered "Keep what I typed" over, with that set's instructions as they were then. While
+    // it stays the chosen set and its instructions stay those, listing the sets again (Find sets) does not ask the same question again.
+    // Forgotten when another set, "New set…" or the set's own text takes the box, and so after a save.
+    private (int SetId, string SetText)? _keptTypedOver;
     private int? _openSheetId;
     private int? _openSheetSetId;
     // F23 (db 208): the version each sheet was opened (or last saved) at, by sheet id - what its next save names as @ExpectedRowVersion.
@@ -1548,8 +1590,12 @@ public partial class SheetComposerWindow : Window
     private async void SetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_applyingSets) return;
+        var wasOpen = JobSetOverlay.Visibility == Visibility.Visible;
         _newSheetStarted = false;
         ApplyChosenSet();
+        // Ledger row 25 (reviews 6103-6104): "New set…" picked in the open job set moves the step on (a job's new set needs no name),
+        // which shut the box before a name could be typed. It stays open until the next step.
+        if (wasOpen && ChosenSet is null) HoldJobSet(true, CurrentProjectSetState());
         if (ChosenSet is { } chosen) await LoadSetSheetsAsync(chosen.Id);
     }
 
@@ -1591,21 +1637,30 @@ public partial class SheetComposerWindow : Window
         {
             var incoming = chosen.Instructions ?? string.Empty;
             // Asked only when the set's text differs from theirs (the sets are listed again after every save: equal text is not asked
-            // about). Not asked after a save (the save, or its own question, already decided what the set holds) or a rename (kept).
-            var keep = theirs && !string.Equals(typed, incoming.Trim(), StringComparison.Ordinal) && !_reloadTakesTheSets
-                && (_reloadKeepsTyped || _askEither(KeepTypedQuestion(chosen.Name, incoming.Trim().Length > 0), KeepWhatITyped,
-                    incoming.Trim().Length > 0 ? UseTheSets : ClearTheBox));
+            // about). Not asked after a save (the save, or its own question, already decided what the set holds), after a rename or a
+            // sheet removed when this is that same set (kept), or when "Keep what I typed" was already the answer over this set's text.
+            var setText = incoming.Trim();
+            var quiet = _reloadKeepsTypedFor == chosen.Id;
+            var answered = _keptTypedOver is { } kept && kept.SetId == chosen.Id && string.Equals(kept.SetText, setText, StringComparison.Ordinal);
+            var keep = theirs && !string.Equals(typed, setText, StringComparison.Ordinal) && !_reloadTakesTheSets
+                && (quiet || answered || _askEither(KeepTypedQuestion(chosen.Name, setText.Length > 0), KeepWhatITyped,
+                    setText.Length > 0 ? UseTheSets : ClearTheBox));
             _loadedSetInstructions = incoming; // what the set holds: the next save sends the box's text when it differs
             _loadedSetName = chosen.Name;
             if (keep)
             {
                 // Theirs, with this set chosen: "New set…" afterwards leaves it, and another set asks again. Kept without a question
                 // (a rename, a sheet removed) it stays what it was: the set's text edited is still asked about when the set is left.
-                if (!_reloadKeepsTyped) _instructionsFromSet = false;
+                if (!quiet)
+                {
+                    _instructionsFromSet = false;
+                    _keptTypedOver = (chosen.Id, setText);
+                }
             }
             else
             {
                 ProjectInstructionsBox.Text = incoming;
+                _keptTypedOver = null;
                 _instructionsFromSet = true;
             }
         }
@@ -1619,6 +1674,7 @@ public partial class SheetComposerWindow : Window
             _instructionsFromSet = false;
         }
 
+        if (chosen is null) _keptTypedOver = null;
         if (chosen is null || chosen.Id != _openSheetSetId) ForgetOpenSheet();
         RefreshActionStates();
     }
@@ -2164,17 +2220,18 @@ public partial class SheetComposerWindow : Window
     }
 
     /// <summary>The job's sets read again after something that changes no instructions (Rename set, Remove sheet): general project
-    /// instructions the person typed and has not saved stay in the box, and nothing is asked.</summary>
+    /// instructions the person typed and has not saved stay in the box, and nothing is asked - while <paramref name="setId"/> is still the
+    /// set chosen after the read. Gone from the list, another set (or none) is chosen and its question is asked.</summary>
     private async Task ReloadSetsKeepingTypedAsync(int setId)
     {
-        _reloadKeepsTyped = true;
+        _reloadKeepsTypedFor = setId;
         try
         {
             await LoadSetsAsync(setId);
         }
         finally
         {
-            _reloadKeepsTyped = false;
+            _reloadKeepsTypedFor = null;
         }
     }
 
@@ -2229,7 +2286,7 @@ public partial class SheetComposerWindow : Window
             // The set's instructions as they are now (review 6090: someone may have changed them since the list was read), sent unchanged.
             var now = (await _loadSets(set.JobNumber, set.Owner)).FirstOrDefault(s => s.Id == set.Id);
             result = now is null
-                ? (false, $"The set \"{set.Name}\" is no longer listed (retired, or renamed by someone else). Find sets again.")
+                ? (false, $"The set \"{set.Name}\" is no longer listed: it was retired while this window was open. Find sets again.")
                 : await _renameProjectSet(new ProjectSetSave(now.Id, now.JobNumber, name, now.Instructions, now.Owner), _actorIdentity);
         }
         catch (Exception ex) { result = (false, ex.Message); } // reached from async void: report, never escape
@@ -2245,7 +2302,7 @@ public partial class SheetComposerWindow : Window
         var typedInstructions = ProjectInstructionsBox.Text;
         var instructionsEdited = !string.Equals(typedInstructions.Trim(), _loadedSetInstructions.Trim(), StringComparison.Ordinal);
         await ReloadSetsKeepingTypedAsync(set.Id);
-        if (instructionsEdited) ProjectInstructionsBox.Text = typedInstructions;
+        if (instructionsEdited && ChosenSet?.Id == set.Id) ProjectInstructionsBox.Text = typedInstructions; // another set chosen: the question was asked, its answer stands
         SummaryText.Text = $"Renamed the set \"{set.Name}\" to \"{name}\". Its sheets are unchanged.";
     }
 
@@ -2439,8 +2496,7 @@ public partial class SheetComposerWindow : Window
     {
         _frame = frame;
         // An office sheet's viewports keep the MASTER's places and sizes (O-A leftover, 18 Dec): no Fit layout, no resize corner, no Size typed.
-        FitLayoutButton.IsEnabled = !frame.Office && _placements.Count > 0;
-        FitLayoutButton.ToolTip = frame.Office ? OfficeKeepsItsLayout : "Arrange the sheet's details evenly in the drawing area.";
+        RefreshFitLayout();
         PlacementItems.Tag = frame.Office ? Visibility.Collapsed : Visibility.Visible;
         SizeColumn.IsReadOnly = frame.Office;
         // Row 10472: a JOB sheet's details are numbered and may be titled for the job; an office standard sheet's are neither.
@@ -2449,6 +2505,18 @@ public partial class SheetComposerWindow : Window
         RenumberPlacements();
         UpdateSheetCanvas();
     }
+
+    /// <summary>Fit layout: whether it can be pressed and what it says when pointed at, by one rule for both places that set it (a
+    /// sheet's frame set, and every refresh of the states - ledger row 30: the frame's own copy of the rule left a greyed button on an
+    /// empty sheet saying what it does, not why it is greyed, until the next refresh).</summary>
+    private void RefreshFitLayout()
+    {
+        FitLayoutButton.IsEnabled = !_busy && !_frame.Office && _placements.Count > 0;
+        FitLayoutButton.ToolTip = FitLayoutTip(_frame.Office, _placements.Count);
+    }
+
+    internal static string FitLayoutTip(bool office, int placements)
+        => office ? OfficeKeepsItsLayout : placements > 0 ? "Arrange the sheet's details evenly in the drawing area." : "No detail on this sheet to arrange.";
 
     internal const string CreatePdfTip = "Creates a project PDF with source detail references and your instructions for the drafter. Opens for drawing markups in your PDF application.";
 
@@ -2582,15 +2650,33 @@ public partial class SheetComposerWindow : Window
         var open = _foldOverride ?? (IsJobSetTarget(state.CurrentTarget) || (state.CurrentTarget == GuideTarget.Combine && _placements.Count == 0 && _setSheets.Count > 0));
         JobSetOverlay.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         FindGroup.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
-        JobSetFoldButton.Content = open ? "Hide" : "Show";
+        // Ledger row 22: the button names what it shows or hides (a bare "Show" beside the line did not say of what).
+        var canSaveSets = ProjectSetPanel.Visibility == Visibility.Visible;
+        JobSetFoldButton.Content = FoldWords(open, canSaveSets, OfficeMode);
+        JobSetFoldButton.ToolTip = canSaveSets
+            ? "Show or hide the job set's controls: the job, its sets and their sheets."
+            : "Show or hide the Project # box.";
         JobSetSummaryText.Text = JobSetLine();
+    }
+
+    /// <summary>The words on the button at the end of the job set's line: what it shows or hides.</summary>
+    internal static string FoldWords(bool open, bool canSaveSets, bool office)
+        => $"{(open ? "Hide" : "Show")} {(!canSaveSets ? "Project #" : office ? "office sheets" : "job set")}"; // the line's own title words (cold look 22 Dec: "office sets" beside "Office standard sheets" read as two things)
+
+    /// <summary>The person asked for the job set open or shut (Show or Hide, a step of the bar, "New set…" picked in it): held until the
+    /// step moves on. The step is taken as it is NOW - against a remembered step gone stale (the guide is not redrawn while a field is
+    /// being typed in) the hold was dropped by the very call that made it, and the first click did nothing (ledger row 27, review 6105).</summary>
+    private void HoldJobSet(bool open, ProjectSetUiState state)
+    {
+        (_foldOverride, _foldStep) = (open, state.CurrentStep());
+        UpdateJobSetFold(state);
     }
 
     /// <summary>The job set's one line: the set the sheet goes into (as Add to set will name it) and its sheets first, the job after.</summary>
     internal string JobSetLine()
     {
         if (ProjectSetPanel.Visibility != Visibility.Visible)
-            return string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? "no job yet" : $"job {ProjectNumberBox.Text.Trim()}: a PDF only";
+            return string.IsNullOrWhiteSpace(ProjectNumberBox.Text) ? "no job yet" : $"job {ProjectNumberBox.Text.Trim()}  ·  {PdfOnly}";
         var job = CurrentJobNumber;
         var set = ChosenSet is { } chosen
             ? $"{chosen.Name}, {_setSheets.Count} sheet{(_setSheets.Count == 1 ? "" : "s")}"
@@ -2600,13 +2686,10 @@ public partial class SheetComposerWindow : Window
         return OfficeMode ? set : string.IsNullOrWhiteSpace(job) ? $"{set}  ·  no job yet" : $"{set}  ·  job {job}";
     }
 
-    private void JobSetFold_Click(object sender, RoutedEventArgs e)
-    {
-        _foldOverride = JobSetOverlay.Visibility != Visibility.Visible;
-        UpdateJobSetFold(CurrentProjectSetState());
-    }
+    /// <summary>What the job line says after the job of someone who may not save sets (ledger row 22: "a PDF only" did not say of what).</summary>
+    internal const string PdfOnly = "this sheet is made as a PDF, not saved to a set";
 
-    private void WindowHeight_Changed(object? sender, EventArgs e) => UpdateJobSetFold(CurrentProjectSetState());
+    private void JobSetFold_Click(object sender, RoutedEventArgs e) => HoldJobSet(JobSetOverlay.Visibility != Visibility.Visible, CurrentProjectSetState());
 
     private void GuideField_GotFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
@@ -2685,16 +2768,10 @@ public partial class SheetComposerWindow : Window
         var target = state.TargetOf(step);
         // A button that cannot be pressed yet takes no cursor: go to what it is waiting for.
         if (!ControlOf(target).IsEnabled) target = state.CurrentTarget;
-        if (IsJobSetTarget(target) && JobSetOverlay.Visibility != Visibility.Visible)
-        {
-            _foldOverride = true; // review 6103: a step of the job set opens it before its box takes the cursor
-            UpdateJobSetFold(state);
-        }
-        else if (target == GuideTarget.Search && JobSetOverlay.Visibility == Visibility.Visible)
-        {
-            _foldOverride = false; // review 6105: Add details clicked while the set is open shows Find details again
-            UpdateJobSetFold(state);
-        }
+        // Review 6103: a step of the job set opens it before its box takes the cursor. Review 6105 and ledger row 26: Add details clicked
+        // while the set is open shows Find details again - also when a row is already picked there and the step's control is Add.
+        if (IsJobSetTarget(target) && JobSetOverlay.Visibility != Visibility.Visible) HoldJobSet(true, state);
+        else if (target is GuideTarget.Search or GuideTarget.AddDetail && JobSetOverlay.Visibility == Visibility.Visible) HoldJobSet(false, state);
         if (target is GuideTarget.Notes or GuideTarget.Canvas)
         {
             PlacementsGrid.Focus();
@@ -2756,8 +2833,7 @@ public partial class SheetComposerWindow : Window
         CreatePdfSheetButton.ToolTip = CreatePdfSheetButton.IsEnabled ? CreatePdfTip : DescribeActionState(_busy, HasSheetName, _placements.Count);
         RemoveDetailButton.IsEnabled = !_busy && _placements.Count > 0;
         RemoveDetailButton.ToolTip = _placements.Count > 0 ? "Take the detail picked below off this sheet." : "No detail on this sheet to take off.";
-        FitLayoutButton.IsEnabled = !_busy && !_frame.Office && _placements.Count > 0;
-        FitLayoutButton.ToolTip = _frame.Office ? OfficeKeepsItsLayout : _placements.Count > 0 ? "Arrange the sheet's details evenly in the drawing area." : "No detail on this sheet to arrange.";
+        RefreshFitLayout();
         ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count, NeedsProjectNumber);
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;
         // Office sheets carry no job instructions: no "Project changes" column for them.
@@ -2779,7 +2855,7 @@ public partial class SheetComposerWindow : Window
 
     /// <summary>The PDF is stamped with the sheet's name, so it needs one. The same for everyone: the composer writes no
     /// Revit file (Save to master was removed 8 Dec 2026), so no output here needs publisher permission.</summary>
-    internal static bool CanCreatePdfSheet(bool busy, bool hasSheetName, int placements = 1) => !busy && hasSheetName && placements > 0; // row 10472: and a detail
+    internal static bool CanCreatePdfSheet(bool busy, bool hasSheetName, int placements) => !busy && hasSheetName && placements > 0; // row 10472: and a detail
 
     /// <summary>
     /// The line beside Create PDF sheet: what that button still needs. What to do next is the guide's (ProjectSetUiState.Sentence).
@@ -2823,9 +2899,11 @@ public partial class SheetComposerWindow : Window
 
     private bool _jobAsideUnsaved;
 
-    // The question is asked as the main window starts to close (a no keeps both open); once it has closed, this closes without asking again.
+    // The question is asked as the main window, or a window that owns it, starts to close (a no keeps them all open); once the main
+    // window has closed, this closes without asking again.
     private bool _closeConfirmed;
     private Window? _host;
+    private bool _gone; // this window has closed
 
     private void Host_Closing(object? sender, CancelEventArgs e)
     {
@@ -2833,6 +2911,10 @@ public partial class SheetComposerWindow : Window
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         Window_Closing(this, e);
+        // A yes holds only for the close it was given to: if that close is called off after it (another window's own question, say)
+        // and this window is still open once it is over, the next close asks again.
+        if (_closeConfirmed)
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { if (!_gone) _closeConfirmed = false; }));
     }
 
     private void Host_Closed(object? sender, EventArgs e)
@@ -2845,13 +2927,25 @@ public partial class SheetComposerWindow : Window
     /// <paramref name="host"/> (the main Standard Details window). It is not owned by it - Windows draws an owned window over its owner
     /// always - so either can be put in front of or behind the other, and it has its own place on the taskbar. It still opens centred on
     /// the main window, kept within that screen (WPF's own CenterOwner placing: the owner is set only until the window's handle exists,
-    /// before anything is shown), and still closes with the main window, which asks about unsaved work first.</summary>
+    /// before anything is shown), and still closes with the main window, which asks about unsaved work first.
+    /// The same question is asked when a window that OWNS the main window starts to close (in the app the Home window owns it): WPF
+    /// closes an owned window without asking it, so by the time the main window hears of it a no could keep nothing (ledger row 32).
+    /// The owners are those the main window has now. Not covered: Application.Shutdown and the end of the Windows session.</summary>
     internal void ShowBeside(Window host)
     {
         _host = host;
         host.Closing += Host_Closing;
         host.Closed += Host_Closed;
-        Closed += (_, _) => { host.Closing -= Host_Closing; host.Closed -= Host_Closed; };
+        var owners = new System.Collections.Generic.List<Window>();
+        for (var owner = host.Owner; owner is not null && !owners.Contains(owner); owner = owner.Owner) owners.Add(owner);
+        foreach (var owner in owners) owner.Closing += Host_Closing;
+        Closed += (_, _) =>
+        {
+            _gone = true;
+            host.Closing -= Host_Closing;
+            host.Closed -= Host_Closed;
+            foreach (var owner in owners) owner.Closing -= Host_Closing;
+        };
         Owner = host; // for the placing only: let go in OnSourceInitialized
         Show();
     }

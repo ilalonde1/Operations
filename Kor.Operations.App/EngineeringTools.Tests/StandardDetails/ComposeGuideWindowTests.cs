@@ -261,7 +261,7 @@ public sealed class ComposeGuideWindowTests
             log.Add($"no spec without a job: {(refused.Exception?.InnerException as InvalidOperationException)?.Message}");
             world.Type(w.ProjectNumberBox, "31180-01");
             world.Leave(w.ProjectNumberBox);
-            log.Add($"{world.Guide()} | {w.ActionHintText.Text} | job line: {w.JobSetLine()}");
+            log.Add($"{world.Guide()} | {w.ActionHintText.Text} | job line: {w.JobSetLine()} | {w.JobSetFoldButton.Content}"); // ledger row 22: both say of what
             w.GoToStep(ComposeStep.Pdf);
             log.Add(world.Guide());
             // What they then make is the job's PDF: the Project # in the right-side panel, the instruction pages after the sheet.
@@ -291,7 +291,7 @@ public sealed class ComposeGuideWindowTests
             "Job>ProjectNumberBox | Create PDF sheet needs the Project #.",
             "told: Enter the Project # first. | Job>ProjectNumberBox",
             "no spec without a job: Enter the Project # first.",
-            "Notes>PlacementsGrid | Create PDF sheet: this page only, no set needed. | job line: job 31180-01: a PDF only",
+            "Notes>PlacementsGrid | Create PDF sheet: this page only, no set needed. | job line: job 31180-01  ·  this sheet is made as a PDF, not saved to a set | Show Project #",
             "Pdf>CreatePdfSheetButton",
             "pdf: 2 pages, panel True, told 1",
             "panel Collapsed, master Collapsed, snap True, X mm Collapsed, Y mm Collapsed, Size Collapsed",
@@ -371,6 +371,9 @@ public sealed class ComposeGuideWindowTests
             world.Type(w.SheetNameBox, "Foundations");
             world.Leave(w.SheetNameBox);
             Look("4a-find");
+            world.Search(live ? "zzqqzz" : ""); // ledger row 33: a search that finds nothing (the live catalogue only; the stand-in list ignores the search)
+            Look("4c-nothing-found");
+            world.Search("");
             var numbers = new[] { "01287", "01300", "01407" };
             for (var i = 0; i < numbers.Length; i++)
             {
@@ -1462,6 +1465,94 @@ public sealed class ComposeGuideWindowTests
         Assert.Equal(new[] { "single False", "double True", "F2 True", "a letter False", "typed text False", "none True" }, seen);
     }
 
+    /// <summary>Ledger row 37 (reviews 6107, 6416): the same rule through the grid's OWN routing, on a window that is shown - a real F2 key
+    /// event, a real typed letter and real mouse-down events raised on the Title cell, which DataGrid turns into BeginningEdit itself.
+    /// F2 opens the title; a typed letter does not; a single click on the cell already in focus does not; a double-click does.
+    /// Does not cover: the pointer and the keyboard themselves (the events are raised on the cell, not sent by Windows), nor a row
+    /// dragged by the mouse (DragDrop.DoDragDrop runs its own loop: a hand check at the re-walk).
+    /// A same-class fault it would NOT catch: another column given the same rule by mistake (only Title and Project changes are tried).</summary>
+    [Fact]
+    public void F2_and_a_double_click_open_a_title_on_the_grid_itself_and_a_letter_or_one_click_do_not()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            var log = new List<string>();
+            (w.Left, w.Top, w.WindowStartupLocation, w.ShowInTaskbar) = (40, 40, WindowStartupLocation.Manual, false);
+            using var source = new System.Windows.Interop.HwndSource(0, 0, 0, 0, 0, "", IntPtr.Zero);
+            try
+            {
+                w.Show();
+                World.Pump(() => w.IsLoaded);
+                world.Settle();
+                world.Add(0);
+                world.Add(1);
+                w.UpdateLayout();
+                var item = w.PlacementsGrid.Items[0]!;
+                DataGridCell Cell(DataGridColumn column)
+                {
+                    w.PlacementsGrid.ScrollIntoView(item, column);
+                    w.UpdateLayout();
+                    return (DataGridCell)column.GetCellContent(item).Parent;
+                }
+
+                void On(DataGridColumn column)
+                {
+                    w.PlacementsGrid.CancelEdit(DataGridEditingUnit.Row);
+                    w.PlacementsGrid.SelectedItem = item;
+                    w.PlacementsGrid.CurrentCell = new DataGridCellInfo(item, column);
+                }
+
+                MouseButtonEventArgs Down(int clicks)
+                {
+                    var e = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent };
+                    typeof(MouseButtonEventArgs).GetProperty("ClickCount")!.SetValue(e, clicks);
+                    return e;
+                }
+
+                On(w.TitleColumn);
+                Cell(w.TitleColumn).RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.F2) { RoutedEvent = Keyboard.KeyDownEvent });
+                log.Add($"F2 on a title: editing {Cell(w.TitleColumn).IsEditing}");
+
+                On(w.TitleColumn);
+                Cell(w.TitleColumn).RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, Cell(w.TitleColumn), "x")) { RoutedEvent = TextCompositionManager.TextInputEvent });
+                log.Add($"a letter on a title: editing {Cell(w.TitleColumn).IsEditing}, title {World.Of(item, "ShownTitle")}");
+
+                On(w.ProjectChangesColumn);
+                Cell(w.ProjectChangesColumn).RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, Cell(w.ProjectChangesColumn), "x")) { RoutedEvent = TextCompositionManager.TextInputEvent });
+                log.Add($"a letter on Project changes: editing {Cell(w.ProjectChangesColumn).IsEditing}"); // the rule is the Title column's only
+
+                // The mouse: DataGrid begins an edit from a mouse-down only on the cell that holds the keyboard focus.
+                On(w.TitleColumn);
+                w.Activate();
+                World.Pump(() => w.IsActive);
+                Cell(w.TitleColumn).Focus();
+                log.Add($"the title cell has the keyboard: {Cell(w.TitleColumn).IsKeyboardFocusWithin}");
+                Cell(w.TitleColumn).RaiseEvent(Down(1));
+                log.Add($"one click on it: editing {Cell(w.TitleColumn).IsEditing}");
+                Cell(w.TitleColumn).RaiseEvent(Down(2));
+                log.Add($"a double-click on it: editing {Cell(w.TitleColumn).IsEditing}");
+            }
+            finally
+            {
+                world.AskAnswer = true;
+                w.Close();
+            }
+
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "F2 on a title: editing True",
+            "a letter on a title: editing False, title Detail 1",
+            "a letter on Project changes: editing True",
+            "the title cell has the keyboard: True",
+            "one click on it: editing False",
+            "a double-click on it: editing True",
+        }, seen);
+    }
+
     /// <summary>Griffin 1.2 / 3.3 (row 10472): the x on a row takes THAT detail off (not the selected one) and moves nothing else; dragging a row
     /// changes the order, which is the order Add to set stores; the room sign says whether Add will find room, before Add is clicked.</summary>
     [Fact]
@@ -1640,6 +1731,380 @@ public sealed class ComposeGuideWindowTests
             "main in front: composer open True, Normal",
             "no: asked 1, main open True, composer open True",
             "yes: asked 2, main open False, composer open False",
+        }, seen);
+    }
+
+    /// <summary>Ledger row 32 (reviews 6208-6209, found by reading): in the app the Standard Details window is OWNED by the Home window
+    /// (HomeWindow.OpenStandardDetails_Click), and WPF closes an owned window without heeding its Closing's Cancel. So closing Home asked
+    /// about the unsaved sheet, ignored a "no", and the sheet was lost. Now the question is asked as HOME starts to close, where a no is
+    /// heeded: all three windows stay open and the sheet is still on the canvas; a yes closes them all, asked once.
+    /// Covers: one window owning the main window, closed by its own Close (the x, Alt+F4). Does not cover: Application.Shutdown or the
+    /// end of the Windows session (WPF heeds no Cancel there). A same-class fault it would NOT catch: a main window given its owner only
+    /// AFTER Compose Sheet was opened (the owners are read when it opens).</summary>
+    [Fact]
+    public void Closing_the_window_that_owns_the_main_window_keeps_an_unsaved_sheet_on_a_no()
+    {
+        var seen = Run(() =>
+        {
+            var home = new Window { Left = 60, Top = 40, Width = 500, Height = 300, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "home" };
+            var host = new Window { Left = 80, Top = 60, Width = 700, Height = 500, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "main" };
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            bool homeClosed = false, hostClosed = false, composerClosed = false;
+            home.Closed += (_, _) => homeClosed = true;
+            host.Closed += (_, _) => hostClosed = true;
+            w.Closed += (_, _) => composerClosed = true;
+            var log = new List<string>();
+            string Open() => $"home open {!homeClosed}, main open {!hostClosed}, composer open {!composerClosed}, on the sheet {w.PlacementsGrid.Items.Count}";
+            int Asked() => world.Asked.Count(q => q == SheetComposerWindow.CloseWithUnsavedWork);
+            try
+            {
+                home.Show();
+                host.Owner = home; // as HomeWindow opens the Standard Details window
+                host.Show();
+                w.ShowBeside(host);
+                World.Pump(() => w.IsLoaded);
+                world.Add(0); // unsaved work on the canvas
+                world.AskAnswer = false;
+                home.Close();
+                log.Add($"no: asked {Asked()}, {Open()}");
+                home.Close(); // a no is not remembered: asked again
+                log.Add($"no again: asked {Asked()}, {Open()}");
+                world.AskAnswer = true;
+                home.Close();
+                log.Add($"yes: asked {Asked()}, {Open()}");
+            }
+            finally
+            {
+                world.AskAnswer = true;
+                if (!composerClosed) w.Close();
+                if (!hostClosed) host.Close();
+                if (!homeClosed) home.Close();
+            }
+
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "no: asked 1, home open True, main open True, composer open True, on the sheet 1",
+            "no again: asked 2, home open True, main open True, composer open True, on the sheet 1",
+            "yes: asked 3, home open False, main open False, composer open False, on the sheet 1",
+        }, seen);
+    }
+
+    // ------------------------------------------------------------------ the cleanup before V42 (ledger rows 23-31, 37; 22 Dec)
+
+    /// <summary>Ledger rows 25, 26, 27 (reviews 6103-6106): the job set stays open or shut as the person put it, until the step moves on.
+    /// 26: Add details clicked while the job set is open and a row is already picked (the step's control is then Add, not the list) left
+    /// Find details hidden. 27: with the remembered step gone stale (a field emptied and not yet left) the first click on a job-set step
+    /// did nothing. 25: "New set…" picked in the open job set shut it before a name could be typed.
+    /// Does not cover: where the cursor lands (the window is not shown). A same-class fault it would NOT catch: another control inside
+    /// the job set whose use moves the step on (the office switch, say).</summary>
+    [Fact]
+    public void The_job_set_stays_as_the_person_put_it_until_the_step_moves_on()
+    {
+        var seen = Run(() =>
+        {
+            static string Shown(SheetComposerWindow x) => $"set {x.JobSetOverlay.Visibility}, find {x.FindGroup.Visibility}";
+            var log = new List<string>();
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            world.Type(w.SheetNameBox, "Foundations");
+            world.Leave(w.SheetNameBox);
+            w.DetailsGrid.SelectedIndex = 0; // a row picked: the Details step's control is Add
+            w.GoToStep(ComposeStep.Job);
+            log.Add($"26 a row picked, Job clicked: {Shown(w)}");
+            w.GoToStep(ComposeStep.Details);
+            log.Add($"26 Add details clicked: {world.Guide()}, {Shown(w)}");
+
+            world.TypeOver(w.SheetNameBox, ""); // emptied and not left: the step is Name now, the guide still drawn for Details
+            w.GoToStep(ComposeStep.Job);
+            log.Add($"27 a stale step, Job clicked once: {Shown(w)}");
+            world.Leave(w.SheetNameBox);
+            log.Add($"27 the field left: {world.Guide()}, {Shown(w)}");
+
+            var saved = new World(canPublish: false, canContribute: true);
+            var s = saved.Window;
+            saved.SeedJobSet();
+            saved.Type(s.ProjectNumberBox, "31180-01");
+            saved.Enter(s.ProjectNumberBox);
+            log.Add($"25 a saved set listed: {saved.Guide()}, {Shown(s)}, {s.JobSetFoldButton.Content}");
+            s.SetCombo.SelectedItem = s.SetCombo.Items.Cast<object>().Last(); // "New set…"
+            saved.Settle();
+            log.Add($"25 New set picked: {saved.Guide()}, {Shown(s)}, name box {s.NewSetNameBox.Visibility}");
+            saved.Type(s.NewSetNameBox, "Stairs");
+            saved.Leave(s.NewSetNameBox);
+            log.Add($"25 named: {Shown(s)}, {s.JobSetLine()}");
+            saved.Type(s.SheetNameBox, "Stair details");
+            saved.Leave(s.SheetNameBox);
+            log.Add($"25 the sheet named: {saved.Guide()}, {Shown(s)}, {s.JobSetFoldButton.Content}");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "26 a row picked, Job clicked: set Visible, find Collapsed",
+            "26 Add details clicked: Details>AddButton, set Collapsed, find Visible",
+            "27 a stale step, Job clicked once: set Visible, find Collapsed",
+            "27 the field left: Name>SheetNameBox, set Visible, find Collapsed",
+            "25 a saved set listed: Pdf>CombinePdfButton, set Visible, find Collapsed, Hide job set",
+            "25 New set picked: Name>SheetNameBox, set Visible, find Collapsed, name box Visible",
+            "25 named: set Visible, find Collapsed, new set \"Stairs\"  ·  job 31180-01",
+            "25 the sheet named: Details>FindBrowser, set Collapsed, find Visible, Show job set",
+        }, seen);
+        // Ledger row 22: the button at the end of the line names what it shows or hides, in the line's own words.
+        Assert.Equal("Hide office sheets", SheetComposerWindow.FoldWords(open: true, canSaveSets: true, office: true));
+        Assert.Equal("Show job set", SheetComposerWindow.FoldWords(open: false, canSaveSets: true, office: false));
+        Assert.Equal("Hide Project #", SheetComposerWindow.FoldWords(open: true, canSaveSets: false, office: false));
+    }
+
+    /// <summary>Ledger row 23 (review 6527): after "Keep what I typed", listing the same set again (Find sets) asked the same question again.
+    /// It is asked once while that set stays chosen with the instructions it had; a set whose instructions someone has since changed is
+    /// asked about again, and so is the set after "Use the set's" was once the answer and the box was typed in again.
+    /// Does not cover: the set picked again after "New set…" (asked again on purpose:
+    /// Instructions_typed_before_the_sets_load_are_kept_when_the_person_says_so).</summary>
+    [Fact]
+    public void Keep_what_I_typed_is_asked_once_while_the_set_and_its_instructions_stay_the_same()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            world.SeedJobSet("Typical details", "Use the project's own grid lines.");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            w.ProjectInstructionsBox.Text = "Use 25 MPa";
+            var log = new List<string>();
+            void Find(string what)
+            {
+                world.Click(w.FindSetsButton);
+                log.Add($"{what}: asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            }
+
+            Find("found, kept");
+            Find("found again");
+            w.ProjectInstructionsBox.Text = "Use 25 MPa, 20M bars";
+            Find("typed more, found again");
+            world.SomeoneEdits("Typical details", "Grid lines as the architect's.");
+            Find("the set's own changed by someone else");
+            Find("found again");
+            world.SomeoneEdits("Typical details", "Grid lines as the architect's, rev B.");
+            world.KeepTyped = false;
+            Find("changed again, the set's taken");
+            w.ProjectInstructionsBox.Text = "Use 30 MPa";
+            Find("typed again after taking the set's");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "found, kept: asked 1, box [Use 25 MPa]",
+            "found again: asked 1, box [Use 25 MPa]",
+            "typed more, found again: asked 1, box [Use 25 MPa, 20M bars]",
+            "the set's own changed by someone else: asked 2, box [Use 25 MPa, 20M bars]",
+            "found again: asked 2, box [Use 25 MPa, 20M bars]",
+            "changed again, the set's taken: asked 3, box [Grid lines as the architect's, rev B.]",
+            "typed again after taking the set's: asked 4, box [Grid lines as the architect's, rev B.]",
+        }, seen);
+    }
+
+    /// <summary>Ledger row 24 (review 6527): Rename set and Remove sheet keep typed instructions without a question - but only over the
+    /// set they belong to. When that set has been retired by someone else meanwhile, the reload chooses another set, and the edited text
+    /// was kept against it unasked: the next save would have written it there. Now that set's question is asked. Row 29: Rename set on a
+    /// set that is gone says it was retired (a set renamed by someone else is still found, by its id).
+    /// A same-class fault it would NOT catch: the same set still listed but with its instructions changed by someone else meanwhile.</summary>
+    [Fact]
+    public void Typed_instructions_are_kept_unasked_only_over_the_set_they_were_typed_for()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            world.SeedJobSet("Typical details", "Use the project's own grid lines.");
+            world.SeedJobSet("Stairs", "Stair notes.");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            w.ProjectInstructionsBox.Text = "Use the project's own grid lines. Concrete 25 MPa.";
+            var log = new List<string> { $"listed: set {(w.SetCombo.SelectedItem as ProjectSetRow)?.Name}, asked {world.Either.Count}" };
+            world.SomeoneRetires("Typical details");
+            world.TextAnswer = "Typical details 2";
+            world.Click(w.RenameSetButton);
+            log.Add($"rename: {world.Told.LastOrDefault()} | renames {world.Renames.Count}, asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            w.SetSheetsList.SelectedIndex = 0;
+            world.KeepTyped = false;
+            world.Click(w.RemoveSetSheetButton);
+            log.Add($"sheet removed: set {(w.SetCombo.SelectedItem as ProjectSetRow)?.Name}, asked {world.Either.Count}, box [{w.ProjectInstructionsBox.Text}]");
+            log.Add(world.Either.LastOrDefault() ?? "no question");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "listed: set Typical details, asked 0",
+            "rename: The set \"Typical details\" is no longer listed: it was retired while this window was open. Find sets again. | renames 0, asked 0, "
+                + "box [Use the project's own grid lines. Concrete 25 MPa.]",
+            "sheet removed: set Stairs, asked 1, box [Stair notes.]",
+            "You typed general project instructions, and the set \"Stairs\" has its own. Keep what you typed, or use the set's? "
+                + "What you keep is saved as the set's instructions the next time you save a sheet to it. [Keep what I typed] [Use the set's instructions]",
+        }, seen);
+    }
+
+    /// <summary>Ledger row 28 (review 6091): with the office standard sheets open, each ticked detail the sheet could not take (no view
+    /// recorded in the MASTER) showed its own message box - a group ticked at its heading in the main window is many ticks at once. The
+    /// refused ticks are now said in one line and unticked; Add on such a detail, the person's own act on it, still gets the box.
+    /// The views are read with a wait, as from the database, so the ticks queue as they do in the app.
+    /// Does not cover: ticks made BEFORE the window opens (AddTickedAsync's list): the office sheets cannot be open then. A same-class
+    /// fault it would NOT catch: a tick refused for another reason (a full job sheet) still shows a box each.</summary>
+    [Fact]
+    public void Ticks_an_office_sheet_cannot_take_are_said_in_one_line_not_a_box_each()
+    {
+        var seen = Run(() =>
+        {
+            var session = new DetailsBrowserSession();
+            var world = new World(canPublish: true, canContribute: true, session: session);
+            var w = world.Window;
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Settle();
+            foreach (var none in new[] { "KOR-D-01002", "KOR-D-01003", "KOR-D-01005", "KOR-D-01006" }) world.Views[none] = Array.Empty<DetailOccurrenceChoice>();
+            world.Replace("_loadOccurrences", (Func<string, Task<IReadOnlyList<DetailOccurrenceChoice>>>)(async number =>
+            {
+                await Task.Yield();
+                return world.Views.TryGetValue(number, out var views) ? views : new[] { new DetailOccurrenceChoice(World.OccurrenceOf(number), 7000, number + " VIEW", "DraftingView") };
+            }));
+            string Sheet() => string.Join(" ", w.CanvasPlacements().Select(p => p.DetailNumber[^2..]));
+            string Ticked() => string.Join(" ", session.Picks.InOrder.Select(r => r.DetailNumber[^2..]));
+            var log = new List<string>();
+
+            foreach (var i in Enumerable.Range(1, 4)) // four ticks at once, as a heading's tick makes them
+                session.Picks.Tick(new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = $"KOR-D-0100{i}", Title = $"Detail {i}" }, true);
+            world.AddsDone();
+            log.Add($"four ticked: boxes {world.Told.Count}, sheet [{Sheet()}], ticked [{Ticked()}]");
+            log.Add(w.SummaryText.Text);
+
+            foreach (var i in new[] { 5, 6 })
+                session.Picks.Tick(new DocumentRow { Picks = session.Picks, IsDetail = true, DetailNumber = $"KOR-D-0100{i}", Title = $"Detail {i}" }, true);
+            world.AddsDone();
+            log.Add($"two more: boxes {world.Told.Count}, ticked [{Ticked()}]");
+            log.Add(w.SummaryText.Text);
+
+            w.DetailsGrid.SelectedItem = w.DetailsGrid.Items.OfType<DocumentRow>().First(r => r.DetailNumber == "KOR-D-01002");
+            world.Click(w.AddButton);
+            log.Add($"Add: boxes {world.Told.Count}, {world.Told.LastOrDefault()}");
+            return log;
+        });
+        const string noView = "no view recorded in the MASTER (KOR-Standard-Details-R24.rvt)";
+        Assert.Equal(new[]
+        {
+            "four ticked: boxes 0, sheet [01 04], ticked [01 04]",
+            $"Added KOR-D-01004. 2 ticked details were not added and are unticked: KOR-D-01002: {noView}; KOR-D-01003: {noView}",
+            "two more: boxes 0, ticked [01 04]",
+            $"2 ticked details were not added and are unticked: KOR-D-01005: {noView}; KOR-D-01006: {noView}",
+            "Add: boxes 1, KOR-D-01002 has no view recorded in the MASTER (KOR-Standard-Details-R24.rvt), so it cannot go on an office sheet. Nothing was added.",
+        }, seen);
+        Assert.Equal("1 ticked detail was not added and is unticked: a", SheetComposerWindow.TickRefusalLine(new[] { "a" }));
+        Assert.Equal("5 ticked details were not added and are unticked: a; b; c; …", SheetComposerWindow.TickRefusalLine(new[] { "a", "b", "c", "d", "e" }));
+    }
+
+    /// <summary>Ledger row 31 (reviews 6205-6206): the composer's Refresh read the approved list and the drawings again but not the subject
+    /// groups the list is laid out in (they are read once for the session). Refresh reads them again; a search does not.</summary>
+    [Fact]
+    public void Refresh_reads_the_subject_groups_again_and_a_search_does_not()
+    {
+        var seen = Run(() =>
+        {
+            var reads = 0;
+            var session = new DetailsBrowserSession();
+            session.LoadGroups = () =>
+            {
+                reads++;
+                return Task.FromResult<IReadOnlyList<DetailGroupMembership>>(new[] { new DetailGroupMembership("KOR-D-01001", reads == 1 ? "Footings" : "Walls", 1) });
+            };
+            var world = new World(canPublish: false, canContribute: true, session: session);
+            var w = world.Window;
+            var log = new List<string> { $"opened: read {reads}, {session.Groups?[0].GroupName}" };
+            world.Search("stair");
+            log.Add($"a search: read {reads}, {session.Groups?[0].GroupName}");
+            world.Click(w.Descendants<Button>().Single(b => (b.Content as string) == "Refresh"));
+            log.Add($"Refresh: read {reads}, {session.Groups?[0].GroupName}");
+            return log;
+        });
+        Assert.Equal(new[] { "opened: read 1, Footings", "a search: read 1, Footings", "Refresh: read 2, Walls" }, seen);
+    }
+
+    /// <summary>Ledger row 33 (handover leftover): a search in Find details that finds nothing said so only in the line at the top of the
+    /// window; the list was a blank box. The same words are now in the list's place, and go when something is listed again.
+    /// Does not cover: how it looks (pictured as 4c-nothing-found by Every_step_fits_both_screens_whole_and_is_pictured, on the live
+    /// catalogue), nor a read that fails (the list is left as it was).</summary>
+    [Fact]
+    public void An_empty_Find_details_says_so_where_the_list_is()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            var w = world.Window;
+            var all = Enumerable.Range(1, 40).Select(i => new SheetComposerDetailRow($"KOR-D-{1000 + i:00000}", $"Detail {i}", "Concrete", "typical", $"View {i}")).ToArray();
+            world.Replace("_loadDetails", (Func<string, Task<IReadOnlyList<SheetComposerDetailRow>>>)(search => Task.FromResult<IReadOnlyList<SheetComposerDetailRow>>(
+                search.Length == 0 ? all : all.Where(r => r.Title.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray())));
+            var log = new List<string>();
+            void Say(string what) => log.Add($"{what}: {w.DetailsGrid.Items.Count} listed, in the list's place {w.FindEmptyText.Visibility} [{w.FindEmptyText.Text}], at the top [{w.SummaryText.Text}]");
+            world.Search("");
+            Say("no search");
+            world.Search("zzqq");
+            Say("nothing found");
+            world.Search("Detail 1");
+            Say("found again");
+            w.FindBrowser.Discipline = "Steel";
+            world.Search("");
+            Say("a chip with nothing under it");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "no search: 40 listed, in the list's place Collapsed [], at the top [40 approved details loaded.]",
+            "nothing found: 0 listed, in the list's place Visible [No approved detail matches \"zzqq\".], at the top [No approved detail matches \"zzqq\".]",
+            "found again: 11 listed, in the list's place Collapsed [], at the top [Matches: 11 of 40 approved details.]",
+            "a chip with nothing under it: 0 listed, in the list's place Visible [No approved detail of that discipline or type.], at the top [No approved detail of that discipline or type.]",
+        }, seen);
+        Assert.Equal("No approved detail to list.", SheetComposerWindow.NothingListed(0, "", filtered: false));
+        Assert.Null(SheetComposerWindow.NothingListed(3, "x", filtered: true));
+    }
+
+    /// <summary>Ledger row 37 (review 6527): general project instructions of a job's set, edited and not saved, across the office switch.
+    /// They are put aside with the job's sheet and come back with it; back on the job no set is chosen until Find sets, so the question
+    /// about an edited set's text is asked then, and Find sets asks the set's own question - nothing typed is dropped without one.</summary>
+    [Fact]
+    public void Edited_instructions_come_back_from_the_office_sheets_and_are_asked_about_not_dropped()
+    {
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: true, canContribute: true);
+            var w = world.Window;
+            world.SeedJobSet("Typical details", "Use the project's own grid lines.");
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Leave(w.ProjectNumberBox);
+            world.Click(w.FindSetsButton);
+            w.ProjectInstructionsBox.Text = "Use the project's own grid lines. Concrete 25 MPa.";
+            var log = new List<string>();
+            void Say(string what) => log.Add($"{what}: asked {world.Either.Count}, box {w.ProjectInstructionsBox.Visibility} [{w.ProjectInstructionsBox.Text}]");
+            w.OfficeSetsCheckBox.IsChecked = true;
+            world.Settle();
+            Say("office sheets on");
+            w.OfficeSetsCheckBox.IsChecked = false;
+            world.Settle();
+            Say("back on the job");
+            log.Add(world.Either.LastOrDefault() ?? "no question");
+            world.Click(w.FindSetsButton);
+            Say("Find sets");
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "office sheets on: asked 0, box Collapsed []",
+            "back on the job: asked 1, box Visible [Use the project's own grid lines. Concrete 25 MPa.]",
+            "You changed the general project instructions of the set \"Typical details\", and that set is no longer the one chosen. "
+                + "Keep what you typed for a new set, or clear the box? [Keep what I typed] [Clear the box]",
+            "Find sets: asked 2, box Visible [Use the project's own grid lines. Concrete 25 MPa.]",
         }, seen);
     }
 
@@ -2009,12 +2474,31 @@ public sealed class ComposeGuideWindowTests
         internal string OfficeRecord() => string.Join(";", _sets.Values.Where(s => s.Set.Owner == "office").SelectMany(s => s.Sheets).SelectMany(x =>
             x.Rows.Select(r => FormattableString.Invariant($"{x.Sheet.Id}/{x.Sheet.SheetNumber}/{x.Sheet.RowVersion?[0]}:{r.DetailNumber} {r.LeftMm},{r.TopMm} {r.WidthMm}x{r.HeightMm}"))));
 
-        /// <summary>An office sheet whose two boxes overlap, as 43 of the 61 live ones have (21 Dec).</summary>
         /// <summary>Another sheet in the office set, its boxes as given (left, top, width, height in mm).</summary>
         internal void SeedOfficeSheet(string name, string number, params (string Detail, double Left, double Top, double Width, double Height)[] boxes)
             => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, name, number, 914.4, 609.6,
                 boxes.Select(b => Placed(b.Detail, b.Left, b.Top, b.Width, b.Height)).ToArray()));
 
+        /// <summary>Someone else retires a job set of this name (it is no longer among the job's live sets), or changes its instructions.</summary>
+        internal void SomeoneRetires(string name) => _sets.Remove(_sets.First(s => s.Value.Set.Name == name).Key);
+
+        internal void SomeoneEdits(string name, string instructions)
+        {
+            var id = _sets.First(s => s.Value.Set.Name == name).Key;
+            _sets[id] = (_sets[id].Set with { Instructions = instructions }, _sets[id].Sheets);
+        }
+
+        /// <summary>The cursor put in a box and its text replaced at one go (emptied, say): typing, as far as the guide knows.</summary>
+        internal void TypeOver(TextBox box, string text)
+        {
+            box.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, box) { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+            box.Text = text;
+        }
+
+        /// <summary>Every add asked for has finished (a burst of ticks queues; between two of them the window is not busy).</summary>
+        internal void AddsDone() => Pump(() => (int)typeof(SheetComposerWindow).GetField("_addsQueued", Private)!.GetValue(Window)! == 0);
+
+        /// <summary>An office sheet whose two boxes overlap, as 43 of the 61 live ones have (21 Dec).</summary>
         internal void SeedOfficeOverlapSheet()
             => Save(null, _sets.First(s => s.Value.Set.Owner == "office").Key, new ProjectSheetSave(null, "OVERLAPS", "D1.08", 914.4, 609.6, new[]
             {
