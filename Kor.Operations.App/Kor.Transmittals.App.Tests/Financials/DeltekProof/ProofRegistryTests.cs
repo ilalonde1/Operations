@@ -174,4 +174,68 @@ public sealed class ProofRegistryTests
         }
         finally { File.Delete(path); }
     }
+
+    /// <summary>
+    /// Row 10707, the second gate of 23 Dec: "saved grades, first to last" has a row only for a person with two saved quarters scored by
+    /// today's rule. When nobody has two, both sides are empty, which read as not run and refused the release. It may be empty on
+    /// both sides when the group its rows are drawn from, "saved grades as shown" (every person's Status or Trajectory rows), was
+    /// compared in the same run with rows and matched. COVERS: that rule and each way it does not hold. DOES NOT COVER: whether the
+    /// saved rows are right, or whether an old-rule row passes for a new-rule one. A same-class fault it would NOT catch: both sides
+    /// dropping the same valid quarter for the same wrong reason.
+    /// </summary>
+    [Fact]
+    public void SavedGradesFirstToLast_MayBeEmptyOnBothSides_OnlyWhenTheGradesAsShownMatched()
+    {
+        const string e = "9 Analytics / Performance Summary / ", G = e + "saved grades, first to last, KOR rows [n]", From = e + "saved grades as shown, KOR rows [n]";
+        Figures Side(string? status, string? change = null)
+        {
+            var f = new Figures();
+            f.Declare(G);
+            if (status is not null) { f.Text(From, "P1 Status", status); f.Text(From, "P2 Status", "Collecting data"); }
+            if (change is not null) f.Text(G, "P1", change);
+            return f;
+        }
+        var none = DeltekProofResult.Judge(G, Side("Collecting data"), Side("Collecting data"));
+        Assert.Equal(DeltekProofResult.NoneOnEitherSide, none.Result);
+        Assert.Contains($"2 rows of '{From}'", none.Why);
+        Assert.Equal(DeltekProofResult.Differs, DeltekProofResult.Judge(G, Side("x", "70 to 80"), Side("x")).Result);            // empty on one side only still differs
+        Assert.Equal(DeltekProofResult.Differs, DeltekProofResult.Judge(G, Side("x"), Side("x", "70 to 80")).Result);
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side("a"), Side("b")).Result);                     // the grades as shown differ
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side(null), Side(null)).Result);                   // the grades as shown were not compared
+        Assert.Equal(DeltekProofResult.Matched, DeltekProofResult.Judge(G, Side("x", "70 to 80"), Side("x", "70 to 80")).Result);
+    }
+
+    /// <summary>
+    /// Row 10707, the second gate of 23 Dec: an installed copy of the app saved this quarter's grades again between the proof's read
+    /// of the table and the app side's read, so the two sides compared different rows and the run said "differs". The proof reads the
+    /// saved grades a second time after the app side's capture and compares the rows and their values with its first read; a change
+    /// is said in plain words in the result's stability line, which the release gate refuses on, as it does when Deltek changes.
+    /// COVERS: the comparison (order ignored, values compared), the words, how they join Deltek's own line, and by source text that
+    /// the live run takes the second read after the capture. DOES NOT COVER: the live read itself, or a change that is put back
+    /// between the two reads. A same-class fault it would NOT catch: another KOR table read once by each side at different times.
+    /// </summary>
+    [Fact]
+    public void SavedGradesThatChangeDuringTheRun_AreSaid_AndTheStabilityLineIsNoLongerUnchanged()
+    {
+        var live = File.ReadAllText(Path.Combine(Kor.Operations.App.Tests.XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "DeltekProofLiveTests.cs"));
+        var capture = live.IndexOf("App = await AppFigures.CaptureAsync(", StringComparison.Ordinal);
+        var second = live.IndexOf("Prove1Raw.ChangedDuringTheRun(", StringComparison.Ordinal);
+        Assert.True(capture > 0 && second > capture, "the live run does not read the saved grades again after the app side's capture");
+        Assert.True(live.IndexOf("Stability = Prove1Raw.Stability(", StringComparison.Ordinal) > second, "the second read does not reach the result's stability line");
+
+        // The comparison: the same rows in another order are the same; a value saved again is a change, said with its counts.
+        var first = new[] { "P0013\t2026-10-01T00:00:00\t80\tB+\t78\t83", "P0013\t2026-07-01T00:00:00\t76\tB\t75\t77", "P0020\t2026-10-01T00:00:00\t68\tC+\t70\t66", "" };
+        Assert.Null(Prove1Raw.ChangedDuringTheRun(first, first.Reverse()));
+        var saved = first.Select(l => l.Replace("\t80\tB+\t78\t83", "\t74\tB\t78\t83", StringComparison.Ordinal)).ToArray();
+        Assert.Equal("the saved grades changed during the run: run it again (3 rows at the first read, 3 at the second; 1 of the first are not in the second as they were, 1 of the second were not in the first)",
+            Prove1Raw.ChangedDuringTheRun(first, saved));
+        Assert.Contains("3 rows at the first read, 2 at the second", Prove1Raw.ChangedDuringTheRun(first, first.Take(2)));
+        // The stability line: unchanged only when Deltek and the saved grades both are; the gate passes those words alone.
+        Assert.Equal("Deltek did not change during the read", Prove1Raw.Stability("PR=1/2", "PR=1/2", null));
+        Assert.Contains("Unchanged = \"Deltek did not change during the read\"", File.ReadAllText(Path.Combine(Kor.Operations.App.Tests.XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.Framework.Cli", "Program.ReleaseGate.cs")), StringComparison.Ordinal);
+        var changed = Prove1Raw.Stability("PR=1/2", "PR=1/2", Prove1Raw.ChangedDuringTheRun(first, saved));
+        Assert.StartsWith("the saved grades changed during the run: run it again", changed, StringComparison.Ordinal);
+        Assert.Equal("DELTEK CHANGED during the read: before PR=1/2 | after PR=1/3", Prove1Raw.Stability("PR=1/2", "PR=1/3", null));
+        Assert.Equal("DELTEK CHANGED during the read: before PR=1/2 | after PR=1/3 | " + changed, Prove1Raw.Stability("PR=1/2", "PR=1/3", changed));
+    }
 }

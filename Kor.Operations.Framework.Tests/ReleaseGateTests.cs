@@ -115,6 +115,8 @@ public class ReleaseGateTests
         Refuses(Judge(Ran(Result(commit: "253ae6b2"))), "not the release commit");
         Refuses(Judge(Ran(Result(startedAt: DateTimeOffset.Now.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:sszzz")))), "not from this run");
         Refuses(Judge(Ran(Result(stability: "DELTEK CHANGED during the read: before 1 | after 2"))), "Deltek is not shown unchanged");
+        // Row 10707, 23 Dec: the proof says the same of KOR's saved grades in that line; the refusal carries its words (a guard: it held before too).
+        Refuses(Judge(Ran(Result(stability: "the saved grades changed during the run: run it again (3 rows at the first read, 3 at the second)"))), "the saved grades changed during the run: run it again");
         Refuses(Judge(Ran(Result(parts: new[] { "Collections, the installed server: timeout" }))), "parts of the app were not reached");
         Refuses(Judge(Ran(Result(metrics: new[] { ("Rev_Net", "proved"), ("X", "cannot be proved") }))), "metric X: cannot be proved");
         Refuses(Judge(Ran(Result(metrics: new[] { ("Rev_Net", "proved"), ("X", "matched in a replay only") }))), "metric X: matched in a replay only");

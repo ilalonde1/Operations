@@ -305,7 +305,7 @@ internal static class ProofRegistry
     /// The groups that may honestly have no row on either side, each with the group its rows are drawn from: both sides walk the
     /// same people (or the same person-jobs) and put a row here only for the few that qualify. Such a group, declared by both sides
     /// and empty on both, is "none on either side" (0 = 0) when the group it is drawn from matched with rows in the same run; any
-    /// other empty group stays "not reached". Listed 22 Dec: the gate refused these two as not run when neither side had a row.
+    /// other empty group stays "not reached". Listed 22 Dec: the gate refused the first two as not run when neither side had a row; the third joined them on 23 Dec.
     /// A same-class fault it would NOT catch: both sides leaving the same rows out for the same wrong reason; the live run's
     /// CHECK lines count the raw rows behind each, so that a person can see it.
     /// </summary>
@@ -315,5 +315,8 @@ internal static class ProofRegistry
         ["9 Analytics / Performance Summary / working, time corrections [h]"] = "9 Analytics / Performance Summary / working, hours on the job [h]",
         // a former ID with the same first and last name as a person shown, not on the approved list: one Name row a person shown
         ["9 Analytics / Performance Summary / Possible earlier ID [n]"] = "9 Analytics / Performance Summary / Name [n]",
+        // a person with two saved quarters scored by today's rule (23 Dec: an old-rule save of this quarter left nobody with two, and
+        // the gate read 0 = 0 as not run): every person shown has a Status or Trajectory row in "saved grades as shown"
+        ["9 Analytics / Performance Summary / saved grades, first to last, KOR rows [n]"] = "9 Analytics / Performance Summary / saved grades as shown, KOR rows [n]",
     };
 }

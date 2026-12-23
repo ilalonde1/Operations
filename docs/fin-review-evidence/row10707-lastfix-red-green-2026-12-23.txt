@@ -68,3 +68,27 @@ FIGURES THAT MOVE, as far as code can tell (no live run by the worker): the gate
 PROOF SIDE: Independent.OwnRates.Year states case g itself (year below 1: the current year's rate, provisional). Keys it can touch: "9 Analytics / project totals / every job, invoices by month [$]"
   (the one refused), and by code every key that converts through YearRate or PartnerYearRate (the split's per-year, all-years and closing keys among them). No tolerance, no exclusion added.
 MARKED: the split's line ("No year (opening balance): ... (provisional: an opening balance belongs to no year, so it is converted at this year's rate)"), the Analytics period tooltip and the MCP timeline text.
+
+ITEM 4 (added by the lead 14:1x): gate 2 at 5d680377 refused on the two saved-grades cases; the period-0 case matched.
+Checked in the code first: the proof side reads the saved grades once, with the raw read (RawDeltek.Read calls Prove1Raw.Read); the app side reads them later, per person, in the capture
+  (AppFigures.Prove1, the details of each person); the app and the proof's own side both drop a row whose score does not fit today's formula of its parts; both sides declare
+  "first to last"; an empty group not in ProofRegistry.MayBeEmpty is "not reached" (DeltekProofResult.Judge), which the gate refuses.
+RED, 14:17:49 to 14:18:10, the proof code as at 5d680377 with the two new tests (filter SavedGrades):
+  Failed Kor.Operations.App.Tests.Financials.DeltekProof.ProofRegistryTests.SavedGradesThatChangeDuringTheRun_AreSaid_AndTheStabilityLineIsNoLongerUnchanged [5 ms]
+   the live run does not read the saved grades again after the app side's capture
+  Failed Kor.Operations.App.Tests.Financials.DeltekProof.ProofRegistryTests.SavedGradesFirstToLast_MayBeEmptyOnBothSides_OnlyWhenTheGradesAsShownMatched [16 ms]
+   Assert.Equal() Failure: Strings differ
+Expected: "none on either side"
+Actual:   "not reached"
+Total tests: 2
+EXIT 1 14:18:10 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~SavedGrades
+  (b) was red on its source-text part: the live run took no second read. Its behaviour assertions (the comparison and the stability line) were added with the code, as the functions did not exist.
+GREEN, 14:18:55 to 14:19:22 (the proof's offline tests, filter DeltekProof and not Slow; then ReleaseGateTests):
+Passed!  - Failed:     0, Passed:    54, Skipped:     0, Total:    54, Duration: 1 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 0 14:19:09 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~DeltekProof&Speed!=Slow
+Passed!  - Failed:     0, Passed:    21, Skipped:     0, Total:    21, Duration: 3 s - Kor.Operations.Framework.Tests.dll (net8.0)
+EXIT 0 14:19:22 :: test Kor.Operations.Framework.Tests --nologo -v q --filter FullyQualifiedName~ReleaseGateTests
+  The line added to ReleaseGateTests is a guard, not red first: the gate already refused any stability line other than its unchanged words. The gate's code is not changed;
+  its reason reads "Deltek is not shown unchanged during the read: 'the saved grades changed during the run: run it again (...)'".
+(c) REPORTED, NOT FIXED: a saved row is told as old-rule or new-rule only by whether its score fits today's formula of its two parts (HistoricalAnalyticsViewModel, Independent.Prove1.SavedGrades:
+  the same test on both sides), so an old-rule row that fits by coincidence counts as a new-rule quarter. The row the lead names (2021-10-01, 68, C+) was not read by the worker.

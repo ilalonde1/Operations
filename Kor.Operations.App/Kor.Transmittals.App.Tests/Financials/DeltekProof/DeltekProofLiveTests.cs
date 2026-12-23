@@ -78,7 +78,9 @@ public sealed class ProofRun
                 await Prove2Raw.ReadAsync(cn, db, dir, Today, Log.Add);   // row 10574, groups 2 of 2
                 App = await AppFigures.CaptureAsync(sp, NotReached, Log.Add);
                 var after = RawDeltek.Fingerprint(cn, db);
-                Stability = before == after ? "Deltek did not change during the read" : $"DELTEK CHANGED during the read: before {before} | after {after}";
+                // Row 10707, 23 Dec: the saved grades are read again too; each side read them once, minutes apart, and a save in between made them differ.
+                var savedGrades = Prove1Raw.ChangedDuringTheRun(File.ReadAllLines(Path.Combine(dir, "KorScores.tsv")), Prove1Raw.Rows());
+                Stability = Prove1Raw.Stability(before, after, savedGrades);
                 if (keep)
                 {
                     File.WriteAllLines(Path.Combine(dir, "measured.txt"), AppFigures.Measured.Concat(Log));   // row 10572, items measured
