@@ -394,6 +394,10 @@ namespace Kor.Operations.Financials
 
         public ObservableCollection<GlTableInfo> Tables { get; } = new();
 
+        /// <summary>The Revenue and Expenses cards' tooltips. The Billed view model has the same two (row 10707, item 6).</summary>
+        public string? RevenueTooltip => FinancialMetricDefinitions.TryGetTooltipText("GlPnL_RevenuePeriod");
+        public string? ExpensesTooltip => FinancialMetricDefinitions.TryGetTooltipText("GlPnL_ExpensesPeriod");
+
         public DateTime? FromDate
         {
             get => _fromDate;

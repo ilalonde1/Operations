@@ -89,4 +89,21 @@ public sealed class PartnerPlainWordsRow10707Tests
         Assert.Equal(1, Count(((IAiContextProvider)vm).BuildContext(), FinancialCaveats.BadDebtNote));
     }
 
+    [Fact]
+    public void Item6_TheLabourCostingAssumption_IsOnThePostedCards_AndNotOnTheBilledOnes()
+    {
+        var gl = new GlProfitLossViewModel(Options);
+        var billed = new BilledFinancialsViewModel(Options);
+        foreach (var (posted, onBilled, key) in new[] { (gl.RevenueTooltip, billed.RevenueTooltip, "GlPnL_RevenuePeriod"), (gl.ExpensesTooltip, billed.ExpensesTooltip, "GlPnL_ExpensesPeriod") })
+        {
+            Assert.Contains(FinancialCaveats.AssumeLabourCostingUnderRevenue, posted, StringComparison.Ordinal);
+            Assert.DoesNotContain(FinancialCaveats.NotConfirmed, onBilled, StringComparison.Ordinal);
+            Assert.Equal(posted, onBilled + FinancialMetricDefinitions.LabourCostingOnPostedOnly);   // nothing else differs
+            Assert.Equal(Def(key), posted);
+        }
+        var xaml = Src("Financials", "GlProfitLossView.xaml");
+        Assert.Contains("ToolTip=\"{Binding RevenueTooltip}\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("ToolTip=\"{Binding ExpensesTooltip}\"", xaml, StringComparison.Ordinal);
+    }
+
 }

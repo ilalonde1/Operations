@@ -5,6 +5,13 @@ namespace Kor.Operations.Financials;
 
 internal static partial class FinancialMetricDefinitions
 {
+    /// <summary>Row 10707, item 6: the end of the Revenue and Expenses cards' definitions. The Billed P&amp;L holds none of the
+    /// labour costing accounts, so its cards leave this off (<see cref="BilledCardTooltip"/>).</summary>
+    internal const string LabourCostingOnPostedOnly = "\n\nOn Posted GL only: " + FinancialCaveats.AssumeLabourCostingUnderRevenue;
+
+    /// <summary>The tooltip of a P&amp;L card on the Billed basis: the definition without what is true of Posted GL only.</summary>
+    internal static string? BilledCardTooltip(string key) => TryGetTooltipText(key)?.Replace(LabourCostingOnPostedOnly, "", System.StringComparison.Ordinal);
+
     private static void AddGlPnLMetrics(Dictionary<string, FinancialMetricDefinition> d)
     {
         // GL P&L (read-only): definitions for the executive report window.
@@ -84,7 +91,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Top-line view that matches what the From/To pickers show in the grid.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums the Total Revenue Summary row across all displayed period columns.\n\n" + FinancialCaveats.AssumeLabourCostingUnderRevenue,
+                "Sums the Total Revenue Summary row across all displayed period columns." + LabourCostingOnPostedOnly,
             Formula = ""
         };
         d["GlPnL_ExpensesPeriod"] = new FinancialMetricDefinition
@@ -99,7 +106,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "Sums the Total Expenses Summary row across all displayed period columns. On Posted (GL) that row carries the " +
                 "opposite sign to revenue, so the card shows it with its sign turned: Revenue - Expenses = Net Income on the cards. " +
-                "On Billed the row is already the amount spent and is shown as it is.\n\n" + FinancialCaveats.AssumeLabourCostingUnderRevenue,
+                "On Billed the row is already the amount spent and is shown as it is." + LabourCostingOnPostedOnly,
             Formula = ""
         };
         d["GlPnL_NetIncomePeriod"] = new FinancialMetricDefinition
