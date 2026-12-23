@@ -235,10 +235,15 @@ namespace Kor.Operations.PMTools
         public string KpiCountUnit => _viewMode switch
         {
             PerformanceSummaryView => "employees ·",
-            "PM Summary" => "PMs ·",
-            "DM Summary" => "DMs ·",
+            "PM Summary" => "PMs" + NoManagerRowText(PmSummaryRows) + " ·",
+            "DM Summary" => "DMs" + NoManagerRowText(DmSummaryRows) + " ·",
             _ => "projects ·"
         };
+
+        /// <summary>Row 10707, fault 19: the count is of people, and the table has one row more, the jobs with no manager in Deltek
+        /// (PmPerformanceSummaryRow.NoManager). It read "16 PMs" over 17 rows; the row is now said beside the count.</summary>
+        private static string NoManagerRowText(IEnumerable<PmPerformanceSummaryRow> rows)
+            => rows.Any(r => !r.IsNamed) ? ", and 1 row for jobs with no manager named" : "";
 
         public HistoricalProjectRow? SelectedRow
         {
@@ -1036,6 +1041,7 @@ namespace Kor.Operations.PMTools
             var groups = PmPerformanceService.Build(visible);
             PmSummaryRows.ReplaceAll(groups);
             OnPropertyChanged(nameof(KpiCount));
+            OnPropertyChanged(nameof(KpiCountUnit));
         }
 
         private void RecomputeDmSummary(List<HistoricalProjectRow> visible)
@@ -1043,6 +1049,7 @@ namespace Kor.Operations.PMTools
             var groups = DmPerformanceService.Build(visible);
             DmSummaryRows.ReplaceAll(groups);
             OnPropertyChanged(nameof(KpiCount));
+            OnPropertyChanged(nameof(KpiCountUnit));
         }
 
         private static readonly (string Label, double Min, double Max)[] FeeBands =

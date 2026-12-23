@@ -1,0 +1,155 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Media;
+using Kor.Operations.App.Options;
+using Kor.Operations.App.Tests.Financials;
+using Kor.Operations.Financials;
+using Kor.Operations.PMTools;
+using Xunit;
+
+namespace Kor.Operations.App.Tests.PMTools;
+
+/// <summary>
+/// Row 10707, step 6: the small faults a reader of Analytics, Staff Utilization and the Overview's totals strip took for errors
+/// (faults 18 to 20 of the look of 23 Dec; fault 21, the workbook, is in WordsAndLabelsRow10571Tests, Item9). COMPARES: the words
+/// the real windows draw on made-up rows, the room a heading and a name have, and the scale the totals strip is drawn at; each
+/// window is also written as a picture (%TEMP%\kor-small-faults) to be looked at. DOES NOT COMPARE: any figure with Deltek, or a
+/// colour other than the ones named. A same-class fault it would NOT catch: a new column, on a view not drawn here, that writes "$-1".
+/// </summary>
+public sealed class SmallFaultsRow10707Tests
+{
+    private static IEnumerable<DependencyObject> Under(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is UIElement { Visibility: not Visibility.Visible }) continue;
+            yield return child;
+            foreach (var below in Under(child)) yield return below;
+        }
+    }
+
+    private static string TextOf(TextBlock t) => new TextRange(t.ContentStart, t.ContentEnd).Text;
+    private static List<string> Words(Window w) => Under((DependencyObject)w.Content).OfType<TextBlock>().Select(TextOf).ToList();
+
+    private static void Draw(Window window, string name, int width = 1900)
+        => InspectionsWindowRenderTests.Render(window, new Size(width, 1000),
+            Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kor-small-faults")).FullName, name + ".png"));
+
+    // ── Item 1, Analytics ───────────────────────────────────────────────────────────────────────
+
+    private const string LongName = "Wilhelmina Montgomery";   // made up, as long as the names that were cut
+
+    private static List<HistoricalProjectRow> Jobs()
+    {
+        var opened = new DateTime(2025, 1, 1);
+        var jobs = Enumerable.Range(0, 1200).Select(i => new HistoricalProjectRow
+        {
+            Wbs1 = $"4{i:0000}-01", Name = $"Made-up job {i}", Status = "D", Fee = 1000, EngHrs = 4, OpenDate = opened,
+        }).ToList();
+        jobs.Add(new HistoricalProjectRow { Wbs1 = "50001-01", Name = "Made-up loss", Pm = LongName, DraftingManager = "Drafter One", Status = "I", Fee = 10_000, FeeBilled = 10_000, EngHrs = 40, SubCost = 11_234, Phase = "4.CD", ConstructionType = "Woodframe", OpenDate = opened });
+        jobs.Add(new HistoricalProjectRow { Wbs1 = "50002-01", Name = "Made-up running job", Pm = "Manager Two", DraftingManager = "Drafter One", Status = "A", Fee = 90_000, EngHrs = 300, OpenDate = opened });
+        jobs.AddRange(Enumerable.Range(0, 1300).Select(i => new HistoricalProjectRow { Wbs1 = $"6{i:0000}-01", Name = "No hours", Status = "A" }));   // hidden by the Data filter
+        return jobs;
+    }
+
+    private static void Analytics(Action<HistoricalAnalyticsWindow, HistoricalAnalyticsViewModel> body) => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var window = new HistoricalAnalyticsWindow(new DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn", Catalog = "NoSuchCatalog" });
+        var vm = (HistoricalAnalyticsViewModel)window.DataContext;
+        vm.SetRows(Jobs());
+        body(window, vm);
+    });
+
+    [Fact]
+    public void Item1_TheCounts_HaveTheirCommas_AndTheRowWithNoManagerIsSaid() => Analytics((window, vm) =>
+    {
+        Draw(window, "analytics-projects");
+        var words = Words(window);
+        Assert.Contains(words, t => t.StartsWith("1,202 projects ·", StringComparison.Ordinal));
+        Assert.Contains("1,300 projects hidden by filter", words);
+        foreach (var (view, unit, people) in new[] { ("PM Summary", "PMs", 2), ("DM Summary", "DMs", 1) })
+        {
+            vm.ViewMode = view;
+            Draw(window, "analytics-" + unit);
+            words = Words(window);
+            Assert.Contains(words, t => t.StartsWith($"{people} {unit}, and 1 row for jobs with no manager named ·", StringComparison.Ordinal));
+            Assert.Contains("1,200", words);   // the "#" column
+            Assert.DoesNotContain("1200", words);
+        }
+        // With a manager on every job there is no such row, and nothing is said of one.
+        vm.SetRows(Jobs().Where(j => j.Pm.Length > 0).ToList());
+        vm.ViewMode = "PM Summary";
+        Assert.Equal((2, "PMs ·"), (vm.KpiCount, vm.KpiCountUnit));
+        vm.ViewMode = "Projects";
+        Assert.Equal("projects ·", vm.KpiCountUnit);
+    });
+
+    /// <summary>The words follow the rows: a filter that takes the last job with no manager away takes the words with it.</summary>
+    [Fact]
+    public void Item1_TheWordsBesideTheCount_FollowTheFilter()
+    {
+        var vm = new HistoricalAnalyticsViewModel();
+        vm.SetRows(Jobs());
+        vm.ViewMode = "PM Summary";
+        var told = new List<string>();
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.KpiCountUnit)) told.Add(vm.KpiCountUnit); };
+        vm.SearchText = "Made-up loss";
+        Assert.Equal("PMs ·", told.LastOrDefault());
+    }
+
+    [Fact]
+    public void Item1_AJobsRow_SaysItsStatusInWords_ItsLossWithTheMinusFirst_AndItsManagersWholeName() => Analytics((window, vm) =>
+    {
+        vm.SearchText = "Made-up loss";
+        Draw(window, "analytics-loss");
+        var row = Assert.Single(vm.Rows);
+        Assert.Equal(-1_234, row.Margin, 6);   // the figure itself
+        var grid = Under((DependencyObject)window.Content).OfType<DataGrid>().First(g => g.Items.Contains(row));
+        TextBlock Cell(string heading) => (TextBlock)grid.Columns.Single(c => (c.Header as string) == heading).GetCellContent(row);
+        Assert.Equal("-$1,234", Cell("Profit").Text);
+        Assert.Equal("Inactive", Cell("Status").Text);
+        foreach (var heading in new[] { "PM", "Status" })
+        {
+            var cell = Cell(heading);
+            var free = new TextBlock { Text = cell.Text, FontFamily = cell.FontFamily, FontSize = cell.FontSize, FontWeight = cell.FontWeight };
+            free.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Assert.True(free.DesiredSize.Width <= cell.ActualWidth, $"{heading}: \"{cell.Text}\" needs {free.DesiredSize.Width:0} px and has {cell.ActualWidth:0}");
+        }
+        var words = Words(window);
+        Assert.Contains("Supplier costs: $11,234", words);
+        Assert.DoesNotContain(words, t => t.Contains(":$", StringComparison.Ordinal) || t.Contains("$-", StringComparison.Ordinal));
+    });
+
+    [Theory]
+    [InlineData("A", "Active")]
+    [InlineData("active", "Active")]
+    [InlineData(" i ", "Inactive")]
+    [InlineData("D", "Dormant")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    [InlineData("X", "X")]   // a code that is not one of the three is shown as it is, not guessed
+    public void Item1_AStatusCode_InWords(string? code, string words) => Assert.Equal(words, ProjectStatus.InWords(code));
+
+    [Fact]
+    public void Item1_ALabelThatHoldsNothing_IsNotDrawn() => Analytics((window, vm) =>
+    {
+        // Each label with its value is one text, "Phase: 4.CD"; the filter bar's own "PM:" has its box beside it and no space after.
+        string[] Labels() => Words(window).Where(t => new[] { "PM: ", "DM: ", "Phase: ", "Status: ", "Type: ", "Category: ", "Drafting: " }.Any(l => t.StartsWith(l, StringComparison.Ordinal))).ToArray();
+        vm.SelectedRow = vm.Rows.First(r => r.Wbs1 == "40000-01");
+        Draw(window, "analytics-empty-labels");
+        Assert.Equal(new[] { "Status: Dormant" }, Labels());
+        vm.SelectedRow = vm.Rows.First(r => r.Wbs1 == "50001-01");
+        Draw(window, "analytics-full-labels");
+        Assert.Equal(new[] { "PM: " + LongName, "DM: Drafter One", "Phase: 4.CD", "Status: Inactive", "Type: Woodframe" }, Labels());
+    });
+
+}
