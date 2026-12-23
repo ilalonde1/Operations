@@ -33,3 +33,31 @@ Actual:   ["Assumption, not yet confirmed by accounting: the G"···]
 Total tests: 10
      Passed: 7
      Failed: 3
+
+GREEN - at e1ef91422
+the app filter (Financials, Executive, PMTools, Analytics, MorningBrief, Workload, OperatingPlan, OrphanedPublicTypeTests; Speed!=Slow): Total tests: 1454 Passed: 1454 
+Kor.Operations.Mcp.Tests, whole: Total tests: 164 Passed: 164 
+FxDailyRatesTests (FileSync tests): Total tests: 23 Passed: 23 
+Of those, the checks of this row:
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item1_TheRateNote_NamesNoTableOrSetting_AndSaysWhyOnce
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item2_NoTooltipEndsWithItsFormula_AndTheTechnicalDetailIsHiddenWhenItOnlyRepeats
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item7_AMonthsBreakdown_NamesTheMonth_AndStillReadsItsFigureAndPeriod
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item4_ThePnlWorkbook_GivesEachAssumptionItsOwnLine_InOneCellHighEnough(basis: "Billed", posted: False)
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item4_ThePnlWorkbook_GivesEachAssumptionItsOwnLine_InOneCellHighEnough(basis: "GL", posted: True)
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item8_TheProvisionalBadge_HasOneTooltip_WithTheRateAndTheMark
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item4_TheNetIncomeDetail_GivesEachAssumptionItsOwnParagraph_AndTheBadDebtNoteOnce
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item7_ThePnlTitles_AndTheBillingTrend_SayInvoicesAndGeneralLedger
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item5_NoDefinitionQuotesADatedReading_OutsideTheMarkedAssumptions
+  Passed Kor.Operations.App.Tests.Financials.PartnerPlainWordsRow10707Tests.Item6_TheLabourCostingAssumption_IsOnThePostedCards_AndNotOnTheBilledOnes
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheNameCheck_FindsAName_AndLeavesPlainWords(text: "Hours charged to general labor code (LaborCode 60)", found: 1)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheNameCheck_FindsAName_AndLeavesPlainWords(text: "(KorTransmittals migration 017)", found: 2)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheNameCheck_FindsAName_AndLeavesPlainWords(text: "the firmwide rate is configurable in App.config (F"···, found: 2)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheNameCheck_FindsAName_AndLeavesPlainWords(text: "The job's invoices in Deltek, AR over 60 days, the"···, found: 0)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheNameCheck_FindsAName_AndLeavesPlainWords(text: "The job's invoices in Deltek (LedgerAR)", found: 1)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheCheck_FindsACode_AndLeavesRealWords(text: "How it works (row 10365):", found: 1)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheCheck_FindsACode_AndLeavesRealWords(text: "R14 applies", found: 1)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheCheck_FindsACode_AndLeavesRealWords(text: "a dash means no hours (D103).", found: 1)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.TheCheck_FindsACode_AndLeavesRealWords(text: "priorities P1-P5, P25 to P75, {month:D2}", found: 0)
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.NoDefinition_OrCaveat_NamesATable_ASetting_OrAPieceOfCode
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.NoScreenText_NamesATable_ASetting_OrAPieceOfCode
+  Passed Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.NoVisibleText_CarriesAnInternalCode
