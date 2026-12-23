@@ -580,7 +580,7 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("\"Executive Summary copied. Paste it into an email or Teams.\"", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryView.xaml.cs"), StringComparison.Ordinal);
         Assert.Contains("ToolTip=\"Search by a figure's name or any word in its definition\"", Src("Kor.Operations.App", "Financials", "FinancialMetricDictionaryWindow.xaml"), StringComparison.Ordinal);
         var people = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs");
-        Assert.Contains("\"A grade is saved once each quarter, when this window is opened.\"", people, StringComparison.Ordinal);
+        Assert.Contains("\"One grade is kept for each quarter, and it is updated each time this window loads.\"", people, StringComparison.Ordinal);
         Assert.DoesNotContain("Snapshots save", people, StringComparison.Ordinal);
         var analytics = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
         Assert.DoesNotContain("YYYYMM", analytics, StringComparison.Ordinal);

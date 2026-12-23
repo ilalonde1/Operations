@@ -525,7 +525,7 @@ namespace Kor.Operations.PMTools
                     else
                     {
                         trendMetrics.Add(new DetailMetric("Status", "Collecting data — trend appears after 2 quarters",
-                            "A grade is saved once each quarter, when this window is opened."));
+                            "One grade is kept for each quarter, and it is updated each time this window loads."));
                     }
                 }
                 else

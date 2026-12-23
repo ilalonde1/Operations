@@ -329,7 +329,7 @@ namespace Kor.Operations.Financials
                 ("Statement", PnlPresenterParts.StatementName(applied.TableDisplay)),
                 ("From", first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                ("Org",PnlPresenterParts.OrgName(applied.Org)),
+                ("Org", PnlPresenterParts.OrgName(applied.Org)),
                 ("Signs", applied.FlipSign ? "Revenue positive, expenses negative" : "As Deltek stores them"),
                 ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx, result.Periods)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
