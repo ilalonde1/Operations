@@ -459,6 +459,11 @@ namespace Kor.Operations.PMTools
         internal const string DeliveryHealthRunningJobs =
             "Jobs still running count beside the closed ones: a running job counts as within its estimate while its hours so far are, though it may yet go over.";
 
+        /// <summary>Row 10572, item 2: the Margin column's tooltip. The words are what they were; the last sentence says the
+        /// overhead in it rests on a rate accounting has not confirmed (the Cost cell beside it says the same).</summary>
+        public const string MarginColumnTip =
+            "Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule. CAD. Negative margins display in red. " + Kor.Operations.Financials.FinancialCaveats.AssumeOverheadRateShort;
+
         internal const string SavedQuartersLabel = "Saved quarterly grades";
 
         public async Task SetEmployeeSummaryDetail(EmployeeSummaryRow? row)

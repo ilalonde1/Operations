@@ -346,6 +346,9 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
         /// the period from it; availability and the period average are over those weeks.</summary>
         public DateTime? HireDate { get; set; }
         public double WeeksAvailable { get; set; }
+        /// <summary>Row 10572, item 6: the average as shown. When Deltek's hire date is after the hours of the period there is no
+        /// week to divide them by, and the column read 0.0 beside the hours (300 in the case reported): it is a dash.</summary>
+        public string PeriodAvgText => HireDate is not null && WeeksAvailable <= 0 && PeriodHrs > 0 ? "—" : PeriodAvg.ToString("0.0");
         public bool HasTime { get; set; } = true;
         public string Status        { get; set; } = "";
         public string BillableStatus => BillablePct is not double pct ? "" : pct >= 0.85 ? "Good" : pct >= 0.65 ? "Fair" : "Low";
@@ -360,8 +363,22 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
         {
             period = period.On(asOf);
             var start = period.StartFrom(asOf);
-            if (hireDate is DateTime hired && hired.Date > start) start = hired.Date;
-            return Math.Max(0, (StaffUtilizationPeriod.EndBefore(asOf) - start).Days) / 7.0;
+            var end = StaffUtilizationPeriod.EndBefore(asOf);
+            if (hireDate is not DateTime hired || hired.Date <= start)
+                return Math.Max(0, (end - start).Days) / 7.0;
+            // Row 10572, item 6: from a hire date inside the period the weeks are working days (Monday to Friday) over 5. Calendar
+            // days over 7 counted a weekend as two sevenths of a week, so a person hired on a Monday who worked every day read
+            // 117% on the second Friday (75 h over 12 days / 7 x 37.5). Whole weeks give the same figure either way.
+            return WorkingDays(hired.Date, end) / 5.0;
+        }
+
+        /// <summary>The Mondays to Fridays in [from, endBefore). Public holidays are not known here, as the 37.5 hour week does not know them.</summary>
+        internal static int WorkingDays(DateTime from, DateTime endBefore)
+        {
+            var n = 0;
+            for (var d = from.Date; d < endBefore.Date; d = d.AddDays(1))
+                if (d.DayOfWeek != DayOfWeek.Saturday && d.DayOfWeek != DayOfWeek.Sunday) n++;
+            return n;
         }
 
         public static StaffUtilizationRow Build(StaffUtilizationPeriod period, DateTime asOf, string employeeId, string employeeName,

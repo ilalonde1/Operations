@@ -103,7 +103,8 @@ internal sealed partial class Independent
     }
 
     /// <summary>The published Staff Utilization rule, worked from raw figures (round 3, C7). <paramref name="weeks"/> is the
-    /// part of the period on or after the hire date, over 7; <paramref name="weekHours"/> the hours of the last 7 days.</summary>
+    /// weeks available (<see cref="StaffWeeks"/>: the period's days over 7, or from a hire date inside it the working days over 5);
+    /// <paramref name="weekHours"/> the hours of the last 7 days.</summary>
     internal static (double? Arrow, string Status) StaffArrowAndStatus(int days, bool any, double fourWeekAverage, double hours, double leave, double weeks, double weekHours)
     {
         // A13, from the raw figures: availability and the period's average run from the hire date; no arrow when the period is

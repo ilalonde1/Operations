@@ -1,0 +1,71 @@
+waiting 22:33:19
+start 22:33:19 slot -3 head f2c4ee5e
+Test run for C:\VIsual Studio Projects\Operations-fin-rules\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:02.19]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:03.29]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:03.31]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:03.47]     Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_HoursBeforeTheHireDate_ShowADashForTheAverage_NotZero [FAIL]
+[xUnit.net 00:00:03.47]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:03.47]       String:    "#nullable enable\r\nusing System;\r\nusing Sy"···
+[xUnit.net 00:00:03.47]       Not found: "r.PeriodAvgText, Pct(r.UtilizationPct), r"···
+[xUnit.net 00:00:03.47]       Stack Trace:
+[xUnit.net 00:00:03.47]         C:\VIsual Studio Projects\Operations-fin-rules\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\RulesBehindFiguresTests.cs(176,0): at Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_HoursBeforeTheHireDate_ShowADashForTheAverage_NotZero()
+[xUnit.net 00:00:03.47]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:03.47]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:03.54]     Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item2_TheOverheadRate_IsMarkedAsAnAssumption_WhereAProfitRestsOnIt_AndIsStill165 [FAIL]
+[xUnit.net 00:00:03.54]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:03.54]       String:    "Assumption, not yet confirmed by accounti"···
+[xUnit.net 00:00:03.54]       Not found: "(1.65 times its labour cost unless set ot"···
+[xUnit.net 00:00:03.54]       Stack Trace:
+[xUnit.net 00:00:03.54]         C:\VIsual Studio Projects\Operations-fin-rules\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\RulesBehindFiguresTests.cs(68,0): at Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item2_TheOverheadRate_IsMarkedAsAnAssumption_WhereAProfitRestsOnIt_AndIsStill165()
+[xUnit.net 00:00:03.54]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:03.55]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:03.56]     Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_ANewHire_OnTheSecondFriday_HasTwoWeeksAvailable_Not117Percent [FAIL]
+[xUnit.net 00:00:03.56]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:03.56]       String:    "WHAT:\nHours worked against the 37.5 hr/we"···
+[xUnit.net 00:00:03.56]       Not found: "fewer than 5 working days since the hire "···
+[xUnit.net 00:00:03.56]       Stack Trace:
+[xUnit.net 00:00:03.56]         C:\VIsual Studio Projects\Operations-fin-rules\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\RulesBehindFiguresTests.cs(133,0): at Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_ANewHire_OnTheSecondFriday_HasTwoWeeksAvailable_Not117Percent()
+[xUnit.net 00:00:03.56]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:03.56]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:03.60]   Finished:    Kor.Operations.App.Tests
+  Passed Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item9_TheClientsLeftOut_AreMarkedAsAnAssumption_OnTheTotalClientsTile [31 ms]
+  Failed Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_HoursBeforeTheHireDate_ShowADashForTheAverage_NotZero [45 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "#nullable enable\r\nusing System;\r\nusing Sy"···
+Not found: "r.PeriodAvgText, Pct(r.UtilizationPct), r"···
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_HoursBeforeTheHireDate_ShowADashForTheAverage_NotZero() in C:\VIsual Studio Projects\Operations-fin-rules\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\RulesBehindFiguresTests.cs:line 176
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Passed Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item9_WhileTheClientListIsSearched_TheCountLineSaysTheTilesCountAllClients [71 ms]
+  Failed Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item2_TheOverheadRate_IsMarkedAsAnAssumption_WhereAProfitRestsOnIt_AndIsStill165 [5 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "Assumption, not yet confirmed by accounti"···
+Not found: "(1.65 times its labour cost unless set ot"···
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item2_TheOverheadRate_IsMarkedAsAnAssumption_WhereAProfitRestsOnIt_AndIsStill165() in C:\VIsual Studio Projects\Operations-fin-rules\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\RulesBehindFiguresTests.cs:line 68
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Passed Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_TheLiveProofsOwnRule_CountsTheSameWeeks [7 ms]
+  Failed Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_ANewHire_OnTheSecondFriday_HasTwoWeeksAvailable_Not117Percent [5 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "WHAT:\nHours worked against the 37.5 hr/we"···
+Not found: "fewer than 5 working days since the hire "···
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item6_ANewHire_OnTheSecondFriday_HasTwoWeeksAvailable_Not117Percent() in C:\VIsual Studio Projects\Operations-fin-rules\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\RulesBehindFiguresTests.cs:line 133
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Passed Kor.Operations.App.Tests.Financials.RulesBehindFiguresTests.Item10_OverviewDraftAndEngPercent_AreADash_OnAJobWithNoBudget [37 ms]
+
+Test Run Failed.
+Total tests: 7
+     Passed: 4
+     Failed: 3
+ Total time: 4.1489 Seconds
+EXIT 1 22:34:03 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~RulesBehindFiguresTests

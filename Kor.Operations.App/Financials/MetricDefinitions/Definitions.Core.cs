@@ -296,7 +296,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "The client's net profit as a share of what was billed, over every project of the client (active and closed).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Client Net Profit divided by the client's billing (its jobs' invoices, including any not yet posted).",
+                "Client Net Profit divided by the client's billing (its jobs' invoices, including any not yet posted).\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,
             Formula = "Client Net Profit / SUM(FeeBilled + UnpostedFeeBilled)"
         };
         d["Client_Profit"] = new FinancialMetricDefinition
@@ -307,7 +307,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "What the client's projects made after labour, outside costs and a share of overhead, active and closed.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The client's billing (its jobs' invoices, including any not yet posted) minus its labour cost (timesheet cost of time codes 10 to 60 up to today, plus the total Deltek posted before 2019), minus the supplier costs on its projects, minus overhead (labour cost × the firm's overhead rate). USA projects at the USD to CAD rate.\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs,
+                "The client's billing (its jobs' invoices, including any not yet posted) minus its labour cost (timesheet cost of time codes 10 to 60 up to today, plus the total Deltek posted before 2019), minus the supplier costs on its projects, minus overhead (labour cost × the firm's overhead rate). USA projects at the USD to CAD rate.\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,
             Formula = "Billing - LaborCost - supplier invoices - LaborCost * OverheadRate"
         };
         d["HealthyProjects"] = new FinancialMetricDefinition

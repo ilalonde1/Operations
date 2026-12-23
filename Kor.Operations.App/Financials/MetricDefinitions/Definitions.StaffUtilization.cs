@@ -60,7 +60,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nAverage hours per week over the chosen period (12 weeks unless changed in the Period box).\n\n" +
                 "WHY IT MATTERS:\nThe numerator of Hours vs Target %. Over 12 weeks or more it gives a stable, seasonality-smoothed view of sustained workload.\n\n" +
-                "HOW IT IS CALCULATED:\nPeriod Total / weeks in the period (days / 7; 84 days = 12); for a person hired inside the period, the weeks since the hire date.\n" +
+                "HOW IT IS CALCULATED:\nPeriod Total / weeks in the period (days / 7; 84 days = 12); for a person hired inside the period, the weeks since the hire date, counted in working days (Monday to Friday) over 5. A dash: Deltek's hire date is after these hours, so there is no week to divide them by.\n" +
                 "Values consistently above 37.5 indicate overtime culture; consistently below may signal bench time.",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1) / (PeriodDays / 7)"
         };
@@ -136,13 +136,13 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\nHours worked against the 37.5 hr/week full-time standard, billable or not. It is NOT utilization: on every screen \"utilization\" means the billable share of hours (this window's Billable % column). Leave (time off, sick, vacation, statutory holiday, banked OT) is not work and not available time, so it comes out of both sides.\n\n" +
                 "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time or material non-billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks available - leave hours).\n" +
-                "Weeks available are the weeks of the period from the person's hire date in Deltek (the whole period for a person hired before it, or with no hire date): the weeks before a hire are not available time. The rule for a leaver is the same at the other end: availability ends at the leaving date (EMCompany.TerminationDate). The list is active employees only, and on 21 Dec 2026 none of the 25 people on it had a leaving date in Deltek (50 of the 80 employee rows have one, each for a person not on the list), so no period is shortened and the date is not read by the screen yet.\n" +
-                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\", or \"New hire\" for a person hired within the last week).\n\n" +
+                "Weeks available are the weeks of the period from the person's hire date in Deltek (the whole period for a person hired before it, or with no hire date): the weeks before a hire are not available time. From a hire date inside the period they are counted in working days (Monday to Friday) over 5, so a weekend is not part of a week; public holidays are not taken off. The rule for a leaver is the same at the other end: availability ends at the leaving date (EMCompany.TerminationDate). The list is active employees only, and on 21 Dec 2026 none of the 25 people on it had a leaving date in Deltek (50 of the 80 employee rows have one, each for a person not on the list), so no period is shortened and the date is not read by the screen yet.\n" +
+                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\", or \"New hire\" for a person with fewer than 5 working days since the hire date).\n\n" +
                 "Status bands:\n" +
                 "High ≥ 90%     — fully loaded or working overtime\n" +
                 "Normal 60–89% — a normal workload (all work counts here, billable or not; see Billable %)\n" +
                 "Low < 60%      — bandwidth may be available",
-            Formula = "(SUM(hours) - SUM(leave hours)) / (37.5 × days from the later of the period start and the hire date / 7 - SUM(leave hours))"
+            Formula = "(SUM(hours) - SUM(leave hours)) / (37.5 × weeks available - SUM(leave hours)); weeks available = days of the period / 7, or working days from a hire date inside it / 5"
         };
         d["StaffUtil_Status"] = new FinancialMetricDefinition
         {
@@ -156,7 +156,7 @@ internal static partial class FinancialMetricDefinitions
                 "Normal 60–89% — on-target workload\n" +
                 "Low < 60%      — available capacity\n" +
                 "On leave       — less than one week available after leave\n" +
-                "New hire       — hired within the last week of the period\n" +
+                "New hire       — fewer than 5 working days since the hire date\n" +
                 "No time        — nothing logged in the period (unknown, not Low)"
         };
         d["StaffUtil_RegHrs"] = new FinancialMetricDefinition

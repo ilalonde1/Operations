@@ -89,8 +89,12 @@ public static class JobProfit
 public static class FinancialsOverheadRate
 {
     // AEC-industry typical overhead multiplier on direct labor: 1.50-1.75.
-    // 1.65 is the midpoint and what KOR's accountant uses as the published
-    // firmwide rate. If Financials.PnL.OverheadRate is set in App.config,
+    // 1.65 is the midpoint. This comment used to say it is "what KOR's accountant
+    // uses as the published firmwide rate"; no record of that was found on
+    // 22 Dec 2026 (row 10572), and the review of the books put the implied rate
+    // at about 1.10, so the rate is marked on screen as an assumption not yet
+    // confirmed by accounting (FinancialCaveats.AssumeOverheadRate) and is NOT
+    // changed. If Financials.PnL.OverheadRate is set in App.config,
     // that value wins. This is a multiplier on direct labor, not margin.
     public const double Default = 1.65;
 

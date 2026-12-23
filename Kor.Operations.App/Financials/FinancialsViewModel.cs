@@ -134,7 +134,11 @@ namespace Kor.Operations.Financials
                 var visible = ClientView?.Cast<ClientRollupRow>().ToList() ?? new List<ClientRollupRow>();
                 var arOnly = visible.Count(c => c.ProjectCount == 0);
                 if (!_hasLoaded && visible.Count == 0) return ""; // not "0 clients" before a load has finished
-                return $"{visible.Count - arOnly:N0} client{(visible.Count - arOnly == 1 ? "" : "s")}" + (arOnly > 0 ? $" and {arOnly:N0} with open AR but no project of their own" : "");
+                // Row 10572, item 9: the tiles are computed from every client and do not follow the search, so the line says so while one is typed.
+                var all = ClientsTotalCount;
+                var searching = (_clientSearchText ?? "").Trim().Length > 0
+                    ? $" found by the search (the tiles count all {all:N0} client{(all == 1 ? "" : "s")}, not only those found)" : "";
+                return $"{visible.Count - arOnly:N0} client{(visible.Count - arOnly == 1 ? "" : "s")}" + (arOnly > 0 ? $" and {arOnly:N0} with open AR but no project of their own" : "") + searching;
             }
         }
 
@@ -1291,8 +1295,8 @@ namespace Kor.Operations.Financials
                     ? $"Billed: {r.PercentBilled:P0} posted, {r.PercentBilledWithUnposted:P0} all-in (+${r.UnpostedFeeBilled * r.Fx:N0} unposted)"
                     : $"Billed: {r.PercentBilled:P0}";
                 sb.Append($"Fee: ${r.TotalFeeCad:N0} CAD | {rowBilled} | ");
-                sb.Append($"Eng: {r.EngHrs:N0}/{r.EngBudget:N0} ({r.EngPercent:P0}) | ");
-                sb.Append($"Draft: {r.DraftHrs:N0}/{r.DraftBudget:N0} ({r.DraftPercent:P0})");
+                sb.Append($"Eng: {r.EngHrs:N0}/{r.EngBudget:N0} ({r.EngPercentText}) | ");   // row 10572: a dash on a job with no budget, as on the grid
+                sb.Append($"Draft: {r.DraftHrs:N0}/{r.DraftBudget:N0} ({r.DraftPercentText})");
                 if (r.IsOnHotlist) sb.Append(" [HOTLIST]");
                 sb.AppendLine();
             }
@@ -1344,7 +1348,7 @@ namespace Kor.Operations.Financials
                     ? $"posted ${p.FeeBilled * p.Fx:N0} ({p.PercentBilled:P0}); all-in ${p.FeeBilledCad:N0} ({p.PercentBilledWithUnposted:P0}) including ${p.UnpostedFeeBilled * p.Fx:N0} unposted in AR"
                     : $"${p.FeeBilledCad:N0} ({p.PercentBilled:P0})";
                 sb.AppendLine($"  Billed: {rowBilled}");
-                sb.AppendLine($"  Eng Hrs: {p.EngHrs:N0}/{p.EngBudget:N0} ({p.EngPercent:P0})  Draft Hrs: {p.DraftHrs:N0}/{p.DraftBudget:N0} ({p.DraftPercent:P0})");
+                sb.AppendLine($"  Eng Hrs: {p.EngHrs:N0}/{p.EngBudget:N0} ({p.EngPercentText})  Draft Hrs: {p.DraftHrs:N0}/{p.DraftBudget:N0} ({p.DraftPercentText})");
                 sb.AppendLine($"  Health: {p.HealthStatus}");
                 sb.AppendLine($"  Direct Labor Cost: ${p.TotalDirectLaborCost * p.Fx:N0}  Supplier Costs: ${p.SupplierCostCad:N0}");
                 sb.AppendLine($"  Multiplier: {p.Multiplier:N2}  Margin: {p.Margin:P1}  Profit: ${p.ProfitCad:N0}");

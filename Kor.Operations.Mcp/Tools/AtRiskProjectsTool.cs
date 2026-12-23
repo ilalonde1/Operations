@@ -83,7 +83,7 @@ public sealed class AtRiskProjectsTool
                     marginPct = x.Row.MarginPct,
                 }),
                 // Row 10652: what marginPct assumes that accounting has not confirmed.
-                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs },
+                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs, FinancialCaveats.AssumeOverheadRate },   // row 10572: margin rests on the overhead rate
                 methodology =
                     "The Financials Overview's rule on the Overview's jobs. Jobs: active in Deltek (closed jobs are left out). " +
                     "Rule: gap = (engineering + drafting hours) / (engineering + drafting budget hours) minus invoices / total fee; " +

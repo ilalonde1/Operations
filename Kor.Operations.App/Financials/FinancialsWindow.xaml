@@ -1180,10 +1180,10 @@
                                                 ToolTipService.ToolTip="Estimated engineering hours for this project."/>
                             <DataGridTextColumn Header="Budget Src" Binding="{Binding BudgetSource}" Width="85"
                                                 ToolTipService.ToolTip="How this budget was built: Target Rate (fee ÷ target fee per hour, the default method), Peers (n) (median hours of n similar closed projects, Peer method), or Formula (the target-rate formula, used by the Peer method when fewer than 3 peers are found). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. Budgets entered in Deltek are not read."/>
-                            <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPercent, StringFormat={}{0:P0}}" Width="90"
-                                                ToolTipService.ToolTip="Drafting hours spent as % of drafting budget"/>
-                            <DataGridTextColumn Header="Eng%" Binding="{Binding EngPercent, StringFormat={}{0:P0}}" Width="90"
-                                                ToolTipService.ToolTip="Engineering hours spent as % of engineering budget"/>
+                            <DataGridTextColumn Header="Draft%" Binding="{Binding DraftPercentText}" SortMemberPath="DraftPercent" Width="90"
+                                                ToolTipService.ToolTip="Drafting hours spent as % of drafting budget. A dash: the job has no drafting budget."/>
+                            <DataGridTextColumn Header="Eng%" Binding="{Binding EngPercentText}" SortMemberPath="EngPercent" Width="90"
+                                                ToolTipService.ToolTip="Engineering hours spent as % of engineering budget. A dash: the job has no engineering budget."/>
 
                             <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHoursCad, StringFormat={}{0:$#,##0.00;-$#,##0.00;—}}" Width="110"
                                                 ToolTipService.ToolTip="Fee ÷ engineering and drafting hours. Inspection and other hours are not in it. A dash: no such hours, or a job with labour before 1 January 2019, because its hours from before that date are not in Deltek."/>
@@ -1674,8 +1674,11 @@
                                     <Run Text="{Binding ClientsRepeatPercent, Mode=OneWay, StringFormat={}{0:P0}}"/><Run Text=" of the "/><Run Text="{Binding ClientsWithValuedJobCount, Mode=OneWay}"/><Run Text=" with a fee or a billing)"/>
                                 </TextBlock>
                                 <!-- Row 10574: the clients with a project that are not listed, with their count. -->
-                                <TextBlock Text="{Binding ClientsLeftOutNote, Mode=OneWay}" Visibility="{Binding ClientsLeftOutNoteVisibility}"
+                                <TextBlock Text="{Binding ClientsLeftOutNote, Mode=OneWay}" Visibility="{Binding ClientsLeftOutNoteVisibility}" ToolTip="{x:Static bus:FinancialCaveats.AssumeClientsWithNothingNotCounted}"
                                            Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0" TextWrapping="Wrap"/>
+                                <!-- Row 10572, item 9: leaving them out is the partners' to rule, so it is marked as an assumption. -->
+                                <TextBlock Text="{x:Static bus:FinancialCaveats.ClientsLeftOutMark}" Visibility="{Binding ClientsLeftOutNoteVisibility}" ToolTip="{x:Static bus:FinancialCaveats.AssumeClientsWithNothingNotCounted}"
+                                           Foreground="{StaticResource Text.Secondary}" FontSize="10" FontStyle="Italic" Margin="0,1,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

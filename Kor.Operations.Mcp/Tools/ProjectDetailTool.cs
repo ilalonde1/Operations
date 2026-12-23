@@ -127,7 +127,7 @@ public sealed class ProjectDetailTool
                     }),
                 },
                 // Row 10652: what subCost, totalCost and margin assume that accounting has not confirmed.
-                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs },
+                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs, FinancialCaveats.AssumeOverheadRate },   // row 10572: margin rests on the overhead rate
                 methodology =
                     "Canonical KOR Historical Analytics row for one WBS1 from ProjectAnalyticsService. Includes " +
                     "Pm/DraftingManager, Fee and billing (currency-normalized via OrgFx, USA->CAD applied): feeBilled + " +

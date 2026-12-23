@@ -1,0 +1,127 @@
+Board row 10572, "Financials later 2: rules behind figures": the outcome of each of its 10 items
+Branch fin-r25-rules, from fin-r23-assume at 893b589d. Written 22 December 2026. Paths are from the repository root.
+No live Deltek read was made for this work. Where a size is given it is from the last read named beside it.
+
+Counts: fixed with a test 3 (items 6, 9, 10); fixed before this branch, checked at the base 3 (items 1, 5, 7);
+ruled by Ian, checked at the base 2 (items 3, 8); not a fault 1 (item 4); assumed and marked 1 (item 2). 3+3+2+1+1 = 10.
+Item 9 is both fixed (the search) and assumed (whether the clients left out count): it is counted once, as fixed.
+
+(1) US dollars at 1.378457 on Partner Financials, 1.36 elsewhere. SETTLED BEFORE THIS BRANCH, nothing changed here.
+    One rule for every screen: Kor.Operations.Business/FxRates.cs:20-34 (FxRates.ForYear, cases a to f). Commit af7c9ed9
+    (pushed 22 Dec) is an ancestor of this branch (git merge-base --is-ancestor af7c9ed9 HEAD). 1.36 remains only as the
+    configured rate of case f (Kor.Operations.App/App.config:60, :76), used when the rate tables hold nothing for a year.
+    Not checked here: each screen's call of the rule; the proof document of 22 Dec covers the case with no stored rates.
+
+(2) Overhead rate 1.65 against about 1.10 implied by the books. ASSUMED AND MARKED, the rate is NOT changed (still 1.65:
+    JobCostSql.cs FinancialsOverheadRate.Default, App.config:37, Kor.Operations.Mcp/appsettings.json:47).
+    The mark: FinancialCaveats.AssumeOverheadRate (Kor.Operations.Business/FinancialCaveats.cs:106), shown in the
+    definitions of Project Net Profit and Project Net Margin (Definitions.Portfolio.cs:137, :151), Client Net Margin and
+    Client Net Profit (Definitions.Core.cs:299, :310), in the answers of get_project_detail and get_at_risk_projects (the
+    2 MCP tools that return a job margin), and in short form on the Analytics Cost tooltip (AnalyticsModels.cs:195) and
+    the Analytics Margin column's tooltip (HistoricalAnalyticsViewModel.cs:464, HistoricalAnalyticsWindow.xaml:527).
+    The sentence names 1.65 as the rate "unless set otherwise", as the supplier cost sentence does, and says the 1.10 is
+    a reviewer's figure whose working was not kept.
+    NOT WALKED: every other place a profit or margin is shown (the PM and DM lists, the workbooks, a tooltip written in
+    XAML and not taken from the dictionary). A figure there that rests on the rate may carry no mark.
+    What 1.10 would move: every job's and client's Profit is higher by 0.55 x its labour cost, and Margin with it.
+    Size on the last read: 0.55 x 2,151,727.62 = 1,183,450 for one year of work. 2,151,727.62 is the direct labour cost of
+    12 months, which matched Deltek in the comparison of 21 December (docs/KOR-Financials-Deltek-Proof-2026-12-21.md:701).
+    NOT MEASURED: the sum over the active jobs' whole lives. No kept file holds the labour cost that Profit uses (the
+    measured.txt of the proof runs was looked for in the session scratch folders, in Temp to depth 3 and in archive-list.csv
+    on the file server, and not found), and no live read was allowed. The nearest kept figure, the Workload Meeting's
+    labour cost on the 781 active jobs, 7,828,574.61 (same document, line 1033, read 21 December), counts all eight labour
+    codes and leaves out labour before 2019, so 0.55 x it = 4,305,716 is an indication only.
+    Two things for Ian. (a) Where "about 1.10" comes from: only docs/KOR-Financials-Adversarial-Rounds-2-3-2026-12-21.md:75,
+    one line of the accountant reviewer, with no working. (b) JobCostSql.cs:91-94 said 1.65 is "what KOR's accountant uses
+    as the published firmwide rate": no record of that was found, and the comment now says so.
+    THE QUESTION: is the firm's overhead rate 1.65 times labour cost, or what the books give (about 1.10)?
+
+(3) Project Billable % reads about 100% on every row. RULED by Ian (record 159172): the column stays. Checked at the base:
+    the definition says why it reads so and that it does not tell one job from another
+    (Kor.Operations.App/Financials/MetricDefinitions/Definitions.Historical.cs:289-296). Nothing changed here.
+
+(4) Peer budgets, listed by a reviewer with no fault named. NOT A FAULT that can be named. The source is two words,
+    "peer budgets", in the accountant's LATER list (rounds document, line 75), with no figure, screen or file. The three
+    things it could mean were each read at the base:
+    - the meeting's rates tooltip said budgets use peer matching (P4, line 34): it now says the default is fee / target
+      rate and peers only when chosen (Kor.Operations.App/PMTools/WorkloadMeetingWindow.xaml:646);
+    - Analytics used peers whenever 3 existed while the Overview used the formula (D18): Analytics now follows the
+      Overview's mode (Kor.Operations.Business/Analytics/ProjectAnalyticsService.cs:325-331);
+    - the wording of get_at_risk_projects when a window is in peer mode (line 132): that is item 8 of row 10571, and is
+      left to that row. The MCP server is given no peer estimator (Kor.Operations.Mcp/Program.cs:86-88), so its budgets
+      are always the formula.
+
+(5) Billed P&L Current, Prior and YTD read 0 for a range ending in a month not begun. FIXED BEFORE THIS BRANCH (22 Dec,
+    row 10574): with no complete month in the range the columns are blank
+    (Kor.Operations.App/Financials/BilledFinancialsPresenter.cs:347-355); a month not begun is a dash (:303-305, :329).
+    Tests: LiveComparisonD2Tests.cs:141 and :158. Nothing changed here.
+
+(6) Staff Utilization: a new hire's availability in calendar days (117% on the second Friday); average 0.0 beside 300
+    hours when the hire date is after the hours. FIXED here, both halves.
+    - From a hire date inside the period, weeks available are working days (Monday to Friday) over 5
+      (Kor.Operations.App/PMTools/StaffUtilizationWindow.xaml.cs:362-381). Hired on a Monday, read on the second Friday,
+      75 hours: 2.0 weeks and 100% (it was 1.714 weeks and 117%).
+    - When the hire date leaves no week for the hours, the average is a dash (PeriodAvgText, :351; the grid,
+      StaffUtilizationWindow.xaml:237; the detail window's summary line; the Ask AI text,
+      StaffUtilizationWindow.AiContext.cs:85-88). The figure itself is not changed.
+    - "New hire" is now said as it is counted: fewer than 5 working days since the hire date
+      (Definitions.StaffUtilization.cs:140, :159). A person hired on a Monday has a percent and a status from that Friday.
+    WHAT MOVES: for a person hired inside the period chosen, Hours vs Target %, the period average and so the status and
+    the arrow. One person is known from the documents: E0062, hired Monday 3 August 2026. On 22 December, on the 26 week,
+    52 week and year to date periods, the weeks available go from 142 days / 7 = 20.29 to 102 working days / 5 = 20.40,
+    so the person's average and Hours vs Target % are lower by about half of one percent of their value. The 4, 8 and 12
+    week periods do not hold the hire date and do not move. Whether anybody else was hired inside 52 weeks was not read.
+    The live comparison's own side is changed with it (Independent.StaffWeeks, DeltekProof/Independent.People.cs:18),
+    so these keys change on both sides: "8 Staff Utilization / <period> / Period Avg [h]", "Utilization % [r]",
+    "Trend arrow [n]", "Status [n]". Its first live run is the lead's release gate.
+    NOT COVERED: a period that does not hold a hire date still divides calendar days by 7 (the year to date, for
+    everyone); public holidays; hours booked before a hire date that falls inside the period.
+
+(7) Delivery Risk tile 69 against 68 rows; its drill counts over-budget on engineering hours. FIXED BEFORE THIS BRANCH
+    (22 Dec, row 10574). The tile's figure is the count saved by the day's last load and the rows are the jobs critical
+    now; the caption says the day and time saved and the count now
+    (Kor.Operations.App/Financials/ExecutiveSummaryService.cs:232-237). The drill's third count is named "Of these, " plus
+    the engineering-hours name (Kor.Operations.App/Financials/MetricDetailVm.cs:204, :216).
+    Tests: LiveComparisonD2Tests.cs:98 and :114. Nothing changed here.
+
+(8) Delivery Health counts running jobs as healthy. RULED by Ian (record 159172): they count and the label says so.
+    Checked at the base: Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.cs:459-460, used at :430.
+    Test: LiveComparisonD2Tests.cs:246. Nothing changed here.
+
+(9) Total Clients drops 340 clients with no fee or billing; the Clients tiles stay at all clients while the list is
+    searched.
+    - The 340: counted and said under the figure before this branch (22 Dec, row 10574:
+      Kor.Operations.App/Financials/FinancialsService.cs:2072-2080; test LiveComparisonD2Tests.cs:214). Whether they
+      should count is a ruling Ian has not given. ASSUMED AND MARKED here: they stay out, and a line under the note says
+      "Leaving them out is an assumption, not yet confirmed by the partners." with the full sentence as its tooltip
+      (FinancialCaveats.cs:116-120; FinancialsWindow.xaml:1677-1681).
+      THE QUESTION: should a client with a project in Deltek but no fee, billing or open AR on any job count as a client?
+      If yes, Total Clients goes from 1,137 to 1,477 (the live comparison of 22 Dec); no dollar figure moves.
+    - The search: FIXED here. While a search is typed the count line reads, for example, "1 client found by the search
+      (the tiles count all 1,137 clients, not only those found)" (FinancialsViewModel.cs:137-141). ASSUMED: the tiles stay
+      at all clients and say so; the other reading, tiles that follow the search, was not built.
+    No figure moves.
+
+(10) Overview Draft% and Eng% read 0% on a job with no budget, where the capacity grids show a dash. FIXED here: the two
+    columns show a dash when the job has no budget of that kind and still sort on the figure
+    (FinancialsService.cs:2419-2420; FinancialsWindow.xaml:1183-1186); the two text summaries built from the same rows
+    say the same. WHAT MOVES: on the hot list 6 of 60 jobs read a dash in place of 0% (as counted on 22 December, from the
+    row); the count on All active was not read. The figures behind the columns are not changed, so the live comparison's
+    "grid Draft % [r]" and "grid Eng % [r]" are as they were.
+
+Tests: Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/RulesBehindFiguresTests.cs, 7 tests.
+Red, the 7 tests on the code of 893b589d: row10572-rules-red.txt (7 of 7 fail). Green: row10572-rules-green.txt (7 of 7).
+Round 2, after review 6656 approved the first commit with 7 minor findings, all 7 taken: the tests as they now stand, on
+the code of f2c4ee5e: row10572-rules-red-round2.txt (3 of 7 fail, the three with new checks). Green, with the neighbouring
+test classes: row10572-rules-green-round2.txt (261 of 261).
+Round 3, after review 6657 approved the second commit with 5 minor findings, all 5 taken: Client Net Margin carries the
+supplier cost sentence beside the overhead one, as the other three definitions do; the Ask AI text is checked on the text
+itself and its status mix now counts "New hire" (it did not add up to the headcount); a wrong test comment is corrected;
+and the run now holds SecondReviewFixesTests, which opens the Analytics window with the new Margin tooltip (40 of its
+tests pass). Green: row10572-rules-green-round3.txt (301 of 301).
+What each kept run was run ON (review 6660): every run above was made on the working folder BEFORE its commit, so each
+log's "head" line names the parent: the first green and the app filter (1397 of 1397, with Mcp.Tests 164 of 164) on the
+changes that became f2c4ee5e, round 2 on those that became 719fe3b5, round 3 on those that became ac779e09. The app
+filter was run once, as the brief allowed, and not again after f2c4ee5e. The last run, row10572-rules-green-final.txt,
+was made on a committed head with a clean working folder; its "head" line is the commit it tested, and the one commit
+after that adds only that log file.

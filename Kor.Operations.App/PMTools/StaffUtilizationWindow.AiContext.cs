@@ -61,13 +61,14 @@ namespace Kor.Operations.PMTools
             var normalCount = rows.Count(r => r.Status == "Normal");
             var noTime = rows.Count(r => r.Status == "No time");
             var onLeave = rows.Count(r => r.Status == "On leave");
+            var newHire = rows.Count(r => r.Status == "New hire");   // row 10572 (review 6657): it was left out, so the mix did not add up to the headcount
 
             sb.AppendFormat(ic,
                 "Window: " + rows[0].PeriodSpan + " (tkDetail). Headcount in view: {0} (of {1} loaded). " +
-                "Avg hours vs target {2} (hours worked / the 37.5 h week, leave out; NOT utilization, which is the billable share), avg billable {3}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {8} No time. " +
+                "Avg hours vs target {2} (hours worked / the 37.5 h week, leave out; NOT utilization, which is the billable share), avg billable {3}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {10} New hire / {8} No time. " +
                 "Total OT hours across the team: {9:N1}.",
                 headcount, loadedCount, avgUtil, avgBillable,
-                highCount, normalCount, lowCount, onLeave, noTime, totalOt).AppendLine();
+                highCount, normalCount, lowCount, onLeave, noTime, totalOt, newHire).AppendLine();
             sb.AppendLine();
 
             // ── Per-employee detail ─────────────────────────────────────
@@ -82,10 +83,10 @@ namespace Kor.Operations.PMTools
             foreach (var r in ordered)
             {
                 sb.AppendFormat(ic,
-                    "  {0} | " + r.PeriodShortLabel + " avg {1:N1} hrs/wk | Hours vs target {2} ({3}) | Leave {9:N1} h | Billable {4} | " +
+                    "  {0} | " + r.PeriodShortLabel + " avg {1} hrs/wk | Hours vs target {2} ({3}) | Leave {9:N1} h | Billable {4} | " +   // row 10572: the average as the grid shows it
                     "OT " + r.PeriodShortLabel + " {5:N1} | Projects {6} | Cost/billable-hr {7} | Trend {8}",
                     r.EmployeeName,
-                    r.PeriodAvg, Pct(r.UtilizationPct), r.Status,
+                    r.PeriodAvgText, Pct(r.UtilizationPct), r.Status,
                     r.BillablePct.HasValue ? $"{Pct(r.BillablePct)} ({r.BillableStatus})" : "n/a",
                     r.PeriodOvtHrs, r.ProjectCount,
                     r.CostPerBillableHr is double cost ? "$" + cost.ToString("N0", ic) : "n/a", r.Trend, r.LeaveHrs).AppendLine();

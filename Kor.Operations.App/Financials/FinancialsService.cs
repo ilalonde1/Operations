@@ -2414,6 +2414,10 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double EngBudget { get; set; }
         public double DraftPercent { get; set; }
         public double EngPercent { get; set; }
+        /// <summary>Row 10572, item 10: what the Overview shows. A job with no budget read 0% (6 of the 60 hot-list jobs when counted
+        /// on 22 Dec 2026), as if no hours were spent; it is a dash, as on the capacity grids (PmProjectRow.EngPercentText).</summary>
+        public string DraftPercentText => DraftBudget > 0 ? DraftPercent.ToString("P0") : "—";
+        public string EngPercentText => EngBudget > 0 ? EngPercent.ToString("P0") : "—";
         public double FeePerHours { get; set; }
         public double BilledPerHours { get; set; }
         public double BilledPerHoursWithUnposted { get; set; }

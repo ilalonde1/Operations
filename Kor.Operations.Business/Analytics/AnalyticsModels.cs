@@ -192,7 +192,7 @@ public sealed class HistoricalProjectRow
     public double AllocatedOverhead => LaborCost * OverheadRate;
     /// <summary>Labour, suppliers and overhead: billed less this is the margin.</summary>
     public double TotalCost => LaborCost + SubCost + AllocatedOverhead;
-    public string CostNote => $"Labour {LaborCost:C0} + suppliers {SubCost:C0} + overhead {AllocatedOverhead:C0} (labour x {OverheadRate:0.##}). CAD.";
+    public string CostNote => $"Labour {LaborCost:C0} + suppliers {SubCost:C0} + overhead {AllocatedOverhead:C0} (labour x {OverheadRate:0.##}). CAD. {FinancialCaveats.AssumeOverheadRateShort}";
     /// <summary>Finding 12: the Overview's profit, one rule (JobProfit). It was billed less labour alone, at today's cost rates.</summary>
     public double Margin => JobProfit.Of(FeeBilledWithUnposted, LaborCost, SubCost, OverheadRate);
     public double MarginPct => JobProfit.Margin(Margin, FeeBilledWithUnposted);

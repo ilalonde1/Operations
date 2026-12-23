@@ -234,7 +234,7 @@
                     </DataGridTextColumn>
 
                     <!-- Period Avg -->
-                    <DataGridTextColumn Binding="{Binding PeriodAvg, StringFormat={}{0:0.0}}" Width="100">
+                    <DataGridTextColumn Binding="{Binding PeriodAvgText}" SortMemberPath="PeriodAvg" Width="100">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="PeriodAvgHeader" Text="12-Wk Avg" Style="{StaticResource ColHeader}"/>
