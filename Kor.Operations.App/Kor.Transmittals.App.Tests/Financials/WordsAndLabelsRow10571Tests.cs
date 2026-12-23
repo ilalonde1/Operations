@@ -190,6 +190,11 @@ public sealed class WordsAndLabelsRow10571Tests
                 ws.Cell(2, 1).GetString().Length, Enumerable.Range(1, 14).Sum(c => ws.Column(c).Width)));
         Assert.NotEqual("SeverityScore", heading);
         Assert.StartsWith("Row colour key", heading, StringComparison.Ordinal);
+        // Row 10707, fault 21: the key named 0, 1 and 3 while the column also holds 2 and 4. Each value there is, with its colour or that it has none.
+        foreach (var (level, said) in new[] { (DeliveryConfidenceLevel.Critical, "red"), (DeliveryConfidenceLevel.AtRisk, "amber"), (DeliveryConfidenceLevel.Watch, "no colour"),
+                     (DeliveryConfidenceLevel.HighConfidence, "green"), (DeliveryConfidenceLevel.NoBudget, "no colour") })
+            Assert.Matches($"[(,] ?{(int)level} [^,)]*{said}[,)]", heading);
+        Assert.Equal(5, Enum.GetValues<DeliveryConfidenceLevel>().Length);   // a sixth value needs its own words above
         Assert.True(hidden, "the colour column is in view");   // with no rows it was not hidden
         Assert.True(wraps, "the basis line does not wrap");
         Assert.True(height >= 15 * Math.Ceiling(length / width), $"the basis row is {height} high for {length} characters over a width of {width}");

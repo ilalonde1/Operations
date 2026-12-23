@@ -332,8 +332,9 @@ namespace Kor.Operations.Financials
             }
         }
 
-        /// <summary>Row 10571, item 9: the heading of the hidden column the row colours are worked from (it was "SeverityScore").</summary>
-        internal const string ColourKeyHeading = "Row colour key (0 red, 1 amber, 3 green)";
+        /// <summary>Row 10571, item 9: the heading of the hidden column the row colours are worked from (it was "SeverityScore").
+        /// Row 10707, fault 21: every value of DeliveryConfidenceLevel, since the column holds each; 2 and 4 have no fill.</summary>
+        internal const string ColourKeyHeading = "Row colour key (0 Critical red, 1 At Risk amber, 2 Watch no colour, 3 High Confidence green, 4 No budget no colour)";
 
         /// <summary>The utilization workbook, one discipline (the other list null). Fee is in CAD, a USA job's converted at the
         /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in USD, and the header now names the currency.</summary>
