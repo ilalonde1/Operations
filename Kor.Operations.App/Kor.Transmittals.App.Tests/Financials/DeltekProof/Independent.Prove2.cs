@@ -26,7 +26,7 @@ internal sealed partial class Independent
     {
         public decimal Hours => Reg + Ot;
     }
-    private readonly record struct Line(string Src, int Period, string W1, string Account, string Org, string Type, string Ref, decimal Amount, string Invoice, string Voucher, string Emp, string Vendor, string Run, bool NotInGl)
+    private readonly record struct Line(string Src, int Period, string W1, string Account, string Org, string Type, string Ref, decimal Amount, string Invoice, string Voucher, string Emp, string Vendor, string Run, bool NotInGl, DateTime? Date = null)
     {
         public string A4 => Account.Length > 4 ? Account[..4] : Account;
         public string Doc => Invoice.Length > 0 ? Invoice : Voucher.Length > 0 ? Voucher : Ref.Length > 0 ? Ref : "(none)";
@@ -49,7 +49,7 @@ internal sealed partial class Independent
         _slips = _raw.Rows("P2Time").Select(r => new Slip(S(r[0]), S(r[1]), S(r[2]), S(r[3]), RawDeltek.Int(r[4]), S(r[5]), RawDeltek.Date(r[6]), RawDeltek.Num(r[7]), RawDeltek.Num(r[8]) + RawDeltek.Num(r[9]), r[10].Trim().Equals("R", StringComparison.OrdinalIgnoreCase)))
             .Where(t => !t.Rejected).ToList();
         _lines = new[] { ("AR", "LedgerAR"), ("AP", "LedgerAP"), ("EX", "LedgerEX"), ("Misc", "LedgerMisc") }.SelectMany(t => _raw.Rows("P2" + t.Item2).Select(r =>
-            new Line(t.Item1, RawDeltek.Int(r[0]), r[1].Trim(), r[2].Trim(), r[3].Trim(), r[4].Trim(), r[5].Trim(), RawDeltek.Num(r[7]), r[8].Trim(), r[9].Trim(), r[10].Trim(), r[11].Trim(), r[12].Trim(), r[13].Trim().Equals("Y", StringComparison.OrdinalIgnoreCase)))).ToList();
+            new Line(t.Item1, RawDeltek.Int(r[0]), r[1].Trim(), r[2].Trim(), r[3].Trim(), r[4].Trim(), r[5].Trim(), RawDeltek.Num(r[7]), r[8].Trim(), r[9].Trim(), r[10].Trim(), r[11].Trim(), r[12].Trim(), r[13].Trim().Equals("Y", StringComparison.OrdinalIgnoreCase), RawDeltek.Date(r[6])))).ToList();
         foreach (var r in _raw.Rows("P2Custom").Where(r => Blank(r[1]) && Blank(r[2]))) _fields.TryAdd(r[0].Trim(), r);
         foreach (var (scope, hot) in new[] { ("Hot list", true), ("All active", false) })
         {
@@ -57,9 +57,11 @@ internal sealed partial class Independent
             OverviewWordsAndPage(scope, jobs);
             ExecutiveDetail(scope, jobs);
             Meeting(scope, jobs);
+            Prove3Scope(scope, jobs);   // row 10574, the figures the walk found with no comparison
         }
         ExecutiveDetailFirmWide();
         ProjectPage(Jobs.Values.Where(j => j.M.Active).ToList());
+        Prove3Pages(Jobs.Values.Where(j => j.M.Active).ToList());
         Drills();
         Calendar();
         TopList();
@@ -310,12 +312,11 @@ internal sealed partial class Independent
         _f.Put(p + "delivery risk line [n]", "At Risk", (double)risky.Count(j => j.Level == 1));
         _f.Put(p + "delivery risk line [n]", "Over budget", (double)risky.Count(j => j.Eng > j.EngBudget));
 
-        var burn = jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / jobs.Sum(j => j.Budget);
-        var fires = burn >= 0.60 && burn - jobs.Sum(j => j.Billed * j.Fx) / jobs.Sum(j => j.Fee * j.Fx) >= 0.15;
+        var burnTable = BurnTable(jobs);   // null while the alert does not fire (the rule is written once, Independent.Prove3.cs)
         foreach (var (name, of) in new (string, Func<Job, double>)[] { ("Hours [h]", j => j.Spent), ("Budget [h]", j => j.Budget), ("% used [r]", j => j.Spent / j.Budget), ("Remaining [h]", j => j.Budget - j.Spent) })
         {
-            if (!fires) _f.One(p + "budget burn, " + name, (double?)null);
-            else foreach (var j in jobs.Where(j => j.Budget > 0 && j.Spent / j.Budget >= 0.60 && j.Spent / j.Budget - j.Pct >= 0.15)) _f.Put(p + "budget burn, " + name, j.W1, of(j));
+            if (burnTable is null) _f.One(p + "budget burn, " + name, (double?)null);
+            else foreach (var j in burnTable) _f.Put(p + "budget burn, " + name, j.W1, of(j));
         }
 
         var weekly = Weekly(scope);
@@ -379,15 +380,17 @@ internal sealed partial class Independent
             if (_names.TryGetValue(l.Emp, out var person) && person.Length > 0) return person;
             return l.Vendor.Length > 0 ? l.Vendor : l.Emp.Length > 0 ? l.Emp : UnlistedParty;
         }
+        // One listed row per ledger, document, name, account and type; on the GL also per org and posting run.
+        string Listed(Line l, bool byRun) => string.Join("|", l.Src, l.Doc, Party(l), l.Account, l.Type, byRun ? l.Org + "|" + l.Run : "").ToUpperInvariant();
         void List(string p, string key, List<(Line L, decimal Amount)> rows, bool byRun)
         {
             _f.Put(p + "total [$]", key, rows.Sum(r => r.Amount));
             _f.Put(p + "entries [n]", key, (double)rows.Count);
-            // One listed row per ledger, document, name, account and type; on the GL also per org and posting run.
-            _f.Put(p + "rows listed [n]", key, (double)rows.Select(r => string.Join("|", r.L.Src, r.L.Doc, Party(r.L), r.L.Account, r.L.Type, byRun ? r.L.Org + "|" + r.L.Run : "").ToUpperInvariant()).Distinct().Count());
+            _f.Put(p + "rows listed [n]", key, (double)rows.Select(r => Listed(r.L, byRun)).Distinct().Count());
             foreach (var g in rows.GroupBy(r => $"{key}/{r.L.Src}/{Prove2Raw.Clean(r.L.Doc)}/{r.L.Account}/{r.L.Type}", Ic))
             {
                 _f.Put(p + "by document [$]", g.Key, g.Sum(r => r.Amount));
+                _f.Put(p + "latest date [n]", g.Key, Ymd(g.Max(r => r.L.Date)));   // row 10574: the Date column of the list
                 foreach (var who in g.Select(r => Party(r.L)).Distinct(Ic)) _f.Text(p + "counterparty [n]", g.Key, Prove2Raw.Clean(who));
             }
         }
@@ -434,6 +437,8 @@ internal sealed partial class Independent
                 List(p, g.Key, rows, true);
                 _f.Put(p + "posted line [$]", g.Key, posted.GetValueOrDefault(g.Key));
                 _f.Put(p + "not yet posted [$]", g.Key, rows.Sum(r => r.Item2) - posted.GetValueOrDefault(g.Key));
+                // Row 10574: how many of the listed rows are marked as not yet posted.
+                _f.Put(p + "not yet posted, entries [n]", g.Key, (double)LaterEntries(rows.Select(r => (Listed(r.L, true), int.TryParse(r.L.Run, out var run) ? run : 0, r.Item2)).ToList(), posted.GetValueOrDefault(g.Key)));
             }
             _f.One(p + "lines not explained by posting order [n]", 0.0);
 

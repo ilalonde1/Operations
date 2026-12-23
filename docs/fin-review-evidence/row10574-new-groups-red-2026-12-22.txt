@@ -1,0 +1,122 @@
+Row 10574, part (b): the new offline tests run BEFORE proof-groups.txt held the 22 groups (22 Dec 2026, 22:30, head c57b2328 plus the uncommitted comparison code).
+2 of 8 red, both for the group list; the other 6 green. Kept as the red run; the green run follows the list change.
+
+waiting 22:30:59
+start 22:30:59 slot  head c57b2328
+Test run for C:\VIsual Studio Projects\Operations-fin-figures\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+Discovering: Kor.Operations.App.Tests
+Discovered:  Kor.Operations.App.Tests
+Starting:    Kor.Operations.App.Tests
+Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheAppSidesReaders_WriteTheFiguresTheScreensShow [FAIL]
+Assert.All() Failure: 9 out of 9 items in the collection did not pass.
+[0]: Item:  "1 Overview / project page / US dollars by year [$]"
+Error: 1 Overview / project page / US dollars by year [$]
+[1]: Item:  "1 Overview / project page / US dollars by year in "···
+Error: 1 Overview / project page / US dollars by year in CAD [$]
+[2]: Item:  "2 Executive / Hot list / detail billings, US dolla"···
+Error: 2 Executive / Hot list / detail billings, US dollars by year [$]
+[3]: Item:  "2 Executive / Hot list / detail billings, US dolla"···
+Error: 2 Executive / Hot list / detail billings, US dollars by year in CAD [$]
+[4]: Item:  "2 Executive / Hot list / detail budget burn line ["···
+Error: 2 Executive / Hot list / detail budget burn line [n]
+[5]: Item:  "2 Executive / Hot list / detail budget burn line s"···
+Error: 2 Executive / Hot list / detail budget burn line share [%1]
+[6]: Item:  "3 GL P&L / CAD / drill latest date [n]"
+Error: 3 GL P&L / CAD / drill latest date [n]
+[7]: Item:  "4 Clients / client's US dollars by year [$]"
+Error: 4 Clients / client's US dollars by year [$]
+[8]: Item:  "4 Clients / client's US dollars by year in CAD [$]"
+Error: 4 Clients / client's US dollars by year in CAD [$]
+Stack Trace:
+C:\VIsual Studio Projects\Operations-fin-figures\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\DeltekProof\Prove3OfflineTests.cs(94,0): at Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheAppSidesReaders_Writ
+Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.EveryGroupAdded_IsInTheGroupList_WithItsCount [FAIL]
+22 of 22 groups of row 10574 are not in proof-groups.txt with their count:
+  2 | 1 Overview / {scope} / scope buttons, jobs counted [n]
+  2 | 1 Overview / {scope} / labour code warning, shown or not [n]
+  2 | 1 Overview / {scope} / grid Multiplier colour [n]
+  2 | 1 Overview / {scope} / grid Margin colour [n]
+  2 | 1 Overview / {scope} / grid row colour, delivery risk [n]
+  1 | 1 Overview / project page / US dollars by year [$]
+  1 | 1 Overview / project page / US dollars by year in CAD [$]
+  2 | 2 Executive / {scope} / detail budget burn line share [%1]
+  2 | 2 Executive / {scope} / detail budget burn line [n]
+  2 | 2 Executive / {scope} / detail billings, US dollars by year [$]
+  2 | 2 Executive / {scope} / detail billings, US dollars by year in CAD [$]
+  3 | 3 Billed P&L / {org} / drill latest date [n]
+  3 | 3 GL P&L / {org} / drill latest date [n]
+  3 | 3 GL P&L / {org} / drill not yet posted, entries [n]
+  1 | 4 Clients / grid Client name [n]
+  1 | 4 Clients / clients not listed [n]
+  1 | 4 Clients / client's US dollars by year [$]
+  1 | 4 Clients / client's US dollars by year in CAD [$]
+  1 | 8 Staff hours detail / 12 weeks / week Total [h]
+  2 | 8 Workload Meeting / {scope} / job Delivery Risk [n]
+  2 | 8 Workload Meeting / {scope} / job budget tooltip, similar jobs named [n]
+  1 | 9 Analytics / Performance Summary / Draft share [r]
+Stack Trace:
+C:\VIsual Studio Projects\Operations-fin-figures\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\DeltekProof\Prove3OfflineTests.cs(55,0): at Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.EveryGroupAdded_IsInThe
+Finished:    Kor.Operations.App.Tests
+  Passed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheEntriesNotYetPosted_AreTheOnesTheScreenMarks(postedLine: 300, later: 2) [24 ms]
+  Passed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheEntriesNotYetPosted_AreTheOnesTheScreenMarks(postedLine: 100, later: 3) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheEntriesNotYetPosted_AreTheOnesTheScreenMarks(postedLine: 250, later: 0) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheEntriesNotYetPosted_AreTheOnesTheScreenMarks(postedLine: 600, later: 0) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheIndependentSidesRules_HoldAtTheirLimits [9 ms]
+  Passed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.EveryStatedReason_NamesABindingStillOnItsScreen_AndSaysWhyInWords [9 ms]
+  Failed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheAppSidesReaders_WriteTheFiguresTheScreensShow [49 ms]
+  Error Message:
+   Assert.All() Failure: 9 out of 9 items in the collection did not pass.
+[0]: Item:  "1 Overview / project page / US dollars by year [$]"
+     Error: 1 Overview / project page / US dollars by year [$]
+[1]: Item:  "1 Overview / project page / US dollars by year in "···
+     Error: 1 Overview / project page / US dollars by year in CAD [$]
+[2]: Item:  "2 Executive / Hot list / detail billings, US dolla"···
+     Error: 2 Executive / Hot list / detail billings, US dollars by year [$]
+[3]: Item:  "2 Executive / Hot list / detail billings, US dolla"···
+     Error: 2 Executive / Hot list / detail billings, US dollars by year in CAD [$]
+[4]: Item:  "2 Executive / Hot list / detail budget burn line ["···
+     Error: 2 Executive / Hot list / detail budget burn line [n]
+[5]: Item:  "2 Executive / Hot list / detail budget burn line s"···
+     Error: 2 Executive / Hot list / detail budget burn line share [%1]
+[6]: Item:  "3 GL P&L / CAD / drill latest date [n]"
+     Error: 3 GL P&L / CAD / drill latest date [n]
+[7]: Item:  "4 Clients / client's US dollars by year [$]"
+     Error: 4 Clients / client's US dollars by year [$]
+[8]: Item:  "4 Clients / client's US dollars by year in CAD [$]"
+     Error: 4 Clients / client's US dollars by year in CAD [$]
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.TheAppSidesReaders_WriteTheFiguresTheScreensShow() in C:\VIsual Studio Projects\Operations-fin-figures\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\Delte
+  Failed Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.EveryGroupAdded_IsInTheGroupList_WithItsCount [2 ms]
+  Error Message:
+   22 of 22 groups of row 10574 are not in proof-groups.txt with their count:
+  2 | 1 Overview / {scope} / scope buttons, jobs counted [n]
+  2 | 1 Overview / {scope} / labour code warning, shown or not [n]
+  2 | 1 Overview / {scope} / grid Multiplier colour [n]
+  2 | 1 Overview / {scope} / grid Margin colour [n]
+  2 | 1 Overview / {scope} / grid row colour, delivery risk [n]
+  1 | 1 Overview / project page / US dollars by year [$]
+  1 | 1 Overview / project page / US dollars by year in CAD [$]
+  2 | 2 Executive / {scope} / detail budget burn line share [%1]
+  2 | 2 Executive / {scope} / detail budget burn line [n]
+  2 | 2 Executive / {scope} / detail billings, US dollars by year [$]
+  2 | 2 Executive / {scope} / detail billings, US dollars by year in CAD [$]
+  3 | 3 Billed P&L / {org} / drill latest date [n]
+  3 | 3 GL P&L / {org} / drill latest date [n]
+  3 | 3 GL P&L / {org} / drill not yet posted, entries [n]
+  1 | 4 Clients / grid Client name [n]
+  1 | 4 Clients / clients not listed [n]
+  1 | 4 Clients / client's US dollars by year [$]
+  1 | 4 Clients / client's US dollars by year in CAD [$]
+  1 | 8 Staff hours detail / 12 weeks / week Total [h]
+  2 | 8 Workload Meeting / {scope} / job Delivery Risk [n]
+  2 | 8 Workload Meeting / {scope} / job budget tooltip, similar jobs named [n]
+  1 | 9 Analytics / Performance Summary / Draft share [r]
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.DeltekProof.Prove3OfflineTests.EveryGroupAdded_IsInTheGroupList_WithItsCount() in C:\VIsual Studio Projects\Operations-fin-figures\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\DeltekPr
+Test Run Failed.
+Total tests: 8
+     Passed: 6
+     Failed: 2
+ Total time: 1.2599 Seconds
+EXIT 1 22:31:02 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --no-build --logger console;verbosity=normal --filter FullyQualifiedName~Prove3OfflineTests
