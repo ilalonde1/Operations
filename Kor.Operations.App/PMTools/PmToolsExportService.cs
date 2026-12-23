@@ -61,7 +61,9 @@ namespace Kor.Operations.PMTools
             ws.Cell(ri, 4).Value = phase;
             ws.Cell(ri, 5).Value = constructionType;
             WriteNumber(ws.Cell(ri, 6), fee * fx, Money);
-            WritePctCell(ws.Cell(ri, 7), pctBilled, pctBilled.ToString("P0"));
+            // Second look, F14: no fee, no billed share: a dash in no colour, as the row below does for a job with no budget.
+            if (System.Math.Abs(fee) > AnalyticsThresholds.RoundingDollarFloor) WritePctCell(ws.Cell(ri, 7), pctBilled, PercentText.Of(pctBilled));
+            else WriteDash(ws.Cell(ri, 7));
             WriteBudgetCell(ws.Cell(ri, 8), budget, true);
             WriteNumber(ws.Cell(ri, 9), hours, Hours);
             WriteRemaining(ws.Cell(ri, 10), budget, hours);
@@ -372,8 +374,17 @@ namespace Kor.Operations.PMTools
             FitBasis(ws);
         }
 
+        /// <summary>Second look, F14: a figure there is nothing to measure is a dash, as on the screens. The cell holds text: a sum leaves it
+        /// out and a sort puts it after the numbers; the numbers in the column stay numbers.</summary>
+        internal static void WriteDash(IXLCell cell)
+        {
+            cell.Value = UtilizationRow.NoBudgetDash;
+            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+        }
+
         private static void WriteBudgetCell(IXLCell cell, double budget, bool isEstimated)
         {
+            if (budget <= 0) { WriteDash(cell); return; }   // second look, F14: a dash beside "no budget" (PercentText.BudgetHours), never 0.0
             cell.Value = budget;
             cell.Style.NumberFormat.Format = Hours;
             if (isEstimated)

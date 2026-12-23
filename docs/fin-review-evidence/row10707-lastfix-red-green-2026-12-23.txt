@@ -1,0 +1,94 @@
+Row 10707 step 6, the last look (look 3 at 892d6389, 23 Dec 2026): its one WRONG and one UGLY fault. Red and green.
+Runs through dn3.sh in the worktree Operations-fin-final (branch fin-r32-final), Kor.Operations.App.Tests, times off the run files.
+
+ITEM 1, WRONG (a label): the split by year wrote "2025: USD ... x 1.3985 (final)" with no mark.
+RED, 13:41:52 to 13:42:39, the source as at 892d6389 with the new test only (filter LastLook1_ | Look3_Item2_):
+[xUnit.net 00:00:01.54]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.LastLook1_TheSplitByYear_MarksTheRateAccountingHasNotConfirmed_AndChangesNoFigure [FAIL]
+Failed!  - Failed:     1, Passed:     2, Skipped:     0, Total:     3, Duration: 2 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 1 13:42:39 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~LastLook1_|FullyQualifiedName~Look3_Item2_
+  (run at -v q: the assertion text was not printed. The test asserts the 2025 line first; the source then wrote "(final)" alone.)
+GREEN, 13:43:32 to 13:44:00, with FxYearSplit.Lines marking the year (filter LastLook1_ | FxYearSplitTests | AssumptionsNotConfirmedTests | Look2_Item7_ | Look3_Item2_):
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.LastLook1_TheSplitByYear_MarksTheRateAccountingHasNotConfirmed_AndChangesNoFigure [26 ms]
+Total tests: 26
+     Passed: 25
+     Failed: 1
+EXIT 1 13:44:00 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~LastLook1_|FullyQualifiedName~Look3_Item2_|FullyQualifiedName~FxYearSplitTests|FullyQualifiedName~AssumptionsNotConfirmedTests|FullyQualifiedName~Look2_Item7_
+  25 of 26 passed. The 1 that failed is item 2's new test at 1554 x 978, on the window not yet changed: its red, below.
+  FxYearSplitTests: 2 existing assertions updated in this commit (the 2025 record gains AwaitsConfirmation: true; the 2025 line gains the mark). No figure in them changed.
+
+ITEM 2, UGLY at laptop size (1554 x 978): the client detail showed half a row of its job table, cut by the bottom edge.
+Made-up data: 12 clients of 6 jobs, the split of six years from FxYearSplit.Lines (the marked 2025 line among them), and the Total
+Clients tile carrying its note of the clients not listed (without that note the made-up page had room and did not show the fault).
+RED, 13:43:32 to 13:44:00, the window as at 892d6389:
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look3_Item2_TheClientsJobTable_ShowsFourRowsWhole_OrTheDetailScrollsAsOne(width: 1900, height: 1032) [1 s]
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look3_Item2_TheClientsJobTable_ShowsFourRowsWhole_OrTheDetailScrollsAsOne(width: 1554, height: 978) [909 ms]
+   Xunit.Sdk.TrueException: the job table shows 1 of its 6 rows whole (it is 78 high) at 1554 x 978
+GREEN, 13:44:55 to 13:45:26, the detail scrolling as one and the job table keeping room for its heading and four rows (filter Look3_Item2_ | Look2_Item7_ | F13_):
+  Passed Kor.Operations.App.Tests.Financials.AdversarialRound1FiguresTests.F13_TheGradeSummary_SaysAnEstimatedEffect_NotWhatTheJobsEarn(value: 112) [6 ms]
+  Passed Kor.Operations.App.Tests.Financials.AdversarialRound1FiguresTests.F13_TheGradeSummary_SaysAnEstimatedEffect_NotWhatTheJobsEarn(value: 88) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.AdversarialRound1FiguresTests.F13_TheGradeSummary_SaysAnEstimatedEffect_NotWhatTheJobsEarn(value: 100) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item7_TheClientsSplit_KeepsEachAmountOnOneLineWithItsCurrency [1 s]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F13_TheClientsPage_ShowsNoIds_NoGaps_AndTheReceivablesColumns [3 s]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look3_Item2_TheClientsJobTable_ShowsFourRowsWhole_OrTheDetailScrollsAsOne(width: 1900, height: 1032) [955 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look3_Item2_TheClientsJobTable_ShowsFourRowsWhole_OrTheDetailScrollsAsOne(width: 1554, height: 978) [850 ms]
+Total tests: 7
+     Passed: 7
+EXIT 0 13:45:26 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~Look3_Item2_|FullyQualifiedName~Look2_Item7_|FullyQualifiedName~F13_
+PICTURES OPENED (3 of 3: before and after at 1554 x 978, after at 1900 x 1032), made-up data, kept with the worker's files, not in the repository:
+  before 1554 x 978: the job table is 78 high: its heading, 2 rows and the horizontal scroll bar; 1 row whole by the test's count.
+  after 1554 x 978: the detail card has its own scroll bar. AT REST the table shows its heading, 2 rows whole and a third cut by the
+    card's foot; scrolled down, the table is 124 high with 4 rows whole. Four whole rows do not fit at rest at this height: the split
+    (13 lines with the mark) and the four tiles take about 320 of the card's 395.
+  after 1900 x 1032: no scroll bar on the card, the table fills the card, 6 of 6 rows whole.
+
+ITEM 3 (added by the lead 13:4x): the release gate at 892d6389 refused on one row: a US dollar invoice in Deltek's period 0.
+Ruling (the lead's assumption for Ian, not yet confirmed by him): an amount of no year converts at the CURRENT year's rate, provisional. Now case g of FxRates.cs.
+RED, 13:53:06 to 13:53:20, the source as at 1cfe8f2f with the new test only (filter An_amount_of_no_year):
+  Failed Kor.Operations.Tests.Financials.FxEverywhereTests.An_amount_of_no_year_converts_at_this_years_rate_in_the_months_the_split_and_the_total [50 ms]
+   Assert.Equal() Failure: Values differ
+Expected: 1.393470
+Actual:   1.36
+Total tests: 1
+EXIT 1 13:53:20 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~An_amount_of_no_year
+GREEN, 13:54:11 to 13:54:36 (filter FxEverywhereTests | FxRatesTests | FxYearSplitTests | LastLook1_ | Prove3OfflineTests | FxSecondReviewTests | FxReviewFindingsTests):
+  Passed Kor.Operations.Tests.Financials.FxEverywhereTests.An_amount_of_no_year_converts_at_this_years_rate_in_the_months_the_split_and_the_total [26 ms]
+Total tests: 72
+     Passed: 72
+EXIT 0 13:54:36 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~FxEverywhereTests|FullyQualifiedName~FxRatesTests|FullyQualifiedName~FxYearSplitTests|FullyQualifiedName~LastLook1_|FullyQualifiedName~Prove3OfflineTests|FullyQualifiedName~FxSecondReviewTests|FullyQualifiedName~FxReviewFindingsTests
+CALL SITES that convert by a period or a year, read off grep of RateForPeriod( | .ForYear( | .Rate( and RateByYearSql( outside the tests: 22 of 22 go through FxRates.ForYear, where case g is (corrected after review 6777: ImpactHistory passes an integer, and the Billed drill was missed).
+  14 pass an integer (period / 100, a period, or a year): CompensationService 324; RevenueLoader 233; PartnerFinancialsViewModel 417, 781, 791; BilledFinancialsService 472;
+     FirmHealthService 163, 225; FxYearSplit 56 (the split by year); GlProfitLossService 994, 1194, 1387; ImpactHistory 130 (RateForPeriod(int)); BilledFinancialsService 510 (the Billed drill: its one year's rate written into the SQL through RateByYearSql). No line of them changed; for a period 0 they gave the configured rate and now give this year's.
+  8 pass text (RateForPeriod(string)): FinancialsService 1671; RevenueLoader 306, 388; ProjectAnalyticsService 305 (Analytics invoices by month); CashFinancialsService 103;
+     RecentBilledService 83, 84, 99. No line of them changed; they gave this year's rate before and after (the door now passes FxRates.NoYear).
+  Not call sites of this rule, unchanged: 3 that write a balance date's year in words (CashFinancialsService 119, ExecutiveSummaryDeltekLoader 116, RecentBilledService 104) and 3 that
+     convert in SQL by a timesheet's date (RateByYearSql over YEAR(t.TransDate): CompensationService 197, 404; StaffUtilizationWindow 197): a date has a year.
+FIGURES THAT MOVE, as far as code can tell (no live run by the worker): the gate saw one such row, USD 7,419.91 on one job. The Analytics month keeps 10,340.68; the proof's side moves
+  from 10,091.08 to 10,340.68 (+249.60). That job's split by year (job page, its client's detail, the Billings detail): the no-year line and the sum of the years rise by 249.60 and the
+  tying line falls by 249.60; the total shown does not move. Whether a period-0 US dollar row reaches the GL, Billed (and its drill), Partner, firm health, compensation or impact history reads: NOT CHECKED (the gate matched them before, and both sides now move together).
+PROOF SIDE: Independent.OwnRates.Year states case g itself (year below 1: the current year's rate, provisional). Keys it can touch: "9 Analytics / project totals / every job, invoices by month [$]"
+  (the one refused), and by code every key that converts through YearRate or PartnerYearRate (the split's per-year, all-years and closing keys among them). No tolerance, no exclusion added.
+MARKED: the split's line ("No year (opening balance): ... (provisional: an opening balance belongs to no year, so it is converted at this year's rate)"), the Analytics period tooltip and the MCP timeline text.
+
+ITEM 4 (added by the lead 14:1x): gate 2 at 5d680377 refused on the two saved-grades cases; the period-0 case matched.
+Checked in the code first: the proof side reads the saved grades once, with the raw read (RawDeltek.Read calls Prove1Raw.Read); the app side reads them later, per person, in the capture
+  (AppFigures.Prove1, the details of each person); the app and the proof's own side both drop a row whose score does not fit today's formula of its parts; both sides declare
+  "first to last"; an empty group not in ProofRegistry.MayBeEmpty is "not reached" (DeltekProofResult.Judge), which the gate refuses.
+RED, 14:17:49 to 14:18:10, the proof code as at 5d680377 with the two new tests (filter SavedGrades):
+  Failed Kor.Operations.App.Tests.Financials.DeltekProof.ProofRegistryTests.SavedGradesThatChangeDuringTheRun_AreSaid_AndTheStabilityLineIsNoLongerUnchanged [5 ms]
+   the live run does not read the saved grades again after the app side's capture
+  Failed Kor.Operations.App.Tests.Financials.DeltekProof.ProofRegistryTests.SavedGradesFirstToLast_MayBeEmptyOnBothSides_OnlyWhenTheGradesAsShownMatched [16 ms]
+   Assert.Equal() Failure: Strings differ
+Expected: "none on either side"
+Actual:   "not reached"
+Total tests: 2
+EXIT 1 14:18:10 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~SavedGrades
+  (b) was red on its source-text part: the live run took no second read. Its behaviour assertions (the comparison and the stability line) were added with the code, as the functions did not exist.
+GREEN, 14:18:55 to 14:19:22 (the proof's offline tests, filter DeltekProof and not Slow; then ReleaseGateTests):
+Passed!  - Failed:     0, Passed:    54, Skipped:     0, Total:    54, Duration: 1 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 0 14:19:09 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~DeltekProof&Speed!=Slow
+Passed!  - Failed:     0, Passed:    21, Skipped:     0, Total:    21, Duration: 3 s - Kor.Operations.Framework.Tests.dll (net8.0)
+EXIT 0 14:19:22 :: test Kor.Operations.Framework.Tests --nologo -v q --filter FullyQualifiedName~ReleaseGateTests
+  The line added to ReleaseGateTests is a guard, not red first: the gate already refused any stability line other than its unchanged words. The gate's code is not changed;
+  its reason reads "Deltek is not shown unchanged during the read: 'the saved grades changed during the run: run it again (...)'".
+(c) REPORTED, NOT FIXED: a saved row is told as old-rule or new-rule only by whether its score fits today's formula of its two parts (HistoricalAnalyticsViewModel, Independent.Prove1.SavedGrades:
+  the same test on both sides), so an old-rule row that fits by coincidence counts as a new-rule quarter. The row the lead names (2021-10-01, 68, C+) was not read by the worker.

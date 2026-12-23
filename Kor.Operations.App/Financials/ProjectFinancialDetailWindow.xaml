@@ -253,9 +253,6 @@
                                     </Border>
                                 </StackPanel>
                                 <TextBlock Text="{Binding FeeBilledWithUnposted, StringFormat={}{0:C0}}" FontWeight="SemiBold" FontSize="15" Style="{StaticResource UnpostedBillingCellStyle}"/>
-                                <!-- Row 10572, part 10: a US-dollar job's billed to date by the year invoiced, with the line that ties the years to the figure above. -->
-                                <TextBlock x:Name="FxSplitText" Visibility="Collapsed" FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap" MaxWidth="560"
-                                           Foreground="{StaticResource Text.Secondary}" Margin="0,4,0,0" AutomationProperties.Name="US dollars by year"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10" Visibility="{Binding SubconsultantCostVisibility}">
                                 <TextBlock Text="Supplier Costs" Foreground="{StaticResource Text.Secondary}" FontSize="11" ToolTip="{fin:FinancialMetricTooltip Key=Hist_SubCost}"/>
@@ -268,7 +265,7 @@
                                         <TextBlock Style="{StaticResource InfoIconText}"/>
                                     </Border>
                                 </StackPanel>
-                                <TextBlock Text="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="15" Style="{StaticResource UnpostedBillingCellStyle}"/>
+                                <TextBlock Text="{Binding PercentBilledWithUnpostedText}" FontWeight="SemiBold" FontSize="15" Style="{StaticResource UnpostedBillingCellStyle}"/>
                             </StackPanel>
 
                             <!-- Per-project profitability stat panels — same badge palette as the
@@ -345,7 +342,7 @@
                                     <TextBlock FontWeight="SemiBold" FontSize="15">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
-                                                <Setter Property="Text" Value="{Binding Margin, StringFormat={}{0:P0}}"/>
+                                                <Setter Property="Text" Value="{Binding Margin, Converter={x:Static fin:PercentText.Whole}}"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding MarginTier}" Value="NoData">
                                                         <Setter Property="Text" Value="—"/>
@@ -397,7 +394,7 @@
                                         <TextBlock Style="{StaticResource InfoIconText}"/>
                                     </Border>
                                 </StackPanel>
-                                <TextBlock Text="{Binding HoursBudgeted, StringFormat={}{0:N1}}" FontWeight="SemiBold" FontSize="15"/>
+                                <TextBlock Text="{Binding HoursBudgetedText}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursRemaining}" Cursor="Hand">
@@ -429,8 +426,8 @@
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Backlog %" Foreground="{StaticResource Text.Secondary}" FontSize="11"
-                                           ToolTip="Unbilled fee as a percentage of total fee. (Fee - Fee Billed) / Fee."/>
-                                <TextBlock Text="{Binding BacklogPercent, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="15"/>
+                                           ToolTip="Unbilled fee as a percentage of total fee: the fee less the fee billed, divided by the fee."/>
+                                <TextBlock Text="{Binding BacklogPercentText}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10">
                                 <TextBlock Text="Total Inspections" Foreground="{StaticResource Text.Secondary}" FontSize="11"
@@ -453,6 +450,13 @@
                                 <TextBlock x:Name="InspectionsLeftValue" Text="{Binding InspectionsLeftText}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                         </WrapPanel>
+                        <!-- Row 10572, part 10: a US-dollar job's billed to date by the year invoiced, with the line that ties the years to the figure
+                             above. Row 10707, F15: under the figures, not inside the Fee Billed one, which pushed the next figures off to the right. -->
+                        <StackPanel Visibility="{Binding Visibility, ElementName=FxSplitText}">
+                            <TextBlock Text="Fee Billed, by year" Foreground="{StaticResource Text.Secondary}" FontSize="11"/>
+                            <TextBlock x:Name="FxSplitText" Visibility="Collapsed" FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap"
+                                       Foreground="{StaticResource Text.Secondary}" Margin="0,2,0,6" AutomationProperties.Name="US dollars by year"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -826,7 +830,7 @@
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="Discipline" Binding="{Binding Discipline}" Width="*" MinWidth="120"/>
                                 <DataGridTextColumn Header="Hours" Binding="{Binding Hours, StringFormat={}{0:N1}}" Width="140"/>
-                                <DataGridTextColumn Header="% of Total" Binding="{Binding PercentOfTotal, StringFormat={}{0:P0}}" Width="140"/>
+                                <DataGridTextColumn Header="% of Total" Binding="{Binding PercentOfTotalText}" SortMemberPath="PercentOfTotal" Width="140"/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </StackPanel>
@@ -855,7 +859,7 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Employee" Binding="{Binding EmployeeName}" Width="*" MinWidth="160"/>
                                     <DataGridTextColumn Header="Hours" Binding="{Binding TotalHours, StringFormat={}{0:N1}}" Width="140"/>
-                                    <DataGridTextColumn Header="% of Project Total" Binding="{Binding PercentOfProject, StringFormat={}{0:P0}}" Width="160"/>
+                                    <DataGridTextColumn Header="% of Project Total" Binding="{Binding PercentOfProjectText}" SortMemberPath="PercentOfProject" Width="160"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </StackPanel>

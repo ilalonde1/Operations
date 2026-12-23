@@ -127,8 +127,13 @@ public static class FinancialCaveats
     public static IReadOnlyList<string> BilledPnlAssumptions { get; } = new[]
         { AssumeOtherIncomeCreditIsIncome, AssumeBeforeAccountantsAdjustments };
 
-    /// <summary>One block of text for a P&amp;L's export: the Posted (GL) set, or the Billed set.</summary>
-    public static string PnlAssumptionsNote(bool posted) => string.Join(" ", posted ? PostedPnlAssumptions : BilledPnlAssumptions);
+    /// <summary>One block of text for a P&amp;L's export, one assumption to a line: the Posted (GL) set, or the Billed set.</summary>
+    public static string PnlAssumptionsNote(bool posted) => string.Join("\n", posted ? PostedPnlAssumptions : BilledPnlAssumptions);
+
+    /// <summary>Row 10707, item 6: the line above the headings of a P&amp;L's export. The notes stood there, in the rows that stay
+    /// in view, and could fill a small screen; they are under the table now, and this line says so.</summary>
+    public static string PnlNotesPointer(bool ttmBlank) =>
+        "The notes are under the table: bad debt, the assumptions " + NotConfirmed + (ttmBlank ? ", and why TTM is blank." : ".");
 
     /// <summary>P8: the two grades a partner or manager has, named apart wherever either is shown.</summary>
     public const string OwnWorkGrade = "Own work grade";

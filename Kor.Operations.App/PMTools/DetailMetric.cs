@@ -9,6 +9,9 @@ namespace Kor.Operations.PMTools
         public string Label { get; init; } = "";
         public string Value { get; init; } = "";
         public string Tooltip { get; init; } = "";
+        /// <summary>Second look, new 7: what the row binds its tooltip to. Nothing to say is no tooltip: an empty text drew an empty box
+        /// (under an explanation card, and under any row made without one).</summary>
+        public string? TooltipOrNone => string.IsNullOrWhiteSpace(Tooltip) ? null : Tooltip;
         public bool IsHeader { get; init; }
         public bool IsExplanation { get; init; }
         public string AccentColor { get; init; } = "";

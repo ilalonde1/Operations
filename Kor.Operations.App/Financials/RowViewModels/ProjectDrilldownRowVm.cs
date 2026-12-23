@@ -22,15 +22,17 @@ public sealed class ProjectDrilldownRowVm
         double percentEngUsed,
         double percentBilled,
         double estimatedPercentBilled,
-        bool hasUnpostedBilling)
+        bool hasUnpostedBilling,
+        bool hasFee = true)
     {
         Wbs1 = wbs1 ?? string.Empty;
         ProjectName = projectName ?? string.Empty;
         Pm = pm ?? string.Empty;
         OverByHoursText = string.Format(CultureInfo.CurrentCulture, "{0:N1} hrs", overByHours);
-        PercentEngUsedText = percentEngUsed.ToString("P1", CultureInfo.CurrentCulture);
-        PercentBilledText = percentBilled.ToString("P1", CultureInfo.CurrentCulture);
-        PercentBilledWithUnpostedText = estimatedPercentBilled.ToString("P1", CultureInfo.CurrentCulture);
+        // Row 10707: a share that rounds to nothing has no minus sign, and a job with no fee has no billed share (a dash, as on the Overview).
+        PercentEngUsedText = PercentText.Of(percentEngUsed, "P1");
+        PercentBilledText = hasFee ? PercentText.Of(percentBilled, "P1") : PercentText.None;
+        PercentBilledWithUnpostedText = hasFee ? PercentText.Of(estimatedPercentBilled, "P1") : PercentText.None;
         HasUnpostedBilling = hasUnpostedBilling;
     }
 }

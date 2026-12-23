@@ -99,8 +99,8 @@ public sealed class FxReviewFindingsTests
     {
         var none = NoTables(new DateOnly(2026, 12, 22));
 
-        Assert.Equal("US dollars at the 2026 rate: 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)).", none.PositionNote());
-        Assert.Equal("US dollars at each year's rate: 2025 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)); 2026 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)).",
+        Assert.Equal("US dollars at the 2026 rate: 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet).", none.PositionNote());
+        Assert.Equal("US dollars at each year's rate: 2025 1.36; 2026 1.36 (the configured rates, provisional: the US dollar rate tables are not set up yet).",
             none.RatesNote(2025, 2026));
         Assert.DoesNotContain("average", none.PositionNote(), StringComparison.Ordinal);
         Assert.DoesNotContain("average", PmToolsExportService.Basis(true, 2, 1.36, fxNote: none.PositionNote()), StringComparison.Ordinal);
@@ -147,7 +147,7 @@ public sealed class FxReviewFindingsTests
     {
         Assert.True(FinancialMetricDefinitions.TryGet("BM_FxProvisional", out var badge));
         Assert.Contains("Before the rate tables are set up", badge.Description, StringComparison.Ordinal);
-        Assert.Contains("on the 2026 page the 2025 rows use the configured 2025 rate (until 22 Dec 2026 they used the 2026 one there), so the two pages agree on 2025", badge.Description, StringComparison.Ordinal);
+        Assert.Contains("on the 2026 page the 2025 rows use the configured 2025 rate, so the two pages agree on 2025", badge.Description, StringComparison.Ordinal);
     }
 
     private static string Source(params string[] parts)

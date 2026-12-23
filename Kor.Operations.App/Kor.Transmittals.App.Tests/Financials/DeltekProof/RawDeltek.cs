@@ -120,20 +120,28 @@ internal sealed class RawDeltek
     internal static DateTime? Date(string s) => s.Length == 0 ? null : DateTime.ParseExact(s, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
     internal static int Int(string s) => s.Trim().Length == 0 ? 0 : (int)decimal.Parse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
 
-    /// <summary>Row count and a sum per money table, read again after the app's side, to say whether Deltek changed meanwhile.</summary>
-    internal static string Fingerprint(OdbcConnection cn, string db)
+    /// <summary>The raw tables that differ between two reads, a line each: every file both reads wrote (Deltek's, KOR's own, the US
+    /// dollar rates), row by row and in any order. DOES NOT COVER: a change put back between the two reads.</summary>
+    internal static List<string> Moved(string before, string after)
     {
-        var parts = new List<string>();
-        foreach (var (t, c) in new[] { ("PR", "Fee"), ("PRSummaryMain", "Billed"), ("AR", "InvBalanceSourceCurrency"), ("LedgerAR", "Amount"), ("LedgerAP", "Amount"), ("LedgerEX", "Amount"), ("LedgerMisc", "Amount"), ("GLSummary", "Amount"), ("tkDetail", "RegHrs") })
-        {
-            using var cmd = cn.CreateCommand();
-            cmd.CommandTimeout = 180;
-            cmd.CommandText = $"SELECT COUNT(*), SUM({c}) FROM {db}.{t}";
-            using var r = cmd.ExecuteReader();
-            r.Read();
-            parts.Add($"{t}={Convert.ToString(r.GetValue(0), CultureInfo.InvariantCulture)}/{Convert.ToString(r.GetValue(1), CultureInfo.InvariantCulture)}");
-        }
-        return string.Join("; ", parts);
+        static IEnumerable<string> Names(string dir) => Directory.EnumerateFiles(dir, "*.tsv").Append(Path.Combine(dir, "fxrates.txt")).Where(File.Exists).Select(p => Path.GetFileName(p));
+        static IEnumerable<string> Lines(string dir, string name) => File.Exists(Path.Combine(dir, name)) ? File.ReadLines(Path.Combine(dir, name)) : Enumerable.Empty<string>();
+        var moved = new List<string>();
+        foreach (var name in Names(before).Union(Names(after), StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.Ordinal))
+            if (Changed(Lines(before, name), Lines(after, name)) is { } how) moved.Add(Path.GetFileNameWithoutExtension(name) + (name == "KorScores.tsv" ? " (the saved grades)" : name == "fxrates.txt" ? " (the US dollar rates)" : "") + ": " + how);
+        return moved;
+    }
+
+    /// <summary>Null when the second read holds the rows of the first, in any order; otherwise how many came and went (a row changed in place is one of each).</summary>
+    internal static string? Changed(IEnumerable<string> first, IEnumerable<string> second)
+    {
+        if (first.SequenceEqual(second, StringComparer.Ordinal)) return null;
+        var count = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var l in second) count[l] = count.GetValueOrDefault(l) + 1;
+        foreach (var l in first) count[l] = count.GetValueOrDefault(l) - 1;
+        var came = count.Values.Where(n => n > 0).Sum();
+        var went = -count.Values.Where(n => n < 0).Sum();
+        return came == 0 && went == 0 ? null : $"{came} rows came, {went} went";
     }
 }
 
@@ -144,8 +152,28 @@ internal sealed class Figures
 {
     internal readonly SortedDictionary<string, Dictionary<string, double>> Groups = new(StringComparer.Ordinal);
 
+    /// <summary>The part of the app being read, and which parts wrote each group (AppFigures.Batches). Null and empty on the independent side.</summary>
+    internal string? Part;
+    /// <summary>Every part read, in order, with the seconds it took.</summary>
+    internal readonly List<(string Name, double Seconds)> Parts = new();
+    internal readonly Dictionary<string, HashSet<string>> WrittenBy = new(StringComparer.Ordinal);
+    private void Note(string group)
+    {
+        if (Part is null) return;
+        if (!WrittenBy.TryGetValue(group, out var by)) WrittenBy[group] = by = new HashSet<string>(StringComparer.Ordinal);
+        by.Add(Part);
+    }
+
+    /// <summary>Adds what a later read's parts wrote, so that a part that first wrote a case then is read again with it.</summary>
+    internal void AddWriters(Figures later)
+    {
+        foreach (var (g, by) in later.WrittenBy)
+            if (WrittenBy.TryGetValue(g, out var mine)) mine.UnionWith(by); else WrittenBy[g] = new HashSet<string>(by, StringComparer.Ordinal);
+    }
+
     internal void Put(string group, string key, double? value)
     {
+        Note(group);
         if (!Groups.TryGetValue(group, out var g)) Groups[group] = g = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         var k = key.Trim();
         var n = 2;
@@ -159,7 +187,7 @@ internal sealed class Figures
     /// <summary>A shown word (a name, a phase, a status): the row and its word are the key, so a different word is a row of its own on each side.</summary>
     internal void Text(string group, string key, string? word) => Put(group, key + " = " + (word ?? "").Trim(), 1.0);
     /// <summary>A grid column with no rows is still a figure.</summary>
-    internal void Declare(string group) { if (!Groups.ContainsKey(group)) Groups[group] = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase); }
+    internal void Declare(string group) { Note(group); if (!Groups.ContainsKey(group)) Groups[group] = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase); }
 
     internal static double Tolerance(string group)
         => group.EndsWith("[n]", StringComparison.Ordinal) ? 0

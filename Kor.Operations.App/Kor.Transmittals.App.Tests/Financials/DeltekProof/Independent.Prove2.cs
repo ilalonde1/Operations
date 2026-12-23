@@ -259,7 +259,7 @@ internal sealed partial class Independent
         var (hours, billable) = (window.Sum(t => t.Hours), window.Where(BillableTime).Sum(t => t.Hours));
         _f.Put(p + "utilization line, hours [h]", "Billable", Shown(billable, 1));
         _f.Put(p + "utilization line, hours [h]", "Non-billable", Shown(hours - billable, 1));
-        _f.Put(p + "utilization line, share [%1]", "Firmwide utilization", billable / hours);
+        _f.Put(p + "utilization line, share [%1]", "Firmwide utilization", hours > 0 ? billable / hours : double.NaN);   // second look, 9b: no hours, no share: the line shows a dash, read as blank
         foreach (var g in window.GroupBy(t => t.W1.Length == 0 ? "(no project)" : t.W1, Ic))
         {
             var (a, b) = (g.Sum(t => t.Hours), g.Where(BillableTime).Sum(t => t.Hours));
@@ -431,6 +431,7 @@ internal sealed partial class Independent
                 if (on.Count == 0 && !IsDividend(account) && account.Length >= 4 && account[0] is >= '4' and <= '9' && account[..4].All(char.IsDigit)) yield return "-" + account[..4];
             }
             var posted = _gl.Where(g => running.Contains(g.Period) && InOrg(g.Org)).SelectMany(g => LinesOf(g.Account).Select(l => (Key: $"{l}/{g.Period}", Amount: -g.Amount * Rate(g.Org)))).GroupBy(x => x.Key).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+            var ties = new List<(string, IReadOnlyList<(int, decimal)>, decimal)>();
             foreach (var g in _lines.Where(l => running.Contains(l.Period) && !l.NotInGl && InOrg(l.Org)).SelectMany(l => LinesOf(l.Account).Select(k => (Key: $"{k}/{l.Period}", L: l))).GroupBy(x => x.Key))
             {
                 var rows = g.Select(x => (x.L, -x.L.Amount * Rate(x.L.Org))).ToList();
@@ -439,8 +440,9 @@ internal sealed partial class Independent
                 _f.Put(p + "not yet posted [$]", g.Key, rows.Sum(r => r.Item2) - posted.GetValueOrDefault(g.Key));
                 // Row 10574: how many of the listed rows are marked as not yet posted.
                 _f.Put(p + "not yet posted, entries [n]", g.Key, (double)LaterEntries(rows.Select(r => (Listed(r.L, true), int.TryParse(r.L.Run, out var run) ? run : 0, r.Item2)).ToList(), posted.GetValueOrDefault(g.Key)));
+                ties.Add((g.Key, rows.Select(r => (int.TryParse(r.L.Run, out var run) ? run : 0, r.Item2)).ToList(), posted.GetValueOrDefault(g.Key)));
             }
-            _f.One(p + "lines not explained by posting order [n]", 0.0);
+            Ties(_f, p, ties);
 
             var last = _f.Groups[q + "lines by month [$]"].Keys.Select(k => k[(k.LastIndexOf('/') + 1)..]).Max()!;
             int Kind(string section) => section.StartsWith("Revenue on no", StringComparison.Ordinal) ? 4 : section.StartsWith("Expenses on no", StringComparison.Ordinal) ? 5 : kinds.GetValueOrDefault(section);

@@ -41,6 +41,42 @@ internal sealed partial class Independent
         return 0;
     }
 
+    /// <summary>
+    /// What a posted GL line leaves unexplained (23 Dec): 0 when its ledger rows add up to it whole, or up to one of their posting runs
+    /// (the later rows are then not yet posted); otherwise the ledger rows less the posted line. Deltek itself can leave such a line:
+    /// its GL summary and its ledgers may hold different amounts of the same timesheet posting. That is a finding, not a fault of the app.
+    /// </summary>
+    internal static decimal Unexplained(IReadOnlyList<(int Run, decimal Amount)> rows, decimal postedLine)
+    {
+        var over = rows.Sum(r => r.Amount) - postedLine;
+        if (Math.Abs(over) < 0.01m) return 0m;
+        var upTo = 0m;
+        foreach (var run in rows.GroupBy(r => r.Run).OrderBy(g => g.Key))
+        {
+            if (Math.Abs(upTo - postedLine) < 0.01m) return 0m;   // the runs before this one are the posted line
+            upTo += run.Sum(r => r.Amount);
+        }
+        return over;
+    }
+
+    internal const string UnexplainedCount = "lines not explained by posting order [n]", UnexplainedAmount = "amount not explained by posting order [$]";
+
+    /// <summary>Each line of a GL drill with what it leaves unexplained (0 when it ties), and how many lines leave something.</summary>
+    internal static void Ties(Figures f, string p, IEnumerable<(string Line, IReadOnlyList<(int Run, decimal Amount)> Rows, decimal Posted)> lines)
+    {
+        var n = 0;
+        foreach (var (line, rows, posted) in lines)
+        {
+            var left = Unexplained(rows, posted);
+            f.Put(p + UnexplainedAmount, line, left);
+            if (left != 0m) n++;
+        }
+        f.One(p + UnexplainedCount, (double)n);
+    }
+
+    /// <summary>The name of a statement line, for a person: the comparison's key is its code.</summary>
+    internal string LineName(string code) => _raw.Rows("GLGroup").Where(r => r[0].Trim() == code).Select(r => r[1].Trim()).FirstOrDefault() ?? "accounts on no line";
+
     private ILookup<string, (int Year, decimal Usd)>? _usdByJob;
     /// <summary>The invoices of each US-company job, by the year invoiced, in US dollars.</summary>
     private ILookup<string, (int Year, decimal Usd)> UsdByJob => _usdByJob ??= Invoices.Where(e => _master.TryGetValue(e.W1, out var m) && IsUsa(m.Org))
@@ -97,7 +133,7 @@ internal sealed partial class Independent
         var x = $"2 Executive / {scope} / detail ";
         // The line is there only while the alert fires and its table lists a job.
         var listed = BurnTable(jobs) is { Count: > 0 } table ? table : null;
-        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", listed is null ? (double?)null : listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget));
+        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", listed is null || listed.Sum(j => j.Budget) <= 0 ? (double?)null : listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget));   // second look, 9b: no budget, no share (a dash on the line)
         _f.Put(x + "budget burn line [n]", "Over budget projects", listed is null ? (double?)null : listed.Count(j => j.Budget - j.Spent < 0));
         SplitByYear(x + "billings, ", "", jobs.Where(j => Math.Abs(j.Billed * j.Fx) > 0.004).Select(j => j.W1));
     }

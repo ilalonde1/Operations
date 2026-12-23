@@ -1,0 +1,121 @@
+Row 10707, step 6: the second look's format and layout faults (9 items). Red and green, 23 December 2026.
+Branch fin-r34-format2, base 2d6be56b (fin-r32-final). Made-up rows only; no live run, no database write.
+Red = the item's test on the code of 2d6be56b (the item's production files checked out from the base, the tests as committed).
+
+RED A (12:50) - every new test and the changed F12 assertion on the unfixed code: 12 of 15 cases fail. The 3 that pass: the
+workbook fixture test (expected: the fixtures were at the base too) and item 4 at 1554 and 1900 wide (at 1554 my drawing gave the
+content 32 px more than the look's window did, so the fault did not show; the test now draws 1520: RED B).
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item7_TheClientsSplit_KeepsEachAmountOnOneLineWithItsCurrency [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item5_TheMeetingsPriorities_ShowFourJobsWhole_AndTheListingsKeepTheirRoom [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item6_TheTotalOfTheLinesNamedAgain_IsNamedByWhatItHolds_OnTheScreenAndInTheWorkbook [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item3_ThePartnerDifference_IsTheDifferenceOfTheTwoFiguresShown [FAIL]
+  Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(efficiencyScore: 99.599999999999994) [FAIL]
+  Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(efficiencyScore: 100.40000000000001) [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item9a_TheMorningBriefsOverBudgetLine_SaysAJobWithNoFeeHasNoBilledShare [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(engineering: False) [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(engineering: True) [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item9b_TheCopiedSummaryLines_WriteAShareOfNothingAsADash_AndTheProofReadsItAsBlank [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item8_ADetailRowWithNothingToSay_HasNoTooltip_AndOneWithATooltipKeepsIt [FAIL]
+
+RED B (12:54) - items 4, 5 and 7 after their tests were corrected (item 4 drawn at 1520; items 5 and 7 wait for their own
+asynchronous reads). Item 4 at 1900 passes on the unfixed code, as it should: there is room at that width.
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item7_TheClientsSplit_KeepsEachAmountOnOneLineWithItsCurrency [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item7_TheClientsSplit_KeepsEachAmountOnOneLineWithItsCurrency
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item4_TheCapacitySearchBox_StandsClearOfFeeRemaining(width: 1520) [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item5_TheMeetingsPriorities_ShowFourJobsWhole_AndTheListingsKeepTheirRoom [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item4_TheCapacitySearchBox_StandsClearOfFeeRemaining(width: 1520)
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item5_TheMeetingsPriorities_ShowFourJobsWhole_AndTheListingsKeepTheirRoom
+       Xunit.Sdk.TrueException: "CAD 1,838,961.11" at 531 is drawn on two lines
+       Xunit.Sdk.TrueException: "Search" starts at 1279; Fee Remaining and its icon end at 1279
+       Xunit.Sdk.TrueException: 1 of 8 prioritised jobs are whole in a list 212 high (rows 71 high, the first at 71)
+
+RED C (12:56) - item 3 with the Partner table drawn (the first drawing showed 'Not loaded yet'), and the earlier F12 assertion
+that held the old rule (100.4 against 99.5 shown as -$1).
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item3_ThePartnerDifference_IsTheDifferenceOfTheTwoFiguresShown [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item3_ThePartnerDifference_IsTheDifferenceOfTheTwoFiguresShown
+       Xunit.Sdk.EqualException: Assert.Equal() Failure: Strings differ
+               ↓ (pos 0)
+    Expected: "+$0"
+    Actual:   "-$1"
+               ↑ (pos 0)
+       Xunit.Sdk.EqualException: Assert.Equal() Failure: Values differ
+    Expected: 687450
+    Actual:   687451
+
+RED D (13:03) - items 1, 2, 6, 8, 9a and 9b again, for their messages (RED A was run without them).
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item6_TheTotalOfTheLinesNamedAgain_IsNamedByWhatItHolds_OnTheScreenAndInTheWorkbook [FAIL]
+  Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(efficiencyScore: 99.599999999999994) [FAIL]
+  Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(efficiencyScore: 100.40000000000001) [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item9a_TheMorningBriefsOverBudgetLine_SaysAJobWithNoFeeHasNoBilledShare [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(engineering: False) [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(engineering: True) [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item9b_TheCopiedSummaryLines_WriteAShareOfNothingAsADash_AndTheProofReadsItAsBlank [FAIL]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item8_ADetailRowWithNothingToSay_HasNoTooltip_AndOneWithATooltipKeepsIt [FAIL]
+  Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item6_TheTotalOfTheLinesNamedAgain_IsNamedByWhatItHolds_OnTheScreenAndInTheWorkbook
+  Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(efficiencyScore: 99.599999999999994)
+  Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(efficiencyScore: 100.40000000000001) [< 1 ms]
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item9a_TheMorningBriefsOverBudgetLine_SaysAJobWithNoFeeHasNoBilledShare
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(engineering: False)
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(engineering: True)
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item9b_TheCopiedSummaryLines_WriteAShareOfNothingAsADash_AndTheProofReadsItAsBlank
+  Kor.Operations.App.Tests.PMTools.SmallFaultsRow10707Tests.Look2_Item8_ADetailRowWithNothingToSay_HasNoTooltip_AndOneWithATooltipKeepsIt
+       Xunit.Sdk.EqualException: Assert.Equal() Failure: Strings differ
+                    ↓ (pos 5)
+    Expected: "Total of account 4500, named again"
+    Actual:   "Total"
+       Assert.Contains() Failure: Sub-string not found
+    String:    "• Score 75 (B), typical for a drafter; li"···
+    Not found: "what jobs bill per hour: the same as the "···
+       Assert.Contains() Failure: Sub-string not found
+    String:    "• Score 75 (B), typical for a drafter; li"···
+    Not found: "what jobs bill per hour: the same as the "···
+       Assert.EndsWith() Failure: String end does not match
+    String:       ···"with unposted 0.0 %; unposted billing no."
+    Expected end: "engineering used 125.0 %; no fee, so no b"···
+       Assert.Equal() Failure: Strings differ
+               ↓ (pos 0)
+    Expected: "—"
+    Actual:   "0"
+               ↑ (pos 0)
+       Assert.Equal() Failure: Strings differ
+               ↓ (pos 0)
+    Expected: "—"
+    Actual:   "0"
+               ↑ (pos 0)
+       Assert.Equal() Failure: Strings differ
+                                      ↓ (pos 24)
+    Expected: ···" of listed projects — | Over budget proje"···
+    Actual:   ···" of listed projects 0.0% | Over budget pr"···
+                                      ↑ (pos 24)
+       Xunit.Sdk.EqualException: Assert.Equal() Failure: Collections differ
+                            ↓ (pos 0)
+    Expected: string[]     ["Why it is 34."]
+    Actual:   List<string> ["", "", "Why it is 34."]
+                            ↑ (pos 0)
+
+GREEN at bebabed44, clean tree (git status --short: 0 lines):
+  the layout class (Speed=Slow, not in the app filter): 15 of 15 passed, 12:59
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item7_TheClientsSplit_KeepsEachAmountOnOneLineWithItsCurrency
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item4_TheCapacitySearchBox_StandsClearOfFeeRemaining(width: 1520)
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item4_TheCapacitySearchBox_StandsClearOfFeeRemaining(width: 1900)
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item5_TheMeetingsPriorities_ShowFourJobsWhole_AndTheListingsKeepTheirRoom
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item6_TheTotalOfTheLinesNamedAgain_IsNamedByWhatItHolds_OnTheScreenAndInTheWorkbook
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.Look2_Item3_ThePartnerDifference_IsTheDifferenceOfTheTwoFiguresShown
+  the app filter (row64-appfilter.txt line 7 with OrphanedPublicTypeTests added), Speed!=Slow: Passed!  - Failed:     0, Passed:  1482, Skipped:     0, Total:  1482, Duration: 3 m 28 s - Kor.Operations.App.Tests.dll (net8.0)
+  Kor.Operations.Mcp.Tests: Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+  the narrow run of 12:55 (every Look2 test, the layout class, the workbook fixtures): 23 of 23 passed.
+
+Runs: 8 narrow (1 lost to a compile error in a test, 4 red, 2 green, 1 final layout class), 1 app filter, 1 Mcp.
+
+Figures that move: Partner Financials, YoY tab: the DIFF cell of a month and the Difference under the table, by at most 1 (item 3).
+Proof keys touched (independent side only; the app side reads the screen's text): 'YoY DIFF by month as shown [$0]',
+'YoY difference, total as shown [$0]', 'budget burn line share [%1]' / Burn of listed projects, 'utilization line, share [%1]' /
+Firmwide utilization. No live proof run.
+
+Pictures, before and after, made-up data (not in the repository):
+  C:/Users/ilalonde/AppData/Local/Temp/claude/s/093926600363/scratchpad/format2-pics/before and /after
+  look2-item3-partner-yoy, look2-item4-capacity-1520 and -1900, look2-item5-meeting, look2-item6-gl-grid,
+  look2-item7-client-detail, look2-item8-detail-rows. Opened: after 7 of 7; before 2 of 8 (item 4 at 1554, item 5).

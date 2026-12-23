@@ -87,7 +87,8 @@ public sealed class ExecutiveAuditW4Tests
     public void TheCashCaption_SaysWhatIsAdded_AndNamesNoMonthEnd(bool overlayLoaded)
     {
         var text = T.Kpi(T.Build(deltek: SyntheticDeltekData.Default() with { CashOverlayLoaded = overlayLoaded }), "Cash Position").SubText;
-        Assert.Contains("202604", text, StringComparison.Ordinal);
+        Assert.Contains("up to Apr 2026", text, StringComparison.Ordinal);   // the month in words, not the period number (row 10707, the second look)
+        Assert.DoesNotContain("202604", text, StringComparison.Ordinal);
         Assert.Contains("not yet in the GL summary", text, StringComparison.Ordinal);
         foreach (var wrong in new[] { "at the end of", "month-end", "dated after" })
             Assert.DoesNotContain(wrong, text, StringComparison.OrdinalIgnoreCase);

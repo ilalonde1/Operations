@@ -737,6 +737,7 @@
 3 | 3 GL P&L / {org} / drill contributing lines, Current [$]
 3 | 3 GL P&L / {org} / drill counterparty [n]
 3 | 3 GL P&L / {org} / drill entries [n]
+3 | 3 GL P&L / {org} / drill amount not explained by posting order [$]
 3 | 3 GL P&L / {org} / drill lines not explained by posting order [n]
 3 | 3 GL P&L / {org} / drill not yet posted [$]
 3 | 3 GL P&L / {org} / drill posted line [$]

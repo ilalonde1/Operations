@@ -14,4 +14,15 @@ public static class ProjectStatus
         var s = (status ?? "").Trim();
         return s.Equals("A", StringComparison.OrdinalIgnoreCase) || s.Equals("ACTIVE", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>Deltek's status code in words, as its project table defines them: A Active, I Inactive, D Dormant (Vantagepoint
+    /// help, Project Table Formats). A code that is none of these is shown as it is, not guessed.</summary>
+    public static string InWords(string? status)
+    {
+        var s = (status ?? "").Trim();
+        return IsActive(s) ? "Active"
+            : s.Equals("I", StringComparison.OrdinalIgnoreCase) ? "Inactive"
+            : s.Equals("D", StringComparison.OrdinalIgnoreCase) ? "Dormant"
+            : s;
+    }
 }

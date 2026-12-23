@@ -174,4 +174,61 @@ public sealed class ProofRegistryTests
         }
         finally { File.Delete(path); }
     }
+
+    /// <summary>
+    /// Row 10707, the second gate of 23 Dec: "saved grades, first to last" has a row only for a person with two saved quarters scored by
+    /// today's rule. When nobody has two, both sides are empty, which read as not run and refused the release. It may be empty on
+    /// both sides when the group its rows are drawn from, "saved grades as shown" (every person's Status or Trajectory rows), was
+    /// compared in the same run with rows and matched. COVERS: that rule and each way it does not hold. DOES NOT COVER: whether the
+    /// saved rows are right, or whether an old-rule row passes for a new-rule one. A same-class fault it would NOT catch: both sides
+    /// dropping the same valid quarter for the same wrong reason.
+    /// </summary>
+    [Fact]
+    public void SavedGradesFirstToLast_MayBeEmptyOnBothSides_OnlyWhenTheGradesAsShownMatched()
+    {
+        const string e = "9 Analytics / Performance Summary / ", G = e + "saved grades, first to last, KOR rows [n]", From = e + "saved grades as shown, KOR rows [n]";
+        Figures Side(string? status, string? change = null)
+        {
+            var f = new Figures();
+            f.Declare(G);
+            if (status is not null) { f.Text(From, "P1 Status", status); f.Text(From, "P2 Status", "Collecting data"); }
+            if (change is not null) f.Text(G, "P1", change);
+            return f;
+        }
+        var none = DeltekProofResult.Judge(G, Side("Collecting data"), Side("Collecting data"));
+        Assert.Equal(DeltekProofResult.NoneOnEitherSide, none.Result);
+        Assert.Contains($"2 rows of '{From}'", none.Why);
+        Assert.Equal(DeltekProofResult.Differs, DeltekProofResult.Judge(G, Side("x", "70 to 80"), Side("x")).Result);            // empty on one side only still differs
+        Assert.Equal(DeltekProofResult.Differs, DeltekProofResult.Judge(G, Side("x"), Side("x", "70 to 80")).Result);
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side("a"), Side("b")).Result);                     // the grades as shown differ
+        Assert.Equal(DeltekProofResult.NotReached, DeltekProofResult.Judge(G, Side(null), Side(null)).Result);                   // the grades as shown were not compared
+        Assert.Equal(DeltekProofResult.Matched, DeltekProofResult.Judge(G, Side("x", "70 to 80"), Side("x", "70 to 80")).Result);
+    }
+
+    /// <summary>
+    /// The live run's order, by its source text: the raw side (Deltek's tables, KOR's own rates, the saved grades) is read before and
+    /// after the app's side, on the first read and around every batch read again, and nothing is calculated in between. COVERS: that
+    /// order, and that one method reads the whole raw side. DOES NOT COVER: the live read itself; the rule that settles a case is
+    /// SettlementTests. A same-class fault it would NOT catch: a figure an Independent method reads live by itself.
+    /// </summary>
+    [Fact]
+    public void TheLiveRun_ReadsTheWholeRawSide_BeforeAndAfterEachReadOfTheApp()
+    {
+        var folder = Path.Combine(Kor.Operations.App.Tests.XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof");
+        var live = File.ReadAllText(Path.Combine(folder, "DeltekProofLiveTests.cs"));
+        void InOrder(params string[] words)
+        {
+            var at = 0;
+            foreach (var w in words)
+            {
+                var next = live.IndexOf(w, at, StringComparison.Ordinal);
+                Assert.True(next >= 0, $"not in the live run, or not in this order: {w}");
+                at = next + w.Length;
+            }
+        }
+        InOrder("async Task ReadRawAsync(", "RawDeltek.Read(cn, db, to", "OwnRates.ReadLive(", "Prove2Raw.ReadAsync(cn, db, to",
+            "await ReadRawAsync(dir", "await CaptureAsync(0, null)", "await ReadRawAsync(Path.Combine(dir, \"after\")", "Settlement.RunAsync(",
+            "await ReadRawAsync(Raw(at, 0)", "foreach (var (its, parts) in asked)", "await CaptureAsync(round, parts)", "await ReadRawAsync(Raw(at, got.Count)", "new Settlement.Batch(");
+        Assert.Contains("Prove1Raw.Read(dir, log);", File.ReadAllText(Path.Combine(folder, "RawDeltek.cs")), StringComparison.Ordinal);   // the saved grades are part of it
+    }
 }

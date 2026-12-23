@@ -207,6 +207,126 @@ second run. Five development-tool tests also failed in the earlier run and passe
 - **Anything after af7c9ed9.** The second run measured af7c9ed9. It did not measure the fix of audit finding D06 (hours and labour cost by
   labour code), which was made after it, nor the commit that joins this document to that work. Those need their own run.
 
+## The result at 2fbbc96a
+
+*Written 23 December 2026.* Commit 2fbbc96a holds everything above and four more pieces of work: the marks on the assumptions, and board rows
+10571, 10572 and 10574. It was pushed on 22 December at 23:45 (board rows 10571 and 10572).
+
+"The third run" below means the release check at 2fbbc96a on 22 December from 23:10 to 23:22, which holds the comparison with live Deltek
+(release-run.log), and the full tests after it, from 23:22 to 23:44 (merged-full.txt).
+
+| Kinds of figure | Count | Source |
+|---|---:|---|
+| Proved against Deltek | 170 | third run |
+| Accepted on a stated reason | 27 | third run |
+| Differ from Deltek | 0 | third run |
+| **All** | **197** | third run |
+
+| Comparisons | Count | Source |
+|---|---:|---|
+| Match | 1,275 | third run |
+| Differ (Collections, paused) | 2 | third run |
+| Cannot be proved from Deltek (Collections, paused) | 2 | third run |
+| Nothing to show on either side | 2 | third run |
+| **All** | **1,281** | third run |
+
+**The release check passed, and one of its 14 live tests failed.** 13 passed. The one that failed, `S7_Collections`, covers the paused Collections
+screen, and the check allows it: the 2 comparisons that differ are the same two as above, from the older program still on the server.
+The check built the package into a test folder, not onto the server. Deltek did not change during the read (the comparison's own log).
+
+There are 1,281 comparisons where the second run had 1,242. The 39 more are the 22 groups added by row 10574 (below), and all 39 match
+(the comparison's own log).
+
+### The software tests at 2fbbc96a
+
+| Tests | Passed | Failed | Skipped | All |
+|---|---:|---:|---:|---:|
+| Operations app | 2,517 | 1 | 53 | 2,571 |
+| Server | 164 | 0 | 0 | 164 |
+| Development tools | 4,450 | 3 | 0 | 4,453 |
+| File service | 127 | 0 | 0 | 127 |
+| **All** | **7,258** | **4** | **53** | **7,315** |
+
+None of the four failures tests a Financials figure. Three also failed at 9500eb41 and at af7c9ed9 (above): `IntelReadServiceTests` (board row 10410),
+`EphemeralReadGuardTests` and `StartSplitLiveTests` for KOR.RevitTools (board row 10655). The fourth is new in this run:
+`ApprovalStoreTests.TypedUuidIsRecordedOnceEvenAfterCacheLossAndLineMovement`, a test of our own development tools. Row 10655 records that it
+passes when run alone and that its cause has not been traced.
+
+### The assumptions are marked on the screens
+
+Eight things that the figures rest on are not yet confirmed by accounting. Each is now said, as an assumption, where its figure is explained: in the
+definition, the caption or tooltip, the P&L workbook and the assistant's data, as far as each applies (`FinancialCaveats.cs`; the test
+`AssumptionsNotConfirmedTests`). The marks are words. No figure changed for them.
+
+1. The GL P&L puts 11 labour costing accounts under Total Revenue, as Deltek's statement layout does.
+2. A job's supplier cost includes what is booked to the job on overhead accounts, and the job also carries overhead at the firm's rate.
+3. A credit on the Other Income accounts counts as income.
+4. The 2025 US dollar rate of 1.3985 was worked out from the accounting team's 2025 figures.
+5. Over all companies, the whole of account 4500 is left out of Net Income as the dividend from KOR's own US company.
+6. Old invoices that are open in the ledger only are not counted as owed.
+7. Operating cash includes account 1120.
+8. Expenses and Net Income are shown before the adjustments the accountants make outside Deltek.
+
+Row 10572 marked two more: the overhead rate of 1.65, not yet confirmed by accounting, and leaving out of Total Clients the clients with no fee, billing or
+open receivable, not yet confirmed by the partners.
+
+### What the three board rows changed
+
+- **Row 10571, words and labels.** 16 items: 13 fixed, 3 already right. No figure changed: each is a word, a heading or how a text is drawn
+  (`row10571-words-red-green-2026-12-22.txt`).
+- **Row 10572, the rules behind figures.** 10 items: 3 fixed, 3 fixed before and checked, 2 ruled by Ian, 1 with no fault that could be named, and 1 assumed
+  and marked, which is the overhead rate (`row10572-rules-outcomes.txt`). What moved on the screens:
+  - Staff Utilization counts a new hire's weeks in working days, not calendar days. A person hired on a Monday who works 75 hours by the second
+    Friday now reads 100%, where it read 117%. When the hire date leaves no week for the hours, the average is a dash.
+  - The Overview shows a dash, not 0%, for hours used on a job with no budget: 6 of the 60 jobs on the hot list when counted on 22 December.
+  - While the client list is searched, the count line says that the tiles still count every client.
+  - The overhead rate is still 1.65. At the 1.10 a reviewer read from the books, profit on a year of work would be about 1,183,450 higher.
+- **Row 10574, the secondary figures one by one.** 533 figures of the 14 groups were listed from the program: 444 were already compared, 64 are made on
+  the screen from compared figures, and 25 had no comparison (`KOR-Financials-Secondary-Figures-One-By-One-2026-12-22.md`). Of the 25, 20 now have a
+  comparison, 2 are made from a figure now compared, and 3 rest on a stated reason. That document says the 20 had not yet run live. They ran in the third
+  run, and all match. Row 10574 also showed from the ledger rows that the sum of account 1205 over all periods is the account's balance
+  (`row10574-account-1205-2026-12-22.txt`).
+
+### The 3 reasons that wait for Ian
+
+These three are not among the 27 he accepted, and the release check does not count them (`ScreenFigureReasons.cs`):
+
+| Text on the screen | Why it is not compared with Deltek |
+|---|---|
+| The Overview's note naming the US dollar rate in use | Deltek does not hold the rate: it is a KOR setting |
+| The project page's note naming the rate a US job was converted at | The same reason |
+| The Forecast's notice about its history | It is a notice about the read; the months and amounts it warns of are compared |
+
+### What the third run does not prove
+
+- **The screens with stored US dollar rates.** The two rate tables did not exist. The comparison's own log says that it proves the case of empty
+  tables only, with 1.36 for 2026 and for 2025.
+- **Collections.** The screen is paused. Its 4 open comparisons and its failed live test are named above.
+- **The 27 figures on a stated reason, and the 3 that wait for Ian.** The 3 are not in the count of 27.
+- **That an assumption is right.** The marks say what is assumed. They do not test it.
+- **How the screens look.** The comparison reads the figures behind the screens. It does not look at a screen or at a note on it.
+- **Anything after 2fbbc96a.** Later commits need their own run.
+
+## How the release check reads a Deltek that is in use
+
+*Written 23 December 2026.* Until 23 December the check refused a whole run when any of nine Deltek tables moved while it was read, whether
+or not a figure moved. Deltek is in use all day (Ian, 23 December), so that rule is gone. The rule now, for each comparison:
+
+1. Deltek's tables, KOR's own rates and the saved grades are read before and after the app's figures, and our side is calculated from each read.
+2. A comparison is settled when the app equals our figure and both reads give that same figure. A posting that touches no figure changes nothing.
+3. Any other comparison is read again, up to 3 times: only the parts of the app that hold it, in short batches, with the tables read directly
+   before and after each batch. A figure that never moved and differs again on its first read again is refused there.
+4. A comparison that is not settled differs, whatever its last values are, and the check refuses and names it with what moved.
+
+The check prints the tables that moved, the comparisons read again and how many times. A result file that does not say how each comparison
+was settled is refused, as every file from before 23 December is. The two paused Collections comparisons are read once, as before.
+
+A line of the GL statement whose ledger rows do not add up to the posted line at any posting run is now worked out on our side too, line by
+line. Until 23 December our side expected none. Such a line is in Deltek itself: the check prints each one with its amount and does not
+refuse for it, and it refuses an app that hides one or shows one that is not there.
+
+What the check still cannot see: an amount put in and taken out again between two reads.
+
 # Before the fixes (21 December)
 
 Everything below is the document of 21 December, unchanged. It describes the state before the fixes.

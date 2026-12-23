@@ -70,7 +70,7 @@ public sealed class RevenueTimelineTool
                     "Canonical KOR firmwide revenue timeline aggregated from " +
                     "ProjectAnalyticsService.LoadRevenueTimelineSync. Source: LedgerAR invoices (accounts 4001, 4003, 4210, 4220 and 4240) of " +
                     "client jobs by WBS1 + Period (intercompany, staff, partner and overhead jobs are left out), USA jobs converted to CAD, each month at the average US dollar rate of its own year. It is billing, not earned revenue: KOR has no earned figure. Periods are yyyymm strings; sort descending = most recent first. " +
-                    "A period named \"" + PeriodRevenue.OpeningPeriodLabel + "\" is Deltek's period 0: invoices carried in when the ledger began, which belong to no month. " +
+                    "A period named \"" + PeriodRevenue.OpeningPeriodLabel + "\" is Deltek's period 0: invoices carried in when the ledger began, which belong to no month. On a US dollar job, " + Kor.Operations.Financials.FxRates.NoYearWhy + ". " +
                     "The same rule as the per-project timeline returned by get_project_detail.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };

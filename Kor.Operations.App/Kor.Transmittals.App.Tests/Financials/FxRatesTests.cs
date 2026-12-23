@@ -212,7 +212,7 @@ public sealed class FxRatesTests
         Assert.Equal(FxRateBasis.Configured, flat.Basis);
         Assert.Equal(0, flat.Days);
         Assert.Null(flat.LastDate);
-        Assert.Equal("The published daily rates start on 3 Jan 2017, after 2016. The configured rate (Financials.Billed.UsdToCadRate) is used.", flat.Reason);
+        Assert.Equal("The published daily rates start on 3 Jan 2017, after 2016. The configured rate is used.", flat.Reason);
     }
 
     [Theory]
@@ -239,7 +239,7 @@ public sealed class FxRatesTests
             Assert.True(r.IsProvisional);
             Assert.Equal(FxRateBasis.Configured, r.Basis);
             Assert.Equal(0, r.Days);
-            Assert.StartsWith("No daily rate is stored yet. The configured rate (", r.Reason, StringComparison.Ordinal);
+            Assert.StartsWith("No daily rate is stored yet. The configured rate is used.", r.Reason, StringComparison.Ordinal);
         });
         Assert.True(rates.TablesRead);
         Assert.Equal("The US dollar rate tables are empty: no daily rate is stored yet.", rates.Status);
@@ -267,7 +267,7 @@ public sealed class FxRatesTests
         Assert.Equal(1.36m, r.Rate);
         Assert.True(r.IsProvisional);
         Assert.Equal(FxRateBasis.Configured, r.Basis);
-        Assert.Equal("The US dollar rate tables are not set up yet (KorTransmittals migration 017). The configured rate (Financials.Billed.UsdToCadRate) is used.", r.Reason);
+        Assert.Equal("The US dollar rate tables are not set up yet. The configured rate is used.", r.Reason);
         Assert.Equal(FxRateBasis.Configured, rates.ForYear(2030).Basis);
         Assert.Equal(1.36m, rates.ForYear(2030).Rate);
     }

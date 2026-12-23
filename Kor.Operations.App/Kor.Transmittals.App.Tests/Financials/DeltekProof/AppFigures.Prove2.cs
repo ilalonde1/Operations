@@ -338,7 +338,7 @@ internal static partial class AppFigures
             var asked = r.Table.Rows.Cast<DataRow>().Where(x => (string)x["RowKind"] == "Detail" && x["LineGroupCode"] is short)
                 .SelectMany(x => r.Periods.Select((m, i) => (Code: (short)x["LineGroupCode"], Month: m, Cell: x[r.PeriodColumnNames[i]] is decimal c ? c : 0m))).DistinctBy(x => (x.Code, x.Month)).ToList();
             var got = await Task.WhenAll(asked.Select(a => Gated(() => gl.LoadLineItemTransactionsAsync(table, a.Code, a.Month, orgOrAll, true, ct))));
-            var unexplained = 0;
+            var ties = new List<(string, GlProfitLossService.PostedTie)>();
             foreach (var (a, rows) in asked.Zip(got).Where(x => x.Second.Count > 0))
             {
                 var k = $"{a.Code}/{a.Month}";
@@ -349,9 +349,10 @@ internal static partial class AppFigures
                 // Row 10574: the Date column of the list, and how many of its entries are marked as not yet in the posted GL.
                 DrillDates(f, p, k, rows.Select(t => (t.Source, t.DocumentNo, t.Account, t.TransType, t.TransDate)));
                 f.Put(p + "not yet posted, entries [n]", k, (double)tie.NotYetPostedRows);
-                if (!tie.Explained) { unexplained++; Measured.Add($"GL drill not explained, {(org.Length == 0 ? "All orgs" : org)} {k}: {tie.Summary}"); }
+                ties.Add((k, tie));
+                if (!tie.Explained) { Measured.Add($"GL drill not explained, {(org.Length == 0 ? "All orgs" : org)} {k}: {tie.Summary}"); }
             }
-            f.One(p + "lines not explained by posting order [n]", (double)unexplained);
+            Ties(f, p, ties);
 
             // The list a total opens: the view's own rows over the default range.
             var (gf, gt) = GlDefault(today);
@@ -389,6 +390,13 @@ internal static partial class AppFigures
             string S(string c) => row[c] is decimal v ? v.ToString("N0", CultureInfo.InvariantCulture) : "(blank)";
             Measured.Add($"Billed P&L {a:yyyy-MM} to {b:yyyy-MM}, Total Revenue: Current {S("Current")}, Prior {S("Prior")}, MoM {S("MoM")}, YTD {S("YTD")}, TTM {S("TTM")}; cells {string.Join(" ", r.PeriodColumnNames.Select(c => c + "=" + S(c)))}; card {vm.SummaryRevenue}; label: {vm.AsOfLabel}");
         }
+    }
+
+    /// <summary>What the drill's title says of each line: the amount it calls not explained by posting order (0 when it ties), and how many.</summary>
+    internal static void Ties(Figures f, string p, IReadOnlyList<(string Line, GlProfitLossService.PostedTie Tie)> ties)
+    {
+        foreach (var (line, tie) in ties) f.Put(p + "amount not explained by posting order [$]", line, tie.Explained ? 0m : tie.LedgerTotal - tie.PostedLine);
+        f.One(p + "lines not explained by posting order [n]", (double)ties.Count(t => !t.Tie.Explained));
     }
 
     private static void Drill(Figures f, string p, string key, IEnumerable<(string Source, string Doc, string Account, string Type, string Party, decimal Amount, int Entries)> rows)

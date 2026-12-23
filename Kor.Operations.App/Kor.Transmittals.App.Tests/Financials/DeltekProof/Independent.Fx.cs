@@ -18,6 +18,8 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 //   and: the first days of a year with no rate yet use the previous year's average; a year that has not started uses
 //   the current year's rate; a year with no published rate (before the series, or the tables are missing or empty)
 //   uses the settled constants of before the rule (1.36; the partner page's year table).
+//   and (row 10707, 23 Dec 2026): an amount of NO year (Deltek's period 0, the opening balance, which divides to year 0) uses
+//   the current year's rate, provisional: the lead's assumption for Ian, not yet confirmed by him.
 // A balance or a to-date position (cash, receivables, backlog, a job's fee and totals) converts at the rate of the
 // year of its date.
 //
@@ -122,6 +124,9 @@ internal sealed partial class Independent
         /// <summary>The rule. <paramref name="settled"/> gives the constant of before the rule for a year with no published rate.</summary>
         public (decimal Rate, bool Provisional, string How) Year(int year, DateTime today, Func<int, decimal> settled)
         {
+            // An amount of no year (Deltek's period 0, the opening balance, which divides to year 0): the current year's rate,
+            // provisional, as the to-date totals. Written here from the rule (FxRates.cs header, case g), not by calling the app.
+            if (year < 1) return (Year(today.Year, today, settled).Rate, true, "no year: the current year's");
             if (_finals.TryGetValue(year, out var final)) return (final, false, "final");
             var now = today.Year;
             if (year > now)

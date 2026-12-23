@@ -30,7 +30,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Flags immediate delivery budget overrun risk.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Triggers when any project has Remaining Engineering Hours = EngBudget - EngHrs below zero.",
+                "Triggers when any project has spent more engineering hours than its engineering budget.",
             Formula = "Trigger when COUNT(projects with EngBudget-EngHrs<0) > 0"
         };
         d["Alert_BacklogDeclining"] = new FinancialMetricDefinition
@@ -39,7 +39,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Alert: Backlog Trend",
             Description =
                 "WHAT:\n" +
-                "A place kept for a warning that the backlog is falling. It is not measured yet, and the alert says so on every load.\n\n" +
+                "The backlog's history is not measured yet, so no warning that it is falling is given.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "A falling backlog would mean less work left to bill.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -56,7 +56,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows potential margin and cash timing risk from delayed billing relative to effort consumed.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "At portfolio level, triggers when (PercentHoursSpent - PercentFeeBilled) >= 15 percentage points and burn >= 60%.",
+                "At portfolio level, triggers when the share of hours spent is 15 percentage points or more ahead of the share of fee billed, and at least 60% of the hours are spent.",
             Formula = "Trigger when (BurnPct - BilledPct) >= 0.15 AND BurnPct >= 0.60"
         };
     }

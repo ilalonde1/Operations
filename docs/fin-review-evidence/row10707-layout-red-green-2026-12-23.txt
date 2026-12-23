@@ -1,0 +1,85 @@
+Row 10707 step 6: layout and number formats. LayoutAndFormatsRow10707Tests on made-up rows.
+
+RED: the test file on 11ce14df, before the fixes (start 00:29:40 slot  head 11ce14df)
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F7_EachTotalOfTheLedgerGrid_IsNamedByWhatItHolds_AndKeepsItsKey [1 s]
+  Error Message:
+   Xunit.Sdk.EqualException: Assert.Equal() Failure: Strings differ
+Expected: "Total Revenue (Revenue + Other Income)"
+Actual:   "Total Revenue"
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F9_EveryMetricTooltip_FitsAScreen768High_Whole [551 ms]
+  Error Message:
+   Xunit.Sdk.TrueException: 2 of 197 do not fit: Exec_GlNetIncome 460 x 1037; GlPnL_NetIncomePeriod 459 x 814
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F13_TheClientsPage_ShowsNoIds_NoGaps_AndTheReceivablesColumns [3 s]
+  Error Message:
+   Xunit.Sdk.DoesNotContainException: Assert.DoesNotContain() Failure: Filter matched in collection
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero [6 ms]
+  Error Message:
+   Xunit.Sdk.EqualException: Assert.Equal() Failure: Strings differ
+Expected: "0%"
+Actual:   "-0%"
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F6_TheLedgerDrill_ShowsDatesAndAmounts_AndNothingIsCutOff [49 ms]
+  Error Message:
+   Xunit.Sdk.EqualException: Assert.Equal() Failure: Strings differ
+Expected: "2026-11-30"
+Actual:   "11/30/2026 12:00:00 AM"
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F15_TheYearsOfAUsJob_StandUnderTheFigures_AndPushNoneAside [412 ms]
+  Error Message:
+   Xunit.Sdk.TrueException: the years stand at 184, 98 px high
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F16_TheReceivablesRows_NameTheProjectManager_WithoutTheCode_UnlessTwoShareIt [38 ms]
+  Error Message:
+   Assert.Equal() Failure: Collections differ
+Expected: string[]                          ["1=Pat Example", "2=Lee Same (P0010)", "3=Lee Same (P0011)", "4=P0099", "5=Sam Example (Jr)", ···]
+Actual:   OrderedEnumerable<string, string> ["1=Pat Example (P0002)", "2=Lee Same (P0010)", "3=Lee Same (P0011)", "4=P0099", "5=Sam Example (Jr)", ···]
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F11_BothNotesUnderNetIncome_StartAtTheSameEdge [111 ms]
+  Error Message:
+   Xunit.Sdk.EqualException: Assert.Equal() Failure: Values are not within 1 decimal place
+Expected: 319 (rounded from 319.03000000000003)
+Actual:   388.5 (rounded from 388.51500000000004)
+  Failed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F14_NothingToDivideBy_IsADash_AndRoundedToNothing_IsZeroWithoutASign [1 s]
+  Error Message:
+   Xunit.Sdk.EqualException: Assert.Equal() Failure: Values differ
+Expected: Tuple ("—", "100%")
+Actual:   Tuple ("0%", "100%")
+Total tests: 9
+     Failed: 9
+EXIT 1 00:30:50 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~LayoutAndFormatsRow10707
+
+GREEN: the same tests with the fixes, and the presenter, render and client-note tests beside them
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F7_EachTotalOfTheLedgerGrid_IsNamedByWhatItHolds_AndKeepsItsKey [714 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F9_EveryMetricTooltip_FitsAScreen768High_Whole [532 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F13_TheClientsPage_ShowsNoIds_NoGaps_AndTheReceivablesColumns [4 s]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero [189 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F6_TheLedgerDrill_ShowsDatesAndAmounts_AndNothingIsCutOff [631 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F15_TheYearsOfAUsJob_StandUnderTheFigures_AndPushNoneAside [267 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F16_TheReceivablesRows_NameTheProjectManager_WithoutTheCode_UnlessTwoShareIt [22 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F11_BothNotesUnderNetIncome_StartAtTheSameEdge [116 ms]
+  Passed Kor.Operations.App.Tests.Financials.LayoutAndFormatsRow10707Tests.F14_NothingToDivideBy_IsADash_AndRoundedToNothing_IsZeroWithoutASign [1 s]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheNetLine_RunsThroughTheEndOfEachBar [18 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheNetTrendBars_AreAt055Opacity_OnBothScreens [114 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlSign_IsTheConfiguredOne_BeforeTheScreenIsOpened(setting: "", expected: False) [2 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlSign_IsTheConfiguredOne_BeforeTheScreenIsOpened(setting: "true", expected: True) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheBilledPresenter_ShowsWhatItShowedBeforeTheMerge [1 s]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.ASecondLoad_ShowsTheRowsInSectionAndLineOrder_OnBothScreens [28 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.BilledAsOfLabel_HasNoLeadingSpace_WhenNothingIsBilled [2 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlPresenter_ShowsWhatItShowedBeforeTheMerge [128 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.GlCards_FromThePreviousLoad_AreCleared_WhenAResultHasNoMonths [3 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.AClear_RemovesTheTrendBars_OnBothScreens [25 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.AFirstGlLoad_CancelledDuringTheTableLookup_WritesNothing [58 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item6_BilledPnl_WithNoCompleteMonthInTheRange_CurrentPriorAndYtdAreBlank(firstOffset: 1, lastOffset: 3, thisMonth: 0) [14 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item6_BilledPnl_WithNoCompleteMonthInTheRange_CurrentPriorAndYtdAreBlank(firstOffset: 0, lastOffset: 1, thisMonth: -360) [6 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item5_TheWeekTheRuleChanged_IsMarkedWhileTheChartHoldsAnOlderPoint_AndInTheDictionary [1 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item4_CriticalTrendTile_SaysTheDayAndTimeItsFigureWasSaved_AndTheCountNow [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item9_DeliveryHealthTooltip_SaysRunningJobsCount [2 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item3_DeliveryRiskDrill_TheThirdCount_IsNamedAsTheListedJobsOverTheEngineeringHoursBudget [2 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item2_ProjectPage_AJobWithNoHoursBudget_SaysNoBudget_NotNegativeHoursAndZeroPercent [6 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item6_ARangeOfMonthsNotBegun_HasNoCurrentMonth [3 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item1_DraftersOfTheLastFourWeeks_Are28DatesEndingToday_WithAnEnd [2 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item8_ClientsWithNoFeeBillingOrOpenAr_AreCounted_AndTheTileSaysSo [15 ms]
+  Passed Kor.Operations.App.Tests.Financials.LiveComparisonD2Tests.Item7_StaffDetailFooter_SaysCalendarWeeks_AndHowManyArePartWeeks [11 ms]
+  Passed Kor.Operations.App.Tests.Financials.ProjectFinancialDetailWindowRenderTests.Detail_page_shows_inspections_included_and_left [681 ms]
+  Passed Kor.Operations.App.Tests.Financials.FinancialsWindowRenderTests.TheNameColumns_OfClientsAndStaffUtilization_AreReadable [1 s]
+  Passed Kor.Operations.App.Tests.Financials.FinancialsWindowRenderTests.Overview_clients_forecast_capacity_and_detail_draw [1 s]
+  Passed Kor.Operations.App.Tests.Financials.FinancialsWindowRenderTests.ThePnlCharts_LineUpWithTheirMonthLabels [34 ms]
+Total tests: 35
+     Passed: 35
+EXIT 0 00:34:20 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~LayoutAndFormatsRow107

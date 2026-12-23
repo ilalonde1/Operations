@@ -73,7 +73,7 @@ namespace Kor.Operations.Financials
 
         /// <summary>The org, currency and sign of the result on screen, for the drill captions.</summary>
         public string AppliedBasis => AppliedFilters is { } a
-            ? $"{PnlPresenterParts.Basis(a.Org, PnlFx)}, Flip Sign {(a.FlipSign ? "on" : "off")}"
+            ? $"{PnlPresenterParts.Basis(a.Org, PnlFx)}, {(a.FlipSign ? "revenue shown as positive" : "signs as Deltek stores them")}"
             : "";
 
         public GlProfitLossViewModel ViewModel { get; }
@@ -325,11 +325,12 @@ namespace Kor.Operations.Financials
             var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
             var filters = new[]
             {
+                // Row 10707, the second look: the statement is named in words, first, where the wide line-name column holds it on one line.
+                ("Statement", PnlPresenterParts.StatementName(applied.TableDisplay)),
                 ("From", first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                ("Table", applied.TableDisplay),
                 ("Org", PnlPresenterParts.OrgName(applied.Org)),
-                ("Flip Sign", applied.FlipSign ? "On" : "Off"),
+                ("Signs", applied.FlipSign ? "Revenue positive, expenses negative" : "As Deltek stores them"),
                 ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx, result.Periods)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
             return path => PnlPresenterParts.ExportToExcel(path, export, "GL", filters);
@@ -393,6 +394,10 @@ namespace Kor.Operations.Financials
         }
 
         public ObservableCollection<GlTableInfo> Tables { get; } = new();
+
+        /// <summary>The Revenue and Expenses cards' tooltips. The Billed view model has the same two (row 10707, item 6).</summary>
+        public string? RevenueTooltip => FinancialMetricDefinitions.TryGetTooltipText("GlPnL_RevenuePeriod");
+        public string? ExpensesTooltip => FinancialMetricDefinitions.TryGetTooltipText("GlPnL_ExpensesPeriod");
 
         public DateTime? FromDate
         {

@@ -332,8 +332,9 @@ namespace Kor.Operations.Financials
             }
         }
 
-        /// <summary>Row 10571, item 9: the heading of the hidden column the row colours are worked from (it was "SeverityScore").</summary>
-        internal const string ColourKeyHeading = "Row colour key (0 red, 1 amber, 3 green)";
+        /// <summary>Row 10571, item 9: the heading of the hidden column the row colours are worked from (it was "SeverityScore").
+        /// Row 10707, fault 21: every value of DeliveryConfidenceLevel, since the column holds each; 2 and 4 have no fill.</summary>
+        internal const string ColourKeyHeading = "Row colour key (0 Critical red, 1 At Risk amber, 2 Watch no colour, 3 High Confidence green, 4 No budget no colour)";
 
         /// <summary>The utilization workbook, one discipline (the other list null). Fee is in CAD, a USA job's converted at the
         /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in USD, and the header now names the currency.</summary>
@@ -398,7 +399,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 3).Value = r.Pm;
                     ws.Cell(rowIndex, 4).Value = r.Phase;
 
-                    ws.Cell(rowIndex, 5).Value = r.EngBudget;
+                    if (r.EngBudget > 0) ws.Cell(rowIndex, 5).Value = r.EngBudget; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 5));   // second look, F14: a dash beside "no budget", as on the screen; a budget stays a number
                     ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
 
                     ws.Cell(rowIndex, 6).Value = r.EngHours;
@@ -413,7 +414,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);
                     ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
 
-                    ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
+                    if (System.Math.Abs(r.Fee) > AnalyticsThresholds.RoundingDollarFloor) ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 10));   // second look, F14: no fee, no share (PercentText.Share); a real 0% stays a number
                     ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
                     // Round 3, Q3: the Delivery Risk the screen shows, from the row (it wrote the hours-against-budget status under "Risk":
@@ -434,7 +435,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 3).Value = r.Pm;
                     ws.Cell(rowIndex, 4).Value = r.Phase;
 
-                    ws.Cell(rowIndex, 5).Value = r.DraftBudget;
+                    if (r.DraftBudget > 0) ws.Cell(rowIndex, 5).Value = r.DraftBudget; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 5));   // second look, F14: a dash beside "no budget", as on the screen; a budget stays a number
                     ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
 
                     ws.Cell(rowIndex, 6).Value = r.DraftHours;
@@ -449,7 +450,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);
                     ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
 
-                    ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
+                    if (System.Math.Abs(r.Fee) > AnalyticsThresholds.RoundingDollarFloor) ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 10));   // second look, F14: no fee, no share (PercentText.Share); a real 0% stays a number
                     ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
                     // Round 3, Q3: the Delivery Risk the screen shows, from the row (it wrote the hours-against-budget status under "Risk":

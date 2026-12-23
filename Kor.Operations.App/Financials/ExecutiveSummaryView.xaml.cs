@@ -82,7 +82,7 @@ namespace Kor.Operations.Financials
                 Clipboard.SetText(md);
                 MessageBox.Show(
                     Window.GetWindow(this),
-                    "Executive Summary copied to clipboard as Markdown.",
+                    "Executive Summary copied. Paste it into an email or Teams.",
                     "Financials — Copy Summary",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);

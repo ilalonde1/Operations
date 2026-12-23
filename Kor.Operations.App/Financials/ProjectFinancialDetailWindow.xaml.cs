@@ -721,6 +721,7 @@ ORDER BY TotalHours DESC";
                 EmployeeName = x.Name,
                 TotalHours = x.Hours,
                 PercentOfProject = SafeDiv(x.Hours, total),
+                AllHours = total,
             }).ToList();
         }
 
@@ -760,6 +761,7 @@ ORDER BY TotalHours DESC";
             public double SubconsultantCost { get; }
             public double PercentBilled { get; }
             public double PercentBilledWithUnposted { get; }
+            public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, Fee);
             public bool   HasUnpostedBilling { get; }
             // Pass-throughs to FinancialsProjectRow's derived profitability props
             // so the detail window stat panels can bind without reaching across
@@ -772,6 +774,7 @@ ORDER BY TotalHours DESC";
 
             public double HoursSpent { get; }
             public double HoursBudgeted { get; }
+            public string HoursBudgetedText => PercentText.BudgetHours(HoursBudgeted);
             public double HoursRemaining { get; }
             public double PercentHoursSpent { get; }
             /// <summary>What the page shows for the two figures above (row 10574, 22 Dec 2026): "no budget" on a job with no hours
@@ -782,6 +785,7 @@ ORDER BY TotalHours DESC";
 
             public double BacklogDollars { get; }
             public double BacklogPercent { get; }
+            public string BacklogPercentText => PercentText.Share(BacklogPercent, Fee);
 
             public Visibility BurnRiskVisibility { get; }
             public Visibility OverBudgetVisibility { get; }
@@ -883,7 +887,8 @@ ORDER BY TotalHours DESC";
                 {
                     Discipline = name,
                     Hours = hrs,
-                    PercentOfTotal = SafeDiv(hrs, total)
+                    PercentOfTotal = SafeDiv(hrs, total),
+                    AllHours = total,
                 });
             }
 
@@ -953,6 +958,9 @@ ORDER BY TotalHours DESC";
             public string Discipline { get; set; } = "";
             public double Hours { get; set; }
             public double PercentOfTotal { get; set; }
+            /// <summary>The hours this share is of: a dash when the job has none.</summary>
+            public double AllHours { get; set; }
+            public string PercentOfTotalText => PercentText.Share(PercentOfTotal, AllHours);
         }
 
         internal sealed class TeamMemberHoursRow
@@ -960,6 +968,9 @@ ORDER BY TotalHours DESC";
             public string EmployeeName { get; set; } = "";
             public double TotalHours { get; set; }
             public double PercentOfProject { get; set; }
+            /// <summary>The hours this share is of: a dash when there are none.</summary>
+            public double AllHours { get; set; }
+            public string PercentOfProjectText => PercentText.Share(PercentOfProject, AllHours);
         }
     }
 

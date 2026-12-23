@@ -128,8 +128,9 @@ public sealed class AssumptionsNotConfirmedTests
         Assert.Contains("On Posted GL only (Billed never holds account 4500): " + dividend, Def("GlPnL_NetIncomePeriod"));
         Assert.Equal(new[] { FinancialCaveats.AssumeLabourCostingUnderRevenue, other, dividend, before }, FinancialCaveats.PostedPnlAssumptions);
         Assert.Equal(new[] { other, before }, FinancialCaveats.BilledPnlAssumptions);
-        // The Net Income tile's caption: after the bad debt note, the assumptions behind a firmwide GL Net Income.
-        Assert.Contains("OwnDividendText(deltek) + \" \" + FinancialCaveats.BadDebtNote + \" \" + FinancialCaveats.PnlAssumptionsNote(posted: true)", Exec);
+        // The Net Income tile's drill-in says them in its definition (above) and not again in its caption (row 10707, item 7;
+        // MarksBeforePartnersTests counts them there and in the Ask AI text).
+        Assert.DoesNotContain("PnlAssumptionsNote", Exec);
         Assert.Contains("assumptionsNotConfirmed = FinancialCaveats.BilledPnlAssumptions", Tool("BilledPnLTool.cs"));
     }
 

@@ -65,6 +65,10 @@
                 <DataTrigger Binding="{Binding BillableStatus}" Value="Fair">
                     <Setter Property="Foreground" Value="#92400E"/>
                 </DataTrigger>
+                <!-- Row 10707, fault 20: nothing logged is a dash, and a dash is not Low. -->
+                <DataTrigger Binding="{Binding BillableStatus}" Value="">
+                    <Setter Property="Foreground" Value="{StaticResource Text.Primary}"/>
+                </DataTrigger>
             </Style.Triggers>
         </Style>
         <!-- Trend coloring -->
@@ -105,7 +109,7 @@
                        Foreground="{StaticResource Text.Primary}"/>
             <TextBlock FontSize="13" Foreground="{StaticResource Text.Secondary}" Margin="0,3,0,0" TextWrapping="Wrap">
                 Hours per staff member over <Run x:Name="SubtitlePeriodRun" Text="the last 12 weeks"/> (pick the period above the grid) vs. 37.5 hr/week target.
-                Source: Deltek tkDetail.  <Run FontWeight="SemiBold">Double-click any row</Run> to see project and week breakdown.
+                Source: Deltek timesheets.  <Run FontWeight="SemiBold">Double-click any row</Run> to see project and week breakdown.
             </TextBlock>
         </StackPanel>
 
@@ -294,7 +298,7 @@
                     </DataGridTextColumn>
 
                     <!-- Cost / Billable Hr -->
-                    <DataGridTextColumn Binding="{Binding CostPerBillableHr, StringFormat={}{0:C0}}" Width="120">
+                    <DataGridTextColumn Binding="{Binding CostPerBillableHr, StringFormat={}{0:C0}, TargetNullValue=—}" Width="120">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Cost / Bill Hr" Style="{StaticResource ColHeader}"/>
@@ -307,7 +311,7 @@
                     </DataGridTextColumn>
 
                     <!-- Billable % -->
-                    <DataGridTextColumn Binding="{Binding BillablePct, StringFormat={}{0:P0}}" Width="160">
+                    <DataGridTextColumn Binding="{Binding BillablePct, StringFormat={}{0:P0}, TargetNullValue=—}" Width="160">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Billable % (all hours)" Style="{StaticResource ColHeader}"/>
@@ -336,7 +340,7 @@
                     </DataGridTextColumn>
 
                     <!-- Utilization % -->
-                    <DataGridTextColumn Binding="{Binding UtilizationPct, StringFormat={}{0:P0}}" Width="120">
+                    <DataGridTextColumn Binding="{Binding UtilizationPct, StringFormat={}{0:P0}, TargetNullValue=—}" Width="135">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="Hours vs Target %" Style="{StaticResource ColHeader}"/>

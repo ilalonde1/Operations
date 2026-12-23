@@ -60,6 +60,14 @@ namespace Kor.Operations.Financials
         internal static IEnumerable<(string, string)> UnfinishedMonthFilter(int[] periods, DateTime? today = null)
             => UnfinishedMonthNote(periods, today) is { Length: > 0 } note ? new[] { ("Not whole months", note) } : Array.Empty<(string, string)>();
 
+        /// <summary>The GL statement a workbook was built from, in words: Deltek's name for the layout without its number
+        /// ("1500 - Income Statement Grouped Expenses" → "Income Statement Grouped Expenses, as laid out in Deltek").</summary>
+        internal static string StatementName(string? tableDisplay)
+        {
+            var name = System.Text.RegularExpressions.Regex.Replace(tableDisplay ?? "", @"^\s*\d+\s*-\s*", "").Trim();
+            return name.Length == 0 ? "The income statement, as laid out in Deltek" : name + ", as laid out in Deltek";
+        }
+
         /// <summary>The org a result was built with; no org is the three orgs together.</summary>
         internal static string OrgName(string? org) => string.IsNullOrWhiteSpace(org) ? "All (CAD, USA, BCC)" : org.Trim();
 
@@ -89,6 +97,10 @@ namespace Kor.Operations.Financials
             sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Range: {first:yyyy-MM-dd} to {last:yyyy-MM-dd} ({(note.Length == 0 ? "whole months" : note)})."));
         }
 
+        /// <summary>A month column as a reader sees it: "Jan-26". The column's own name, "Jan-26 (202601)", is the key the grid, the
+        /// totals and the drills read it by, and does not change (row 10707, item 7).</summary>
+        internal static string MonthHeading(string column) => System.Text.RegularExpressions.Regex.Replace(column, @" \(\d{6}\)$", "");
+
         // ── the grid ────────────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>
@@ -116,9 +128,9 @@ namespace Kor.Operations.Financials
             view.SortDescriptions.Add(new SortDescription("SectionSort", ListSortDirection.Ascending));
             view.SortDescriptions.Add(new SortDescription("LineSort", ListSortDirection.Ascending));
 
-            grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
+            grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem"), table.Columns.Contains(GlProfitLossService.TotalBucketColumn)));
             foreach (var p in periodColumns)
-                grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: "Dec-26 (202612)" and the info icon
+                grid.Columns.Add(MakeNumericTemplateColumn(header(MonthHeading(p), "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: a month's amount and the info icon
 
             // Row 10574: with no complete month in the range there is no Current; it is a dash, as a month not begun is.
             grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120, NoFigure));
@@ -135,14 +147,15 @@ namespace Kor.Operations.Financials
         /// squeezed the names to 20 px and their own headers were cut (row 10464). The grid scrolls sideways instead.</summary>
         internal const double LineItemMinWidth = 320;
 
-        private static DataGridTemplateColumn MakeLineItemColumn(object header)
+        private static DataGridTemplateColumn MakeLineItemColumn(object header, bool namesTotals)
         {
             var text = new FrameworkElementFactory(typeof(TextBlock));
             // A name longer than the column wraps: "Net Income without the dividend from KOR's own US company (account 4500)" was cut.
             text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
             text.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            text.SetBinding(TextBlock.TextProperty, new Binding("[LineItem]"));
-            text.SetBinding(FrameworkElement.ToolTipProperty, new Binding("[LineItem]"));
+            // Row 10707, F7: the GL P&L's totals are shown by what they hold (GlProfitLossService.ShownLineItem); the row keeps its key.
+            text.SetBinding(TextBlock.TextProperty, namesTotals ? new Binding { Converter = ShownLine } : new Binding("[LineItem]"));
+            text.SetBinding(FrameworkElement.ToolTipProperty, namesTotals ? new Binding { Converter = ShownLine } : new Binding("[LineItem]"));
             text.SetBinding(TextBlock.MarginProperty, new Binding("[RowKind]") { Converter = LineIndent });
 
             return new DataGridTemplateColumn
@@ -165,7 +178,7 @@ namespace Kor.Operations.Financials
             var text = new FrameworkElementFactory(typeof(TextBlock));
             text.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
             text.SetValue(TextBlock.MarginProperty, new Thickness(0, 0, 6, 0));
-            var value = new Binding(bindingPath) { StringFormat = format };
+            var value = format == "{0:P1}" ? new Binding(bindingPath) { Converter = PercentText.OneDecimal } : new Binding(bindingPath) { StringFormat = format };
             if (nullText != null) value.TargetNullValue = nullText;
             text.SetBinding(TextBlock.TextProperty, value);
             text.SetBinding(TextBlock.ForegroundProperty, new Binding(bindingPath) { Converter = SignToBrush });
@@ -188,7 +201,7 @@ namespace Kor.Operations.Financials
         /// -(Total Expenses) and Revenue - Expenses = Net under either sign setting; the Billed Total Expenses is already
         /// the spend (Net = Revenue + Other Income - Expenses), shown as it is.
         /// </summary>
-        /// <param name="revenueIsPositive">False for a GL result shown in Deltek's own sign (Flip Sign off).</param>
+        /// <param name="revenueIsPositive">False for a GL result shown in Deltek's own sign (the "Show revenue as positive" box not ticked).</param>
         internal static (string Revenue, string Expenses, string Net, string Margin) SummaryCards(decimal revenue, decimal expenses, decimal net, bool negateExpenses, bool revenueIsPositive = true)
         {
             var margin = GlProfitLossService.ShareOfRevenue(net, revenue, revenueIsPositive);
@@ -196,7 +209,7 @@ namespace Kor.Operations.Financials
                 revenue.ToString("C0", CultureInfo.CurrentCulture),
                 (negateExpenses ? -expenses : expenses).ToString("C0", CultureInfo.CurrentCulture),
                 net.ToString("C0", CultureInfo.CurrentCulture),
-                margin.HasValue ? margin.Value.ToString("P1", CultureInfo.CurrentCulture) : "");
+                margin.HasValue ? PercentText.Of(margin.Value, "P1") : "");
         }
 
         /// <summary>One trend series for the Ask-AI context (Batch 67): the values the sparklines show, and its direction.</summary>
@@ -301,7 +314,7 @@ namespace Kor.Operations.Financials
                 rows.Add(new ExportRow
                 {
                     Section = Convert.ToString(r["Section"], CultureInfo.InvariantCulture) ?? "",
-                    LineItem = Convert.ToString(r["LineItem"], CultureInfo.InvariantCulture) ?? "",
+                    LineItem = GlProfitLossService.ShownLineItem(r),
                     RowKind = Convert.ToString(r["RowKind"], CultureInfo.InvariantCulture) ?? "",
                     PeriodValues = periodValues,
                     PeriodBlank = periodHeaders.Select(h => r[h] is not decimal).ToArray(),
@@ -315,13 +328,13 @@ namespace Kor.Operations.Financials
                 });
             }
 
-            return new ExportSnapshot { PeriodHeaders = periodHeaders, Rows = rows.ToArray() };
+            return new ExportSnapshot { PeriodHeaders = periodHeaders.Select(MonthHeading).ToArray(), Rows = rows.ToArray() };
         }
 
         /// <summary>
         /// Writes the P&amp;L workbook: sheet "P&amp;L (<paramref name="basis"/>)", its title, one row of the filters the result
-        /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org, Currency; GL: From, To,
-        /// Table, Org, Flip Sign, Currency.
+        /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org, Currency; GL: Statement, From, To,
+        /// Org, Signs, Currency.
         /// </summary>
         internal static void ExportToExcel(string path, ExportSnapshot snap, string basis, IReadOnlyList<(string Label, string Value)> filters)
         {
@@ -341,24 +354,15 @@ namespace Kor.Operations.Financials
                 ws.Cell(row, (2 * f) + 2).Value = filters[f].Value;
             }
             row += 2;
-            // P10 (round 2): the same note as on the screen, above the table.
-            ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;
-            ws.Cell(row, 1).Style.Font.Italic = true;
-            var noteRow = row;
-            // Row 10652: under it, the assumptions not yet confirmed by accounting that this P&L's totals rest on.
-            var assumptions = FinancialCaveats.PnlAssumptionsNote(posted: !string.Equals(basis, "Billed", StringComparison.OrdinalIgnoreCase));
-            var assumptionsRow = row + 1;
-            ws.Cell(assumptionsRow, 1).Value = assumptions;
-            ws.Cell(assumptionsRow, 1).Style.Font.Italic = true;
-            // Row 10571, item 9: a TTM column with nothing in it said nothing of why. The line under the assumptions says it.
+            // The notes: P10 (round 2), the bad debt note the screen has; row 10652, the assumptions not yet confirmed by accounting that
+            // this P&L's totals rest on; row 10571, item 9, why a TTM column with nothing in it is empty. Row 10707, item 6: they stood here,
+            // in the frozen rows, 16 to 21 ordinary rows high. They are under the table now, and one line here says so.
+            var notes = new List<string> { FinancialCaveats.BadDebtNote, FinancialCaveats.PnlAssumptionsNote(posted: !string.Equals(basis, "Billed", StringComparison.OrdinalIgnoreCase)) };
             var ttmBlank = snap.Rows.Length > 0 && snap.Rows.All(r => r.TTM is null);
-            var ttmRow = row + 2;
-            if (ttmBlank)
-            {
-                ws.Cell(ttmRow, 1).Value = TtmBlankNote;
-                ws.Cell(ttmRow, 1).Style.Font.Italic = true;
-            }
-            row += 3;
+            if (ttmBlank) notes.Add(TtmBlankNote);
+            ws.Cell(row, 1).Value = FinancialCaveats.PnlNotesPointer(ttmBlank);
+            ws.Cell(row, 1).Style.Font.Italic = true;
+            row++;
 
             var headers = new List<string> { "Section", "Line Item" };
             headers.AddRange(snap.PeriodHeaders);
@@ -429,7 +433,7 @@ namespace Kor.Operations.Financials
 
                 // V3 (second code review): from the headings down; the title and the note above them do not set a column's width.
                 ws.Columns(1, 2).AdjustToContents(dataStart - 1, lastRow);
-                // Room for a heading and its filter button: "Oct-26 (202610)" was cut at 14.
+                // Room for a heading and its filter button.
                 for (var c = 1; c <= headers.Count; c++) ws.Column(c).Width = Math.Max(c < 3 ? ws.Column(c).Width : 14, headers[c - 1].Length + 4);
 
                 MakeTable(ws.Range(dataStart - 1, 1, lastRow, headers.Count));
@@ -442,23 +446,19 @@ namespace Kor.Operations.Financials
             ws.Row(filterRow).Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
             ws.Row(filterRow).Height = 15 * texts.Select(c => WrappedLines(c.GetString(), c.WorksheetColumn().Width)).DefaultIfEmpty(1).Max();
 
-            // V3: the note runs over the table's columns, wrapped. Excel does not fit a merged row by itself, so its height is
-            // set here, with a line to spare for where the words break.
-            var note = ws.Range(noteRow, 1, noteRow, headers.Count).Merge();
-            note.Style.Alignment.WrapText = true;
-            note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            // V3: each note runs over the table's columns, wrapped. Excel does not fit a merged row by itself, so its height is
+            // set here, with a line to spare for where the words break. One empty row keeps the notes out of the table.
             var noteWidth = Enumerable.Range(1, headers.Count).Sum(c => ws.Column(c).Width);
-            ws.Row(noteRow).Height = 15 * (Math.Ceiling(FinancialCaveats.BadDebtNote.Length / noteWidth) + 1);
-            var assumptionsNote = ws.Range(assumptionsRow, 1, assumptionsRow, headers.Count).Merge();
-            assumptionsNote.Style.Alignment.WrapText = true;
-            assumptionsNote.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-            ws.Row(assumptionsRow).Height = 15 * (Math.Ceiling(assumptions.Length / noteWidth) + 1);
-            if (ttmBlank)
+            row = lastRow + 2;
+            foreach (var text in notes)
             {
-                var ttmNote = ws.Range(ttmRow, 1, ttmRow, headers.Count).Merge();
-                ttmNote.Style.Alignment.WrapText = true;
-                ttmNote.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-                ws.Row(ttmRow).Height = 15 * (Math.Ceiling(TtmBlankNote.Length / noteWidth) + 1);
+                ws.Cell(row, 1).Value = text;
+                var note = ws.Range(row, 1, row, headers.Count).Merge();
+                note.Style.Font.Italic = true;
+                note.Style.Alignment.WrapText = true;
+                note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+                ws.Row(row).Height = 15 * (text.Split('\n').Sum(line => WrappedLines(line, noteWidth)) + 1);
+                row++;
             }
 
             wb.SaveAs(path);
@@ -495,6 +495,17 @@ namespace Kor.Operations.Financials
                     return Zero;
                 }
             }
+
+            public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+                => Binding.DoNothing;
+        }
+
+        private static readonly IValueConverter ShownLine = new ShownLineConverter();
+
+        private sealed class ShownLineConverter : IValueConverter
+        {
+            public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+                => value is DataRowView row ? GlProfitLossService.ShownLineItem(row.Row) : "";
 
             public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
                 => Binding.DoNothing;

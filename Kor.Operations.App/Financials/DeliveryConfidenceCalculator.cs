@@ -135,9 +135,9 @@ namespace Kor.Operations.Financials
             var remainingEngText = remainingEng.ToString("N1", CultureInfo.CurrentCulture);
             var watchThresholdText = watchThreshold.ToString("N1", CultureInfo.CurrentCulture);
 
-            return $@"Fee billed: {feeBilledText} of {feeText} ({pctFeeBilled:P0})
-Hours spent: {hoursSpentText} of {hoursBudgetedText} ({pctHoursSpent:P0})
-Burn vs billed gap: {gap:P0} (burn - billed)
+            return $@"Fee billed: {feeBilledText} of {feeText} ({PercentText.Share(pctFeeBilled, fee)})
+Hours spent: {hoursSpentText} of {hoursBudgetedText} ({PercentText.Share(pctHoursSpent, hoursBudgeted)})
+Burn vs billed gap: {PercentText.Of(gap)} (the share of hours spent less the share of fee billed)
 Remaining engineering hours: {remainingEngText} (watch threshold {watchThresholdText})";
         }
 

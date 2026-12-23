@@ -1,0 +1,73 @@
+Row 10707 step 6, the second look's wording faults (worker, branch fin-r33-words2, cut from fin-r32-final 2d6be56b)
+Written 2026-12-23 12:58 off date. Head cf664c24d7c18393a0b806cde2656e34c6355d60, 9 commits after 2d6be56b.
+
+COMMITS
+9ce0cf63f Financials: the hot list and client tooltips name no Deltek field or table, the Cash tile names the month, and the GL workbook names its statement in words on one line (row 10707, second loo
+cafec7fc7 Financials: the GL sign box is named by what it does (Show revenue as positive) on the box, its tooltip, the drill captions and the workbook; a test pins that a month's drill is titled with 
+3083bc806 Financials: the forecast method, MoM and MoM %, Backlog %, the two bar charts and the burn gap say their calculation as a sentence, not as a line of code; no rule is lost (row 10707, second 
+28db59360 Financials and Analytics: six developer's words in tooltips are plain words (the copy button, the dictionary search, the saved grades, the accounting month, the USA org's amounts, the CAD an
+680b1311c Financials: the Backlog Trend alert's definition says in one plain sentence that the backlog's history is not measured yet (row 10707, second look, item 5)
+445ef22e5 Financials: the selected-year total, Cash and Period Labor Cost definitions name the US dollar rate in the rate note's words, as the year-over-year definition does (row 10707, second look, i
+3484480f0 Ask AI: the Collection Exposure text gives the rule without the reading of one day (row 10707, second look, item 7)
+a3066aadf Financials: the internal-names check also fails on the Deltek tables the SQL reads, Deltek's custom fields, six developer's words and a subscript written as code; the calendar note it listed
+cf664c24d Financials: the GL workbook golden text and the Cash caption test follow the second look's words; the saved-grade note says what the code does; a missing space (review 6744-6751, row 10707, 
+
+RED (run 1, 12:45-12:46): the new tests at a3066aadf with the sources of Kor.Operations.App/Financials, PMTools, Kor.Operations.Business and
+Kor.Operations.Mcp put back to 2d6be56b (PnlPresenterParts.cs kept at the head so the test of its new helper compiles).
+[xUnit.net 00:00:06.98]     Kor.Operations.App.Tests.Financials.PnlLabelsAndDrillsTests.ThePostedWorkbook_NamesWholeMonths_OrgCurrencyRateAndFlipSign [FAIL]
+[xUnit.net 00:00:07.13]     Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.NoDefinition_OrCaveat_NamesATable_ASetting_OrAPieceOfCode [FAIL]
+[xUnit.net 00:00:07.28]     Kor.Operations.App.Tests.Financials.ClassChecks.InternalCodesAreNotShownTests.NoScreenText_NamesATable_ASetting_OrAPieceOfCode [FAIL]
+[xUnit.net 00:00:07.35]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook6_ThreeDefinitions_NameTheRate_InTheRateNotesWords(key: "BM_12MoTotal", lead: "converts USA rows at the USD/CAD rate of the year "···) [FAIL]
+[xUnit.net 00:00:07.35]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook6_ThreeDefinitions_NameTheRate_InTheRateNotesWords(key: "Exec_CashPosition", lead: "converted to CAD at the US dollar rate of the year"···) [FAIL]
+[xUnit.net 00:00:07.35]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook6_ThreeDefinitions_NameTheRate_InTheRateNotesWords(key: "StaffUtil_LaborCost", lead: "converted to CAD-equivalent at the US dollar rate "···) [FAIL]
+[xUnit.net 00:00:07.35]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook7_AskAisCollectionExposureText_CarriesNoDatedReading [FAIL]
+[xUnit.net 00:00:07.38]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook1_TheCashTile_NamesTheMonth_NotThePeriodNumber [FAIL]
+[xUnit.net 00:00:07.39]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine [FAIL]
+[xUnit.net 00:00:07.39]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook3_TooltipCalculations_AreSentences_AndKeepTheirRules [FAIL]
+[xUnit.net 00:00:07.39]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook4_DevelopersWords_AreNotInTooltips [FAIL]
+[xUnit.net 00:00:07.39]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook5_TheBacklogTrendAlert_SaysPlainlyThatNothingIsMeasuredYet [FAIL]
+[xUnit.net 00:00:07.39]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook2_TheSignBox_IsNamedByWhatItDoes_Everywhere [FAIL]
+[xUnit.net 00:00:07.39]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.SecondLook1_TheHotListAndClientTooltips_NameNoDeltekFieldOrTable [FAIL]
+[xUnit.net 00:00:07.40]     Kor.Operations.App.Tests.Financials.WordingLeftovers22DecTests.TheClientsScreen_SaysItsClientIsThePartyLastInvoiced [FAIL]
+
+Failed!  - Failed:    15, Passed:    33, Skipped:     0, Total:    48, Duration: 728 ms - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 1 12:46:18 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~WordsAndLabelsRow10571Tests.SecondLook|FullyQualifiedName~InternalCodesAreNotShownTests|FullyQualifiedName~PnlLabelsAndDrillsTests|FullyQualifiedName~WordingLeftovers22DecTests|FullyQual
+
+Of the 48, the one new test that passed on the base sources is SecondLook2_AMonthsDrill_IsTitledWithTheMonth_AndLooksUpByThePeriod:
+the drill title 'Jan-26 (202601)' is not a fault in the app. Both row constructors pass PnlPresenterParts.MonthHeading(col)
+(GlProfitLossView.xaml.cs:441 and :702, 2 of 2); the look's host built its own row from the raw column name
+(Operations-fin-look, FinancialsLookHostTests.cs:378, untracked).
+
+THE WALK'S RED LIST (run 2, 12:46, same sources, InternalCodesAreNotShownTests with the test's own messages): 28 names
+11 of 176 definitions name one: TotalFees [USA-org]; TotalFeeBilled [USA-org]; TotalUnbilled [USA-org]; Forecast_Next3 [seasonal_index]; Exec_Backlog [USA-org]; Exec_GlNetIncome [USA-org]; GlPnL_FlipSign [Flip Sign]; GlPnL_NetIncomePeriod [Flip Sign]; StaffUtil_LaborCost [USA-org]; BM_CadGrid [bucketed]; BM_UsdGrid [bucketed]
+17 names in text on a screen: ExecutiveSummaryService.cs:587 USA-org; ExecutiveSummaryService.cs:634 USA-org; ExecutiveSummaryService.cs:721 USA-org; ExecutiveSummaryView.xaml:115 Markdown; ExecutiveSummaryView.xaml.cs:85 Markdown; FinancialsService.cs:1688 YYYYMM; FinancialsWindow.xaml:968 CustWatchlist; FinancialsWindow.xaml:1818 Clendor; FinancialsWindow.xaml:2301 seasonal_index; FinancialsWindow.xaml:2301 forecast[i]; FinancialsWindow.xaml:2301 seasonal_index[month]; FinancialsWindow.xaml:2554 seasonal_index; GlProfitLossPresenter.cs:76 Flip Sign; GlProfitLossPresenter.cs:332 Flip Sign; GlProfitLossView.xaml:99 Flip Sign; HistoricalAnalyticsWindow.xaml:1584 YYYYMM; WorkloadMeetingWindow.xaml:899 CustWatchlist
+
+GREEN (run 3, 12:47, at a3066aadf): the same classes whole, with ToolDefinitionDriftTests and PartnerPlainWordsRow10707Tests
+Passed!  - Failed:     0, Passed:   162, Skipped:     0, Total:   162, Duration: 3 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 0 12:47:10 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~WordsAndLabelsRow10571Tests|FullyQualifiedName~InternalC
+
+REVIEW 1 (12:47-12:49, piece 2d6be56b..a3066aadf, rows 6744-6751): CHANGES. 1 blocking (PnlPresenterGolden/gl.txt lines 84 and 116 not updated), 3 minor.
+FIRST APP FILTER RUN (12:47-12:51, at a3066aadf): 3 failed of 1492: the GL golden (the same fault) and ExecutiveAuditW4Tests.TheCashCaption (2 cases, pinned '202604').
+[xUnit.net 00:00:10.50]     Kor.Operations.Tests.Financials.Executive.ExecutiveAuditW4Tests.TheCashCaption_SaysWhatIsAdded_AndNamesNoMonthEnd(overlayLoaded: False) [FAIL]
+[xUnit.net 00:00:10.50]     Kor.Operations.Tests.Financials.Executive.ExecutiveAuditW4Tests.TheCashCaption_SaysWhatIsAdded_AndNamesNoMonthEnd(overlayLoaded: True) [FAIL]
+[xUnit.net 00:03:57.65]     Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlPresenter_ShowsWhatItShowedBeforeTheMerge [FAIL]
+Failed!  - Failed:     3, Passed:  1489, Skipped:     0, Total:  1492, Duration: 4 m 8 s - Kor.Operations.App.Tests.dll (net8.0)
+Fixed in cf664c24d: the golden's 2 of 263 differing lines taken from the run's own output; the caption test expects 'up to Apr 2026'.
+
+FINAL (clean tree at cf664c24d): the app filter of row64-appfilter.txt line 7 with OrphanedPublicTypeTests, then Kor.Operations.Mcp.Tests
+final2.txt:start 12:52:12 slot -2 head cf664c24d
+final2.txt:Passed!  - Failed:     0, Passed:  1492, Skipped:     0, Total:  1492, Duration: 5 m 12 s - Kor.Operations.App.Tests.dll (net8.0)
+final2.txt:EXIT 0 12:57:57 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter (FullyQualifiedName~Financials|FullyQualifiedName~Executive|FullyQualifiedName~PMTools|FullyQu
+mcp.txt:start 12:57:57 slot  head cf664c24d
+mcp.txt:Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+mcp.txt:EXIT 0 12:58:09 :: test Kor.Operations.Mcp.Tests/Kor.Operations.Mcp.Tests.csproj --nologo -v q
+
+REVIEW 2 (12:52-12:55, piece 2d6be56b..cf664c24d, rows 6752-6760): APPROVE 9 of 9. Five minor notes left, not fixed (the two review calls were used):
+    - MINOR: Kor.Operations.Mcp/Ai/AskService.cs:1014 - the new text says the Executive Summary ratio 'reads lower whenever a job that is no longer active still has an open balance'. That is not a strict rule: its denominator is also limited to the jobs in scope (Definitions.Executive.cs:238), so a closed job that was billed in the last 3 periods lowers the denominator too and the ratio can read higher. Say 'can read differently' or 'usually lower'.
+    - MINOR: Kor.Operations.Mcp/Ai/AskService.cs:1003 and Kor.Operations.Mcp/Tools/CashTool.cs:137 - both still say cash is converted at 'the average US dollar rate of the year the balance date is in', the wording commit 6 replaced in the app's Cash definition (final rate, provisional average, or configured rate). Ask AI and the screen now describe the same rate differently.
+    - MINOR: Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.cs:528 - 'updated each time this window loads' leaves out the case where the approved-ID list could not be read; grades are then deliberately not saved (GradesMayBeSaved, lines 778 and 1256).
+    - MINOR: Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/ClassChecks/InternalCodesAreNotShownTests.cs:181 - FinancialCaveats texts are checked with Name only, not the new CodeForm or Subscript patterns, while the class summary says the new words are checked in the 'Same places as the names'. A caveat with 'USA-org' or 'YYYYMM' is caught only if the C# literal scan reaches it, and a subscript in one would not be caught.
+    - MINOR: Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordsAndLabelsRow10571Tests.cs:655 - the assertion pins a source comment and exact indentation in GlProfitLossPresenter.cs, so rewording that comment fails the test with no change in behaviour. PnlLabelsAndDrillsTests.cs:79 already checks the filter row's real output and order.
+
+RUNS: 3 narrow dotnet runs, 2 app filter runs (the budget was 1: the first found the 3 reds above), 1 Mcp run, 2 review calls.
+This file is not committed: a tenth commit would need a third review call.

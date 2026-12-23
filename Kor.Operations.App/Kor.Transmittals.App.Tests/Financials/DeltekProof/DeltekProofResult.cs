@@ -16,6 +16,8 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 /// another place; a replay writes deltek-proof-result.replay.json beside it). Written first with every group not reached, then again after each screen is compared and BEFORE any assert.
 /// A group is "matched" only when this run compared it, on both sides, with at least one row. A group with no row on either side
 /// is "not reached", except a group of ProofRegistry.MayBeEmpty whose rows are drawn from a group that matched: "none on either side".
+/// Schema 2 (23 Dec): it also says how the read was settled (<see cref="Settlement"/>): the tables that moved in each read, and for each
+/// case whether the first read settled it or how many times it was read again. A case never settled is "differs", whatever its last values are.
 /// A replay of a kept read says
 /// source = "replay", and nothing in it counts as proved.
 /// COVERS: what the run compared, by group, and what that says for each metric of the registry. DOES NOT COVER: whether the running
@@ -32,7 +34,7 @@ internal sealed class DeltekProofResult
     internal const string Proved = "proved", HasReason = "has a reason", Removing = "being removed", MatchedInReplay = "matched in a replay only";
 
     /// <summary>One compared group. Values is how many of its rows hold a value on both sides (0: every row is blank on both).</summary>
-    internal sealed record Case(string Group, string Pattern, string Result, int AppRows, int DeltekRows, int RowsOff, int Values, string Why);
+    internal sealed record Case(string Group, string Pattern, string Result, int AppRows, int DeltekRows, int RowsOff, int Values, string Why, string SettledBy = "", int Rounds = 0);
     internal sealed record Metric(string Key, string Status, IReadOnlyList<string> Groups, string Why);
 
     private readonly SortedDictionary<string, Case> _cases = new(StringComparer.Ordinal);
@@ -40,7 +42,10 @@ internal sealed class DeltekProofResult
     private readonly DateTime _started = DateTime.Now;
     internal bool Replay { get; set; }
     internal string ReadOn { get; set; } = "";
-    internal string Stability { get; set; } = "";
+    /// <summary>Null until every case has been judged: a file without it is refused.</summary>
+    internal Settlement? Settled { get; set; }
+    /// <summary>The GL lines Deltek itself leaves unexplained, by name with both sides' amounts: the gate prints each.</summary>
+    internal IReadOnlyList<string> UnexplainedLines { get; set; } = Array.Empty<string>();
     internal IReadOnlyList<string> PartsNotReached { get; set; } = Array.Empty<string>();
     /// <summary>Every group either side named in this run, by pattern, compared or not: what proof-groups.txt is checked against.</summary>
     internal IReadOnlyDictionary<string, int> GroupsSeen { get; set; } = new Dictionary<string, int>();
@@ -71,6 +76,32 @@ internal sealed class DeltekProofResult
             return new Case(group, pattern, NotReached, 0, 0, 0, 0, "no row on either side");
         }
         return new Case(group, pattern, Matched, r.AppRows, r.OwnRows, 0, a!.Values.Count(v => !double.IsNaN(v)), "");
+    }
+
+    /// <summary>The case as the settlement left it: its settled pair, and "differs" when it was never settled.</summary>
+    internal static Case Judge(string group, Settlement s)
+    {
+        var c = Judge(group, s.App, s.Own);
+        if (!s.Cases.TryGetValue(group, out var how)) return c;
+        c = c with { SettledBy = how.How, Rounds = how.Rounds };
+        if (s.IsOpen(group)) return c.Result == NotReached && c.Why != "no row on either side" ? c with { Why = $"{c.Why}; {how.Why}" } : c with { Result = Differs, Values = 0, Why = how.Why };
+        if (c.Result == NoneOnEitherSide && s.IsOpen(ProofRegistry.MayBeEmpty[group])) return c with { Result = NotReached, Why = $"no row on either side, and '{ProofRegistry.MayBeEmpty[group]}', which its rows are drawn from, was not settled" };
+        return c.Why.Length == 0 ? c with { Why = how.Why } : c;
+    }
+
+    /// <summary>Every line either side leaves unexplained, as the gate prints it: company, code, name, month and both amounts.</summary>
+    internal static List<string> Unexplained(Settlement s, Func<string, string> name)
+    {
+        var all = new List<string>();
+        foreach (var g in s.App.Groups.Keys.Union(s.Own.Groups.Keys).Where(g => g.EndsWith("drill " + Independent.UnexplainedAmount, StringComparison.Ordinal)).OrderBy(g => g, StringComparer.Ordinal))
+        {
+            var (a, o) = (s.App.Groups.GetValueOrDefault(g), s.Own.Groups.GetValueOrDefault(g));
+            string Said(Dictionary<string, double>? side, string line) => side is not null && side.TryGetValue(line, out var v) ? v.ToString("#,0.00", CultureInfo.InvariantCulture) : "no such line";
+            foreach (var line in (a?.Keys ?? Enumerable.Empty<string>()).Union(o?.Keys ?? Enumerable.Empty<string>()).OrderBy(k => k, StringComparer.Ordinal))
+                if ((a?.GetValueOrDefault(line) ?? 0) != 0 || (o?.GetValueOrDefault(line) ?? 0) != 0)
+                    all.Add($"{g.Split(" / ")[1]} | line {line.Split('/')[0]} {name(line.Split('/')[0])}, {line.Split('/')[^1]} | ledger rows less the posted line: app {Said(a, line)}, Deltek {Said(o, line)}");
+        }
+        return all;
     }
 
     internal void Add(Case c) => _cases[c.Group] = c;
@@ -116,18 +147,25 @@ internal sealed class DeltekProofResult
         var (commit, dirty) = Source.Value;
         var json = JsonSerializer.Serialize(new
         {
-            schema = 1,
+            schema = 2,
             source = Replay ? "replay" : "live",
             commit,
             dirty,
             startedAt = _started.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
             writtenAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
             deltekReadOn = ReadOn,
-            deltekDuringTheRead = Stability,
+            settlement = Settled is null ? null : new
+            {
+                maxRounds = Settlement.MaxRounds,
+                reads = Settled.Reads.Select(r => new { round = r.Round, tablesMoved = r.Moved, casesRead = r.CasesRead, casesLeft = r.CasesLeft }),
+                readAgain = Settled.Cases.Values.Count(c => c.How == Settlement.ReadAgain),
+                notSettled = Settled.Cases.Values.Count(c => c.How == Settlement.NotSettled),
+            },
             partsNotReached = PartsNotReached,
+            unexplainedLines = UnexplainedLines,
             caseCounts = new { all = cases.Count, matched = N(Matched), differs = N(Differs), cannotBeProved = N(CannotBeProved), notReached = N(NotReached), noneOnEitherSide = N(NoneOnEitherSide) },
             metricCounts = new { all = metrics.Count, proved = M(Proved), matchedInReplayOnly = M(MatchedInReplay), differs = M(Differs), notReached = M(NotReached), cannotBeProved = M(CannotBeProved), withReason = M(HasReason), beingRemoved = M(Removing) },
-            cases = cases.Select(c => new { group = c.Group, pattern = c.Pattern, result = c.Result, appRows = c.AppRows, deltekRows = c.DeltekRows, rowsOff = c.RowsOff, why = c.Why }),
+            cases = cases.Select(c => new { group = c.Group, pattern = c.Pattern, result = c.Result, appRows = c.AppRows, deltekRows = c.DeltekRows, rowsOff = c.RowsOff, settledBy = c.SettledBy, rounds = c.Rounds, why = c.Why }),
             metrics = metrics.Select(m => new { key = m.Key, status = m.Status, groups = m.Groups, why = m.Why }),
             groupsSeen = GroupsSeen.OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new { pattern = g.Key, count = g.Value }),
         }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });

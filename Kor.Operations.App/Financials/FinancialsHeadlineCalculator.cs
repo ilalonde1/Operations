@@ -103,10 +103,12 @@ public sealed class FinancialsHeadlineKpis
     public double HoursBudgeted { get; set; }
     public double TotalUnbilled { get; set; }
     public double PercentFeeUnbilled { get; set; }
+    public string PercentFeeUnbilledText => PercentText.Share(PercentFeeUnbilled, TotalFees);
     public double AvgFeePerFt2 { get; set; }
     public double HoursRemaining { get; set; }
     /// <summary>Q5: engineering plus drafting hours on the jobs that have a budget, over those budgets.</summary>
     public double PercentHoursSpent { get; set; }
+    public string PercentHoursSpentText => PercentText.Share(PercentHoursSpent, HoursBudgeted);
     /// <summary>The hours of <see cref="PercentHoursSpent"/>: engineering plus drafting, on the jobs that have a budget.</summary>
     public double HoursSpentOnBudgetedJobs { get; set; }
     public double TeamDaysRemaining { get; set; }

@@ -16,17 +16,19 @@ using Xunit.Abstractions;
 namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 
 /// <summary>
-/// One live read for the whole proof: the raw tables, then the app's figures, then the raw tables' counts and sums again
-/// (Deltek changed meanwhile = said, not hidden). With KOR_PROOF_CACHE set to a folder the read is kept there, and a later
-/// run with the same folder REPLAYS it (for working on a difference; the output says REPLAY, and it proves nothing new).
+/// One live read for the whole proof: the raw tables, the app's figures, the raw tables again; then, for the cases Deltek moved under or
+/// that differ, the parts of the app that hold them again, between two more raw reads (<see cref="Settlement"/>). With KOR_PROOF_CACHE set
+/// to a folder every read is kept there, and a later run with the same folder REPLAYS them all, settled by the same code (for working on a
+/// difference; the output says REPLAY, and it proves nothing new). A folder kept before 23 Dec holds no second raw read and is refused.
 /// </summary>
 public sealed class ProofRun
 {
-    internal Figures App { get; private set; } = new();
-    internal Figures Own { get; private set; } = new();
+    /// <summary>Every case with the pair of figures it was settled on, or last read as; App and Own are that pair.</summary>
+    internal Settlement Settled { get; private set; } = new();
+    internal Figures App => Settled.App;
+    internal Figures Own => Settled.Own;
     internal List<string> NotReached { get; } = new();
     internal List<string> Log { get; } = new();
-    internal string Stability { get; private set; } = "";
     internal DateTime Today { get; private set; }
     internal IReadOnlyList<string> DataQuality { get; private set; } = Array.Empty<string>();
     private Task? _ready;
@@ -39,6 +41,31 @@ public sealed class ProofRun
     internal IReadOnlyList<(int Period, string Org, decimal Amount)> GlAccount(string account) => _independent!.GlAccount(account);
     private Independent? _independent;
 
+    /// <summary>The second line of a kept read's meta.txt.</summary>
+    private const string KeptAs = "every read kept, with the raw tables before and after it";
+    private static string Round(string dir, int round) => Path.Combine(dir, "again-" + round.ToString(CultureInfo.InvariantCulture));
+    /// <summary>The raw read before batch n of a round (and after batch n - 1), and that batch's own files.</summary>
+    private static string Raw(string round, int n) => Path.Combine(round, "raw-" + n.ToString(CultureInfo.InvariantCulture));
+    private static string App_(string round, int n) => Path.Combine(round, $"app-{n.ToString(CultureInfo.InvariantCulture)}.txt");
+    private static string Cases_(string round, int n) => Path.Combine(round, $"cases-{n.ToString(CultureInfo.InvariantCulture)}.txt");
+    private string? Failed() => NotReached.Count > 0 ? "a part of the app was not reached" : null;
+
+    /// <summary>One read of the app between two raw reads: the independent figures of each, and what moved between. Nothing moved: one calculation serves both.</summary>
+    private Settlement.Reading Reading(string before, string after, Figures app, Dictionary<string, Figures> known)
+    {
+        Figures Of(string dir)
+        {
+            if (known.TryGetValue(dir, out var f)) return f;
+            var side = new Independent(RawDeltek.FromFolder(dir), Today) { UsdRates = Independent.OwnRates.FromFolder(dir) };
+            _independent ??= side;   // the first read's, for the reports and the outside references
+            return known[dir] = side.Calculate();
+        }
+        var first = Of(before);
+        var moved = RawDeltek.Moved(before, after);
+        if (moved.Count == 0) known[after] = first;
+        return new(app, first, Of(after), moved);
+    }
+
     internal Task ReadyAsync() { lock (_gate) return _ready ??= Task.Run(LoadAsync); }
 
     private async Task LoadAsync()
@@ -50,19 +77,24 @@ public sealed class ProofRun
         Result.Write();   // every group not reached, over whatever an earlier run left
         try
         {
-            RawDeltek raw;
-            Independent.OwnRates ownRates;   // the proof's own read of the US dollar rate tables (row 10572)
             var meta = Path.Combine(dir, "meta.txt");
-            if (keep && File.Exists(meta))
+            if (Result.Replay)
             {
                 var lines = File.ReadAllLines(meta);
+                if (lines.Length < 2 || lines[1] != KeptAs) throw new InvalidOperationException($"the read kept in {dir} does not say how it was settled (an older format): take a new one");
                 Today = DateTime.ParseExact(lines[0], "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                Stability = lines[1];
-                NotReached.AddRange(lines.Skip(2));
                 Log.Add($"REPLAY of the read kept in {dir}, taken {lines[0]}");
-                raw = RawDeltek.FromFolder(dir);
-                ownRates = Independent.OwnRates.FromFolder(dir);
-                App = Figures.Load(Path.Combine(dir, "app.txt"));
+                void FailedIn(int round) => NotReached.AddRange(lines.Skip(2).Where(l => l.StartsWith(round + "\t", StringComparison.Ordinal)).Select(l => l[(l.IndexOf('\t') + 1)..]));
+                FailedIn(0);
+                Settled = await Settlement.RunAsync(Reading(dir, Path.Combine(dir, "after"), Figures.Load(Path.Combine(dir, "app.txt")), new()), (round, _) =>
+                {
+                    var at = Round(dir, round);
+                    var known = new Dictionary<string, Figures>();
+                    var batches = new List<Settlement.Batch>();
+                    for (var n = 0; File.Exists(App_(at, n)); n++) batches.Add(new(File.ReadAllLines(Cases_(at, n)), Reading(Raw(at, n), Raw(at, n + 1), Figures.Load(App_(at, n)), known)));
+                    FailedIn(round);
+                    return Task.FromResult<IReadOnlyList<Settlement.Batch>>(batches);
+                }, round => Failed() ?? (Directory.Exists(Round(dir, round)) ? null : "the kept read holds no further read"));
             }
             else
             {
@@ -72,27 +104,61 @@ public sealed class ProofRun
                 var db = $"[{DeltekCatalogValidator.ResolveCatalog(sp.GetRequiredService<DeltekOdbcOptions>().Catalog)}].dbo";
                 using var cn = sp.GetRequiredService<VpOdbcDsnFactory>().Create();
                 cn.Open();
-                var before = RawDeltek.Fingerprint(cn, db);
-                raw = RawDeltek.Read(cn, db, dir, Log.Add);
-                ownRates = Independent.OwnRates.ReadLive(CompositionHelpers.GetDatabaseOptions().KorTransmittalsDb, keep ? dir : null);
-                await Prove2Raw.ReadAsync(cn, db, dir, Today, Log.Add);   // row 10574, groups 2 of 2
-                App = await AppFigures.CaptureAsync(sp, NotReached, Log.Add);
-                var after = RawDeltek.Fingerprint(cn, db);
-                Stability = before == after ? "Deltek did not change during the read" : $"DELTEK CHANGED during the read: before {before} | after {after}";
+                async Task ReadRawAsync(string to, Action<string> log)
+                {
+                    RawDeltek.Read(cn, db, to, log);
+                    Independent.OwnRates.ReadLive(CompositionHelpers.GetDatabaseOptions().KorTransmittalsDb, to);   // the proof's own read of the US dollar rate tables (row 10572)
+                    await Prove2Raw.ReadAsync(cn, db, to, Today, log);   // row 10574, groups 2 of 2
+                }
+                var kept = new List<string> { Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), KeptAs };
+                async Task<Figures> CaptureAsync(int round, IReadOnlySet<string>? parts)
+                {
+                    var failedBefore = NotReached.Count;
+                    var app = await AppFigures.CaptureAsync(sp, NotReached, Log.Add, parts);
+                    kept.AddRange(NotReached.Skip(failedBefore).Select(n => round + "\t" + n.ReplaceLineEndings(" ")));
+                    return app;
+                }
+                foreach (var old in Directory.Exists(dir) ? Directory.GetDirectories(dir, "again-*") : Array.Empty<string>()) Directory.Delete(old, recursive: true);   // left by a live read that died
+                await ReadRawAsync(dir, Log.Add);
+                var wrote = await CaptureAsync(0, null);   // which part wrote which case, over the reads so far
+                if (keep) wrote.Save(Path.Combine(dir, "app.txt"));
+                await ReadRawAsync(Path.Combine(dir, "after"), _ => { });
+                Settled = await Settlement.RunAsync(Reading(dir, Path.Combine(dir, "after"), wrote, new()), async (round, cases) =>
+                {
+                    var at = Round(dir, round);
+                    var started = DateTime.Now;
+                    var asked = AppFigures.Batches(cases, wrote);
+                    var got = new List<Figures>();
+                    // Raw, app, raw, app, ... raw with nothing calculated in between: a batch stands between two raw reads as close as they can be.
+                    await ReadRawAsync(Raw(at, 0), _ => { });
+                    foreach (var (its, parts) in asked)
+                    {
+                        Log.Add($"READ AGAIN {round}.{got.Count}: {its.Count} cases, parts: {string.Join("; ", parts.OrderBy(p => p, StringComparer.Ordinal))}");
+                        var app = await CaptureAsync(round, parts);
+                        if (keep) { app.Save(App_(at, got.Count)); File.WriteAllLines(Cases_(at, got.Count), its); }
+                        got.Add(app);
+                        await ReadRawAsync(Raw(at, got.Count), _ => { });
+                    }
+                    var known = new Dictionary<string, Figures>();
+                    var batches = asked.Select((b, n) => new Settlement.Batch(b.Cases.ToHashSet(StringComparer.Ordinal), Reading(Raw(at, n), Raw(at, n + 1), got[n], known))).ToList();
+                    foreach (var app in got) wrote.AddWriters(app);
+                    if (!keep) Directory.Delete(at, recursive: true);
+                    Log.Add($"READ AGAIN {round}: {asked.Count} batches in {(DateTime.Now - started).TotalSeconds:N0} s");
+                    return batches;
+                }, _ => Failed());
                 if (keep)
                 {
                     File.WriteAllLines(Path.Combine(dir, "measured.txt"), AppFigures.Measured.Concat(Log));   // row 10572, items measured
-                    App.Save(Path.Combine(dir, "app.txt"));
-                    File.WriteAllLines(meta, new[] { Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Stability }.Concat(NotReached));
+                    File.WriteAllLines(meta, kept);
                 }
             }
-            var own = _independent = new Independent(raw, Today) { UsdRates = ownRates };
-            Log.Add(own.RatesNote());
-            Own = own.Calculate();
-            DataQuality = own.DataQuality();
-            Log.Add(Stability);
+            Log.Add(_independent!.RatesNote());
+            DataQuality = _independent.DataQuality();
+            foreach (var r in Settled.Reads) Log.Add($"SETTLEMENT read {r.Round}: {r.CasesRead} cases read, {r.CasesLeft} left; tables moved: {(r.Moved.Count == 0 ? "none" : string.Join(", ", r.Moved))}");
             Result.ReadOn = Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            Result.Stability = Stability;
+            Result.Settled = Settled;
+            Result.UnexplainedLines = DeltekProofResult.Unexplained(Settled, _independent.LineName);
+            Log.AddRange(Result.UnexplainedLines.Select(l => "NOT EXPLAINED BY POSTING ORDER | " + l));
             Result.PartsNotReached = NotReached.ToList();
             Result.GroupsSeen = App.Groups.Keys.Union(Own.Groups.Keys).GroupBy(ProofRegistry.Pattern, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
             Result.Write();
@@ -212,7 +278,7 @@ public sealed class DeltekProofLiveTests
     public async Task EveryMetric_IsProvedInThisRun_OrHasAReason()
     {
         await _run.ReadyAsync();
-        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys)) _run.Result.Add(DeltekProofResult.Judge(g, _run.App, _run.Own));
+        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys)) _run.Result.Add(DeltekProofResult.Judge(g, _run.Settled));
         var metrics = _run.Result.Write();
         _out.WriteLine($"{(_run.Result.Replay ? "REPLAY" : "LIVE")}, result file {_run.Result.OwnPath}");
         foreach (var s in metrics.GroupBy(m => m.Status).OrderBy(s => s.Key, StringComparer.Ordinal)) _out.WriteLine($"METRICS|{s.Key}|{s.Count()} of {metrics.Count}");
@@ -235,21 +301,23 @@ public sealed class DeltekProofLiveTests
         foreach (var g in _run.App.Groups.Where(g => g.Key.StartsWith(screen, StringComparison.Ordinal) && g.Key.Contains("not in Deltek", StringComparison.Ordinal))) _out.WriteLine($"CANNOT BE PROVED|{g.Key}|{string.Join(",", g.Value.Values)}");
         var groups = _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal) && !g.Contains("not in Deltek", StringComparison.Ordinal)).OrderBy(g => g, StringComparer.Ordinal).ToList();
         var results = groups.Select(g => Figures.Compare(g, _run.App, _run.Own)).ToList();
+        bool Ok(Figures.Result r) => r.Matches && !_run.Settled.IsOpen(r.Group);   // never settled differs, even where the last values are equal
         foreach (var r in results)
         {
-            _out.WriteLine(string.Join("|", r.Matches ? "MATCHES" : "DIFFERS", r.Group, r.AppRows, r.OwnRows,
+            _out.WriteLine(string.Join("|", Ok(r) ? "MATCHES" : "DIFFERS", r.Group, r.AppRows, r.OwnRows,
                 r.AppSum.ToString("0.######", CultureInfo.InvariantCulture), r.OwnSum.ToString("0.######", CultureInfo.InvariantCulture),
                 r.LargestGap.ToString("0.#########", CultureInfo.InvariantCulture), r.Off));
             foreach (var e in r.Examples) _out.WriteLine("      " + e);
+            if (_run.Settled.Cases.TryGetValue(r.Group, out var how) && how.Why.Length > 0) _out.WriteLine("      " + how.Why);
         }
         // The result file, before the asserts below.
-        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal))) _run.Result.Add(DeltekProofResult.Judge(g, _run.App, _run.Own));
+        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal))) _run.Result.Add(DeltekProofResult.Judge(g, _run.Settled));
         _run.Result.Write();
-        var off = results.Where(r => !r.Matches).ToList();
+        var off = results.Where(r => !Ok(r)).ToList();
         _out.WriteLine($"{screen}: {results.Count - off.Count} of {results.Count} figures match");
         foreach (var n in _run.NotReached) _out.WriteLine("NOT REACHED: " + n);
         Assert.True(_run.NotReached.Count == 0, "NOT REACHED: " + string.Join("; ", _run.NotReached));
         LiveReport.RequireSample("figures compared", results.Count, fewestFigures);
-        Assert.True(off.Count == 0, $"{off.Count} of {results.Count} figures differ from Deltek:\n  " + string.Join("\n  ", off.Select(r => $"{r.Group}: app {r.AppSum:#,0.00}, Deltek {r.OwnSum:#,0.00}, {r.Off} rows off; {string.Join("; ", r.Examples.Take(3))}")));
+        Assert.True(off.Count == 0, $"{off.Count} of {results.Count} figures differ from Deltek:\n  " + string.Join("\n  ", off.Select(r => $"{r.Group}: app {r.AppSum:#,0.00}, Deltek {r.OwnSum:#,0.00}, {r.Off} rows off; {string.Join("; ", r.Examples.Take(3))}{(_run.Settled.Cases.GetValueOrDefault(r.Group) is { Why.Length: > 0 } how ? how.Why : "")}")));
     }
 }

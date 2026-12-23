@@ -91,8 +91,7 @@
                             <TextBlock Text="{Binding FxBadgeText}"
                                        Foreground="#FF92400E"
                                        FontSize="10"
-                                       FontWeight="SemiBold"
-                                       ToolTip="{fin:FinancialMetricTooltip Key=BM_FxProvisional}"/>
+                                       FontWeight="SemiBold"/>
                         </Border>
                     </DockPanel>
                     <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="11"
@@ -233,10 +232,10 @@
                             <DataGridTextColumn Header="OCT" Binding="{Binding OctText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="NOV" Binding="{Binding NovText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="DEC" Binding="{Binding DecText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
-                            <DataGridTemplateColumn Header="TREND" Width="88">
+                            <DataGridTemplateColumn Header="TREND" Width="118">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Grid Width="82" Height="20">
+                                        <Grid Width="112" Height="20">
                                             <Polyline Points="{Binding PlottedMonths, Converter={StaticResource Sparkline}}"
                                                       Stroke="{Binding SparklineColor, Converter={StaticResource StringToBrush}}"
                                                       StrokeThickness="1.5"
@@ -285,10 +284,10 @@
                             <DataGridTextColumn Header="OCT" Binding="{Binding OctText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="NOV" Binding="{Binding NovText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="DEC" Binding="{Binding DecText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
-                            <DataGridTemplateColumn Header="TREND" Width="88">
+                            <DataGridTemplateColumn Header="TREND" Width="118">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Grid Width="82" Height="20">
+                                        <Grid Width="112" Height="20">
                                             <Polyline Points="{Binding PlottedMonths, Converter={StaticResource Sparkline}}"
                                                       Stroke="{Binding SparklineColor, Converter={StaticResource StringToBrush}}"
                                                       StrokeThickness="1.5"
@@ -329,10 +328,10 @@
                             <DataGridTextColumn Header="OCT" Binding="{Binding OctText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="NOV" Binding="{Binding NovText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
                             <DataGridTextColumn Header="DEC" Binding="{Binding DecText}" Width="70" ElementStyle="{StaticResource MoneyCellText}"/>
-                            <DataGridTemplateColumn Header="TREND" Width="88">
+                            <DataGridTemplateColumn Header="TREND" Width="118">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Grid Width="82" Height="20">
+                                        <Grid Width="112" Height="20">
                                             <Polyline Points="{Binding PlottedMonths, Converter={StaticResource Sparkline}}"
                                                       Stroke="{Binding SparklineColor, Converter={StaticResource StringToBrush}}"
                                                       StrokeThickness="1.5"

@@ -16,7 +16,9 @@ namespace Kor.Operations.Framework.Cli;
 /// on a non-zero exit; they hold no rule of their own.
 /// <c>kor release-gate stamp --package DIR</c> is the second call, after a publish: it records the proved commit beside the package.
 /// COVERS: the live variable, the tree being clean, the proof's own exit code and failed tests, the result file being this run's and
-/// this commit's, Deltek unchanged during the read, every metric and every case, and with --skip-publish the package's record.
+/// this commit's, how the read was settled, every metric and every case, and with --skip-publish the package's record.
+/// Deltek is in use all day (Ian, 23 Dec), so a table that moved is printed and is no reason by itself: a case it moved under was read
+/// again until the app equalled one unmoving Deltek figure, and a case that never did is refused by name (the proof's Settlement.cs).
 /// DOES NOT COVER: what the proof itself does not compare (see DeltekProofLiveTests); a release done by hand without these steps;
 /// a package's other files (the record holds the hash of Kor.Operations.App.dll only).
 /// A same-class fault it would NOT catch: sources edited and put back between the gate and the publish (the stamp sees a clean tree).
@@ -43,7 +45,11 @@ internal static class ReleaseGate
     /// <summary>The test seam. An environment variable, so no argument of a release script reaches it; whatever its value, the gate refuses.</summary>
     internal const string SeamVariable = "KOR_RELEASE_GATE_SEAM";
     internal const string SeamDifference = "made-up-difference", SeamUnreachable = "deltek-unreachable";
-    internal const string Unchanged = "Deltek did not change during the read";
+    /// <summary>The result file's format: 2 says how each case was settled. An older one does not, and is refused.</summary>
+    internal const int ResultSchema = 2;
+    /// <summary>How a case was settled, in the proof's words (Settlement): by the first read, or by reading it again up to MostReadAgain times.</summary>
+    internal const string FirstRead = "first read", ReadAgain = "read again", NotSettled = "not settled", NotReadAgain = "not read again";
+    internal const int MostReadAgain = 3;
     /// <summary>
     /// A case the proof COMPARED and found empty on both sides today (the proof's DeltekProofResult.NoneOnEitherSide). It passes only
     /// with appRows 0, deltekRows 0 and the proof's words for what was compared; it is printed on every run with 0 = 0. It is not
@@ -152,12 +158,13 @@ internal static class ReleaseGate
         var floor = run.Started.AddSeconds(-1);
         if (!DateTimeOffset.TryParse(Text("startedAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var started)) why.Add($"the result's startedAt '{Text("startedAt")}' is not a time");
         else if (started < floor) why.Add($"the result file is not from this run: it started {started:yyyy-MM-dd HH:mm:ss}, this run {run.Started:yyyy-MM-dd HH:mm:ss}");
-        if (Text("deltekDuringTheRead") != Unchanged) why.Add($"Deltek is not shown unchanged during the read: '{Text("deltekDuringTheRead")}'");
+        if (Whole(root, "schema") != ResultSchema) why.Add($"the result file's format is {Shown(Whole(root, "schema"))}, not {ResultSchema}: it does not say how the read was settled");
         if (!root.TryGetProperty("partsNotReached", out var parts) || parts.ValueKind != JsonValueKind.Array) why.Add("the result has no partsNotReached list");
         else if (parts.GetArrayLength() > 0) why.Add($"{parts.GetArrayLength()} parts of the app were not reached: {string.Join("; ", parts.EnumerateArray().Select(x => x.ToString()))}");
 
         var metrics = Rows(root, "metrics").Select(m => (Key: Field(m, "key"), Status: Field(m, "status"), Why: Field(m, "why"))).ToList();
-        var cases = Rows(root, "cases").Select(c => (Group: Field(c, "group"), Result: Field(c, "result"), Why: Field(c, "why"), App: Whole(c, "appRows"), Deltek: Whole(c, "deltekRows"))).ToList();
+        var cases = Rows(root, "cases").Select(c => (Group: Field(c, "group"), Result: Field(c, "result"), Why: Field(c, "why"), App: Whole(c, "appRows"), Deltek: Whole(c, "deltekRows"), SettledBy: Field(c, "settledBy"), Rounds: Whole(c, "rounds"))).ToList();
+        JudgeSettlement(root, cases.Select(c => (c.Group, c.Result, c.Why, c.SettledBy, c.Rounds)).ToList(), why, lines);
         int M(string status) => metrics.Count(m => m.Status == status);
         int C(string result) => cases.Count(c => c.Result == result);
 
@@ -185,7 +192,7 @@ internal static class ReleaseGate
         foreach (var c in cases.Where(c => c.Result is not ("matched" or "cannot be proved" or NoneOnEitherSide) && !(c.Result == "differs" && PausedCollectionsCases.Contains(c.Group, StringComparer.Ordinal))))
         {
             lines.Add($"  {c.Result} | {c.Group} | {c.Why}");
-            why.Add($"case {c.Group}: {(c.Result.Length == 0 ? "no result" : c.Result)}");
+            why.Add($"case {c.Group}: {(c.Result.Length == 0 ? "no result" : c.Result)}{(c.SettledBy == NotSettled ? ", " + c.Why : "")}");
         }
         foreach (var c in cases.Where(c => c.Result == NoneOnEitherSide))
         {
@@ -205,6 +212,47 @@ internal static class ReleaseGate
         }
         if (run.ExitCode != 0 && run.Failed.Count == 0) why.Add($"the proof run ended with exit code {run.ExitCode} and no failed test to explain it");
         if (run.ExitCode == 0 && run.Failed.Count > 0) why.Add("the proof run ended with exit code 0 and failed tests: its results are not consistent");
+    }
+
+    /// <summary>
+    /// How the read was settled: every table that moved, every case read again and how many times are printed; refused are a file that does
+    /// not say, a case left unsettled, and a case that passes without the read that settled it. The paused Collections cases are read once.
+    /// </summary>
+    private static void JudgeSettlement(JsonElement root, IReadOnlyList<(string Group, string Result, string Why, string SettledBy, int? Rounds)> cases, List<string> why, List<string> lines)
+    {
+        static string More(int n) => n == 0 ? "the first read" : $"read {n} again";
+        if (!root.TryGetProperty("settlement", out var s) || s.ValueKind != JsonValueKind.Object) why.Add("the result does not say how the read was settled");
+        else
+        {
+            var reads = Rows(s, "reads").ToList();
+            if (reads.Count is 0 or > MostReadAgain + 1 || reads.Where((r, i) => Whole(r, "round") != i || Whole(r, "casesLeft") is null || !r.TryGetProperty("tablesMoved", out var t) || t.ValueKind != JsonValueKind.Array).Any())
+                why.Add($"the result does not say how the read was settled: its list of reads is not the first read and up to {MostReadAgain} more, each with the tables that moved");
+            else
+            {
+                int By(string how) => cases.Count(c => c.SettledBy == how);
+                lines.Add($"reads: the first and {reads.Count - 1} more; cases settled by the first read {By(FirstRead)}, read again and settled {By(ReadAgain)}, not settled {By(NotSettled)}");
+                for (var i = 0; i < reads.Count; i++)
+                {
+                    var moved = Rows(reads[i], "tablesMoved").Select(x => x.ToString()).ToList();
+                    lines.Add($"  tables that moved during {More(i)}: {(moved.Count == 0 ? "none" : string.Join("; ", moved))}");
+                }
+                foreach (var c in cases.Where(c => c.SettledBy == ReadAgain)) lines.Add($"  read again {Shown(c.Rounds)} time{(c.Rounds == 1 ? "" : "s")} | {c.Group} | {c.Why}");
+                foreach (var (how, name) in new[] { (ReadAgain, "readAgain"), (NotSettled, "notSettled") })
+                    if (Whole(s, name) != By(how)) why.Add($"the result's settlement.{name} ({Shown(Whole(s, name))}) is not its cases counted ({By(how)})");
+                if (Whole(reads[^1], "casesLeft") is > 0 and var left) why.Add($"{left} cases were left unsettled by the last read");
+                foreach (var c in cases.Where(c => c.SettledBy == ReadAgain && !(c.Rounds >= 1 && c.Rounds < reads.Count))) why.Add($"case {c.Group}: says it was read again {Shown(c.Rounds)} times, and the result holds {reads.Count - 1} reads again");
+            }
+        }
+        foreach (var c in cases.Where(c => c.Result is "matched" or NoneOnEitherSide && !(c.SettledBy == ReadAgain || (c.SettledBy == FirstRead && c.Rounds == 0))))
+            why.Add($"case {c.Group}: {c.Result}, and the result does not say which read settled it ('{c.SettledBy}', {Shown(c.Rounds)})");
+
+        // A GL line Deltek itself does not tie: both sides worked it out, so it is no reason to refuse, and nobody may miss it.
+        if (!root.TryGetProperty("unexplainedLines", out var u) || u.ValueKind != JsonValueKind.Array) why.Add("the result has no unexplainedLines list");
+        else
+        {
+            lines.Add($"GL lines whose ledger rows do not add up to the posted line at any posting run, in Deltek itself: {u.GetArrayLength()}");
+            foreach (var l in u.EnumerateArray()) lines.Add($"  not explained by posting order | {l}");
+        }
     }
 
     private static void JudgePackage(Facts f, PackageFacts p, List<string> why, List<string> lines)
@@ -264,7 +312,7 @@ internal static class ReleaseGate
         }
         else if (live == "1" && commit.Length > 0 && dirty.Length == 0)
         {
-            output.WriteLine($"running the live Deltek proof ({ProofFilter}); about six minutes");
+            output.WriteLine($"running the live Deltek proof ({ProofFilter}); about twelve minutes, and up to three more reads of what Deltek moved under");
             proof = runProof(request, env);
             output.WriteLine($"proof run: exit code {proof.ExitCode}, {proof.Passed} passed, {proof.Failed.Count} failed, {proof.Skipped} skipped; its output: {proof.Log}");
         }
@@ -389,16 +437,17 @@ internal static class ReleaseGate
         const string group = "0 Made up / a figure that does not exist [$]";
         var json = JsonSerializer.Serialize(new
         {
-            schema = 1, source = "live", commit, dirty = false,
+            schema = ResultSchema, source = "live", commit, dirty = false,
             startedAt = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture),
-            deltekReadOn = "", deltekDuringTheRead = unreachable ? "" : Unchanged,
-            partsNotReached = Array.Empty<string>(),
+            deltekReadOn = "",
+            settlement = unreachable ? null : new { reads = new[] { new { round = 0, tablesMoved = Array.Empty<string>(), casesRead = 2, casesLeft = 0 } }, readAgain = 0, notSettled = 0 },
+            partsNotReached = Array.Empty<string>(), unexplainedLines = Array.Empty<string>(),
             caseCounts = new { all = 2, matched = unreachable ? 0 : 1, differs = unreachable ? 0 : 1, cannotBeProved = 0, notReached = unreachable ? 2 : 0, noneOnEitherSide = 0 },
             metricCounts = new { all = 2, proved = unreachable ? 0 : 1, matchedInReplayOnly = 0, differs = unreachable ? 0 : 1, notReached = unreachable ? 2 : 0, cannotBeProved = 0, withReason = 0, beingRemoved = 0 },
             cases = new[]
             {
-                new { group, result = status, why = unreachable ? "1 of 1 groups were not compared in this run" : "" },
-                new { group = "0 Made up / a second figure [$]", result = unreachable ? "not reached" : "matched", why = "" },
+                new { group, result = status, settledBy = unreachable ? "" : FirstRead, rounds = 0, why = unreachable ? "1 of 1 groups were not compared in this run" : "" },
+                new { group = "0 Made up / a second figure [$]", result = unreachable ? "not reached" : "matched", settledBy = unreachable ? "" : FirstRead, rounds = 0, why = "" },
             },
             metrics = new[]
             {

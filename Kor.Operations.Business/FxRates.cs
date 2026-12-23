@@ -30,6 +30,11 @@ namespace Kor.Operations.Financials;
 //   f. the year is before the published series, the tables are empty,
 //      missing or unreadable, or the year has no stored day          -> the CONFIGURED rate the caller used before
 //      this rule (FxConfiguredRates), PROVISIONAL, with the reason.
+//   g. the amount belongs to NO year (Deltek's period 0, the opening balance: invoices carried in when the ledger began; a year
+//      of 0 or below, or period text that holds no year) -> the current year's rate (by this rule), PROVISIONAL, with the reason.
+//      Tried FIRST, before case a. An ASSUMPTION made for Ian by the Operations lead on 23 Dec 2026 (row 10707), not yet confirmed
+//      by him: such an amount cannot be split by year, the to-date totals it is part of convert at this year's rate, and case e
+//      already sends a year that has not started there. A real year before the published series (2015, say) is still case f.
 // A year's average is the plain mean of its published daily rates, rounded to 6 decimal places (half away from
 // zero): the precision of the accountants' own figures (1.378457), and a figure another reader can reproduce.
 
@@ -53,6 +58,9 @@ public enum FxRateBasis
 
     /// <summary>No published rate applies: the configured rate used before this rule.</summary>
     Configured,
+
+    /// <summary>An amount of no year (Deltek's period 0, the opening balance): the current year's rate.</summary>
+    CurrentYearForNoYear,
 }
 
 /// <summary>Which configured rate a caller used before the rule. It matters only in case f.</summary>
@@ -111,13 +119,6 @@ public sealed record FxConfiguredRates(double Billed, double Cash, IReadOnlyDict
             _ => Billed,
         });
 
-    public static string SettingName(FxConfiguredUse use)
-        => use switch
-        {
-            FxConfiguredUse.Cash => "Financials.Cash.UsdToCadRate",
-            FxConfiguredUse.ByYear => "Financials.Billed.UsdToCadRateByYear",
-            _ => "Financials.Billed.UsdToCadRate",
-        };
 }
 
 /// <summary>One read of the two rate tables, and the rule over it. Unchanging once built.</summary>
@@ -218,9 +219,32 @@ public sealed class FxRates
         return new FxRates(new Dictionary<int, YearDays>(), new Dictionary<int, FxYearFinalRate>(), configured, today, tablesRead: false, reason);
     }
 
+    /// <summary>The year of an amount that belongs to no year (case g): what Deltek's period 0 divides to, and what period text
+    /// with no year in it is given.</summary>
+    public const int NoYear = 0;
+
+    /// <summary>Case g in plain words, as a rate's reason starts.</summary>
+    public const string NoYearReason = "An opening balance belongs to no year: it is converted at this year's rate.";
+
+    /// <summary>The same reason as it stands inside a line or a tooltip.</summary>
+    public const string NoYearWhy = "an opening balance belongs to no year, so it is converted at this year's rate";
+
     /// <summary>The rule. <paramref name="configuredUse"/> matters only when no published rate applies (case f).</summary>
     public FxYearRate ForYear(int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
     {
+        // g. no year: the current year's rate, whatever case gives it (row 10707, 23 Dec 2026; the header says why)
+        if (year <= NoYear)
+        {
+            var thisYear = ForYear(Today.Year, configuredUse);
+            return thisYear with
+            {
+                Year = NoYear,
+                IsProvisional = true,
+                Basis = FxRateBasis.CurrentYearForNoYear,
+                Reason = $"{NoYearReason} {thisYear.Reason}",
+            };
+        }
+
         // a. the accountants' final rate
         if (_finals.TryGetValue(year, out var final))
         {
@@ -288,7 +312,7 @@ public sealed class FxRates
         else
             why = $"No daily rate is stored for {year}.";
         return new FxYearRate(year, _configured.For(year, configuredUse), true, FxRateBasis.Configured, 0, null,
-            $"{why} The configured rate ({FxConfiguredRates.SettingName(configuredUse)}) is used.");
+            $"{why} The configured rate is used.");
     }
 
     /// <summary>A balance at a date (cash, receivables) converts at the rate of the year the date is in.</summary>
@@ -348,9 +372,10 @@ public sealed class FxRates
     public double RateForPeriod(int period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
         => Rate(period / 100, configuredUse);
 
-    /// <summary>The same for a period held as text ("202612"); text that does not start with a year gets today's year.</summary>
+    /// <summary>The same for a period held as text ("202612"); text that holds no year ("0", the opening balance) is an amount of
+    /// no year, case g: the current year's rate, through the same door as the integer paths.</summary>
     public double RateForPeriod(string? period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
-        => Rate(YearOfPeriod(period) ?? Today.Year, configuredUse);
+        => Rate(YearOfPeriod(period) ?? NoYear, configuredUse);
 
     public static int? YearOfPeriod(string? period)
     {
@@ -405,6 +430,9 @@ public sealed class FxRates
         var rates = new List<FxYearRate>();
         for (var y = fromYear; y <= toYear; y++)
             rates.Add(ForYear(y, configuredUse));
+        // Several years on the configured rates for one reason: the reason is said once, after the rates (row 10707).
+        if (rates.Count > 1 && rates.All(r => r.Basis == FxRateBasis.Configured) && rates.Select(r => r.Reason).Distinct().Count() == 1)
+            return $"US dollars at each year's rate: {string.Join("; ", rates.Select(r => $"{r.Year:0000} {r.RateText}"))} (the configured rates, provisional: {FirstSentence(rates[0].Reason)}).";
         // "average" only when every year named is one: a configured rate is not an average (code review 22 Dec, M5).
         var average = rates.All(r => r.Basis != FxRateBasis.Configured) ? "average " : "";
         var parts = rates.Select(YearNote).ToList();
@@ -429,11 +457,16 @@ public sealed class FxRates
         if (r.Basis == FxRateBasis.Configured)
             return $"{text} (the configured rate, provisional: {FirstSentence(r.Reason)})";
         if (!r.IsProvisional)
-            return r.Basis == FxRateBasis.FinalEntered && AwaitsConfirmation(r.Year, r.Rate) ? $"{text} ({FinancialCaveats.UsRateAwaitingShort})" : text;
+            return EnteredFinalAwaitsConfirmation(r) ? $"{text} ({FinancialCaveats.UsRateAwaitingShort})" : text;
         return r.Days > 0 && r.LastDate is { } last
             ? $"{text} (provisional: {r.Days} daily rates to {Day(last)})"
             : $"{text} (provisional)";
     }
+
+    /// <summary>The one condition of the mark, for every text that names a year's rate (YearNote, FxYearSplit.Lines): the rate in use
+    /// for the year is the one entered as final, and it is the rate accounting has not confirmed.</summary>
+    internal static bool EnteredFinalAwaitsConfirmation(FxYearRate r)
+        => !r.IsProvisional && r.Basis == FxRateBasis.FinalEntered && AwaitsConfirmation(r.Year, r.Rate);
 
     /// <summary>Row 10652: the entered final rate that accounting has not confirmed (2025 at 1.3985). Words only.</summary>
     private static bool AwaitsConfirmation(int year, decimal rate)

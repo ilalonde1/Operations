@@ -235,10 +235,15 @@ namespace Kor.Operations.PMTools
         public string KpiCountUnit => _viewMode switch
         {
             PerformanceSummaryView => "employees ·",
-            "PM Summary" => "PMs ·",
-            "DM Summary" => "DMs ·",
+            "PM Summary" => "PMs" + NoManagerRowText(PmSummaryRows) + " ·",
+            "DM Summary" => "DMs" + NoManagerRowText(DmSummaryRows) + " ·",
             _ => "projects ·"
         };
+
+        /// <summary>Row 10707, fault 19: the count is of people, and the table has one row more, the jobs with no manager in Deltek
+        /// (PmPerformanceSummaryRow.NoManager). It read "16 PMs" over 17 rows; the row is now said beside the count.</summary>
+        private static string NoManagerRowText(IEnumerable<PmPerformanceSummaryRow> rows)
+            => rows.Any(r => !r.IsNamed) ? ", and 1 row for jobs with no manager named" : "";
 
         public HistoricalProjectRow? SelectedRow
         {
@@ -459,6 +464,11 @@ namespace Kor.Operations.PMTools
         internal const string DeliveryHealthRunningJobs =
             "Jobs still running count beside the closed ones: a running job counts as within its estimate while its hours so far are, though it may yet go over.";
 
+        /// <summary>Row 10707, item 3: the Cost heading's tooltip. The words are what they were in the XAML; the last sentence is
+        /// the overhead rate's mark, which the Cost cells and the column beside it carry too.</summary>
+        public const string CostColumnTip =
+            "What the job has cost: labour at cost (timesheets, and labour posted before they begin in 2019), supplier costs, and overhead at the firm's rate on that labour. CAD. Billed less this is the margin. " + Kor.Operations.Financials.FinancialCaveats.AssumeOverheadRateShort;
+
         /// <summary>Row 10572, item 2: the Margin column's tooltip. The words are what they were; the last sentence says the
         /// overhead in it rests on a rate accounting has not confirmed (the Cost cell beside it says the same).</summary>
         public const string MarginColumnTip =
@@ -515,14 +525,14 @@ namespace Kor.Operations.PMTools
                     else
                     {
                         trendMetrics.Add(new DetailMetric("Status", "Collecting data — trend appears after 2 quarters",
-                            "Snapshots save automatically each quarter when this view loads."));
+                            "One grade is kept for each quarter, and it is updated each time this window loads."));
                     }
                 }
                 else
                 {
                     // D36 (Codex 20 Dec, second half): no store to read is said, not shown as a missing section.
                     trendMetrics.Add(new DetailMetric(SavedQuartersLabel, "Not available",
-                        "The saved quarterly grades are kept in KorTransmittals, and this app has no connection to it."));
+                        "The saved quarterly grades are kept in a KOR database, and this app has no connection to it."));
                 }
             }
             catch (Exception ex)
@@ -532,7 +542,7 @@ namespace Kor.Operations.PMTools
                 if (!ReferenceEquals(SelectedEmployee, row)) return;   // D34: a late failure does not touch another person
                 trendMetrics.Clear();
                 trendMetrics.Add(new DetailMetric(SavedQuartersLabel, "Could not be read",
-                    "The saved quarterly grades could not be read from KorTransmittals. Select the person again to retry."));
+                    "The saved quarterly grades could not be read. Select the person again to retry."));
             }
             var months = EmployeePerformanceService.ReviewWindowMonths;
             var metrics = new List<DetailMetric>
@@ -584,7 +594,7 @@ namespace Kor.Operations.PMTools
             };
             if (row.DeltekIds.Count > 1) // after PROFILE + Tenure (row 10364)
                 metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
-                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the pair is on the approved list (KorTransmittals EmployeeIdentityLink), never by name alone."));
+                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the pair is on the approved list, never by name alone."));
             // D29: a same-name earlier ID that is NOT approved is shown, not counted.
             var suggested = _identitySuggestions
                 .Where(kv => string.Equals(kv.Value, row.EmployeeId, StringComparison.OrdinalIgnoreCase)
@@ -594,7 +604,7 @@ namespace Kor.Operations.PMTools
                 .ToList();
             if (suggested.Count > 0)
                 metrics.Insert(2, new DetailMetric("Possible earlier ID", string.Join(", ", suggested) + " (not combined)",
-                    "A former Deltek ID with exactly this person's first and last name. It is NOT counted in this grade until the pair is approved (KorTransmittals EmployeeIdentityLink). " + _identityLinkStatus));
+                    "A former Deltek ID with exactly this person's first and last name. It is NOT counted in this grade until the pair is approved. " + _identityLinkStatus));
             // The reasoning first: what lifted the grade and what pulled it down, in points (Ian 19 Dec, row 10365).
             // The synopsis leads it in bold (Ian 19 Dec: "even one line in bold that states that at the top of the explanation").
             // The actions get their own box under a bold heading, right after the explanation (Ian 19 Dec: "the things to
@@ -1031,6 +1041,7 @@ namespace Kor.Operations.PMTools
             var groups = PmPerformanceService.Build(visible);
             PmSummaryRows.ReplaceAll(groups);
             OnPropertyChanged(nameof(KpiCount));
+            OnPropertyChanged(nameof(KpiCountUnit));
         }
 
         private void RecomputeDmSummary(List<HistoricalProjectRow> visible)
@@ -1038,6 +1049,7 @@ namespace Kor.Operations.PMTools
             var groups = DmPerformanceService.Build(visible);
             DmSummaryRows.ReplaceAll(groups);
             OnPropertyChanged(nameof(KpiCount));
+            OnPropertyChanged(nameof(KpiCountUnit));
         }
 
         private static readonly (string Label, double Min, double Max)[] FeeBands =

@@ -30,8 +30,8 @@ public interface IFxRatesSource
 /// </summary>
 public sealed class FxRateStore : IFxRatesSource
 {
-    public const string NotSetUp = "The US dollar rate tables are not set up yet (KorTransmittals migration 017).";
-    public const string NoConnection = "The US dollar rate tables cannot be read (no KorTransmittals connection).";
+    public const string NotSetUp = "The US dollar rate tables are not set up yet.";
+    public const string NoConnection = "The US dollar rate tables cannot be read: the app has no connection to them.";
     public const string Unread = "The US dollar rate tables could not be read.";
 
     private const string Sql =

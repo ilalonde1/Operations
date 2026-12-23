@@ -112,7 +112,7 @@
                         MinWidth="110"
                         FontSize="11"
                         Click="CopySummaryBtn_Click"
-                        ToolTip="Copy a Markdown snapshot of the dashboard to the clipboard for email or Teams."/>
+                        ToolTip="Copy a text summary of the dashboard, to paste into an email or Teams."/>
             </DockPanel>
             <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                 <TextBlock Text="Last updated:" Foreground="{StaticResource Text.Secondary}" FontSize="11"/>

@@ -150,7 +150,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nHours charged to the site inspection labor code on this project (the Overview, PM Tools and Analytics read the same code).\n\n" +
                 "WHY IT MATTERS:\nInspection hours indicate Construction Administration workload and can signal scope creep if unusually high.\n\n" +
-                $"HOW IT IS CALCULATED:\nSum of regular, overtime and special overtime hours posted to LaborCode {LaborCodes.Inspection} in Deltek, rejected entries left out.",
+                $"HOW IT IS CALCULATED:\nSum of regular, overtime and special overtime hours on time code {LaborCodes.Inspection} in Deltek, rejected entries left out.",
             Formula = $"SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = {LaborCodes.Inspection}"
         };
         // The one Delivery Risk entry (row 10464; DeliveryConfidence is its alias). The thresholds are read from
@@ -187,7 +187,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nThe total project fee — fixed contract amount plus the work billed by the hour, plus anything billed past those two.\n\n" +
                 "WHY IT MATTERS:\nThis is the number all budget, billing, and profitability metrics are measured against. It reflects the true project value, not just the original contract.\n\n" +
-                "HOW IT IS CALCULATED:\nFixed fee from Deltek (PR.Fee) plus the invoices on tasks that carry no fee of their own, or the amount billed to date when that is higher."
+                "HOW IT IS CALCULATED:\nFixed fee from Deltek plus the invoices on tasks that carry no fee of their own, or the amount billed to date when that is higher."
         };
         // PmTools_PercentBilled ("% Fee Billed") is PercentBilled (Definitions.Core.cs): PmProjectRow shows
         // (billed + unposted) / TotalFee, as the Overview does. An alias in FinancialMetricDefinitions.Aliases (row 10464).
@@ -219,7 +219,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\nThe total fee billed to date divided by ALL hours charged to the project, including non-billable time.\n\n" +
                 "WHY IT MATTERS:\nReveals the true revenue per hour of effort — including the inspection, administration and other hours that Fee/Hrs leaves out. A large gap between Fee/Hrs and Billed/Hrs means those hours are large, or that much of the fee is not billed yet.\n\n" +
                 // Row 10464 (fin-r2g): the screens show BilledPerHoursWithUnposted (FinancialsService), so the HOW states that figure.
-                "HOW IT IS CALCULATED:\nThe job's invoices in Deltek (LedgerAR), including any not yet posted, ÷ (Eng + Draft + Chk + Insp + DocPrep + Gen + Admin + NonBill hours). A dash if no hours have been logged. " + Kor.Operations.PMTools.HistoricalProjectRow.RateRule + "\n\n" +
+                "HOW IT IS CALCULATED:\nThe job's invoices in Deltek, including any not yet posted, ÷ all hours: engineering, drafting, checking, inspection, document preparation, general, admin and non-billable. A dash if no hours have been logged. " + Kor.Operations.PMTools.HistoricalProjectRow.RateRule + "\n\n" +
                 "NOTE:\nItalic + amber when some of the invoices are in a month Deltek has not posted for the job yet. The figure does not change when it is posted.",
             Formula = "(Fee Billed + Unposted Fee Billed) / (all 8 labor code hours)"
         };
@@ -230,7 +230,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nThe drafting manager assigned to this project in Deltek Vantagepoint.\n\n" +
                 "WHY IT MATTERS:\nIdentifies who is responsible for managing production resources on this project.\n\n" +
-                "HOW IT IS CALCULATED:\nFrom ProjectCustomTabFields.CustDraftingManager joined to EMMain for the display name."
+                "HOW IT IS CALCULATED:\nThe drafting manager named on the project in Deltek."
         };
     }
 }

@@ -35,7 +35,29 @@ namespace Kor.Operations
         /// <summary>The widest a wrapped tooltip text is drawn.</summary>
         internal const double WrapWidth = 460;
 
-        private static DataTemplate? _wrapped;
+        /// <summary>Row 10707, F9: the tallest a tooltip text is drawn. The Net Income one was 824 px, more than a 768 px screen shows;
+        /// a text that would be taller takes one of <see cref="WiderWidths"/> instead, whole.</summary>
+        internal const double TallestText = 560;
+
+        private static readonly double[] WiderWidths = { 640, 820, 1000 };
+
+        private static readonly System.Collections.Generic.Dictionary<double, DataTemplate> Wrapped = new();
+
+        /// <summary>The narrowest of the widths in which this text is no taller than <see cref="TallestText"/>; else the widest.</summary>
+        internal static double WidthFor(string text)
+        {
+            if (Height(text, WrapWidth) <= TallestText) return WrapWidth;
+            foreach (var width in WiderWidths)
+                if (Height(text, width) <= TallestText) return width;
+            return WiderWidths[^1];
+        }
+
+        private static double Height(string text, double width)
+        {
+            var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = width, FontFamily = SystemFonts.StatusFontFamily, FontSize = SystemFonts.StatusFontSize };
+            block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return block.DesiredSize.Height;
+        }
 
         /// <summary>
         /// Row 10571, item 13: a tooltip whose content is a plain text is drawn wrapped, as the heading texts are. WPF draws a text
@@ -46,23 +68,28 @@ namespace Kor.Operations
         internal static void WrapText(ToolTip? tip)
         {
             if (tip is null) return;
-            if (tip.Content is string)
+            var ours = tip.ContentTemplate is { } drawn && Wrapped.ContainsValue(drawn);
+            if (tip.Content is string text)
             {
-                if (tip.ContentTemplate is null && tip.ContentTemplateSelector is null && tip.ContentStringFormat is null)
-                    tip.ContentTemplate = _wrapped ??= WrappedTemplate();
+                if ((tip.ContentTemplate is null || ours) && tip.ContentTemplateSelector is null && tip.ContentStringFormat is null)
+                {
+                    var width = WidthFor(text);
+                    if (!Wrapped.TryGetValue(width, out var template)) Wrapped[width] = template = WrappedTemplate(width);
+                    tip.ContentTemplate = template;
+                }
             }
-            else if (_wrapped is not null && ReferenceEquals(tip.ContentTemplate, _wrapped))
+            else if (ours)
             {
                 tip.ClearValue(ContentControl.ContentTemplateProperty);   // the same tooltip, now holding something that is not a text
             }
         }
 
-        private static DataTemplate WrappedTemplate()
+        private static DataTemplate WrappedTemplate(double width)
         {
             var text = new FrameworkElementFactory(typeof(TextBlock));
             text.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
             text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
-            text.SetValue(FrameworkElement.MaxWidthProperty, WrapWidth);
+            text.SetValue(FrameworkElement.MaxWidthProperty, width);
             var template = new DataTemplate { VisualTree = text };
             template.Seal();
             return template;
@@ -80,7 +107,7 @@ namespace Kor.Operations
                 heading.ClearValue(CarriedProperty);
             }
             if (tip is null || heading.ToolTip is not null) return;
-            if (tip is string text) tip = new ToolTip { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = WrapWidth } };
+            if (tip is string text) tip = new ToolTip { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = WidthFor(text) } };
             heading.SetValue(CarriedProperty, tip);
             heading.ToolTip = tip;
         }

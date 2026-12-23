@@ -277,7 +277,14 @@ namespace Kor.Operations.Financials
         public double LastYear { get; }
         public double CurrentYear { get; }
         public double Difference => CurrentYear - LastYear;
-        public string DifferenceText => $"{(Difference >= 0 ? "+" : "-")}{Math.Abs(Difference).ToString("C0", CultureInfo.CurrentCulture)}";
+        public string DifferenceText => ShownDifference(LastYear, CurrentYear);
+        /// <summary>Second look, fault 17: the difference of the two figures AS SHOWN (each rounded to the dollar as "C0" rounds it, then
+        /// subtracted), so a reader who subtracts the two gets this figure. It can sit 1 from the rounded unrounded difference.</summary>
+        internal static string ShownDifference(double lastYear, double currentYear)
+        {
+            var shown = Math.Round(currentYear, 0, MidpointRounding.AwayFromZero) - Math.Round(lastYear, 0, MidpointRounding.AwayFromZero);
+            return $"{(shown >= 0 ? "+" : "-")}{Math.Abs(shown).ToString("C0", CultureInfo.CurrentCulture)}";
+        }
         public string ChangePercentText { get; }
         public bool IsPositive => Difference >= 0;
         public bool IsNeutral => Math.Abs(LastYear) < AnalyticsThresholds.RoundingDollarFloor;
@@ -290,7 +297,7 @@ namespace Kor.Operations.Financials
             // A share of nothing, or of a net credit, means nothing (-100 to +100 read "-200%").
             ChangePercentText = lastYear < AnalyticsThresholds.RoundingDollarFloor
                 ? "-"
-                : ((currentYear - lastYear) / lastYear).ToString("P0", CultureInfo.CurrentCulture);
+                : PercentText.Of((currentYear - lastYear) / lastYear);
         }
     }
 
@@ -401,7 +408,19 @@ namespace Kor.Operations.Financials
         public string FxBadgeText => $"FX provisional";
         // Row 10572: each year converts at its own rate, so the tooltip names the rate of both years of the YoY, and for a
         // provisional one the days it rests on and the last date.
-        public string FxTooltip => _fx is null ? "" : ("USD billings: " + _fx.RatesNote(SelectedYear - 1, SelectedYear, FxConfiguredUse.ByYear) + " " + (_fxYear?.Reason ?? "")).TrimEnd();
+        public string FxTooltip => _fx is null ? "" : FxTooltipFor(_fx, SelectedYear);
+
+        /// <summary>The badge's one tooltip (row 10707, item 8; the badge's text had a second, longer one): the rates, why the
+        /// selected year's is provisional, what that means for the totals, and the mark on the 2025 rate.</summary>
+        internal static string FxTooltipFor(FxRates fx, int year)
+        {
+            var rate = fx.ForYear(year, FxConfiguredUse.ByYear);
+            return "USD billings: " + fx.RatesNote(year - 1, year, FxConfiguredUse.ByYear)
+                   + (rate.Basis == FxRateBasis.Configured ? "" : " " + rate.Reason)   // a configured rate's reason is in the note already
+                   + "\n\nWhile the rate is provisional, the totals in Canadian dollars should not be read as reconciled to the accounting team's final deck."
+                   + (rate.Reason.Contains(FinancialCaveats.UsRateAwaitingNote, StringComparison.Ordinal) ? "" : "\n\n" + FinancialCaveats.UsRateAwaitingNote);
+        }
+
         /// <summary>D90 (Codex 20 Dec): a configured USD to CAD rate or year-table entry that was not used, in the Financials
         /// window's own words (one rule: FinancialsViewModel.FxConfigProblems). The options are fixed for the window's life.</summary>
         public string? FxConfigWarning => FinancialsViewModel.FxConfigProblems(_financialsOptions);
@@ -439,10 +458,7 @@ namespace Kor.Operations.Financials
         public static string NameNote => FinancialCaveats.PartnerShownByAnotherName;
         public double YoyLastYearTotal => YoyRows.Sum(r => r.LastYear);
         public double YoyCurrentYearTotal => YoyRows.Sum(r => r.CurrentYear);
-        // Internal helper only — the bound surface is YoyDifferenceTotalText. Kept private so
-        // UnusedViewModelPropertyTests doesn't read an unbound public property as dead code.
-        private double YoyDifferenceTotal => YoyCurrentYearTotal - YoyLastYearTotal;
-        public string YoyDifferenceTotalText => $"{(YoyDifferenceTotal >= 0 ? "+" : "-")}{Math.Abs(YoyDifferenceTotal).ToString("C0", CultureInfo.CurrentCulture)}";
+        public string YoyDifferenceTotalText => PartnerFinancialsYoyRow.ShownDifference(YoyLastYearTotal, YoyCurrentYearTotal);   // second look, fault 17: of the two totals as shown
 
         public async Task RefreshAsync(CancellationToken ct)
         {

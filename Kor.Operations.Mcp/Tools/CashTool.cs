@@ -138,8 +138,9 @@ public sealed class CashTool
                 "LedgerMisc).Amount for the last three GL periods up to today, less what GLSummary already holds for them, added to the headline " +
                 "buckets so the answer matches the accountant's real-time balance sheet (the overlay holds the entries " +
                 "of the current month that GLSummary does not hold yet). Deltek already records each bank " +
-                "account's GLSummary amount in its home-org functional currency, so no per-account FX " +
-                "reclassification is applied (Financials.Cash.UsdAccounts override is empty by default). " +
+                "account's GLSummary amount in its home-org functional currency, so the only per-account FX " +
+                "reclassification is of an account listed in the settings as a US dollar account, " +
+                "which is counted as USA whatever its org (the list is empty by default). " +
                 "History array is the last 12 GL-only cumulative monthly periods (overlay applies only to the " +
                 "headline). The unpostedOverlay field surfaces the overlay amounts so the LLM can explain " +
                 "the gap between posted-only and real-time numbers.",

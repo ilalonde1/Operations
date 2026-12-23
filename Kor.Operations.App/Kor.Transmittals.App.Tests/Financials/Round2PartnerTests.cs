@@ -282,8 +282,9 @@ public sealed class Round2PartnerTests
         Assert.Equal("Bad debt: KOR books its allowance for doubtful accounts once a year, in a December journal entry (account 7930, Bad Debt Expense, against account 1205), so the months of a year in progress carry none and their Net Income is before it. " +
                      "The last entry, December 2025: $251,734 plus US$194,166. Account 6930, also named Bad Debt Expense, holds smaller entries in other months.", note);
         Assert.Contains("{x:Static finb:FinancialCaveats.BadDebtNote}", Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml"));
-        Assert.Contains("ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;", Src("Kor.Operations.App", "Financials", "PnlPresenterParts.cs"));
-        Assert.Contains("OwnDividendText(deltek) + \" \" + FinancialCaveats.BadDebtNote", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs"));
+        Assert.Contains("new List<string> { FinancialCaveats.BadDebtNote, ", Src("Kor.Operations.App", "Financials", "PnlPresenterParts.cs"));
+        // The tile's drill-in says it in its definition (below), and no longer a second time in its caption (row 10707).
+        Assert.DoesNotContain("+ FinancialCaveats.BadDebtNote", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs"));
         Assert.Contains(note, Def("GlPnL_NetIncomePeriod"));
         Assert.Contains(note, Def("Exec_GlNetIncome"));
         foreach (var tool in new[] { "GlPnLTool.cs", "BilledPnLTool.cs" })
@@ -318,7 +319,7 @@ public sealed class Round2PartnerTests
         Assert.DoesNotContain("Text=\"Utilization %\"", xaml);
         Assert.DoesNotContain("Text=\"Utilization:\"", xaml);
         Assert.Contains("Text=\"Hours vs Target %\"", xaml);
-        Assert.Contains("Binding=\"{Binding UtilizationPct, StringFormat={}{0:P0}}\"", xaml);   // labels only: the figure is not touched
+        Assert.Contains("Binding=\"{Binding UtilizationPct, StringFormat={}{0:P0}, TargetNullValue=—}\"", xaml);   // labels only: the figure is not touched
         Assert.DoesNotContain("Avg utilization {2}", Src("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.AiContext.cs"));
         Assert.DoesNotContain("NOT its Utilization % column", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"));
     }

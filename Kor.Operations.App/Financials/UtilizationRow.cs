@@ -15,6 +15,7 @@ namespace Kor.Operations.Financials
         public string Pm { get; private set; } = "";
         public string Phase { get; private set; } = "";
         public double EngBudget { get; private set; }
+        public string EngBudgetText => PercentText.BudgetHours(EngBudget);
         public double EngHours { get; private set; }
         public double RemainingEngHours { get; private set; }
         /// <summary>Round 3 (Q4): budget less hours, or "no budget" (HoursLeftOver, the one rule).</summary>
@@ -29,6 +30,7 @@ namespace Kor.Operations.Financials
         public double FeeCad => Project.TotalFeeCad;
         public double PercentBilled { get; private set; }
         public double PercentBilledWithUnposted { get; private set; }
+        public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, Fee);
         public bool   HasUnpostedBilling { get; private set; }
         public string RiskStatus { get; private set; } = "Healthy";
         public string RiskColorName { get; private set; } = "Green";

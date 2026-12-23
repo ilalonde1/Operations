@@ -5,6 +5,13 @@ namespace Kor.Operations.Financials;
 
 internal static partial class FinancialMetricDefinitions
 {
+    /// <summary>Row 10707, item 6: the end of the Revenue and Expenses cards' definitions. The Billed P&amp;L holds none of the
+    /// labour costing accounts, so its cards leave this off (<see cref="BilledCardTooltip"/>).</summary>
+    internal const string LabourCostingOnPostedOnly = "\n\nOn Posted GL only: " + FinancialCaveats.AssumeLabourCostingUnderRevenue;
+
+    /// <summary>The tooltip of a P&amp;L card on the Billed basis: the definition without what is true of Posted GL only.</summary>
+    internal static string? BilledCardTooltip(string key) => TryGetTooltipText(key)?.Replace(LabourCostingOnPostedOnly, "", System.StringComparison.Ordinal);
+
     private static void AddGlPnLMetrics(Dictionary<string, FinancialMetricDefinition> d)
     {
         // GL P&L (read-only): definitions for the executive report window.
@@ -31,7 +38,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Different GL tables can produce different section layouts and account groupings.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses GLTable + GLParentHeading/GLParentDetail + GLGroupDetail to determine which accounts roll into each line.",
+                "The headings and account groups set up in Deltek for that layout say which accounts add up into each line.",
             Formula = ""
         };
         d["GlPnL_Org"] = new FinancialMetricDefinition
@@ -51,14 +58,14 @@ internal static partial class FinancialMetricDefinitions
         d["GlPnL_FlipSign"] = new FinancialMetricDefinition
         {
             Key = "GlPnL_FlipSign",
-            DisplayName = "Flip Sign",
+            DisplayName = "Show revenue as positive",
             Description =
                 "WHAT:\n" +
-                "Toggles sign conventions on the report.\n\n" +
+                "Ticked, revenue is shown as a positive amount and expenses as negative. Not ticked, every amount keeps the sign Deltek stores it with.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Some GL setups store income as negative (credits) and expenses as positive (debits). Flipping can make the report easier to read.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Multiplies all aggregated GLSummary amounts by -1 before displaying them.",
+                "Turns the sign of every general ledger amount before it is shown.",
             Formula = ""
         };
         d["GlPnL_HideZeros"] = new FinancialMetricDefinition
@@ -84,7 +91,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Top-line view that matches what the From/To pickers show in the grid.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums the Total Revenue Summary row across all displayed period columns.\n\n" + FinancialCaveats.AssumeLabourCostingUnderRevenue,
+                "Sums the Total Revenue Summary row across all displayed period columns." + LabourCostingOnPostedOnly,
             Formula = ""
         };
         d["GlPnL_ExpensesPeriod"] = new FinancialMetricDefinition
@@ -99,7 +106,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "Sums the Total Expenses Summary row across all displayed period columns. On Posted (GL) that row carries the " +
                 "opposite sign to revenue, so the card shows it with its sign turned: Revenue - Expenses = Net Income on the cards. " +
-                "On Billed the row is already the amount spent and is shown as it is.\n\n" + FinancialCaveats.AssumeLabourCostingUnderRevenue,
+                "On Billed the row is already the amount spent and is shown as it is." + LabourCostingOnPostedOnly,
             Formula = ""
         };
         d["GlPnL_NetIncomePeriod"] = new FinancialMetricDefinition
@@ -118,7 +125,7 @@ internal static partial class FinancialMetricDefinitions
                 "Posted GL over All orgs leaves it out (that company's profit is already counted) and shows it as its own line; Posted GL " +
                 "for one org holds it, names it again as its own line and gives a second row, Net Income without the dividend. " +
                 "So the three Net Incomes (this card on Billed, this card on Posted GL, and the Executive Summary tile) are different figures. " +
-                "For Posted GL the sign depends on Flip Sign; the default sign convention " +
+                "For Posted GL the sign depends on the \"Show revenue as positive\" box; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
                 "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote + "\n\n" +
                 FinancialCaveats.AssumeOtherIncomeCreditIsIncome + "\n\n" +
@@ -175,7 +182,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows which cost or income drivers are moving the business.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Account ranges are defined in GLGroupDetail for the selected GL table.",
+                "The account ranges of each line are set up in Deltek, in the statement layout selected.",
             Formula = ""
         };
         d["GlPnL_PeriodColumn"] = new FinancialMetricDefinition
@@ -184,11 +191,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Accounting Period",
             Description =
                 "WHAT:\n" +
-                "A single accounting period column from Deltek (YYYYMM).\n\n" +
+                "A single accounting period column from Deltek: one month.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Period-by-period view helps pinpoint when changes occurred.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Aggregates GLSummary.Amount for the period into each P&L line group.",
+                "Adds up the general ledger's amounts for the period into each P&L line.",
             Formula = ""
         };
         d["GlPnL_Current"] = new FinancialMetricDefinition
@@ -228,7 +235,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Highlights the immediate drivers moving the latest month.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "MoM = Current - Prior. Blank when there is no Prior.",
+                "Current less Prior. Blank when there is no Prior.",
             Formula = ""
         };
         d["GlPnL_MoMPct"] = new FinancialMetricDefinition
@@ -241,7 +248,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Normalizes changes so small and large lines are comparable.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "MoM % = (Current - Prior) / Prior. Blank when there is no Prior, when Prior is 0, and when Prior is not an amount of the line's own kind: zero or less on a revenue line or on Net Income (a loss), zero or more on an expense line (a credit). A percent of such a month would read backwards.",
+                "The change from Prior to Current (Current less Prior), divided by Prior. Blank when there is no Prior, when Prior is 0, and when Prior is not an amount of the line's own kind: zero or less on a revenue line or on Net Income (a loss), zero or more on an expense line (a credit). A percent of such a month would read backwards.",
             Formula = ""
         };
         d["GlPnL_YTD"] = new FinancialMetricDefinition

@@ -26,8 +26,8 @@ public sealed class BudgetBurnRowVm
         ProjectName = projectName ?? string.Empty;
         Pm = pm ?? string.Empty;
         EngHoursText = engHours.ToString("N1", CultureInfo.CurrentCulture);
-        EngBudgetText = engBudget.ToString("N1", CultureInfo.CurrentCulture);
-        PercentUsedText = percentUsed.ToString("P1", CultureInfo.CurrentCulture);
+        EngBudgetText = PercentText.BudgetHours(engBudget);
+        PercentUsedText = PercentText.Share(percentUsed, engBudget, "P1");
         RemainingHoursText = remainingHours.ToString("N1", CultureInfo.CurrentCulture);
     }
 }

@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using ClosedXML.Excel;
+using Kor.Operations.App.Options;
 using Kor.Operations.App.PMTools;
 using Kor.Operations.App.Tests.BusinessDevelopment;
 using Kor.Operations.Financials;
@@ -34,6 +35,9 @@ namespace Kor.Operations.App.Tests.Financials;
 /// read their text); the workbooks of windows not named here.
 /// A same-class fault it would NOT catch: a label elsewhere that says "Watchlist", a text tooltip set as a ToolTip object
 /// with its own template that does not wrap, or a staff name inside a string these scans do not read (an XAML literal).
+/// Row 10707, the last small faults (23 Dec 2026, the Final tests): five definition texts and Ask AI's copy of two of them, compared
+/// by their words with the code or screen text they describe (read as source text). They do NOT run Ask AI, read the other 32
+/// texts of its copy, or check any other definition; a definition reworded later with no test of its own would not be caught.
 /// </summary>
 public sealed class WordsAndLabelsRow10571Tests
 {
@@ -96,8 +100,8 @@ public sealed class WordsAndLabelsRow10571Tests
     {
         var xaml = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
         // The Overview's Margin is a percent and its Profit is dollars; Analytics showed the dollars under "Margin".
-        Assert.DoesNotContain("Header=\"Margin\" Binding=\"{Binding Margin, StringFormat='$", xaml, StringComparison.Ordinal);
-        Assert.Contains("Header=\"Profit\" Binding=\"{Binding Margin, StringFormat='$", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("Header=\"Margin\" Binding=\"{Binding Margin,", xaml, StringComparison.Ordinal);
+        Assert.Contains("Header=\"Profit\" Binding=\"{Binding Margin, StringFormat='\\{0:$", xaml, StringComparison.Ordinal);
         // The tooltip's words live in the view model (HistoricalAnalyticsViewModel.MarginColumnTip, row 10572); the XAML binds to them.
         Assert.Contains("local:HistoricalAnalyticsViewModel.MarginColumnTip", xaml, StringComparison.Ordinal);
         Assert.Contains("(the Overview's Margin is this as a percent of what was billed)", Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs"), StringComparison.Ordinal);
@@ -139,6 +143,30 @@ public sealed class WordsAndLabelsRow10571Tests
         var under = GradeReasoning.Write(r, 0.9, 1.0);
         Assert.Contains("About typical on billable time", under, StringComparison.Ordinal);
         Assert.Contains("Weaker on value of their work", under, StringComparison.Ordinal);
+    }
+
+    /// <summary>Row 10707, the second look, fault 14: a value of work that rounds to the typical one read "−0% against the typical
+    /// drafter". COVERS the value sentence and its likely range in GradeReasoning.Write, a hair under and a hair over. NOT the job and
+    /// fee band sentences (named only 5% or more from typical) nor WriteActions.</summary>
+    [Theory]
+    [InlineData(99.6)]
+    [InlineData(100.4)]
+    public void Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(double efficiencyScore)
+    {
+        var r = new EmployeeSummaryRow
+        {
+            EmployeeName = "Test Person", GradeRole = "Drafting", HasGrade = true, BillableRateScore = 100, EfficiencyScore = efficiencyScore,
+            Band = "Typical", ProductivityScore = 75, ValueExposure = 40, Working = Array.Empty<GradeWorkingLine>(),
+            ValueLow = 0.997, ValueHigh = 1.05,
+        };
+        var text = GradeReasoning.Write(r, 0.9, 1.0);
+        Assert.Contains("what jobs bill per hour: the same as the typical drafter, teammates accounted for", text, StringComparison.Ordinal);
+        Assert.Contains("(likely 0% to +5%;", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("−0%", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("+0%", text, StringComparison.Ordinal);
+        // A real difference keeps its sign and its words.
+        r.EfficiencyScore = 93;
+        Assert.Contains("per hour: −7% against the typical drafter", GradeReasoning.Write(r, 0.9, 1.0), StringComparison.Ordinal);
     }
 
     // ── Item 5 ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -190,6 +218,11 @@ public sealed class WordsAndLabelsRow10571Tests
                 ws.Cell(2, 1).GetString().Length, Enumerable.Range(1, 14).Sum(c => ws.Column(c).Width)));
         Assert.NotEqual("SeverityScore", heading);
         Assert.StartsWith("Row colour key", heading, StringComparison.Ordinal);
+        // Row 10707, fault 21: the key named 0, 1 and 3 while the column also holds 2 and 4. Each value there is, with its colour or that it has none.
+        foreach (var (level, said) in new[] { (DeliveryConfidenceLevel.Critical, "red"), (DeliveryConfidenceLevel.AtRisk, "amber"), (DeliveryConfidenceLevel.Watch, "no colour"),
+                     (DeliveryConfidenceLevel.HighConfidence, "green"), (DeliveryConfidenceLevel.NoBudget, "no colour") })
+            Assert.Matches($"[(,] ?{(int)level} [^,)]*{said}[,)]", heading);
+        Assert.Equal(5, Enum.GetValues<DeliveryConfidenceLevel>().Length);   // a sixth value needs its own words above
         Assert.True(hidden, "the colour column is in view");   // with no rows it was not hidden
         Assert.True(wraps, "the basis line does not wrap");
         Assert.True(height >= 15 * Math.Ceiling(length / width), $"the basis row is {height} high for {length} characters over a width of {width}");
@@ -206,19 +239,19 @@ public sealed class WordsAndLabelsRow10571Tests
             Rows = new[] { new PnlPresenterParts.ExportRow { Section = "Indirect Expenses", LineItem = "Rent", RowKind = "Detail", PeriodValues = new[] { 1m, 2m }, PeriodBlank = new[] { false, false }, TTM = ttm } },
         };
         var filters = new[] { ("From", "2026-10-01"), ("To", "2026-11-30") };
-        (List<string> Texts, int HeadingRow, bool Wrapped) Read(decimal? ttm) => ReadBack(
+        (List<string> Texts, int RowsUnder, bool Wrapped) Read(decimal? ttm) => ReadBack(
             p => PnlPresenterParts.ExportToExcel(p, Snap(ttm), basis, filters),
             ws =>
             {
                 var note = ws.CellsUsed().Where(c => c.GetString().StartsWith("The TTM column is blank", StringComparison.Ordinal)).ToList();
-                return (note.Select(c => c.GetString()).ToList(), ws.CellsUsed().First(c => c.GetString() == "Section").Address.RowNumber - (note.Count == 1 ? note[0].Address.RowNumber : 0),
+                return (note.Select(c => c.GetString()).ToList(), (note.Count == 1 ? note[0].Address.RowNumber : 0) - ws.Tables.Single().RangeAddress.LastAddress.RowNumber,
                     note.Count == 1 && note[0].IsMerged() && note[0].Style.Alignment.WrapText);
             });
         var empty = Read(null);
         var said = Assert.Single(empty.Texts);
         Assert.Contains("the 12 months ending at Current", said, StringComparison.Ordinal);
         Assert.Contains("fewer than 12 months", said, StringComparison.Ordinal);
-        Assert.Equal(1, empty.HeadingRow);   // on the line just above the headings: the table still begins at its headings
+        Assert.Equal(4, empty.RowsUnder);   // the last of the three notes under the table, after one empty row (row 10707, item 6: they were frozen above it)
         Assert.True(empty.Wrapped, "the line is not wrapped over the table's columns");
         // The rule the line states is the one both P&Ls compute (eleven months up to Current: no TTM; twelve: the twelve) and the
         // dictionary's, and a workbook whose TTM holds a figure does not carry the line.
@@ -381,5 +414,334 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("the accounting team's 2025 figures", FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal);
         Assert.Contains("The accounting team's May 2026 deck counts 1110 and 1170 only", FinancialCaveats.AssumeCashIncludes1120, StringComparison.Ordinal);
         Assert.Contains("so they do not match the accounting team's deck", FinancialCaveats.AssumeBeforeAccountantsAdjustments, StringComparison.Ordinal);
+    }
+
+    // ── Row 10707, the last small faults (23 Dec 2026), items 1 to 5: words only, no figure ──────────────────────────────
+    private static string Definition(string key) => FinancialMetricDefinitions.Definitions[key].Description ?? "";
+    private static string Formula(string key) => FinancialMetricDefinitions.Definitions[key].Formula ?? "";
+
+    [Fact]
+    public void Final1_TheBacklogDefinition_SaysAskAiHasThisCardsFigure_AndAFirmWideOne()
+    {
+        // What Ask AI is given: this card's figure, for the scope on screen (the KPI headlines of the window's context text) ...
+        Assert.Contains("sb.AppendLine(\"KPI headlines:\");", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryViewModel.cs"), StringComparison.Ordinal);
+        // ... and, from its own tool, a firm-wide one.
+        Assert.Contains("Firmwide across active projects (PR.Status='A')", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"), StringComparison.Ordinal);
+        var text = Definition("Exec_Backlog");
+        Assert.DoesNotContain("Ask AI's backlog figure is, over every active project", text, StringComparison.Ordinal);
+        Assert.Contains("Ask AI is given this card's figure, for the scope shown, and can also work out a firm-wide one, over every active project", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Final2_TheCashDefinition_StaysTrue_WhenAnAccountIsListedAsUsDollars()
+    {
+        // The rule in the code: an account on the list is counted as USA whatever its org; with no list, every account by its org.
+        Assert.Contains("if (MatchesAccountSet(b.Account, usdAccounts)) return \"USA\";", Src("Kor.Operations.Business", "CashFinancialsService.cs"), StringComparison.Ordinal);
+        var (text, formula) = (Definition("Exec_CashPosition"), Formula("Exec_CashPosition"));
+        Assert.DoesNotContain("so no account is moved to another currency", text, StringComparison.Ordinal);
+        Assert.Contains("unless it has been listed as a US dollar account", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("is empty", formula, StringComparison.Ordinal);
+        Assert.Contains("except an account listed as a US dollar account", formula, StringComparison.Ordinal);
+        foreach (var t in new[] { text, formula }) Assert.DoesNotContain("UsdAccounts", t, StringComparison.Ordinal);   // no setting is named
+        Assert.EndsWith(FinancialCaveats.AssumeCashIncludes1120, text, StringComparison.Ordinal);   // the assumption keeps its mark
+    }
+
+    [Fact]
+    public void Final3_TheYearOverYearDefinition_NamesTheRate_InTheRateNotesWords()
+    {
+        // The rate note's own words (FxRates.ForYear): a final rate, the average of the published daily rates, provisional, the configured rate.
+        var note = Src("Kor.Operations.Business", "FxRates.cs");
+        foreach (var words in new[] { "The accountants' final rate for {year}.", "published daily rates of {year} (Bank of Canada).", "Provisional until the year closes.", "The configured rate is used.", "No daily rate is stored for {year} yet, so the average of the {previous.Count} published daily rates of {year - 1} is used" })
+            Assert.Contains(words, note, StringComparison.Ordinal);
+        var text = Definition("BM_YoyDelta");
+        Assert.DoesNotContain("converted at the average USD/CAD rate of the year each was invoiced in, so", text, StringComparison.Ordinal);
+        foreach (var words in new[]
+                 {
+                     "the accountants' final rate for a closed year when one is entered", "the average of the Bank of Canada's published daily rates of that year",
+                     "provisional until the year closes", "the configured rate when no published rate applies", "so the two years can carry different rates",
+                     "before the first daily rate of a year is stored, the average of the year before",   // review 6734: the first days of a year
+                 })
+            Assert.Contains(words, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Final4_TheStatusDefinition_NamesTheCodesTheScreenPutsInWords_AndNoOther()
+    {
+        var text = Definition("Hist_Status");
+        foreach (var code in new[] { "A", "I", "D" })
+            Assert.Contains($"{code} is {ProjectStatus.InWords(code)}", text, StringComparison.Ordinal);
+        Assert.Equal(("Active", "Inactive", "Dormant"), (ProjectStatus.InWords("A"), ProjectStatus.InWords("I"), ProjectStatus.InWords("D")));
+        // No source here says what C is: the screen shows such a code as it is, and the definition says so.
+        Assert.Equal("C", ProjectStatus.InWords("C"));
+        Assert.DoesNotContain("C closed", text, StringComparison.Ordinal);
+        Assert.Contains("Any other code is shown as Deltek holds it.", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Final5_StaffUtilizationSaysADash_WhereTheScreenDrawsOne_AndAskAisTextAgreesWithTheDefinitions()
+    {
+        var xaml = Src("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.xaml");
+        foreach (var (key, binding) in new[] { ("StaffUtil_CostPerBillableHr", "CostPerBillableHr, StringFormat={}{0:C0}"), ("StaffUtil_BillablePct", "BillablePct, StringFormat={}{0:P0}"), ("StaffUtil_UtilizationPct", "UtilizationPct, StringFormat={}{0:P0}") })
+        {
+            Assert.Contains("{Binding " + binding + ", TargetNullValue=\u2014}", xaml, StringComparison.Ordinal);   // the screen: a dash
+            Assert.DoesNotContain("Blank when", Definition(key), StringComparison.Ordinal);
+            Assert.Contains("A dash when", Definition(key), StringComparison.Ordinal);
+        }
+
+        // Ask AI's hand-written copy of the definitions: the two texts that the reworded Cash and Backlog definitions left behind.
+        var ask = Src("Kor.Operations.Mcp", "Ai", "AskService.cs");
+        Assert.DoesNotContain("(Financials.Cash.UsdAccounts override is empty)", ask, StringComparison.Ordinal);
+        Assert.Contains("except an account listed in the settings as a US dollar account, which is counted as USA whatever its org", ask, StringComparison.Ordinal);
+        Assert.Contains("It is NOT the Executive Summary's Backlog card, which is over the scope on screen (the hot list or All active)", ask, StringComparison.Ordinal);
+        foreach (var tool in new[] { "USE THE `get_cash_position` TOOL", "USE THE `get_backlog` TOOL" }) Assert.Contains(tool, ask, StringComparison.Ordinal);
+        // Review 6736: the cash tool sends its own text of the rule with every answer; it says the same.
+        var cashTool = Src("Kor.Operations.Mcp", "Tools", "CashTool.cs");
+        Assert.DoesNotContain("reclassification is applied (Financials.Cash.UsdAccounts override is empty by default)", cashTool, StringComparison.Ordinal);
+        Assert.Contains("which is counted as USA whatever its org (the list is empty by default)", cashTool, StringComparison.Ordinal);
+        // Review 6740: the app and the server keep that list under different keys, so neither text names one.
+        foreach (var t in new[] { ask.Substring(ask.IndexOf("- Cash Position:", StringComparison.Ordinal), 1400), cashTool }) Assert.DoesNotContain("Financials.Cash.UsdAccounts", t, StringComparison.Ordinal);
+    }
+
+    // ── Row 10707, the second look (23 Dec) ───────────────────────────────────────────────────────────────────────
+    // COVERS: the texts named below, one by one. Does NOT cover a text built elsewhere with the same fault; the class check is
+    // InternalCodesAreNotShownTests. A same-class fault it would NOT catch: a raw period in a tile other than Cash.
+
+    /// <summary>Item 1: the Cash tile names the month ("Apr 2026"), not Deltek's period number.</summary>
+    [Fact]
+    public void SecondLook1_TheCashTile_NamesTheMonth_NotThePeriodNumber()
+    {
+        var cash = ExecutiveSummaryTestSupport.Kpi(ExecutiveSummaryTestSupport.Build(), "Cash Position");
+        var texts = string.Join("\n", cash.GetType().GetProperties().Where(p => p.PropertyType == typeof(string)).Select(p => (string?)p.GetValue(cash)));
+        Assert.Contains("What Deltek's GL summary holds, up to Apr 2026, plus", texts, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\bperiod \d{6}\b", texts);
+        var service = Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs");
+        Assert.DoesNotContain("up to period {0}", service, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(service, @"up to \{0\}[.,]").Count);   // the tile's text and the one used when the ledgers could not be read
+    }
+
+    /// <summary>Item 1: the hot list and client name tooltips name no Deltek field or table.</summary>
+    [Fact]
+    public void SecondLook1_TheHotListAndClientTooltips_NameNoDeltekFieldOrTable()
+    {
+        var financials = Src("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
+        var meeting = Src("Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml");
+        foreach (var xaml in new[] { financials, meeting })
+        {
+            Assert.DoesNotContain("CustWatchlist", xaml, StringComparison.Ordinal);
+            Assert.Contains("Value=\"Toggle the Deltek hot list — click to add/remove project. Changes sync to Deltek within ~5 seconds.\"", xaml, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("Clendor", financials, StringComparison.Ordinal);
+        Assert.Contains("Value=\"The client's name as Deltek's client list holds it. A job is counted under the party last invoiced for it", financials, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 2: the sign box is named by what it does, the same on the box, its tooltip, the drill captions and the workbook.</summary>
+    [Fact]
+    public void SecondLook2_TheSignBox_IsNamedByWhatItDoes_Everywhere()
+    {
+        var view = Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml");
+        var presenter = Src("Kor.Operations.App", "Financials", "GlProfitLossPresenter.cs");
+        var definitions = Src("Kor.Operations.App", "Financials", "MetricDefinitions", "Definitions.GlPnL.cs");
+        foreach (var text in new[] { view, presenter, definitions }) Assert.DoesNotContain("Flip Sign", text, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"FlipSignCheckBox\" Content=\"Show revenue as positive\" IsChecked=\"{Binding FlipSign}\"", view, StringComparison.Ordinal);
+        var d = FinancialMetricDefinitions.Definitions["GlPnL_FlipSign"];
+        Assert.Equal("Show revenue as positive", d.DisplayName);
+        Assert.Contains("Ticked, revenue is shown as a positive amount and expenses as negative. Not ticked, every amount keeps the sign Deltek stores it with.", d.Description, StringComparison.Ordinal);
+        Assert.Contains("Turns the sign of every general ledger amount before it is shown.", d.Description, StringComparison.Ordinal);   // the rule is kept
+        Assert.Contains("(\"Signs\", applied.FlipSign ? \"Revenue positive, expenses negative\" : \"As Deltek stores them\")", presenter, StringComparison.Ordinal);
+        Assert.Contains("{(a.FlipSign ? \"revenue shown as positive\" : \"signs as Deltek stores them\")}", presenter, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 2, not a fault in the app: a month's drill is titled with the month alone on both P&amp;Ls, and looks up by the period.
+    /// The look's host built its own row from the raw column name. PartnerPlainWordsRow10707Tests reads the rows themselves.</summary>
+    [Fact]
+    public void SecondLook2_AMonthsDrill_IsTitledWithTheMonth_AndLooksUpByThePeriod()
+    {
+        var view = Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml.cs");
+        Assert.Contains("new BilledPeriodRow(account, PnlPresenterParts.MonthHeading(col), i < periods.Length ? periods[i] : 0,", view, StringComparison.Ordinal);
+        Assert.Contains("new PnLPeriodAmountRow(lineItem, PnlPresenterParts.MonthHeading(periodCol), period,", view, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(view, @"new (?:BilledPeriodRow|PnLPeriodAmountRow)\(").Count);
+        Assert.Contains("var title = $\"{lineItem} - {periodRow.PeriodLabel}\";", view, StringComparison.Ordinal);
+        Assert.Contains("var title = $\"{row.LineItem} - {row.PeriodLabel}\";", view, StringComparison.Ordinal);
+        Assert.Equal("Jan-26", PnlPresenterParts.MonthHeading("Jan-26 (202601)"));
+    }
+
+    /// <summary>Item 3: five calculations that tooltips gave as a line of code are sentences, and each keeps its rule.</summary>
+    [Fact]
+    public void SecondLook3_TooltipCalculations_AreSentences_AndKeepTheirRules()
+    {
+        const string month = "the baseline plus the trend slope times the number of months ahead, multiplied by that calendar month's seasonal index.";
+        var window = Src("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
+        Assert.DoesNotContain("seasonal_index", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("forecast[i]", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("Per-month forecast formula", window, StringComparison.Ordinal);
+        Assert.Contains("<TextBlock Text=\"Each forecast month is " + month + "\"", window, StringComparison.Ordinal);
+        Assert.Contains("Forecast fee billed from the seasonal trend model. Each month is " + month + " Assumes", window, StringComparison.Ordinal);
+        // The three parts the sentence names are still defined beside it.
+        foreach (var part in new[] { ">Baseline:</Run>", ">Trend slope:</Run>", ">Seasonal index:</Run>" }) Assert.Contains(part, window, StringComparison.Ordinal);
+
+        var d = FinancialMetricDefinitions.Definitions;
+        Assert.Contains("Sum of monthly forecasts. Each month is " + month, d["Forecast_Next3"].Description, StringComparison.Ordinal);
+        Assert.StartsWith("The change from Prior to Current (Current less Prior), divided by Prior. Blank when there is no Prior, when Prior is 0,",
+            d["GlPnL_MoMPct"].Description.Substring(d["GlPnL_MoMPct"].Description.IndexOf("HOW IT IS CALCULATED:\n", StringComparison.Ordinal) + 22), StringComparison.Ordinal);
+        Assert.EndsWith("Each bar is as wide as the partner's selected-year billings divided by the highest partner total.", d["BM_12MoChart"].Description, StringComparison.Ordinal);
+        Assert.EndsWith("Each bar is as wide as the size of the partner's year-over-year change, up or down, divided by the largest such change among the partners.", d["BM_YoyChart"].Description, StringComparison.Ordinal);
+        var written = d.Where(kv => !kv.Key.StartsWith("Bd", StringComparison.Ordinal))
+            .Where(kv => Regex.IsMatch(kv.Value.Description, @"\b\w+\[\w+\]|seasonal_index|\bBar width =|\bMoM %? =")).Select(kv => kv.Key).ToList();
+        Assert.True(written.Count == 0, "a calculation written as code: " + string.Join(", ", written));
+
+        Assert.Contains("ToolTip=\"Unbilled fee as a percentage of total fee: the fee less the fee billed, divided by the fee.\"", Src("Kor.Operations.App", "Financials", "ProjectFinancialDetailWindow.xaml"), StringComparison.Ordinal);
+        var delivery = Src("Kor.Operations.App", "Financials", "DeliveryConfidenceCalculator.cs");
+        Assert.DoesNotContain("(burn - billed)", delivery, StringComparison.Ordinal);
+        Assert.Contains("Burn vs billed gap: {PercentText.Of(gap)} (the share of hours spent less the share of fee billed)", delivery, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 4: six developer's words in tooltips and notes are plain words.</summary>
+    [Fact]
+    public void SecondLook4_DevelopersWords_AreNotInTooltips()
+    {
+        var summary = Src("Kor.Operations.App", "Financials", "ExecutiveSummaryView.xaml");
+        Assert.Contains("ToolTip=\"Copy a text summary of the dashboard, to paste into an email or Teams.\"", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("Markdown", summary, StringComparison.Ordinal);
+        Assert.Contains("\"Executive Summary copied. Paste it into an email or Teams.\"", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryView.xaml.cs"), StringComparison.Ordinal);
+        Assert.Contains("ToolTip=\"Search by a figure's name or any word in its definition\"", Src("Kor.Operations.App", "Financials", "FinancialMetricDictionaryWindow.xaml"), StringComparison.Ordinal);
+        var people = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs");
+        Assert.Contains("\"One grade is kept for each quarter, and it is updated each time this window loads.\"", people, StringComparison.Ordinal);
+        Assert.DoesNotContain("Snapshots save", people, StringComparison.Ordinal);
+        var analytics = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        Assert.DoesNotContain("YYYYMM", analytics, StringComparison.Ordinal);
+        Assert.Contains("ToolTipService.ToolTip=\"The accounting month, as the year then the month (202611 is November 2026). Opening balance is Deltek's period 0:", analytics, StringComparison.Ordinal);
+
+        var d = FinancialMetricDefinitions.Definitions;
+        var words = d.Where(kv => !kv.Key.StartsWith("Bd", StringComparison.Ordinal)).Where(kv => Regex.IsMatch(kv.Value.Description, @"USA-org|\bbucketed\b|\bMarkdown\b|YYYYMM")).Select(kv => kv.Key).ToList();
+        Assert.True(words.Count == 0, "a developer's word in: " + string.Join(", ", words));
+        Assert.Contains("Partner billings on the jobs whose org in Deltek is not USA.", d["BM_CadGrid"].Description, StringComparison.Ordinal);
+        Assert.Contains("Partner billings on the jobs whose org in Deltek is USA.", d["BM_UsdGrid"].Description, StringComparison.Ordinal);
+        // The rule the old words carried is kept: the USA org's amounts are converted.
+        Assert.Contains("Amounts in the USA org are converted to CAD", d["StaffUtil_LaborCost"].Description, StringComparison.Ordinal);
+        var service = Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs");
+        Assert.Equal(3, Regex.Matches(service, "Amounts in the USA org are converted to CAD-equivalent").Count);
+        foreach (var old in new[] { "USA-org rows are", "USA-org rows FX" }) Assert.DoesNotContain(old, service, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 5: the Backlog Trend alert's definition says in one sentence that nothing is measured yet; the title, the alert's
+    /// own "Not measured:" line and the proof registry's reason (it shows no figure) stay as they were.</summary>
+    [Fact]
+    public void SecondLook5_TheBacklogTrendAlert_SaysPlainlyThatNothingIsMeasuredYet()
+    {
+        var d = FinancialMetricDefinitions.Definitions["Alert_BacklogDeclining"];
+        Assert.Equal("Alert: Backlog Trend", d.DisplayName);
+        Assert.StartsWith("WHAT:\nThe backlog's history is not measured yet, so no warning that it is falling is given.\n\nWHY IT MATTERS:\n", d.Description, StringComparison.Ordinal);
+        foreach (var old in new[] { "A place kept", "on every load", "Placeholder" }) Assert.DoesNotContain(old, d.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("It is not calculated: this window does not yet compare the backlog with earlier weeks.", d.Description, StringComparison.Ordinal);
+        var alert = Assert.Single(ExecutiveSummaryTestSupport.Build().Alerts, a => a.Title == "Backlog Trend");
+        Assert.StartsWith("Not measured:", alert.Message, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\d", alert.Message);   // no figure, as the proof registry's reason says
+        Assert.Contains("[\"Alert_BacklogDeclining\"] = \"The alert shows no figure: it says that no history of the backlog is loaded.\"",
+            Src("Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "ProofRegistry.cs"), StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 6: three more definitions name the US dollar rate in the rate note's words, as the year-over-year one does
+    /// (Final3 above checks those words against the note itself).</summary>
+    [Theory]
+    [InlineData("BM_12MoTotal", "converts USA rows at the USD/CAD rate of the year each was invoiced in (")]
+    [InlineData("Exec_CashPosition", "converted to CAD at the US dollar rate of the year the balance date is in (")]
+    [InlineData("StaffUtil_LaborCost", "converted to CAD-equivalent at the US dollar rate of the year each timesheet line is dated in (")]
+    public void SecondLook6_ThreeDefinitions_NameTheRate_InTheRateNotesWords(string key, string lead)
+    {
+        const string rate = "the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's published daily rates of that year, " +
+                            "provisional until the year closes (before the first daily rate of a year is stored, the average of the year before), or the configured rate when no published rate applies";
+        var text = Definition(key);
+        Assert.Contains(lead + rate, text, StringComparison.Ordinal);
+        Assert.Contains(rate, Definition("BM_YoyDelta"), StringComparison.Ordinal);   // the same words as the year-over-year definition
+        Assert.DoesNotMatch(@"at the average (?:US dollar|USD/CAD) rate of the year", text);
+        if (key == "Exec_CashPosition") Assert.Contains("; a balance at a date, not a year's activity).", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 7: Ask AI's Collection Exposure text gives the rule and no reading taken on one day; its tool name is unchanged.</summary>
+    [Fact]
+    public void SecondLook7_AskAisCollectionExposureText_CarriesNoDatedReading()
+    {
+        var line = Src("Kor.Operations.Mcp", "Ai", "AskService.cs").Split('\n').Single(l => l.StartsWith("- Collection Exposure (AR / 90-day Billed):", StringComparison.Ordinal));
+        Assert.Contains("USE THE `get_collection_exposure` TOOL", line, StringComparison.Ordinal);
+        Assert.Contains("It is NOT the Executive Summary's collection exposure, which counts the active jobs in its scope only and reads lower whenever a job that is no longer active still has an open balance. Say which one you are quoting.", line, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w* 20\d\d\b", line);
+        foreach (var figure in new[] { "1.85", "1.22", "0.94", "830,551", "37 jobs" }) Assert.DoesNotContain(figure, line, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
+    [Fact]
+    public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()
+    {
+        var name = PnlPresenterParts.StatementName("1500 - Income Statement Grouped Expenses");
+        Assert.Equal("Income Statement Grouped Expenses, as laid out in Deltek", name);
+        Assert.Equal("The income statement, as laid out in Deltek", PnlPresenterParts.StatementName(""));
+        var presenter = Src("Kor.Operations.App", "Financials", "GlProfitLossPresenter.cs");
+        Assert.DoesNotContain("(\"Table\", applied.TableDisplay)", presenter, StringComparison.Ordinal);
+        Assert.Contains("var filters = new[]\n            {\n                // Row 10707, the second look: the statement is named in words, first, where the wide line-name column holds it on one line.\n                (\"Statement\", PnlPresenterParts.StatementName(applied.TableDisplay)),",
+            presenter.Replace("\r\n", "\n"), StringComparison.Ordinal);
+
+        // The second net row is on every GL workbook; its name sets the width of the column the statement's name stands in.
+        var snap = new PnlPresenterParts.ExportSnapshot
+        {
+            PeriodHeaders = new[] { "Oct-26", "Nov-26" },
+            Rows = new[] { new PnlPresenterParts.ExportRow { Section = "Summary", LineItem = "Net Income without the dividend from KOR's own US company (account 4500)", RowKind = "Total", PeriodValues = new[] { 1m, 2m }, PeriodBlank = new[] { false, false } } },
+        };
+        var filters = new[] { ("Statement", name), ("From", "2026-10-01"), ("To", "2026-11-30"), ("Org", "CAD") };
+        var (label, value, width) = ReadBack(p => PnlPresenterParts.ExportToExcel(p, snap, "GL", filters), ws => (ws.Cell(2, 1).GetString(), ws.Cell(2, 2).GetString(), ws.Column(2).Width));
+        Assert.Equal("Statement", label);
+        Assert.Equal(name, value);
+        Assert.DoesNotMatch(@"\d", value);
+        Assert.True(width >= value.Length, $"the statement's name ({value.Length} characters) is in a column {width:N0} wide");
+    }
+
+    // ── Row 10707, the last look (23 Dec 2026), fault 1: the split by year marks the rate accounting has not confirmed. Words only. ──
+    private static FxRates LastLookRates(params FxYearFinalRate[] finals)
+        => FxRates.Build(new[] { new FxDailyRate(new DateOnly(2026, 12, 21), 1.39m) }, finals,
+            FxConfiguredRates.From(new FinancialsOptions { BilledUsdToCadRate = "1.36", CashUsdToCadRate = "1.36", UsdToCadRateByYear = "2025:1.3985,2026:1.378457" }), new DateOnly(2026, 12, 22));
+
+    /// <summary>The three split-by-year windows (the Billings detail, the client detail, the job page) wrote "2025: ... x 1.3985 (final)"
+    /// with no mark, while the rate notes say of the same rate that it is not yet confirmed by accounting. COVERS: the year lines
+    /// FxYearSplit.Lines builds, marked for a year exactly when FxRates.YearNote marks that year's rate (the entered final 1.3985; a
+    /// 2025 rate the accountants give; the configured rate before the tables are set up); the amounts and the other lines, by value;
+    /// and, by source text, that the three windows take their text from that one builder. DOES NOT COVER: what the windows draw (the
+    /// layout tests draw the client detail), the closing "In the total shown" line (the position year's rate, 2026 today), or a text
+    /// that names the 2025 rate without going through YearNote or the split. A same-class fault it would NOT catch: a fourth window
+    /// that formats the years itself from FxYearSplit.Years.</summary>
+    [Fact]
+    public void LastLook1_TheSplitByYear_MarksTheRateAccountingHasNotConfirmed_AndChangesNoFigure()
+    {
+        var years = new[] { (2025, 50_000m), (2026, 10_000m) };
+        var entered = LastLookRates(new FxYearFinalRate(2025, 1.3985m, "migration 017"));
+        var split = FxYearSplit.Build(entered, years)!;
+        var lines = split.Lines();
+
+        Assert.Equal("2025: USD 50,000.00 x 1.3985 (final, worked out from the accounting team's 2025 figures, not yet confirmed by accounting) = CAD 69,925.00", lines[1]);
+        Assert.Contains($"({(split.Years[0].IsProvisional ? "provisional" : "final")}, {FinancialCaveats.UsRateAwaitingShort})", lines[1], StringComparison.Ordinal);
+        // Words only: the year's figures, the sum and the closing line are what they were.
+        Assert.Equal((2025, 50_000m, 1.3985m, false, 69_925.00m), (split.Years[0].Year, split.Years[0].Usd, split.Years[0].Rate, split.Years[0].IsProvisional, split.Years[0].Cad));
+        Assert.Equal("2026: USD 10,000.00 x 1.39 (provisional) = CAD 13,900.00", lines[2]);
+        Assert.Equal("Sum of the years: USD 60,000.00 = CAD 83,825.00", lines[3]);
+        Assert.Equal("Difference from converting the whole at this year's rate: CAD -425.00", lines[4]);
+        Assert.Equal("In the total shown: USD 60,000.00 x 1.39, the 2026 rate (provisional) = CAD 83,400.00", lines[5]);
+        Assert.Equal(1, lines.Count(l => l.Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal)));
+
+        // The same condition as the rate notes: a year's line carries the mark exactly when YearNote marks that year's rate.
+        var given = LastLookRates(new FxYearFinalRate(2025, 1.397762m, "ilalonde"));
+        var notSetUp = FxRates.NotRead(FxConfiguredRates.From(new FinancialsOptions { UsdToCadRateByYear = "2025:1.3985,2026:1.378457" }), new DateOnly(2026, 12, 22), "The US dollar rate tables are not set up yet.");
+        var marked = 0;
+        foreach (var (fx, use) in new[] { (entered, FxConfiguredUse.Billed), (given, FxConfiguredUse.Billed), (notSetUp, FxConfiguredUse.ByYear) })
+            foreach (var (line, year) in FxYearSplit.Build(fx, years, use)!.Lines().Skip(1).Take(2).Zip(new[] { 2025, 2026 }))
+            {
+                var note = FxRates.YearNote(fx.ForYear(year, use)).Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal);
+                Assert.True(note == line.Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal), $"the rate note {(note ? "marks" : "does not mark")} {year}, and the split line reads: {line}");
+                if (note) marked++;
+            }
+        Assert.Equal(1, marked);   // the entered 1.3985 only: this comparison is not two blanks agreeing
+        Assert.Equal(1.3985m, notSetUp.ForYear(2025, FxConfiguredUse.ByYear).Rate);   // the same year and rate, configured: provisional, no mark
+
+        // One place builds the lines, and the three windows show its text.
+        Assert.Contains("return split?.ToText() ?? \"\";", Src("Kor.Operations.App", "Financials", "FinancialsService.cs"), StringComparison.Ordinal);
+        foreach (var window in new[] { "MetricDetailWindow.xaml.cs", "ProjectFinancialDetailWindow.xaml.cs", "FinancialsViewModel.cs" })
+            Assert.Contains("BilledSplitTextAsync(", Src("Kor.Operations.App", "Financials", window), StringComparison.Ordinal);
     }
 }
