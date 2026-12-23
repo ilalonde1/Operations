@@ -290,6 +290,28 @@ public sealed class SmallFaultsRow10707Tests
         Assert.Contains($"| Engineering used {P1(0)} |", Copied(risk, "31009-01"), StringComparison.Ordinal);
     }
 
+    // ── Row 10707, the second look (23 Dec 2026), new 7: tooltips that hold nothing ─────────────────────────────────────
+
+    /// <summary>The rows of the Analytics detail panel (a person's, a PM's, a fee band's), drawn by the window's own template: a row or an
+    /// explanation card with nothing to say has no tooltip (an empty text is drawn by Windows as an empty box), and a row with a tooltip
+    /// keeps it. COVERS the two elements of that template that carry a tooltip. NOT the other tooltips of the window, nor a popup.</summary>
+    [Fact]
+    public void Look2_Item8_ADetailRowWithNothingToSay_HasNoTooltip_AndOneWithATooltipKeepsIt() => Analytics((window, _) =>
+    {
+        var panel = (Panel)window.FindName("SummaryDetailContent");
+        var template = panel.Children.OfType<ItemsControl>().First().ItemTemplate;
+        var rows = new ItemsControl
+        {
+            ItemTemplate = template,
+            ItemsSource = new[] { DetailMetric.Explanation("How the grade works: made-up words."), new DetailMetric("Made-up figure", "12"), new DetailMetric("Made-up figure with a note", "34", "Why it is 34.") },
+        };
+        var picture = Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kor-small-faults")).FullName, "look2-item8-detail-rows.png");
+        try { InspectionsWindowRenderTests.Render(new Window { Content = new Border { Child = rows, Background = Brushes.White, Padding = new Thickness(8) } }, new Size(460, 220), picture); }
+        catch (Xunit.Sdk.TrueException) when (File.Exists(picture)) { }   // a picture this small is under the shared renderer's "not blank" floor
+        var tips = Under(rows).OfType<FrameworkElement>().Where(e => e.ToolTip is not null).Select(e => e.ToolTip as string).ToList();
+        Assert.Equal(new[] { "Why it is 34." }, tips);
+    });
+
     // ── Row 10707, the second look (23 Dec 2026), fault 14: the workbooks ───────────────────────────────────────────────
 
     /// <summary>The Overview workbook and the PM Capacity workbook, engineering and drafting sheets: a job with no budget has a dash under
