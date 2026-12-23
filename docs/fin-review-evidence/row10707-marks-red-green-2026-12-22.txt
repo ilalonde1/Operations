@@ -35,6 +35,10 @@ One check was added to item 6's test after the red runs (the frozen rows are 75 
 GREEN: the app filter with OrphanedPublicTypeTests, 1437 of 1437, and Kor.Operations.Mcp.Tests, 164 of 164, on the working folder that became the
 first commit of this branch (so the log's "head" names the parent).
 
+AFTER REVIEW 6690 (approve, 3 minor findings): the test for staff names reads the C# strings too, not only the XAML; 0 more notes name anybody (run 5 of the
+narrow runs, 10 of 10 new tests). Not taken: one shared constant for the tile's title (item 7's test fails if the title changes in one place), and the bad debt note
+that stands twice in the Net Income drill-in, which is outside the 8 items and is reported.
+
 ---- red, first run (marks-red.txt) ----
 start 00:04:28 slot -2 head 2fbbc96a
 [xUnit.net 00:00:05.92]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item5_TheWorkloadRatios_SayWhatTheyAre_AndClaimNoProfit [FAIL]
