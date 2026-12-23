@@ -1685,7 +1685,7 @@ LEFT JOIN [{catalog}].dbo.PR pr
             var unmapped = unplaced.Where(kv => kv.Key.Trim().Trim('0').Length > 0).ToList();
             var parts = new List<string>();
             if (!calendarRead)
-                parts.Add("the accounting calendar could not be read, so periods are placed by their YYYYMM number");
+                parts.Add("the accounting calendar could not be read, so periods are placed by the year and month their number names");
             if (unmapped.Count > 0)
                 parts.Add($"{unmapped.Count} period(s) could not be placed on a month and are left out: "
                     + string.Join(", ", unmapped.OrderBy(kv => kv.Key, StringComparer.Ordinal)
