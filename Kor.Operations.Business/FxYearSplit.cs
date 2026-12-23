@@ -68,8 +68,12 @@ public sealed record FxYearSplit(IReadOnlyList<FxSplitYear> Years, int PositionY
         static string Kind(bool provisional) => provisional ? "provisional" : "final";
         // Row 10707, the last look: a year whose entered final rate accounting has not confirmed says so here, as the rate notes do.
         static string YearKind(FxSplitYear y) => y.AwaitsConfirmation ? $"{Kind(y.IsProvisional)}, {FinancialCaveats.UsRateAwaitingShort}" : Kind(y.IsProvisional);
+        // Row 10707, item 3: US dollars of no year (Deltek's period 0) stand on a line that says so and why they are at this year's rate.
+        string YearLine(FxSplitYear y) => y.Year <= FxRates.NoYear
+            ? $"No year (opening balance): USD {M(y.Usd)} x {FxRates.RateText(y.Rate)} ({Kind(y.IsProvisional)}: {FxRates.NoYearWhy}) = CAD {M(y.Cad)}"
+            : $"{y.Year}: USD {M(y.Usd)} x {FxRates.RateText(y.Rate)} ({YearKind(y)}) = CAD {M(y.Cad)}";
         var lines = new List<string> { Heading + ":" };
-        lines.AddRange(Years.Select(y => $"{y.Year}: USD {M(y.Usd)} x {FxRates.RateText(y.Rate)} ({YearKind(y)}) = CAD {M(y.Cad)}"));
+        lines.AddRange(Years.Select(YearLine));
         lines.Add($"Sum of the years: USD {M(UsdTotal)} = CAD {M(CadByYear)}");
         lines.Add($"{ClosingLineName}: CAD {M(Difference)}");
         lines.Add($"In the total shown: USD {M(UsdTotal)} x {FxRates.RateText(PositionRate)}, the {PositionYear} rate ({Kind(PositionIsProvisional)}) = CAD {M(CadAsShown)}");

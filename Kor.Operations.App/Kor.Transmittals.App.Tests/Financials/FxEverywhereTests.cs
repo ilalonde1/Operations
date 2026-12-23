@@ -224,4 +224,71 @@ public sealed class FxEverywhereTests
         Assert.Equal(1.36, FxRates.Load(null).PositionRate(), 9);
         Assert.Equal(1.36, FxRates.UnloadedRate, 9);
     }
+
+    // Row 10707 step 6, item 3 (23 Dec 2026). The first release gate with stored rates refused on one row: a US dollar invoice in
+    // Deltek's period 0 (the opening balance, which belongs to no year). The text path gave it today's year (1.393639 that day), the
+    // integer path year 0, which fell to the configured 1.36. The lead's ruling, an assumption made for Ian: an amount of no year
+    // converts at the CURRENT year's rate, provisional, as the to-date totals do. COVERS: the rule's own case (ForYear of 0 and below),
+    // its integer and text doors, a job's Analytics invoices by month, the split by year (its line and its tying line) and the job's
+    // total to date, on one made-up US job with one period-0 invoice and stored rates; that a real year before the series stays on the
+    // configured rate; and the proof's own statement of the rule, written apart, against the app's. NOT: the SQL as Deltek runs it,
+    // RateByYearSql (it converts by a timesheet's date, which has a year), or which live rows sit in period 0. A same-class fault it
+    // would NOT catch: a new place that tests the year itself before asking FxRates.
+    [Fact]
+    public void An_amount_of_no_year_converts_at_this_years_rate_in_the_months_the_split_and_the_total()
+    {
+        const decimal usd = 10_000m;
+        // The rule's case: no year takes the current year's rate, provisional, and says why.
+        foreach (var year in new[] { 0, -1 })
+        {
+            var none = Fx.ForYear(year, FxConfiguredUse.ByYear);
+            Assert.Equal(1.393470m, none.Rate);
+            Assert.True(none.IsProvisional);
+            Assert.StartsWith("An opening balance belongs to no year: it is converted at this year's rate.", none.Reason, StringComparison.Ordinal);
+        }
+        Assert.Equal(1.39347, Fx.RateForPeriod(0), 9);
+        Assert.Equal(1.39347, Fx.RateForPeriod(7), 9);          // a period below 100 is no month of any year
+        Assert.Equal(1.39347, Fx.RateForPeriod("0"), 9);
+        Assert.Equal(1.39347, Fx.RateForPeriod(" n/a "), 9);
+        Assert.Equal(1.39347, Fx.Rate(0, FxConfiguredUse.Cash), 9);
+        // Not widened: a real year before the published series is still the configured rate (case f).
+        var early = Fx.ForYear(1995);
+        Assert.Equal(1.36m, early.Rate);
+        Assert.Contains("The configured rate is used.", early.Reason, StringComparison.Ordinal);
+
+        // One made-up US job with one period-0 invoice: the month, the split's line and the total to date agree.
+        var job = new Kor.Operations.PMTools.HistoricalProjectRow { Wbs1 = "39001-01", Org = "USA" };
+        new Kor.Operations.PMTools.ProjectAnalyticsService(new DeltekOdbcOptions(), Options).AttachRevenueTimelines(
+            new List<Kor.Operations.PMTools.HistoricalProjectRow> { job },
+            new Dictionary<string, List<Kor.Operations.PMTools.PeriodRevenue>>(StringComparer.OrdinalIgnoreCase) { ["39001-01"] = new() { new("0", (double)usd) } });
+        var month = job.RevenueTimeline!.Single().Billed;
+        var split = FxYearSplit.Build(Fx, new[] { (0, usd) })!;
+        var total = (double)usd * Fx.PositionRate();
+        Assert.Equal(13_934.70, month, 6);
+        Assert.Equal(13_934.70m, split.Years.Single().Cad);
+        Assert.Equal(13_934.70, total, 6);
+        Assert.True(split.Years.Single().IsProvisional);
+        Assert.Equal(0m, split.Difference);                      // the tying line still ties, and here to nothing
+        Assert.Equal(new[]
+        {
+            "US dollars in this total, by the year invoiced:",
+            "No year (opening balance): USD 10,000.00 x 1.39347 (provisional: an opening balance belongs to no year, so it is converted at this year's rate) = CAD 13,934.70",
+            "Sum of the years: USD 10,000.00 = CAD 13,934.70",
+            "Difference from converting the whole at this year's rate: CAD 0.00",
+            "In the total shown: USD 10,000.00 x 1.39347, the 2026 rate (provisional) = CAD 13,934.70",
+        }, split.Lines());
+        // With a year beside it the years still add up and tie.
+        var two = FxYearSplit.Build(Fx, new[] { (0, usd), (2025, 50_000m) })!;
+        Assert.Equal(13_934.70m + 69_925.00m, two.CadByYear);
+        Assert.Equal(two.CadAsShown, two.CadByYear + two.Difference);
+
+        // The proof's own side states the rule apart from the app's code, and the two agree: no year, this year, a year before the series.
+        var own = Kor.Operations.App.Tests.Financials.DeltekProof.Independent.OwnRates.From(
+            new[] { (new DateTime(2026, 12, 21), 1.39m), (new DateTime(2026, 12, 22), 1.40m) }, new[] { (2025, 1.3985m) });
+        var app = FxRates.Build(new[] { new FxDailyRate(new DateOnly(2026, 12, 21), 1.39m), new FxDailyRate(new DateOnly(2026, 12, 22), 1.40m) },
+            new[] { new FxYearFinalRate(2025, 1.3985m, "made up") }, FxConfiguredRates.From(new FinancialsOptions { BilledUsdToCadRate = "1.36" }), Dec22);
+        foreach (var year in new[] { 0, -1, 2026, 2025, 1995 })
+            Assert.Equal(app.ForYear(year).Rate, own.Year(year, new DateTime(2026, 12, 22), _ => 1.36m).Rate);
+        Assert.Equal((1.395m, true), (own.Year(0, new DateTime(2026, 12, 22), _ => 1.36m).Rate, own.Year(0, new DateTime(2026, 12, 22), _ => 1.36m).Provisional));
+    }
 }

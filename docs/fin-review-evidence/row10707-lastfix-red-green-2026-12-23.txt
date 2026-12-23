@@ -40,3 +40,31 @@ PICTURES OPENED (3 of 3: before and after at 1554 x 978, after at 1900 x 1032), 
     card's foot; scrolled down, the table is 124 high with 4 rows whole. Four whole rows do not fit at rest at this height: the split
     (13 lines with the mark) and the four tiles take about 320 of the card's 395.
   after 1900 x 1032: no scroll bar on the card, the table fills the card, 6 of 6 rows whole.
+
+ITEM 3 (added by the lead 13:4x): the release gate at 892d6389 refused on one row: a US dollar invoice in Deltek's period 0.
+Ruling (the lead's assumption for Ian, not yet confirmed by him): an amount of no year converts at the CURRENT year's rate, provisional. Now case g of FxRates.cs.
+RED, 13:53:06 to 13:53:20, the source as at 1cfe8f2f with the new test only (filter An_amount_of_no_year):
+  Failed Kor.Operations.Tests.Financials.FxEverywhereTests.An_amount_of_no_year_converts_at_this_years_rate_in_the_months_the_split_and_the_total [50 ms]
+   Assert.Equal() Failure: Values differ
+Expected: 1.393470
+Actual:   1.36
+Total tests: 1
+EXIT 1 13:53:20 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~An_amount_of_no_year
+GREEN, 13:54:11 to 13:54:36 (filter FxEverywhereTests | FxRatesTests | FxYearSplitTests | LastLook1_ | Prove3OfflineTests | FxSecondReviewTests | FxReviewFindingsTests):
+  Passed Kor.Operations.Tests.Financials.FxEverywhereTests.An_amount_of_no_year_converts_at_this_years_rate_in_the_months_the_split_and_the_total [26 ms]
+Total tests: 72
+     Passed: 72
+EXIT 0 13:54:36 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~FxEverywhereTests|FullyQualifiedName~FxRatesTests|FullyQualifiedName~FxYearSplitTests|FullyQualifiedName~LastLook1_|FullyQualifiedName~Prove3OfflineTests|FullyQualifiedName~FxSecondReviewTests|FullyQualifiedName~FxReviewFindingsTests
+CALL SITES that convert by a period or a year, read off grep of RateForPeriod( | .ForYear( | .Rate( outside the tests: 21 of 21 go through FxRates.ForYear, where case g is.
+  12 pass an integer (period / 100, or a year): CompensationService 324; RevenueLoader 233; PartnerFinancialsViewModel 417, 781, 791; BilledFinancialsService 472;
+     FirmHealthService 163, 225; FxYearSplit 56 (the split by year); GlProfitLossService 994, 1194, 1387. No line of them changed; for a period 0 they gave the configured rate and now give this year's.
+  9 pass text (RateForPeriod(string)): FinancialsService 1671; RevenueLoader 306, 388; ProjectAnalyticsService 305 (Analytics invoices by month); CashFinancialsService 103; ImpactHistory 130;
+     RecentBilledService 83, 84, 99. No line of them changed; they gave this year's rate before and after (the door now passes FxRates.NoYear).
+  Not call sites of this rule, unchanged: 3 that write a balance date's year in words (CashFinancialsService 119, ExecutiveSummaryDeltekLoader 116, RecentBilledService 104) and 3 that
+     convert in SQL by a timesheet's date (RateByYearSql: CompensationService 197, 404; StaffUtilizationWindow 197): a date has a year.
+FIGURES THAT MOVE, as far as code can tell (no live run by the worker): the gate saw one such row, USD 7,419.91 on one job. The Analytics month keeps 10,340.68; the proof's side moves
+  from 10,091.08 to 10,340.68 (+249.60). That job's split by year (job page, its client's detail, the Billings detail): the no-year line and the sum of the years rise by 249.60 and the
+  tying line falls by 249.60; the total shown does not move. Whether a period-0 US dollar row reaches the GL, Billed, Partner, firm health or compensation reads: NOT CHECKED (the gate matched them before, and both sides now move together).
+PROOF SIDE: Independent.OwnRates.Year states case g itself (year below 1: the current year's rate, provisional). Keys it can touch: "9 Analytics / project totals / every job, invoices by month [$]"
+  (the one refused), and by code every key that converts through YearRate or PartnerYearRate (the split's per-year, all-years and closing keys among them). No tolerance, no exclusion added.
+MARKED: the split's line ("No year (opening balance): ... (provisional: an opening balance belongs to no year, so it is converted at this year's rate)"), the Analytics period tooltip and the MCP timeline text.

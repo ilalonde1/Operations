@@ -122,6 +122,9 @@ internal sealed partial class Independent
         /// <summary>The rule. <paramref name="settled"/> gives the constant of before the rule for a year with no published rate.</summary>
         public (decimal Rate, bool Provisional, string How) Year(int year, DateTime today, Func<int, decimal> settled)
         {
+            // An amount of no year (Deltek's period 0, the opening balance, which divides to year 0): the current year's rate,
+            // provisional, as the to-date totals. Written here from the rule (FxRates.cs header, case g), not by calling the app.
+            if (year < 1) return (Year(today.Year, today, settled).Rate, true, "no year: the current year's");
             if (_finals.TryGetValue(year, out var final)) return (final, false, "final");
             var now = today.Year;
             if (year > now)

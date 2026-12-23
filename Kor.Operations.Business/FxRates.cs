@@ -30,6 +30,11 @@ namespace Kor.Operations.Financials;
 //   f. the year is before the published series, the tables are empty,
 //      missing or unreadable, or the year has no stored day          -> the CONFIGURED rate the caller used before
 //      this rule (FxConfiguredRates), PROVISIONAL, with the reason.
+//   g. the amount belongs to NO year (Deltek's period 0, the opening balance: invoices carried in when the ledger began; a year
+//      of 0 or below, or period text that holds no year) -> the current year's rate (by this rule), PROVISIONAL, with the reason.
+//      Tried FIRST, before case a. An ASSUMPTION made for Ian by the Operations lead on 23 Dec 2026 (row 10707), not yet confirmed
+//      by him: such an amount cannot be split by year, the to-date totals it is part of convert at this year's rate, and case e
+//      already sends a year that has not started there. A real year before the published series (2015, say) is still case f.
 // A year's average is the plain mean of its published daily rates, rounded to 6 decimal places (half away from
 // zero): the precision of the accountants' own figures (1.378457), and a figure another reader can reproduce.
 
@@ -53,6 +58,9 @@ public enum FxRateBasis
 
     /// <summary>No published rate applies: the configured rate used before this rule.</summary>
     Configured,
+
+    /// <summary>An amount of no year (Deltek's period 0, the opening balance): the current year's rate.</summary>
+    CurrentYearForNoYear,
 }
 
 /// <summary>Which configured rate a caller used before the rule. It matters only in case f.</summary>
@@ -211,9 +219,32 @@ public sealed class FxRates
         return new FxRates(new Dictionary<int, YearDays>(), new Dictionary<int, FxYearFinalRate>(), configured, today, tablesRead: false, reason);
     }
 
+    /// <summary>The year of an amount that belongs to no year (case g): what Deltek's period 0 divides to, and what period text
+    /// with no year in it is given.</summary>
+    public const int NoYear = 0;
+
+    /// <summary>Case g in plain words, as a rate's reason starts and as the split by year says it.</summary>
+    public const string NoYearReason = "An opening balance belongs to no year: it is converted at this year's rate.";
+
+    /// <summary>The same reason as it stands inside a line or a tooltip.</summary>
+    public const string NoYearWhy = "an opening balance belongs to no year, so it is converted at this year's rate";
+
     /// <summary>The rule. <paramref name="configuredUse"/> matters only when no published rate applies (case f).</summary>
     public FxYearRate ForYear(int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
     {
+        // g. no year: the current year's rate, whatever case gives it (row 10707, 23 Dec 2026; the header says why)
+        if (year <= NoYear)
+        {
+            var thisYear = ForYear(Today.Year, configuredUse);
+            return thisYear with
+            {
+                Year = NoYear,
+                IsProvisional = true,
+                Basis = FxRateBasis.CurrentYearForNoYear,
+                Reason = $"{NoYearReason} {thisYear.Reason}",
+            };
+        }
+
         // a. the accountants' final rate
         if (_finals.TryGetValue(year, out var final))
         {
@@ -341,9 +372,10 @@ public sealed class FxRates
     public double RateForPeriod(int period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
         => Rate(period / 100, configuredUse);
 
-    /// <summary>The same for a period held as text ("202612"); text that does not start with a year gets today's year.</summary>
+    /// <summary>The same for a period held as text ("202612"); text that holds no year ("0", the opening balance) is an amount of
+    /// no year, case g: the current year's rate, through the same door as the integer paths.</summary>
     public double RateForPeriod(string? period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
-        => Rate(YearOfPeriod(period) ?? Today.Year, configuredUse);
+        => Rate(YearOfPeriod(period) ?? NoYear, configuredUse);
 
     public static int? YearOfPeriod(string? period)
     {
