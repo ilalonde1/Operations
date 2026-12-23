@@ -131,10 +131,81 @@ Source: the full test run of 22 December, 14:32 to 14:51. None of the four failu
 
 ## The US dollar rate change
 
-**All figures above were measured before this change.** They use 1.36 Canadian dollars for one US dollar, except on the partner pages, which use
+**All figures in the sections above were measured before this change, in the passing run at 9500eb41. The figures in this section were
+measured after it, at commit af7c9ed9.** The figures above use 1.36 Canadian dollars for one US dollar, except on the partner pages, which use
 1.378457 on the 2026 page and 1.3985 on the 2025 page (passing run, and the rate comparison of 22 December).
 
-FX-RESULT-TO-FILL
+The change makes every screen convert US dollars by one rule: each year at its own rate, from two tables that KOR keeps. It was pushed
+at 19:00 on 22 December as commit af7c9ed9 (project log).
+
+"The second run" below means the release check and the full tests at af7c9ed9 on the evening of 22 December: the comparison with live Deltek
+inside the release check from 18:23 to 18:34, then the full tests from 18:34 to 18:59.
+
+### The result at af7c9ed9
+
+| Kinds of figure | Count | Source |
+|---|---:|---|
+| Proved against Deltek | 170 | second run |
+| Accepted on a stated reason | 27 | second run |
+| Differ from Deltek | 0 | second run |
+| **All** | **197** | second run |
+
+| Comparisons | Count | Source |
+|---|---:|---|
+| Match | 1,236 | second run |
+| Differ (Collections, paused) | 2 | second run |
+| Cannot be proved from Deltek (Collections, paused) | 2 | second run |
+| Nothing to show on either side | 2 | second run |
+| **All** | **1,242** | second run |
+
+The release check passed and built the package into a test folder, not onto the server (second run). The 2 that differ, the 2 that cannot be
+proved and the 2 with nothing to show are the same six as in the passing run. There are 1,242 comparisons where the passing run had 1,236;
+which six were added was not read for this section.
+
+**Deltek did not change during the second run** (the comparison's own log, 18:33).
+
+### The software tests at af7c9ed9
+
+| Tests | Passed | Failed | Skipped | All |
+|---|---:|---:|---:|---:|
+| Operations app | 2,433 | 1 | 53 | 2,487 |
+| Server | 164 | 0 | 0 | 164 |
+| Development tools | 4,450 | 3 | 0 | 4,453 |
+| File service | 127 | 0 | 0 | 127 |
+| **All** | **7,174** | **4** | **53** | **7,231** |
+
+Source: the full test run of 22 December, 18:34 to 18:59. The run's logs give the names of the four failures and not their messages. None of
+the four tests a Financials figure:
+
+- `IntelReadServiceTests.IntelReadService_orgWithIntel_returnsBundle`: Business Development notes on a company. It also failed at 9500eb41 (above).
+- `EphemeralReadGuardTests.NoRunPathReadsAScratchpadApprovalsFileOrTranscript`: a rule about our own development files. It also failed at 9500eb41.
+- `StartSplitLiveTests.LiveTheStatePartHoldsTheHandoversStateNowWholeAsGitShowsIt`, for KOR.RevitTools: another project's handover notes.
+  It also failed at 9500eb41.
+- `StartLiveTests.LiveFrameworksStartIsWithinTwiceItsStepZeroBudget`: a time limit on the start of our own development tools. It failed in the
+  full run and passed when run alone at 18:59 on the same commit, in 13 seconds.
+
+**An earlier run found one real fault, and it was fixed.** The same check and tests ran first at commit 38da30bf, from 17:20 to 18:03. The
+comparison with Deltek passed there too: 170 proved, 27 on a reason, none differing, and 1,236 of 1,242 comparisons matched (that run's
+release check). A separate comparison at the same commit, from 17:09 to 17:19, gave the same counts and recorded that Deltek did not change
+during the read (comparison record, 17:19). The full tests failed on one thing that was ours: a small helper used only by tests had been left open to the whole
+program, and the test that looks for such leftovers caught it. Commit af7c9ed9 moved the helper into the tests, and that test passed in the
+second run. Five development-tool tests also failed in the earlier run and passed in the second; they were not looked into.
+
+### What the second run does not prove
+
+- **The screens with stored rates.** The two rate tables are made by the script `db/KorTransmittals/017_FxRates.sql`. It had not been run. So the
+  second run proves the screens with no stored rates only: every year converted at the configured rates, which the comparison's
+  own log gives as 1.36 for 2026 and for 2025. The script's own note names one figure that moves even so: on the 2026 partner page the 2025
+  rows now convert at the 2025 rate, 1.3985, and not at the 2026 one, so the two partner pages agree on 2025 (accepted by the lead on
+  22 December). The case with rates in the tables has not been compared with Deltek.
+- **The fetch of rates on the server.** The Bank of Canada's daily rates had been fetched from one PC and never from the server (project log,
+  22 December, 17:01).
+- **The three windows that split a total by year.** The Billings detail, the Clients page's client detail and the job detail each split a
+  US dollar total by the year invoiced. None of the three had been looked at on screen (the rate work's log, 17:07).
+- **One rate per client load.** Loading one client reads the rate three times: for the project total, the job list and the receivables. If
+  the tables change between the reads, or one read fails, one screen can hold two rates. Not fixed (the rate work's log, 17:07).
+- **Anything after af7c9ed9.** The second run measured af7c9ed9. It did not measure the fix of audit finding D06 (hours and labour cost by
+  labour code), which was made after it, nor the commit that joins this document to that work. Those need their own run.
 
 # Before the fixes (21 December)
 
