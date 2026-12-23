@@ -2953,7 +2953,24 @@ public partial class SheetComposerWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        if (_host is not null) Owner = null; // placed (CenterOwner); from here a window of its own
+        if (_host is null) return;
+        Owner = null; // placed (CenterOwner); from here a window of its own
+        if (PretendWorkArea is { } area) // tests only: the same placing on a screen that is nowhere near the real desktop
+            (Left, Top) = CentredOver(new Rect(_host.Left, _host.Top, _host.ActualWidth, _host.ActualHeight), new Size(Width, Height), area);
+    }
+
+    /// <summary>Tests only (null in the app, where WPF's own CenterOwner placing stands untouched): a screen to place the composer on
+    /// in <see cref="ShowBeside"/>, so a test can keep both windows far off the real desktop - WPF itself would move a composer whose
+    /// main window is off the screen onto the nearest real monitor (measured 22 Dec).</summary>
+    internal Rect? PretendWorkArea { get; set; }
+
+    /// <summary>Where a window of <paramref name="size"/> goes over <paramref name="host"/>: centred on it, then kept within
+    /// <paramref name="area"/> (its left and top edges win when it is larger than the area).</summary>
+    internal static (double Left, double Top) CentredOver(Rect host, Size size, Rect area)
+    {
+        var left = Math.Max(area.Left, Math.Min(host.Left + (host.Width - size.Width) / 2, area.Right - size.Width));
+        var top = Math.Max(area.Top, Math.Min(host.Top + (host.Height - size.Height) / 2, area.Bottom - size.Height));
+        return (left, top);
     }
 
 

@@ -33,10 +33,16 @@ namespace Kor.Operations
             }));
         }
 
+        /// <summary>Set by the test assemblies alone, each from a module initializer: <see cref="Fit(Window)"/> then does nothing, so a test
+        /// window opened off the screen is not moved onto the desk of whoever is working at this PC (22 Dec: every test run put windows
+        /// on the owner's screen). False in the app, and nothing in the app writes it - no setting, no environment variable: internal,
+        /// seen only by the two test assemblies AssemblyInfo.cs names, and WindowFitSwitchTests reads the source for any other writer.</summary>
+        internal static bool OffInTests;
+
         /// <summary>Shrinks the window to the work area of its monitor if it is larger, then moves it fully onto it.</summary>
         public static void Fit(Window w)
         {
-            if (w.WindowState != WindowState.Normal) return;
+            if (OffInTests || w.WindowState != WindowState.Normal) return;
             var area = WorkAreaOf(w);
             if (area.IsEmpty) return;
             Fit(w, area);

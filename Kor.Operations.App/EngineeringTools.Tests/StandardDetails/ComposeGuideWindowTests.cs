@@ -14,6 +14,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Xml.Linq;
 using Kor.Operations.StandardDetails;
+using Kor.Operations.TestSupport;
 using Xunit;
 
 namespace Kor.Operations.EngineeringTools.Tests.StandardDetails;
@@ -1466,10 +1467,13 @@ public sealed class ComposeGuideWindowTests
     }
 
     /// <summary>Ledger row 37 (reviews 6107, 6416): the same rule through the grid's OWN routing, on a window that is shown - a real F2 key
-    /// event, a real typed letter and real mouse-down events raised on the Title cell, which DataGrid turns into BeginningEdit itself.
-    /// F2 opens the title; a typed letter does not; a single click on the cell already in focus does not; a double-click does.
+    /// event and a real typed letter raised on the Title cell, which DataGrid turns into BeginningEdit itself, and a mouse-down handed to
+    /// the grid's BeginEdit as DataGridCell hands it for the cell in focus. F2 opens the title; a typed letter does not; a single click
+    /// does not; a double-click does.
     /// Does not cover: the pointer and the keyboard themselves (the events are raised on the cell, not sent by Windows), nor a row
-    /// dragged by the mouse (DragDrop.DoDragDrop runs its own loop: a hand check at the re-walk).
+    /// dragged by the mouse (DragDrop.DoDragDrop runs its own loop: a hand check at the re-walk). Since 22 Dec no test window may take
+    /// the keyboard (TestWindows), so it no longer covers WPF's own step from a mouse-down on the cell that HOLDS the keyboard focus to
+    /// BeginEdit (DataGridCell's, not ours): the mouse-down goes to PlacementsGrid.BeginEdit directly, and the window is off the screen.
     /// A same-class fault it would NOT catch: another column given the same rule by mistake (only Title and Project changes are tried).</summary>
     [Fact]
     public void F2_and_a_double_click_open_a_title_on_the_grid_itself_and_a_letter_or_one_click_do_not()
@@ -1479,7 +1483,7 @@ public sealed class ComposeGuideWindowTests
             var world = new World(canPublish: false, canContribute: true);
             var w = world.Window;
             var log = new List<string>();
-            (w.Left, w.Top, w.WindowStartupLocation, w.ShowInTaskbar) = (40, 40, WindowStartupLocation.Manual, false);
+            (w.Left, w.Top, w.WindowStartupLocation, w.ShowInTaskbar) = (TestWindows.OffScreen, TestWindows.OffScreen, WindowStartupLocation.Manual, false);
             using var source = new System.Windows.Interop.HwndSource(0, 0, 0, 0, 0, "", IntPtr.Zero);
             try
             {
@@ -1523,15 +1527,13 @@ public sealed class ComposeGuideWindowTests
                 Cell(w.ProjectChangesColumn).RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice, new TextComposition(InputManager.Current, Cell(w.ProjectChangesColumn), "x")) { RoutedEvent = TextCompositionManager.TextInputEvent });
                 log.Add($"a letter on Project changes: editing {Cell(w.ProjectChangesColumn).IsEditing}"); // the rule is the Title column's only
 
-                // The mouse: DataGrid begins an edit from a mouse-down only on the cell that holds the keyboard focus.
+                // The mouse: DataGrid begins an edit from a mouse-down on the cell that holds the keyboard focus by handing the event to
+                // its BeginEdit. No test window takes the keyboard, so the event is handed over here.
                 On(w.TitleColumn);
-                w.Activate();
-                World.Pump(() => w.IsActive);
-                Cell(w.TitleColumn).Focus();
-                log.Add($"the title cell has the keyboard: {Cell(w.TitleColumn).IsKeyboardFocusWithin}");
-                Cell(w.TitleColumn).RaiseEvent(Down(1));
+                w.PlacementsGrid.BeginEdit(Down(1));
                 log.Add($"one click on it: editing {Cell(w.TitleColumn).IsEditing}");
-                Cell(w.TitleColumn).RaiseEvent(Down(2));
+                On(w.TitleColumn);
+                w.PlacementsGrid.BeginEdit(Down(2));
                 log.Add($"a double-click on it: editing {Cell(w.TitleColumn).IsEditing}");
             }
             finally
@@ -1547,7 +1549,6 @@ public sealed class ComposeGuideWindowTests
             "F2 on a title: editing True",
             "a letter on a title: editing False, title Detail 1",
             "a letter on Project changes: editing True",
-            "the title cell has the keyboard: True",
             "one click on it: editing False",
             "a double-click on it: editing True",
         }, seen);
@@ -1677,15 +1678,18 @@ public sealed class ComposeGuideWindowTests
     /// opened beside a main window, the composer is a window of its own - no owner in WPF or in Windows (an owned window is always drawn
     /// over its owner), not topmost, on the taskbar - placed over the main window; closing the main window asks about unsaved work first
     /// (a no keeps both open) and then closes the composer with it. Covers: the owner (both kinds), topmost, the taskbar flag, the place,
-    /// the question and both answers. Does not cover: the two windows as a person sees them (which is in front is Windows' doing, not
-    /// drawn by a render), or a main window on a second screen. A same-class fault it would NOT catch: a later change that makes the
-    /// composer Topmost only while it is active.</summary>
+    /// the question and both answers; that Windows lets the main window over the composer (its order of windows, read with GetWindow).
+    /// Does not cover: the two windows as a person sees them (which is in front is Windows' doing, not drawn by a render), or a main
+    /// window on a second screen. Since 22 Dec both windows are on a pretend screen far off the desktop (PretendWorkArea) and neither
+    /// takes the keyboard, so it no longer covers: WPF's own CenterOwner placing on a real screen (the place checked is CentredOver's
+    /// arithmetic), or the main window being ACTIVATED over the composer (it is put on top without the keyboard).
+    /// A same-class fault it would NOT catch: a later change that makes the composer Topmost only while it is active.</summary>
     [Fact]
     public void Compose_Sheet_is_a_window_of_its_own_that_can_go_behind_the_main_window_and_closes_with_it()
     {
         var seen = Run(() =>
         {
-            var host = new Window { Left = 80, Top = 60, Width = 700, Height = 500, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "main" };
+            var host = new Window { Left = FarScreen.Left + 80, Top = FarScreen.Top + 60, Width = 700, Height = 500, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "main" };
             var world = new World(canPublish: false, canContribute: true);
             var w = world.Window;
             bool hostClosed = false, composerClosed = false;
@@ -1695,6 +1699,7 @@ public sealed class ComposeGuideWindowTests
             try
             {
                 host.Show();
+                w.PretendWorkArea = FarScreen;
                 w.ShowBeside(host);
                 World.Pump(() => w.IsLoaded);
                 var handle = new System.Windows.Interop.WindowInteropHelper(w).Handle;
@@ -1702,10 +1707,13 @@ public sealed class ComposeGuideWindowTests
                 // Over the main window: the main window's middle is inside it (it is the larger, and is kept within the screen).
                 var middle = new Point(host.Left + host.Width / 2, host.Top + host.Height / 2);
                 log.Add($"over the main window {new Rect(w.Left, w.Top, w.ActualWidth, w.ActualHeight).Contains(middle)}");
-                // The main window is brought to the front and the composer stays open behind or beside it, neither closed nor minimised.
-                host.Activate();
-                World.Pump(() => host.IsActive);
-                log.Add($"main in front: composer open {w.IsVisible}, {w.WindowState}");
+                // The main window is put in front, without the keyboard (no test window takes it): Windows lets it over the composer,
+                // which it never does for a window the main window owns; the composer stays open, neither closed nor minimised.
+                var hostHandle = new System.Windows.Interop.WindowInteropHelper(host).Handle;
+                SetWindowPos(hostHandle, IntPtr.Zero /* HWND_TOP */, 0, 0, 0, 0, 0x0013 /* SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE */);
+                var under = hostHandle;
+                for (var n = 0; n < 10000 && under != IntPtr.Zero && under != handle; n++) under = GetWindow(under, 2 /* GW_HWNDNEXT */);
+                log.Add($"main in front: over the composer {under == handle}, composer open {w.IsVisible}, {w.WindowState}");
 
                 world.Add(0); // unsaved work on the canvas
                 world.AskAnswer = false;
@@ -1728,7 +1736,7 @@ public sealed class ComposeGuideWindowTests
         {
             "owner none, in Windows none, main owns 0, topmost False, taskbar True",
             "over the main window True",
-            "main in front: composer open True, Normal",
+            "main in front: over the composer True, composer open True, Normal",
             "no: asked 1, main open True, composer open True",
             "yes: asked 2, main open False, composer open False",
         }, seen);
@@ -1746,8 +1754,8 @@ public sealed class ComposeGuideWindowTests
     {
         var seen = Run(() =>
         {
-            var home = new Window { Left = 60, Top = 40, Width = 500, Height = 300, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "home" };
-            var host = new Window { Left = 80, Top = 60, Width = 700, Height = 500, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "main" };
+            var home = new Window { Left = FarScreen.Left + 60, Top = FarScreen.Top + 40, Width = 500, Height = 300, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "home" };
+            var host = new Window { Left = FarScreen.Left + 80, Top = FarScreen.Top + 60, Width = 700, Height = 500, WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Title = "main" };
             var world = new World(canPublish: false, canContribute: true);
             var w = world.Window;
             bool homeClosed = false, hostClosed = false, composerClosed = false;
@@ -1762,6 +1770,7 @@ public sealed class ComposeGuideWindowTests
                 home.Show();
                 host.Owner = home; // as HomeWindow opens the Standard Details window
                 host.Show();
+                w.PretendWorkArea = FarScreen;
                 w.ShowBeside(host);
                 World.Pump(() => w.IsLoaded);
                 world.Add(0); // unsaved work on the canvas
@@ -2354,6 +2363,13 @@ public sealed class ComposeGuideWindowTests
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr window, uint relation);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    /// <summary>A screen far off the real desktop (1536 x 824), for the tests that show a main window and the composer beside it.</summary>
+    private static readonly Rect FarScreen = new(TestWindows.OffScreen, TestWindows.OffScreen, 1536, 824);
+
     private static List<string> Run(Func<List<string>> body)
     {
         List<string>? result = null;
@@ -2764,6 +2780,7 @@ public sealed class ComposeGuideWindowTests
             var until = DateTime.UtcNow.AddSeconds(60);
             do Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             while (!done() && DateTime.UtcNow < until);
+            TestWindows.Check(); // no window of this test on the desktop, none with the keyboard
             Assert.True(done(), "The window stayed busy for a minute.");
         }
 

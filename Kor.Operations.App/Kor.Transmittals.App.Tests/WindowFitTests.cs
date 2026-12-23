@@ -10,8 +10,12 @@ namespace Kor.Operations.App.Tests;
 /// A window larger than the screen used to open with its title bar above the top edge (BD Director, 1680 × 980,
 /// on a 1536 × 912 work area). Covers: shrinking to the work area, lowering a MinWidth/MinHeight that would
 /// otherwise block the shrink, moving fully on screen, and leaving a window that already fits on a second
-/// monitor where it is. Does NOT cover: the per-monitor DPI lookup itself (needs a real monitor) or windows
-/// that are maximised on open (left alone by design).
+/// monitor where it is; that Fit(Window) acts with the tests' switch off and does nothing with it on.
+/// Does NOT cover: the per-monitor DPI lookup itself (needs a real monitor) or windows that are maximised on open
+/// (left alone by design). Since 22 Dec 2026 it no longer covers Register()'s class handler on a window that is really
+/// shown: that test opened an oversized window in the middle of the real desktop, and once Register had run every later
+/// test window of the process was pulled onto the screen of whoever was working at the PC. Nothing in a test process calls
+/// Register now, and WindowFit.OffInTests is on in both test assemblies (TestWindows; WindowFitSwitchTests).
 /// </summary>
 public sealed class WindowFitTests
 {
@@ -56,34 +60,36 @@ public sealed class WindowFitTests
         });
     }
 
+    /// <summary>Fit(Window) - the one the app's class handler calls - still acts when the tests' switch is off, and does nothing
+    /// when it is on. The window is never shown, so nothing reaches the desktop: with no handle Fit reads the primary work area,
+    /// and only the window's own Left, Top, Width and Height are read back. The switch is off for these few lines alone.</summary>
     [Fact]
-    public void ARegisteredOversizedWindowOpensWithinThisMachinesWorkArea()
+    public void FitOnAWindowActsWithTheTestsSwitchOffAndDoesNothingWithItOn()
     {
         RunSta(() =>
         {
-            WindowFit.Register();
-            var w = new Window
-            {
-                Width = SystemParameters.WorkArea.Width + 300,
-                Height = SystemParameters.WorkArea.Height + 200,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                ShowInTaskbar = false,
-                ShowActivated = false,
-            };
+            var area = SystemParameters.WorkArea;
+            Window Oversized() => new Window { Width = area.Width + 300, Height = area.Height + 200, Left = -20000, Top = -20000 };
+            var was = WindowFit.OffInTests;
+            Assert.True(was, "the test assembly's module initializer (TestWindows) did not stand WindowFit down");
+            var fitted = Oversized();
             try
             {
-                w.Show();
-                w.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-                // The monitor the window landed on, which on a multi-monitor desk need not be the primary.
-                var area = WindowFit.WorkAreaOf(w);
-                var bounds = new Rect(w.Left, w.Top, w.Width, w.Height);
-                Assert.True(area.Contains(new Rect(bounds.X + 0.5, bounds.Y + 0.5, Math.Max(0, bounds.Width - 1), Math.Max(0, bounds.Height - 1))),
-                    $"window {bounds} not inside its monitor's work area {area}");
+                WindowFit.OffInTests = false;
+                WindowFit.Fit(fitted);
             }
             finally
             {
-                w.Close();
+                WindowFit.OffInTests = was;
             }
+
+            var bounds = new Rect(fitted.Left, fitted.Top, fitted.Width, fitted.Height);
+            Assert.True(area.Contains(new Rect(bounds.X + 0.5, bounds.Y + 0.5, Math.Max(0, bounds.Width - 1), Math.Max(0, bounds.Height - 1))),
+                $"window {bounds} not inside the work area {area}");
+
+            var left = Oversized();
+            WindowFit.Fit(left);
+            Assert.Equal((-20000d, -20000d, area.Width + 300, area.Height + 200), (left.Left, left.Top, left.Width, left.Height));
         });
     }
 
