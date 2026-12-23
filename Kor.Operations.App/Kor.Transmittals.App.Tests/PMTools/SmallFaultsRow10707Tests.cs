@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -241,4 +242,48 @@ public sealed class SmallFaultsRow10707Tests
             for (var j = i + 1; j < boxes.Count; j++)
                 Assert.False(boxes[i].Box.IntersectsWith(boxes[j].Box), $"\"{boxes[i].Text}\" is drawn over \"{boxes[j].Text}\"");
     });
+
+    // ── Row 10707, the last small faults (23 Dec 2026), item 6: the percents the layout work left ────────────────────────
+
+    [Fact]
+    public void Final6_TheOverBudgetBurnAndRiskLists_WriteAShareOfNothingAsADash_OnScreenAndCopied_AndNoMinusZero()
+    {
+        const string Dash = "\u2014";
+        string P1(double v) => v.ToString("P1", CultureInfo.CurrentCulture);
+        string Copied(MetricDetailVm vm, string job) => vm.ToClipboardText().Split('\n').Single(l => l.Contains(job, StringComparison.Ordinal)).TrimEnd();
+
+        // Over budget: a job with no fee has no billed share; a share that rounds to nothing has no minus sign; a fee with nothing billed is a real 0%.
+        var over = new MetricDetailVm(MetricKind.Kpi, "Projects Over Budget", "2", "", "", projectDrilldownRows: new[]
+        {
+            new KpiProjectDrilldownRow("31004-01", "Job with no fee", "Lee", 12, -0.0001, 0, 0, false, HasFee: false),
+            new KpiProjectDrilldownRow("31005-01", "Job with a fee", "Lee", 12, 1.25, 0, 0.5, true),
+        });
+        var (noFee, fee) = (over.PagedProjectDrilldownRows.Single(r => r.Wbs1 == "31004-01"), over.PagedProjectDrilldownRows.Single(r => r.Wbs1 == "31005-01"));
+        Assert.Equal((P1(0), Dash, Dash), (noFee.PercentEngUsedText, noFee.PercentBilledText, noFee.PercentBilledWithUnpostedText));
+        Assert.Equal((P1(1.25), P1(0), P1(0.5)), (fee.PercentEngUsedText, fee.PercentBilledText, fee.PercentBilledWithUnpostedText));
+        Assert.EndsWith($"| Eng used {P1(0)} | Billed incl. unposted {Dash} (posted {Dash})", Copied(over, "31004-01"), StringComparison.Ordinal);
+        Assert.EndsWith($"| Eng used {P1(1.25)} | Billed incl. unposted {P1(0.5)} (posted {P1(0)})", Copied(over, "31005-01"), StringComparison.Ordinal);
+
+        // Budget burn: the copied line says what the row on screen says.
+        var burn = new MetricDetailVm(MetricKind.Alert, "Billing Lagging Burn", "", "", "", budgetBurnRows: new[]
+        {
+            new KpiBudgetBurnRow("31006-01", "No budget", "Lee", 40, 0, 0, -40),
+            new KpiBudgetBurnRow("31007-01", "Budgeted", "Lee", 50, 100, 0.5, 50),
+        });
+        foreach (var row in burn.PagedBudgetBurnRows)
+            Assert.Contains($"| Budget {row.EngBudgetText} | Used {row.PercentUsedText} |", Copied(burn, row.Wbs1), StringComparison.Ordinal);
+        Assert.Contains($"| Budget {Dash} | Used {Dash} |", Copied(burn, "31006-01"), StringComparison.Ordinal);
+        Assert.Contains($"| Budget {100.0.ToString("N1", CultureInfo.CurrentCulture)} | Used {P1(0.5)} |", Copied(burn, "31007-01"), StringComparison.Ordinal);
+
+        // Delivery risk: the same.
+        var risk = new MetricDetailVm(MetricKind.Kpi, "Delivery Risk", "", "", "", deliveryRiskRows: new[]
+        {
+            new KpiDeliveryRiskRow("31008-01", "No budget", "Lee", "No budget", "No budget", 0, 0),
+            new KpiDeliveryRiskRow("31009-01", "Hardly started", "Lee", "High Confidence", "On budget", -0.0001, 300),
+        });
+        foreach (var row in risk.PagedDeliveryRiskRows)
+            Assert.Contains($"| Engineering used {row.PercentUsedText} |", Copied(risk, row.Wbs1), StringComparison.Ordinal);
+        Assert.Contains($"| Engineering used {Dash} |", Copied(risk, "31008-01"), StringComparison.Ordinal);
+        Assert.Contains($"| Engineering used {P1(0)} |", Copied(risk, "31009-01"), StringComparison.Ordinal);
+    }
 }

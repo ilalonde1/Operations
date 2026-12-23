@@ -368,7 +368,8 @@ public sealed class MetricDetailVm : ObservableObject
                 r.PercentEngUsed,
                 r.PercentBilled,
                 r.PercentBilledWithUnposted,
-                r.HasUnpostedBilling),
+                r.HasUnpostedBilling,
+                r.HasFee),
             OnPropertyChanged,
             () =>
             {
@@ -689,17 +690,19 @@ public sealed class MetricDetailVm : ObservableObject
             lines.Add("Project breakdown:");
             foreach (var row in _projectGrid.AllRows)
             {
+                // Row 10707: the percents as the row on screen writes them (a dash for a job with no fee, no "-0.0%").
+                var vm = new ProjectDrilldownRowVm(row.Wbs1 ?? "", row.ProjectName ?? "", row.Pm ?? "", row.OverByHours, row.PercentEngUsed, row.PercentBilled, row.PercentBilledWithUnposted, row.HasUnpostedBilling, row.HasFee);
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
                     // D68 (Codex 20 Dec): the billed % the grid shows (posted + unposted), with posted alongside.
-                    "- {0} {1} | PM {2} | Over by {3:N1} hrs | Eng used {4:P1} | Billed incl. unposted {5:P1} (posted {6:P1})",
+                    "- {0} {1} | PM {2} | Over by {3:N1} hrs | Eng used {4} | Billed incl. unposted {5} (posted {6})",
                     row.Wbs1 ?? "",
                     row.ProjectName ?? "",
                     row.Pm ?? "",
                     row.OverByHours,
-                    row.PercentEngUsed,
-                    row.PercentBilledWithUnposted,
-                    row.PercentBilled));
+                    vm.PercentEngUsedText,
+                    vm.PercentBilledWithUnpostedText,
+                    vm.PercentBilledText));
             }
         }
         if (_cashHistoryGrid.RowCount > 0)
@@ -811,11 +814,13 @@ public sealed class MetricDetailVm : ObservableObject
             lines.Add(string.Format(CultureInfo.CurrentCulture, "Budget burn by project, engineering + drafting ({0:N0} rows):", _budgetBurnGrid.RowCount));
             foreach (var row in _budgetBurnGrid.AllRows)
             {
+                // Row 10707: the budget and its share as the row on screen writes them (a dash with no budget).
+                var vm = new BudgetBurnRowVm(row.Wbs1, row.ProjectName, row.Pm, row.EngHours, row.EngBudget, row.PercentUsed, row.RemainingHours);
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} {1} | PM {2} | Hours {3:N1} | Budget {4:N1} | Used {5:P1} | Remaining {6:N1} hrs",
+                    "- {0} {1} | PM {2} | Hours {3:N1} | Budget {4} | Used {5} | Remaining {6:N1} hrs",
                     row.Wbs1, row.ProjectName, row.Pm,
-                    row.EngHours, row.EngBudget, row.PercentUsed, row.RemainingHours));
+                    row.EngHours, vm.EngBudgetText, vm.PercentUsedText, row.RemainingHours));
             }
         }
         if (_utilizationGrid.RowCount > 0)
@@ -834,11 +839,13 @@ public sealed class MetricDetailVm : ObservableObject
             lines.Add(string.Format(CultureInfo.CurrentCulture, "Delivery risk by project ({0:N0} rows):", _deliveryRiskGrid.RowCount));
             foreach (var row in _deliveryRiskGrid.AllRows)
             {
+                // Row 10707: the share as the row on screen writes it (a dash with no budget).
+                var vm = new DeliveryRiskRowVm(row.Wbs1, row.ProjectName, row.Pm, row.DeliveryRisk, row.BudgetStatus, row.PercentEngUsed, row.RemainingHours);
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} {1} | PM {2} | {3} | {4} | Engineering used {5:P1} | Engineering remaining {6:N1} hrs",
+                    "- {0} {1} | PM {2} | {3} | {4} | Engineering used {5} | Engineering remaining {6:N1} hrs",
                     row.Wbs1, row.ProjectName, row.Pm,
-                    row.DeliveryRisk, row.BudgetStatus, row.PercentEngUsed, row.RemainingHours));
+                    row.DeliveryRisk, row.BudgetStatus, vm.PercentUsedText, row.RemainingHours));
             }
         }
         if (!string.IsNullOrWhiteSpace(TechnicalQueryText))

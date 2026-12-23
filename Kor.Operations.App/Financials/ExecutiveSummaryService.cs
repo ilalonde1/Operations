@@ -813,7 +813,8 @@ namespace Kor.Operations.Financials
                         PercentEngUsed: u.PercentEngUsed,
                         PercentBilled: u.PercentBilled,
                         PercentBilledWithUnposted: u.PercentBilledWithUnposted,
-                        HasUnpostedBilling: u.HasUnpostedBilling))
+                        HasUnpostedBilling: u.HasUnpostedBilling,
+                        HasFee: Math.Abs(u.Fee) > AnalyticsThresholds.RoundingDollarFloor))
                     .ToList();
 
                 return new ExecutiveKpi(
@@ -1131,7 +1132,8 @@ namespace Kor.Operations.Financials
                     PercentEngUsed: u.PercentEngUsed,
                     PercentBilled: u.PercentBilled,
                     PercentBilledWithUnposted: u.PercentBilledWithUnposted,
-                    HasUnpostedBilling: u.HasUnpostedBilling))
+                    HasUnpostedBilling: u.HasUnpostedBilling,
+                    HasFee: Math.Abs(u.Fee) > AnalyticsThresholds.RoundingDollarFloor))
                 .ToList();
 
             var alertFxRate = snap?.UsdToCadRate ?? FxRates.UnloadedRate;
@@ -1400,7 +1402,9 @@ namespace Kor.Operations.Financials
         double PercentEngUsed,
         double PercentBilled,
         double PercentBilledWithUnposted,
-        bool HasUnpostedBilling);
+        bool HasUnpostedBilling,
+        // Row 10707: false for a job with no fee, whose billed share is a share of nothing (PercentText.Share's own test).
+        bool HasFee = true);
 
     public sealed record KpiCashHistoryRow(
         string Period,
