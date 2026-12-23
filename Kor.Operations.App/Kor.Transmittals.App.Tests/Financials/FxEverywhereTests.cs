@@ -232,7 +232,8 @@ public sealed class FxEverywhereTests
     // its integer and text doors, a job's Analytics invoices by month, the split by year (its line and its tying line) and the job's
     // total to date, on one made-up US job with one period-0 invoice and stored rates; that a real year before the series stays on the
     // configured rate; and the proof's own statement of the rule, written apart, against the app's. NOT: the SQL as Deltek runs it,
-    // RateByYearSql (it converts by a timesheet's date, which has a year), or which live rows sit in period 0. A same-class fault it
+    // RateByYearSql (by a timesheet's date, which has a year; the Billed drill gives it one year, period / 100, so a period 0 there
+    // asks ForYear of 0, untested here), or which live rows sit in period 0. A same-class fault it
     // would NOT catch: a new place that tests the year itself before asking FxRates.
     [Fact]
     public void An_amount_of_no_year_converts_at_this_years_rate_in_the_months_the_split_and_the_total()

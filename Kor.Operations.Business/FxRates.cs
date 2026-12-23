@@ -223,7 +223,7 @@ public sealed class FxRates
     /// with no year in it is given.</summary>
     public const int NoYear = 0;
 
-    /// <summary>Case g in plain words, as a rate's reason starts and as the split by year says it.</summary>
+    /// <summary>Case g in plain words, as a rate's reason starts.</summary>
     public const string NoYearReason = "An opening balance belongs to no year: it is converted at this year's rate.";
 
     /// <summary>The same reason as it stands inside a line or a tooltip.</summary>
