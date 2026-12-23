@@ -123,3 +123,31 @@ The app filter was NOT run again after this last commit (two runs allowed, both 
 changes two texts and two tests, covered by the run above.
 LEFT, the review's third minor: tools/MorningBrief/MorningFacts.cs:401 writes the billed shares of an over-budget job itself
 and does not read the new "has a fee" flag, so the morning brief still writes a zero share for a job with no fee.
+The fourth minor of rows 6732 to 6738 (this file showed no Mcp or app run after the Ask AI text changed) is answered by the
+section "AT d4e2299b" above and by the Mcp runs below.
+
+AFTER REVIEW 6740 (0006320b: approve, 2 minor), both fixed in the commit that adds these lines:
+  Ask AI's Cash text and the cash tool's text named the app's settings key for the list of US dollar accounts; the server
+  keeps its list under another key, so neither text names a key now ("listed in the settings as a US dollar account");
+  this file had not said what became of the fourth minor (the paragraph above).
+RED, the widened Final5 on 0006320b:
+  start 01:30:29 slot  head 0006320b2
+    Failed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final5_StaffUtilizationSaysADash_WhereTheScreenDrawsOne_AndAskAisTextAgreesWithTheDefinitions [11 ms]
+     Assert.Contains() Failure: Sub-string not found
+  String:    "#nullable enable\r\nusing System.Collection"···
+  Not found: "except an account listed in the settings "···
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final3_TheYearOverYearDefinition_NamesTheRate_InTheRateNotesWords [< 1 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final1_TheBacklogDefinition_SaysAskAiHasThisCardsFigure_AndAFirmWideOne [< 1 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final4_TheStatusDefinition_NamesTheCodesTheScreenPutsInWords_AndNoOther [2 ms]
+    Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Final2_TheCashDefinition_StaysTrue_WhenAnAccountIsListedAsUsDollars [< 1 ms]
+  Total tests: 5
+       Passed: 4
+       Failed: 1
+   Total time: 1.9142 Seconds
+  EXIT 1 01:30:54 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~WordsAndLabelsRow105
+GREEN, with the two texts changed: WordsAndLabelsRow10571Tests, the class checks, WordingLeftovers22DecTests,
+MarksBeforePartnersTests; then Kor.Operations.Mcp.Tests (13 skipped as before):
+  start 01:31:05 slot  head 0006320b2
+  Passed!  - Failed:     0, Passed:   175, Skipped:    13, Total:   188, Duration: 14 s - Kor.Operations.App.Tests.dll (net8.0)
+  Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+The app filter was not run after this commit either: it changes two Ask AI texts and one test.

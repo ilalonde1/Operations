@@ -466,12 +466,14 @@ public sealed class WordsAndLabelsRow10571Tests
         // Ask AI's hand-written copy of the definitions: the two texts that the reworded Cash and Backlog definitions left behind.
         var ask = Src("Kor.Operations.Mcp", "Ai", "AskService.cs");
         Assert.DoesNotContain("(Financials.Cash.UsdAccounts override is empty)", ask, StringComparison.Ordinal);
-        Assert.Contains("except an account listed in the Financials.Cash.UsdAccounts setting, which is counted as USA whatever its org", ask, StringComparison.Ordinal);
+        Assert.Contains("except an account listed in the settings as a US dollar account, which is counted as USA whatever its org", ask, StringComparison.Ordinal);
         Assert.Contains("It is NOT the Executive Summary's Backlog card, which is over the scope on screen (the hot list or All active)", ask, StringComparison.Ordinal);
         foreach (var tool in new[] { "USE THE `get_cash_position` TOOL", "USE THE `get_backlog` TOOL" }) Assert.Contains(tool, ask, StringComparison.Ordinal);
         // Review 6736: the cash tool sends its own text of the rule with every answer; it says the same.
         var cashTool = Src("Kor.Operations.Mcp", "Tools", "CashTool.cs");
         Assert.DoesNotContain("reclassification is applied (Financials.Cash.UsdAccounts override is empty by default)", cashTool, StringComparison.Ordinal);
         Assert.Contains("which is counted as USA whatever its org (the list is empty by default)", cashTool, StringComparison.Ordinal);
+        // Review 6740: the app and the server keep that list under different keys, so neither text names one.
+        foreach (var t in new[] { ask.Substring(ask.IndexOf("- Cash Position:", StringComparison.Ordinal), 1400), cashTool }) Assert.DoesNotContain("Financials.Cash.UsdAccounts", t, StringComparison.Ordinal);
     }
 }
