@@ -282,7 +282,7 @@ public sealed class Round2PartnerTests
         Assert.Equal("Bad debt: KOR books its allowance for doubtful accounts once a year, in a December journal entry (account 7930, Bad Debt Expense, against account 1205), so the months of a year in progress carry none and their Net Income is before it. " +
                      "The last entry, December 2025: $251,734 plus US$194,166. Account 6930, also named Bad Debt Expense, holds smaller entries in other months.", note);
         Assert.Contains("{x:Static finb:FinancialCaveats.BadDebtNote}", Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml"));
-        Assert.Contains("ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;", Src("Kor.Operations.App", "Financials", "PnlPresenterParts.cs"));
+        Assert.Contains("new List<string> { FinancialCaveats.BadDebtNote, ", Src("Kor.Operations.App", "Financials", "PnlPresenterParts.cs"));
         Assert.Contains("OwnDividendText(deltek) + \" \" + FinancialCaveats.BadDebtNote", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs"));
         Assert.Contains(note, Def("GlPnL_NetIncomePeriod"));
         Assert.Contains(note, Def("Exec_GlNetIncome"));

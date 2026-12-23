@@ -1354,6 +1354,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"  Health: {p.HealthStatus}");
                 sb.AppendLine($"  Direct Labor Cost: ${p.TotalDirectLaborCost * p.Fx:N0}  Supplier Costs: ${p.SupplierCostCad:N0}");
                 sb.AppendLine($"  Multiplier: {p.Multiplier:N2}  Margin: {p.Margin:P1}  Profit: ${p.ProfitCad:N0}");
+                sb.AppendLine($"  {FinancialCaveats.AssumeOverheadRateShort}");   // row 10707: Margin and Profit rest on it
             }
             var c = _selectedClient;
             if (c != null)
@@ -1364,6 +1365,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"  Lifetime Fee: ${c.LifetimeFee:N0}  Billed: ${c.LifetimeBilledWithUnposted:N0}");
                 sb.AppendLine($"  Lifetime Direct Labor Cost: ${c.LifetimeDirectLaborCost:N0}  Supplier Costs: ${c.LifetimeSubconsultantCost:N0}");
                 sb.AppendLine($"  Lifetime Multiplier: {c.LifetimeMultiplier:N2}  Profit: ${c.LifetimeProfitDollars:N0}");
+                sb.AppendLine($"  {FinancialCaveats.AssumeOverheadRateShort}");   // row 10707: Profit rests on it
                 sb.AppendLine($"  Outstanding AR: ${c.Outstanding:N0}  90+: ${c.Outstanding90Plus:N0}  Tenure: {c.YearsAsClient:N1} years");
             }
             return sb.ToString();

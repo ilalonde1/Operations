@@ -206,19 +206,19 @@ public sealed class WordsAndLabelsRow10571Tests
             Rows = new[] { new PnlPresenterParts.ExportRow { Section = "Indirect Expenses", LineItem = "Rent", RowKind = "Detail", PeriodValues = new[] { 1m, 2m }, PeriodBlank = new[] { false, false }, TTM = ttm } },
         };
         var filters = new[] { ("From", "2026-10-01"), ("To", "2026-11-30") };
-        (List<string> Texts, int HeadingRow, bool Wrapped) Read(decimal? ttm) => ReadBack(
+        (List<string> Texts, int RowsUnder, bool Wrapped) Read(decimal? ttm) => ReadBack(
             p => PnlPresenterParts.ExportToExcel(p, Snap(ttm), basis, filters),
             ws =>
             {
                 var note = ws.CellsUsed().Where(c => c.GetString().StartsWith("The TTM column is blank", StringComparison.Ordinal)).ToList();
-                return (note.Select(c => c.GetString()).ToList(), ws.CellsUsed().First(c => c.GetString() == "Section").Address.RowNumber - (note.Count == 1 ? note[0].Address.RowNumber : 0),
+                return (note.Select(c => c.GetString()).ToList(), (note.Count == 1 ? note[0].Address.RowNumber : 0) - ws.Tables.Single().RangeAddress.LastAddress.RowNumber,
                     note.Count == 1 && note[0].IsMerged() && note[0].Style.Alignment.WrapText);
             });
         var empty = Read(null);
         var said = Assert.Single(empty.Texts);
         Assert.Contains("the 12 months ending at Current", said, StringComparison.Ordinal);
         Assert.Contains("fewer than 12 months", said, StringComparison.Ordinal);
-        Assert.Equal(1, empty.HeadingRow);   // on the line just above the headings: the table still begins at its headings
+        Assert.Equal(4, empty.RowsUnder);   // the last of the three notes under the table, after one empty row (row 10707, item 6: they were frozen above it)
         Assert.True(empty.Wrapped, "the line is not wrapped over the table's columns");
         // The rule the line states is the one both P&Ls compute (eleven months up to Current: no TTM; twelve: the twelve) and the
         // dictionary's, and a workbook whose TTM holds a figure does not carry the line.

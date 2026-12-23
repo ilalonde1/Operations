@@ -100,7 +100,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Cost per Billable Hour",
             Description =
                 "WHAT:\nFully-loaded labor cost per billable hour for this employee over the chosen period (12 weeks unless changed).\n\n" +
-                "WHY IT MATTERS:\nThe minimum hourly billing rate this person needs to break even on their fully-loaded cost. If this number is close to or above the project rate they bill at, that work is unprofitable. The metric absorbs admin / non-billable / leave time as overhead spread across the billable hours, so it answers \"what does an actual billable hour from this person cost the firm?\"\n\n" +
+                "WHY IT MATTERS:\nThe minimum hourly billing rate this person needs to break even on their fully-loaded cost. If this number is above the project rate they bill at, that billing does not cover the cost. The metric absorbs admin / non-billable / leave time as overhead spread across the billable hours, so it answers \"what does an actual billable hour from this person cost the firm?\"\n\n" +
                 "HOW IT IS CALCULATED:\nPeriod Labor Cost / Period Billable Hours.\n" +
                 "Billable hours = tkDetail hours where LaborCode NOT IN (70 Admin, 80 Non-Billable) and WBS1 is a real project (not starting with letter / 9-letter / 99-).\n" +
                 "Blank when there are no billable hours (e.g., a period of pure admin/leave, or nothing logged).",

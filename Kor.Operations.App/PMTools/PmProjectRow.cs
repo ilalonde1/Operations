@@ -60,10 +60,12 @@ namespace Kor.Operations.PMTools
         /// <summary>R25: hours at each person's salary rate - what the job cost KOR. CAD.</summary>
         public double LaborCost { get; private set; }
 
-        /// <summary>R25: billed / earned. At or above 1, the job is making money (Jim 27:23).</summary>
+        /// <summary>R25 (Jim 27:23): billed, unposted invoices included, over the hours at charge-out rates. At 1 the two are the same.
+        /// It holds no labour cost, supplier cost or overhead, so it does not say that the job makes money (row 10707).</summary>
         public double BilledToEarned => EarnedFee > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / EarnedFee : 0;
 
-        /// <summary>R25: billed / cost. Below 1, "you're just working for free" (Jim 57:04).</summary>
+        /// <summary>R25 (Jim 57:04): billed, unposted invoices included, over the hours at salary rates. Below 1, less has been billed
+        /// than those hours cost. It holds no supplier cost or overhead.</summary>
         public double BilledToCost => LaborCost > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / LaborCost : 0;
 
         public string BilledToEarnedText => BilledToEarned > 0 ? BilledToEarned.ToString("0.00") : "-";

@@ -341,24 +341,15 @@ namespace Kor.Operations.Financials
                 ws.Cell(row, (2 * f) + 2).Value = filters[f].Value;
             }
             row += 2;
-            // P10 (round 2): the same note as on the screen, above the table.
-            ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;
-            ws.Cell(row, 1).Style.Font.Italic = true;
-            var noteRow = row;
-            // Row 10652: under it, the assumptions not yet confirmed by accounting that this P&L's totals rest on.
-            var assumptions = FinancialCaveats.PnlAssumptionsNote(posted: !string.Equals(basis, "Billed", StringComparison.OrdinalIgnoreCase));
-            var assumptionsRow = row + 1;
-            ws.Cell(assumptionsRow, 1).Value = assumptions;
-            ws.Cell(assumptionsRow, 1).Style.Font.Italic = true;
-            // Row 10571, item 9: a TTM column with nothing in it said nothing of why. The line under the assumptions says it.
+            // The notes: P10 (round 2), the bad debt note the screen has; row 10652, the assumptions not yet confirmed by accounting that
+            // this P&L's totals rest on; row 10571, item 9, why a TTM column with nothing in it is empty. Row 10707, item 6: they stood here,
+            // in the frozen rows, 16 to 21 ordinary rows high. They are under the table now, and one line here says so.
+            var notes = new List<string> { FinancialCaveats.BadDebtNote, FinancialCaveats.PnlAssumptionsNote(posted: !string.Equals(basis, "Billed", StringComparison.OrdinalIgnoreCase)) };
             var ttmBlank = snap.Rows.Length > 0 && snap.Rows.All(r => r.TTM is null);
-            var ttmRow = row + 2;
-            if (ttmBlank)
-            {
-                ws.Cell(ttmRow, 1).Value = TtmBlankNote;
-                ws.Cell(ttmRow, 1).Style.Font.Italic = true;
-            }
-            row += 3;
+            if (ttmBlank) notes.Add(TtmBlankNote);
+            ws.Cell(row, 1).Value = FinancialCaveats.PnlNotesPointer(ttmBlank);
+            ws.Cell(row, 1).Style.Font.Italic = true;
+            row++;
 
             var headers = new List<string> { "Section", "Line Item" };
             headers.AddRange(snap.PeriodHeaders);
@@ -442,23 +433,19 @@ namespace Kor.Operations.Financials
             ws.Row(filterRow).Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
             ws.Row(filterRow).Height = 15 * texts.Select(c => WrappedLines(c.GetString(), c.WorksheetColumn().Width)).DefaultIfEmpty(1).Max();
 
-            // V3: the note runs over the table's columns, wrapped. Excel does not fit a merged row by itself, so its height is
-            // set here, with a line to spare for where the words break.
-            var note = ws.Range(noteRow, 1, noteRow, headers.Count).Merge();
-            note.Style.Alignment.WrapText = true;
-            note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            // V3: each note runs over the table's columns, wrapped. Excel does not fit a merged row by itself, so its height is
+            // set here, with a line to spare for where the words break. One empty row keeps the notes out of the table.
             var noteWidth = Enumerable.Range(1, headers.Count).Sum(c => ws.Column(c).Width);
-            ws.Row(noteRow).Height = 15 * (Math.Ceiling(FinancialCaveats.BadDebtNote.Length / noteWidth) + 1);
-            var assumptionsNote = ws.Range(assumptionsRow, 1, assumptionsRow, headers.Count).Merge();
-            assumptionsNote.Style.Alignment.WrapText = true;
-            assumptionsNote.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-            ws.Row(assumptionsRow).Height = 15 * (Math.Ceiling(assumptions.Length / noteWidth) + 1);
-            if (ttmBlank)
+            row = lastRow + 2;
+            foreach (var text in notes)
             {
-                var ttmNote = ws.Range(ttmRow, 1, ttmRow, headers.Count).Merge();
-                ttmNote.Style.Alignment.WrapText = true;
-                ttmNote.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-                ws.Row(ttmRow).Height = 15 * (Math.Ceiling(TtmBlankNote.Length / noteWidth) + 1);
+                ws.Cell(row, 1).Value = text;
+                var note = ws.Range(row, 1, row, headers.Count).Merge();
+                note.Style.Font.Italic = true;
+                note.Style.Alignment.WrapText = true;
+                note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+                ws.Row(row).Height = 15 * (Math.Ceiling(text.Length / noteWidth) + 1);
+                row++;
             }
 
             wb.SaveAs(path);

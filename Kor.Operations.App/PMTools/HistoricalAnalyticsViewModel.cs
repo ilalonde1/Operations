@@ -459,6 +459,11 @@ namespace Kor.Operations.PMTools
         internal const string DeliveryHealthRunningJobs =
             "Jobs still running count beside the closed ones: a running job counts as within its estimate while its hours so far are, though it may yet go over.";
 
+        /// <summary>Row 10707, item 3: the Cost heading's tooltip. The words are what they were in the XAML; the last sentence is
+        /// the overhead rate's mark, which the Cost cells and the column beside it carry too.</summary>
+        public const string CostColumnTip =
+            "What the job has cost: labour at cost (timesheets, and labour posted before they begin in 2019), supplier costs, and overhead at the firm's rate on that labour. CAD. Billed less this is the margin. " + Kor.Operations.Financials.FinancialCaveats.AssumeOverheadRateShort;
+
         /// <summary>Row 10572, item 2: the Margin column's tooltip. The words are what they were; the last sentence says the
         /// overhead in it rests on a rate accounting has not confirmed (the Cost cell beside it says the same).</summary>
         public const string MarginColumnTip =

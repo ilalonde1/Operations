@@ -514,7 +514,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Cost" Binding="{Binding TotalCost, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="What the job has cost: labour at cost (timesheets, and labour posted before they begin in 2019), supplier costs, and overhead at the firm's rate on that labour. CAD. Billed less this is the margin."/></Style>
+                            <Setter Property="ToolTip" Value="{x:Static local:HistoricalAnalyticsViewModel.CostColumnTip}"/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
@@ -564,7 +564,7 @@
                     </DataGridTextColumn>
                     <DataGridTextColumn Header="Net$/Hr" Binding="{Binding NetFeePerHr, StringFormat='\{0:$#,##0;-$#,##0;—\}'}" Width="58">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="The fee less supplier costs, per production hour. Low Net$/Hr = the project is less profitable than it looks."/></Style>
+                            <Setter Property="ToolTip" Value="The fee less supplier costs, per production hour. Low Net$/Hr: little fee is left for each hour once the suppliers are paid."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"><Style.Triggers><DataTrigger Binding="{Binding HoursIncomplete}" Value="True"><Setter Property="ToolTip" Value="{Binding RateReason}"/></DataTrigger></Style.Triggers></Style></DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>

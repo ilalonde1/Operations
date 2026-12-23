@@ -310,6 +310,9 @@ namespace Kor.Operations.Financials
                     {
                         sb.Append(" - ");
                         sb.Append(kpi.SubText);
+                        // Row 10707, item 7: the drill-in says these once, in its definition. Ask AI is not sent the definition, so they are said here.
+                        if (string.Equals(kpi.Title, "Net Income (T12mo)", StringComparison.Ordinal))
+                            sb.Append(' ').Append(FinancialCaveats.PnlAssumptionsNote(posted: true));
                     }
                     if (!string.IsNullOrWhiteSpace(kpi.StatusMessage))
                     {

@@ -1,0 +1,131 @@
+Board row 10707, step 6 (Financials: the last wording and layout faults before the partners), 22 to 23 Dec 2026.
+Branch fin-r28-marks, from origin/develop 2fbbc96a. No figure changes: each item is a word, or where a note stands in a workbook.
+
+THE 8 ITEMS
+ 1  Ask AI, selected job: Margin and Profit         fixed: the overhead rate's mark is under them.
+ 2  Ask AI, selected client: Profit                 fixed, the same.
+ 3  Analytics, the Cost heading's tooltip           fixed: it ends with the same mark, from FinancialCaveats.
+ 4  Ask AI prompt                                   fixed: one instruction to say an assumption an answer rests on; the project margin % line and the
+                                                    Project Detail line say the overhead rate is one. The whole prompt was searched first: 0 lines did.
+                                                    The three tools asked about are NOT a fault: PmPerformanceTool and DmPerformanceTool return fees, billing,
+                                                    hours, supplier cost and scores (hours, billed per hour, receivables), and ProjectYoYTrendTool's
+                                                    weightedOverheadRatio is hours over hours (YearTrendService.cs:41). None holds the money overhead rate.
+ 5  Workload Meeting, Billed/Timesheet              fixed, with what the search of Financials and PMTools found.
+    On-screen texts that say a job makes or loses money: 5 found. 4 fixed: Billed/Timesheet, Billed/Cost ("working for free"), the Analytics
+    Net$/Hr heading ("less profitable than it looks"), Cost per Billable Hour ("that work is unprofitable"). 1 left: the Billed P&L's
+    Expenses definition (Definitions.BilledPnL.cs:34) quotes the partners' question "are we making money on the work we just invoiced?"; it is about the
+    firm's P&L with every expense in it, not a claim about a job.
+    On-screen notes that name a member of staff: 2 found, 2 fixed (Billed/Timesheet, Original Fee). Two comments in PmProjectRow.cs corrected.
+ 6  P&L workbooks                                   fixed: the three notes stand whole under the table, one line above the headings says so.
+    Frozen rows, on a workbook of two months: Billed 240 points before, GL 315, both 75 now (16, 21 and 5 ordinary rows of 15 points).
+    Goldens: with the row numbers taken out, the lines that moved are the notes, the new line, the empty row over the notes, "frozen rows" and the table's range.
+ 7  Net Income drill-in                             fixed: each assumption once, in the definition. The caption's copy is gone; the Executive screen's Ask AI text,
+                                                    which is sent the caption and not the definition, still says them.
+                                                    SEEN, NOT CHANGED: the bad debt note stands twice in the same drill-in (caption and definition).
+ 8  Proof document                                  one section added, "The result at 2fbbc96a". A document: no test. Its figures were read from release-run.log,
+                                                    merged-full.txt, the gate's own proof-run.log and proof.trx, the evidence of rows 10571, 10572 and 10574, and
+                                                    board rows 10410, 10571, 10572, 10574 and 10655.
+
+NOT LOOKED AT ON A SCREEN: the app was not run, and no workbook was opened in Excel.
+
+RED: the new tests (MarksBeforePartnersTests) on the code of 2fbbc96a: 9 of 10 fail. The tenth,
+Item4_TheManagerAndYearTools_ReturnNoFigureThatHoldsTheOverheadRate, passes there: it holds that the three tools are not a fault.
+In the first red run item 7's test failed for a wrong reason (its made-up data had no Net Income), so it was corrected and run again on the old code: 2 where 1 is right.
+One check was added to item 6's test after the red runs (the frozen rows are 75 points).
+GREEN: the app filter with OrphanedPublicTypeTests, 1437 of 1437, and Kor.Operations.Mcp.Tests, 164 of 164, on the working folder that became the
+first commit of this branch (so the log's "head" names the parent).
+
+---- red, first run (marks-red.txt) ----
+start 00:04:28 slot -2 head 2fbbc96a
+[xUnit.net 00:00:05.92]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item5_TheWorkloadRatios_SayWhatTheyAre_AndClaimNoProfit [FAIL]
+[xUnit.net 00:00:06.83]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item6_ThePnlWorkbooksNotes_StandWholeUnderTheTable_AndTheFrozenRowsStaySmall(basis: "Billed", posted: False) [FAIL]
+[xUnit.net 00:00:06.86]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item6_ThePnlWorkbooksNotes_StandWholeUnderTheTable_AndTheFrozenRowsStaySmall(basis: "GL", posted: True) [FAIL]
+[xUnit.net 00:00:06.87]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item3_TheAnalyticsCostHeading_SaysTheOverheadRateIsAnAssumption [FAIL]
+[xUnit.net 00:00:06.88]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item1_TheSelectedJobsProfitAndMargin_GoToAskAi_WithTheOverheadRatesMark [FAIL]
+[xUnit.net 00:00:06.91]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item7_TheNetIncomeDrillIn_SaysEachAssumptionOnce_AndAskAiStillHasThem [FAIL]
+[xUnit.net 00:00:06.91]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item2_TheSelectedClientsProfit_GoesToAskAi_WithTheOverheadRatesMark [FAIL]
+[xUnit.net 00:00:07.00]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item5_NoOnScreenText_SaysAJobMakesMoney_OrNamesAMemberOfStaff [FAIL]
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item5_TheWorkloadRatios_SayWhatTheyAre_AndClaimNoProfit [14 ms]
+   Assert.Contains() Failure: Sub-string not found
+String:    "Billed / timesheet value. 1.00 or more: t"···
+Not found: "unposted invoices included"
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item4_TheManagerAndYearTools_ReturnNoFigureThatHoldsTheOverheadRate [3 ms]
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item6_ThePnlWorkbooksNotes_StandWholeUnderTheTable_AndTheFrozenRowsStaySmall(basis: "Billed", posted: False) [908 ms]
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item6_ThePnlWorkbooksNotes_StandWholeUnderTheTable_AndTheFrozenRowsStaySmall(basis: "GL", posted: True) [35 ms]
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item3_TheAnalyticsCostHeading_SaysTheOverheadRateIsAnAssumption [4 ms]
+   Assert.Equal() Failure: Strings differ
+Expected: "{x:Static local:HistoricalAnalyticsViewMo"···
+Actual:   "What the job has cost: labour at cost (ti"···
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item1_TheSelectedJobsProfitAndMargin_GoToAskAi_WithTheOverheadRatesMark [5 ms]
+   Assert.Contains() Failure: Sub-string not found
+String:    "Selected project (user is asking about th"···
+Not found: "The overhead rate is an assumption, not y"···
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item7_TheNetIncomeDrillIn_SaysEachAssumptionOnce_AndAskAiStillHasThem [36 ms]
+   Assert.StartsWith() Failure: String start does not match
+String:         ""
+Expected start: "12 complete months"
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item2_TheSelectedClientsProfit_GoesToAskAi_WithTheOverheadRatesMark [< 1 ms]
+   Assert.Contains() Failure: Sub-string not found
+String:    "Selected client (user is asking about thi"···
+Not found: "The overhead rate is an assumption, not y"···
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item5_NoOnScreenText_SaysAJobMakesMoney_OrNamesAMemberOfStaff [87 ms]
+   Assert.Single() Failure: The collection contained 5 items
+Collection: [Tuple ("HistoricalAnalyticsWindow.xaml", "The fee less supplier costs, per production hour. "···), Tuple ("WorkloadMeetingWindow.xaml", "Billed / timesheet value. 1.00 or more: the job is"···), Tuple ("WorkloadMeetingWindow.xaml", "Billed / cost. Below 1.00 the job is working for f"···), Tuple ("Definitions
+[xUnit.net 00:00:07.01]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item4_TheAskAiPrompt_TellsItToSayAnAssumption_AndMarksTheOverheadRate [FAIL]
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item4_TheAskAiPrompt_TellsItToSayAnAssumption_AndMarksTheOverheadRate [< 1 ms]
+   Assert.Single() Failure: The collection did not contain any matching items
+Expected:   (predicate expression)
+Collection: ["You are a virtual CFO/COO analyst for KOR Structur"···, "", "Your job is to answer plain-language questions fro"···, "", "==== TOOL CATALOG (use these FIRST) ====", ···]
+Total tests: 10
+     Passed: 1
+     Failed: 9
+EXIT 1 00:05:20 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~MarksBeforePartnersTests
+
+---- red, item 7 corrected (marks-red2.txt) ----
+start 00:05:42 slot -2 head 2fbbc96a
+[xUnit.net 00:00:00.67]     Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item7_TheNetIncomeDrillIn_SaysEachAssumptionOnce_AndAskAiStillHasThem [FAIL]
+  Failed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item7_TheNetIncomeDrillIn_SaysEachAssumptionOnce_AndAskAiStillHasThem [99 ms]
+   Assert.Equal() Failure: Values differ
+Expected: 1
+Actual:   2
+Total tests: 1
+     Failed: 1
+EXIT 1 00:05:54 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~MarksBeforePartnersTests.Item7
+
+---- green (marks-appfilter.txt): the new tests, the tests changed with them, and the totals ----
+start 00:09:54 slot -2 head 2fbbc96a
+  Passed Kor.Operations.App.Tests.Financials.Round2PartnerTests.P10_TheBadDebtNote_IsOnThePnl_ItsExport_TheTile_TheDictionary_AndTheTools [2 ms]
+  Passed Kor.Operations.App.Tests.OrphanedPublicTypeTests.Analyzer_flags_orphaned_public_type_against_synthetic_class [14 ms]
+  Passed Kor.Operations.App.Tests.OrphanedPublicTypeTests.All_public_types_have_a_production_consumer [2 m 44 s]
+  Passed Kor.Operations.App.Tests.OrphanedPublicTypeTests.All_public_types_in_shared_libraries_have_a_production_consumer [2 s]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheNetLine_RunsThroughTheEndOfEachBar [13 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheNetTrendBars_AreAt055Opacity_OnBothScreens [48 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlSign_IsTheConfiguredOne_BeforeTheScreenIsOpened(setting: "", expected: False) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlSign_IsTheConfiguredOne_BeforeTheScreenIsOpened(setting: "true", expected: True) [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheBilledPresenter_ShowsWhatItShowedBeforeTheMerge [47 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.ASecondLoad_ShowsTheRowsInSectionAndLineOrder_OnBothScreens [16 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.BilledAsOfLabel_HasNoLeadingSpace_WhenNothingIsBilled [2 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlPresenter_ShowsWhatItShowedBeforeTheMerge [39 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.GlCards_FromThePreviousLoad_AreCleared_WhenAResultHasNoMonths [2 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.AClear_RemovesTheTrendBars_OnBothScreens [13 ms]
+  Passed Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.AFirstGlLoad_CancelledDuringTheTableLookup_WritesNothing [19 ms]
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "Billed") [18 ms]
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "GL") [15 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item5_TheWorkloadRatios_SayWhatTheyAre_AndClaimNoProfit [7 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item4_TheManagerAndYearTools_ReturnNoFigureThatHoldsTheOverheadRate [3 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item6_ThePnlWorkbooksNotes_StandWholeUnderTheTable_AndTheFrozenRowsStaySmall(basis: "Billed", posted: False) [15 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item6_ThePnlWorkbooksNotes_StandWholeUnderTheTable_AndTheFrozenRowsStaySmall(basis: "GL", posted: True) [11 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item3_TheAnalyticsCostHeading_SaysTheOverheadRateIsAnAssumption [1 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item1_TheSelectedJobsProfitAndMargin_GoToAskAi_WithTheOverheadRatesMark [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item7_TheNetIncomeDrillIn_SaysEachAssumptionOnce_AndAskAiStillHasThem [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item2_TheSelectedClientsProfit_GoesToAskAi_WithTheOverheadRatesMark [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item5_NoOnScreenText_SaysAJobMakesMoney_OrNamesAMemberOfStaff [50 ms]
+  Passed Kor.Operations.App.Tests.Financials.MarksBeforePartnersTests.Item4_TheAskAiPrompt_TellsItToSayAnAssumption_AndMarksTheOverheadRate [< 1 ms]
+  Passed Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.Q3_Q5_Q9_AreOnNetIncome_TheDictionary_TheTile_AndTheTools [1 ms]
+  Passed Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.ThePnlWorkbook_CarriesItsAssumptions_UnderTheBadDebtNote_OnARowHighEnough(basis: "Billed", posted: False) [13 ms]
+  Passed Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.ThePnlWorkbook_CarriesItsAssumptions_UnderTheBadDebtNote_OnARowHighEnough(basis: "GL", posted: True) [9 ms]
+Total tests: 1437
+     Passed: 1437
+EXIT 0 00:14:00 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter (FullyQualifiedName~Financials|FullyQualifiedName~Executive|FullyQualifiedName~PMTools|FullyQualifiedName~Analytics|FullyQualifiedName~MorningBrief|FullyQualifiedName~Work
+Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+EXIT 0 00:14:09 :: test Kor.Operations.Mcp.Tests/Kor.Operations.Mcp.Tests.csproj --nologo -v q
