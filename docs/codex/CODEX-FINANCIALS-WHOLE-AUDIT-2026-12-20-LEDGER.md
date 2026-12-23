@@ -99,14 +99,18 @@ finding; the last column says which.
 
 How the lines were read: each line is from `git show 9500eb41:<path>` (origin/develop as pushed on 22 Dec). The words in
 brackets are on that line. A script built the table and then read every line back by its number and looked for the words:
-106 of 106. The line shows where the fix is in the code today (for D06, where the fault is). It does NOT show that a fix is
+106 of 106. The line shows where the fix is in the code at 9500eb41. Two things have changed since: row D06 was fixed
+later (2daa3a5a) and its line is of that commit; and the US dollar work (origin/develop af7c9ed9) moved lines in the
+Financials files, so the other 105 line numbers are right for 9500eb41 and were not read again after it (the old D06 lines
+:862 and :897, for one, are :931 and :966 after that merge). The line does NOT show that a fix is
 whole: Codex's second review (`CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-RESPONSE-1` to `-3`) judged the 106 again at
 a9f54ef8 and called 25 FIXED, 76 PARTLY and 5 NOT FIXED (the board row's count); what it found left over was worked in
 rounds 2 and 3 (`CODEX-FINANCIALS-R2-A` to `-G`, `-R3-H` to `-K`) and is not judged again here.
 
 Verdicts: 104 CONFIRMED (the code did what Codex said; a qualifier such as "live", "mechanism" or a ruling of Ian's is kept
-from the row it came from), 2 NEEDS DATA (D06, D101: the mechanism is in the code, and a live read found nothing it acts
-on today). 0 NOT A FAULT.
+from the row it came from), 2 NEEDS DATA (D06, D101: the mechanism was in the code, and a live read found nothing it acts
+on today; both are now guarded in the code, D101 by `KeepOneRowPerProject` and D06 by 2daa3a5a). 0 NOT A FAULT.
+Not fixed: 0 of 106 (it was 1, D06, until 2daa3a5a).
 
 Tests: the Test column names the test that holds the fix. "new" is a test written in this pass
 (`Kor.Transmittals.App.Tests/Financials/LedgerClosingTests.cs`) for a row that said "read in code", "not unit-tested" or
@@ -119,7 +123,7 @@ Tests: the Test column names the test that holds the fix. "new" is a test writte
 | D03 | CONFIRMED, fixed | `Kor.Operations.App/Financials/ExecutiveSummaryService.cs:130` (`&& string.Equals(_cacheScope, trendScope`) | LedgerClosingTests.D03 (new; source text); ExecutiveSecondReviewTests.E2_OnlyAWholeBuildIsCached; Round2BreakerFixTests.B8B4 | main, area 2 |
 | D04 | CONFIRMED, fixed | `Kor.Operations.App/Financials/FinancialsService.cs:394` (`RefreshedAt = DateTimeOffset.Now,`) | LedgerClosingTests.D04 (new; source text); Round2BreakerFixTests.B1B5_ACachedSnapshot_IsNotReusedAtOtherRates | main, area 2 |
 | D05 | CONFIRMED, fixed | `Kor.Operations.App/Financials/FinancialsWindow.xaml.cs:101` (`internal static bool IsUsableRate`) | FinancialsScopeAuditFixesTests.D05_OnlyAPositiveRate_IsUsedToRecalculate (5 cases); FinancialsR3OverviewTests.R4c | main, area 2 |
-| D06 | NEEDS DATA, read live 22 Dec 18:09: it does not happen on what Deltek holds today. The mechanism is CONFIRMED and NOT FIXED, no guard (see the note under this table) | `Kor.Operations.App/Financials/FinancialsService.cs:862` (`result[(wbs1, laborCode)] = GetDouble(r, 2);`) | CodexDataQuestionsLiveTests.LiveAnswers, questions 2-D06a and 2-D06b (live, opt-in; no offline test) | this section; SECOND-REVIEW RESPONSE-2:24, LEDGER-2:98-99 |
+| D06 | NEEDS DATA (mechanism CONFIRMED; live 22 Dec 18:09: it does not happen on what Deltek holds today); fixed in 2daa3a5a (see the note under this table) | `Kor.Operations.App/Financials/FinancialsService.cs:1872` at 2daa3a5a (`internal void Add(string wbs1, object? storedCode, double amount)`); the fault was at :862 and :897 at 9500eb41 (`result[(wbs1, laborCode)] = GetDouble(r, 2);`) | FinancialsLaborCodeAuditFixesTests D06_* (5; 3 seen red on the old row handling); CodexDataQuestionsLiveTests.LiveAnswers, questions 2-D06a and 2-D06b (live, opt-in) | this section; SECOND-REVIEW RESPONSE-2:24, LEDGER-2:98-99 |
 | D07 | CONFIRMED, fixed in round 3 | `Kor.Operations.App/Financials/DeliveryConfidenceCalculator.cs:28` (`NoBudgetStatus => DeliveryConfidenceLevel.NoBudget,`) | FinancialsR3OverviewTests.D07_NoBudget_IsItsOwnLabel_WithNoColour_AndIsNotCounted, D07_PmTools_NoBudget_IsLeftOutOfTheCountsAndTheOverBudgetJobs, D07_Detail_NoBudget_IsNotOverBudget_AndSaysWhy | R3-J item 5 |
 | D08 | CONFIRMED, fixed in round 3 | `Kor.Operations.App/Financials/FinancialsViewModel.cs:1070` (`riskExposureFee += OrgFx.IsUsaOrg(r.Project.Org) ? r.Fee * usdToCad : r.Fee;`) | FinancialsR3OverviewTests.D08_RiskExposure_AddsUsdJobsAtTheUsdToCadRate | R3-J item 3 |
 | D09 | CONFIRMED, fixed in round 3 | `Kor.Operations.App/Financials/FinancialsWindow.xaml.cs:413` (`ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;`) | PmToolsExportTests.PercentBilledAndBilledPerHour_IncludeUnpostedInvoices_LikeTheScreens (4 PM Tools workbooks); LedgerClosingTests.D09 (new; source text; the Overview's 2 worksheets) | R3-J items 1 and 2 |
@@ -221,14 +225,14 @@ Tests: the Test column names the test that holds the fix. "new" is a test writte
 | D105 | CONFIRMED, fixed | `Kor.Operations.App/PMTools/HistoricalAnalyticsHelpWindow.xaml:133` (`Text="THE VIEWS"`) | AnalyticsAuditW2Tests D105 | W2 |
 | D106 | CONFIRMED, fixed | `Kor.Operations.Mcp/Alerts/Rules/Cash/ArAgingRule.cs:57` (`D106 (Codex 20 Dec): one NOT EXISTS`) | CollectionsSqlShapeTests D106 | main, area 1 |
 
-Count: 106 of 106 rows, each with a verdict and a file:line read at 9500eb41.
+Count: 106 of 106 rows, each with a verdict and a file:line: 105 read at 9500eb41, and D06 read at 2daa3a5a.
 
-### D06 (MAJOR): needs data, read live on 22 Dec; the code is not changed
+### D06 (MAJOR): needs data, read live on 22 Dec; fixed later the same day (2daa3a5a)
 
 No verdict for D06 was in any of the five ledgers. Codex's second review called it NOT FIXED and said the "actual code
 domain needs data" (`...SECOND-REVIEW-2026-12-21-RESPONSE-2.md:24`; the two questions are `...LEDGER-2.md:98-99`).
 
-Read in the code at 9500eb41 for this pass: the mechanism is there, unchanged. `LoadHoursByLaborSync` and
+Read in the code at 9500eb41 for this pass: the mechanism was there, unchanged. `LoadHoursByLaborSync` and
 `LoadCostByLaborSync` group tkDetail by job and stored labour code, turn the code into a number (`TryParseLaborCode`,
 FinancialsService.cs:1783) and then ASSIGN, not add (`result[(wbs1, laborCode)] = GetDouble(r, 2);`, :862 and :897). Two
 stored spellings of one code on one job ("10" and "010") would leave only the one read last. The row is then built from
@@ -240,11 +244,29 @@ read the same table with the same rejected-line rule as the two loaders; output 
 under one spelling; 0 jobs have two spellings of one code; 0 jobs have hours on a code outside those eight or on no code.
 So neither half happens on what Deltek holds today, and no figure on screen is wrong because of it.
 
-What is NOT done: no guard was built (D101, the other NEEDS DATA row, got one: `KeepOneRowPerProject`). If Deltek ever
-stores a ninth code, or a code under a second spelling, the Overview will drop or overwrite those hours without saying so.
-The fix Codex names is small (add instead of assign; count hours on other codes in a line of their own). It was outside
-this pass (ledger, tests, how-to scripts) and is the lead's to schedule. The live answer is of today; run the question
-again before relying on "none" at a later date.
+When this section was first written (ec86333c) no guard had been built, and it said so. The fix followed in 2daa3a5a,
+on top of the merge with origin/develop af7c9ed9:
+
+- Both loaders put every row through one method, `FinancialsService.LaborByCode.Add` (FinancialsService.cs:1872; called
+  at :930 for hours and :963 for cost). A row on one of the eight named codes is ADDED to its job and code, so a second
+  spelling adds and cannot replace.
+- A row on any other code, on no code, or on a code that is not a number is kept apart with its jobs and its sum, for
+  hours and for cost. `FinancialsService.LaborCodeNote` (:1891) turns that into one line, the snapshot carries it
+  (`FinancialsSnapshot.LaborCodeNote`) and the Overview shows it under the US dollar note. With nothing kept apart there
+  is no line.
+- Decided on purpose: hours and cost on an unknown code do NOT join a column, the job's labour cost or the hours under
+  Billed/Hr. They are left out, and the line says so and gives the amounts.
+- No figure moves today, by the live read above: one spelling per code, and no job on another code or on none.
+
+Tests: `FinancialsLaborCodeAuditFixesTests`, 5. Three were seen red (two spellings; a ninth code; no code or not a
+number) against the old row handling moved unchanged into the shared method, since the loaders themselves read Deltek and
+no test can drive them; the other two pass in both states. Green after, 27 of 27 with LedgerClosingTests and
+OrphanedPublicTypeTests. Output: `docs/fin-review-evidence/row10464-d06-red-green-2026-12-22.txt`.
+
+What is NOT covered: the two SQL reads themselves; what the window draws (the line was not looked at on screen, because
+nothing in Deltek makes it appear today); and other readers of tkDetail by labour code (the job detail window, PM Tools),
+which were not read for this fault. The live answer is of 22 Dec; a later ninth code would now show on the Overview
+without the question being run again.
 
 ### The rows that named no test
 
