@@ -458,4 +458,47 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.True(box.Width >= 140, $"the search box is {box.Width:0} wide");
         if (width == 1900) Assert.Equal(220, box.Width, 1);
     });
+
+    private static T Above<T>(DependencyObject e) where T : DependencyObject
+    {
+        for (var up = VisualTreeHelper.GetParent(e); up != null; up = VisualTreeHelper.GetParent(up)) if (up is T t) return t;
+        throw new InvalidOperationException($"no {typeof(T).Name} above the element");
+    }
+
+    /// <summary>New 2: the Workload Meeting at laptop height: the priorities show four jobs or more whole, and the listings keep their
+    /// filters and room for a PM under them. The real window and panel on a made-up store (one meeting, eight prioritised jobs, none
+    /// with a deadline read). COVERS 1554 x 930, the room the look's picture gave the window's content. NOT a meeting whose jobs have
+    /// deadlines read, a note of several lines (its row grows), or a height under 930.</summary>
+    [Fact]
+    public void Look2_Item5_TheMeetingsPriorities_ShowFourJobsWhole_AndTheListingsKeepTheirRoom() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var meeting = new Kor.Operations.Data.WorkloadMeeting { Id = Guid.NewGuid(), MeetingDate = DateTime.Today, CreatedAt = DateTime.UtcNow, CreatedBy = "made-up" };
+        var store = new Moq.Mock<Kor.Operations.Data.IWorkloadMeetingStore>();
+        store.SetupGet(s => s.AllowsNotesWithoutPriority).Returns(true);
+        store.Setup(s => s.EnsureTablesAsync(Moq.It.IsAny<System.Threading.CancellationToken>())).Returns(System.Threading.Tasks.Task.CompletedTask);
+        store.Setup(s => s.GetAllMeetingsAsync(Moq.It.IsAny<System.Threading.CancellationToken>())).Returns(() => System.Threading.Tasks.Task.FromResult<IReadOnlyList<Kor.Operations.Data.WorkloadMeeting>>(new[] { meeting }));
+        store.Setup(s => s.GetProjectsForMeetingAsync(Moq.It.IsAny<Guid>(), Moq.It.IsAny<System.Threading.CancellationToken>())).Returns(() => System.Threading.Tasks.Task.FromResult<IReadOnlyList<Kor.Operations.Data.WorkloadMeetingProject>>(Enumerable.Range(0, 8).Select(i =>
+            new Kor.Operations.Data.WorkloadMeetingProject { Id = Guid.NewGuid(), MeetingId = meeting.Id, Wbs1 = $"31{i:000}-01", Priority = i % 5 + 1, Notes = i % 3 == 0 ? "Made-up note: confirm the revised schedule." : null }).ToArray()));
+        var panel = new Kor.Operations.App.PMTools.WorkloadMeetingPanelViewModel(store.Object, "look@example.test",
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Kor.Operations.App.PMTools.WorkloadMeetingPanelViewModel>.Instance, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        var load = panel.LoadAsync();
+        for (var i = 0; i < 500 && !load.IsCompleted; i++) { DrainDispatcher(); System.Threading.Thread.Sleep(10); }   // its reads come back on another thread
+        Assert.True(load.IsCompletedSuccessfully, $"the made-up meeting did not load: {load.Exception}");
+        Assert.Equal(8, panel.NoDeadlineProjects.Count);
+
+        var pm = new Kor.Operations.PMTools.PmToolsViewModel(new FinancialsService(new Kor.Operations.App.Options.DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn" }, new Kor.Operations.App.Options.FinancialsOptions()));
+        var window = new Kor.Operations.PMTools.WorkloadMeetingWindow(pm, panel);
+        Render(window, new Size(1554, 930), Path.Combine(Dir, "look2-item5-meeting.png"));
+
+        var jobs = (ItemsControl)window.FindName("NoDeadlineListItems");
+        var scroll = Above<ScrollViewer>(jobs);
+        var rows = Enumerable.Range(0, jobs.Items.Count).Select(i => BoxOf((FrameworkElement)jobs.ItemContainerGenerator.ContainerFromIndex(i), scroll)).ToList();
+        var whole = rows.Count(r => r.Height > 20 && r.Top >= 0 && r.Bottom <= scroll.ViewportHeight + 0.5);
+        Assert.True(whole >= 4, $"{whole} of {rows.Count} prioritised jobs are whole in a list {scroll.ViewportHeight:0} high (rows {rows[0].Height:0} high, the first at {rows[0].Top:0})");
+
+        var listings = (ScrollViewer)window.FindName("ListingsScroll");
+        Assert.True(listings.ActualHeight >= 240, $"the listings are {listings.ActualHeight:0} high");
+        Assert.True(listings.ActualHeight >= 0.4 * (listings.ActualHeight + scroll.ViewportHeight), $"the listings have {listings.ActualHeight:0} against the priorities' {scroll.ViewportHeight:0}");
+        panel.Dispose();
+    });
 }
