@@ -82,31 +82,6 @@ public sealed class LayoutAndFormatsRow10707Tests
         EngLaborCost = 100_200 / 2.65, OverheadRate = 1.65, EngBudget = 300, EngHrs = 100, DraftBudget = 200, DraftHrs = 80,
     };
 
-    private static FrameworkElement Laid(FrameworkElement e, double width, double height)
-    {
-        e.Measure(new Size(width, height));
-        e.Arrange(new Rect(0, 0, width, height));
-        e.UpdateLayout();
-        DrainDispatcher();
-        return e;
-    }
-
-    private static IEnumerable<T> Logical<T>(DependencyObject root)
-    {
-        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
-        {
-            if (child is T t) yield return t;
-            foreach (var below in Logical<T>(child)) yield return below;
-        }
-    }
-
-    /// <summary>As the shared renderer, for a picture too small for its "not blank" floor.</summary>
-    private static void RenderSmall(Window window, Size size, string path, long floor)
-    {
-        try { InspectionsWindowRenderTests.Render(window, size, path); }
-        catch (Xunit.Sdk.TrueException) when (new FileInfo(path).Length > floor) { }
-    }
-
     // ── F6 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
     private static List<GlProfitLossService.LedgerTransactionDrilldownRow> Ledger() => Enumerable.Range(0, 30).Select(i =>
         new GlProfitLossService.LedgerTransactionDrilldownRow("AR", 202611, new DateTime(2026, 11, 30), $"000{43000 + i}", "Example (West Tower) Developments Limited Partnership",
@@ -212,6 +187,19 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.True(tall.Count == 0, $"{tall.Count} of {texts.Count} do not fit: " + string.Join("; ", tall));
     });
 
+    // ── F11 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F11_BothNotesUnderNetIncome_StartAtTheSameEdge() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        const string note = "Left out: the dividend of $100,000 from KOR's own US company (account 4500), which is not billing; the GL P&L shows it as its own line.";
+        var view = new GlProfitLossView();
+        view.DataContext = new { SummaryNet = "$865,000", SummaryNetNote = note, SummaryNetNoteVisibility = Visibility.Visible, ErrorVisibility = Visibility.Collapsed, ReconciliationVisibility = Visibility.Collapsed };
+        Render(new Window { Content = view }, new Size(1590, 700), Path.Combine(Dir, "f11-notes.png"));
+        var first = All<TextBlock>(view).Single(t => t.Text == FinancialCaveats.BadDebtNote);
+        var second = All<TextBlock>(view).Single(t => t.Text == note);
+        Assert.Equal(Left(first, view), Left(second, view), 1);
+    });
+
     // ── F12 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero() => FinancialsWindowRenderTests.WithTheApp(() =>
@@ -239,6 +227,31 @@ public sealed class LayoutAndFormatsRow10707Tests
             Assert.True(cell.Width <= column.Width.Value, "the cell is wider than its column");
         }
     });
+
+    private static FrameworkElement Laid(FrameworkElement e, double width, double height)
+    {
+        e.Measure(new Size(width, height));
+        e.Arrange(new Rect(0, 0, width, height));
+        e.UpdateLayout();
+        DrainDispatcher();
+        return e;
+    }
+
+    private static IEnumerable<T> Logical<T>(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is T t) yield return t;
+            foreach (var below in Logical<T>(child)) yield return below;
+        }
+    }
+
+    /// <summary>As the shared renderer, for a picture too small for its "not blank" floor.</summary>
+    private static void RenderSmall(Window window, Size size, string path, long floor)
+    {
+        try { InspectionsWindowRenderTests.Render(window, size, path); }
+        catch (Xunit.Sdk.TrueException) when (new FileInfo(path).Length > floor) { }
+    }
 
     // ── F13 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
