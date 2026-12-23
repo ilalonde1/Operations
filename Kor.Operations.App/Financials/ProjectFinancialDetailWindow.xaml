@@ -253,9 +253,6 @@
                                     </Border>
                                 </StackPanel>
                                 <TextBlock Text="{Binding FeeBilledWithUnposted, StringFormat={}{0:C0}}" FontWeight="SemiBold" FontSize="15" Style="{StaticResource UnpostedBillingCellStyle}"/>
-                                <!-- Row 10572, part 10: a US-dollar job's billed to date by the year invoiced, with the line that ties the years to the figure above. -->
-                                <TextBlock x:Name="FxSplitText" Visibility="Collapsed" FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap" MaxWidth="560"
-                                           Foreground="{StaticResource Text.Secondary}" Margin="0,4,0,0" AutomationProperties.Name="US dollars by year"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,18,10" Visibility="{Binding SubconsultantCostVisibility}">
                                 <TextBlock Text="Supplier Costs" Foreground="{StaticResource Text.Secondary}" FontSize="11" ToolTip="{fin:FinancialMetricTooltip Key=Hist_SubCost}"/>
@@ -453,6 +450,13 @@
                                 <TextBlock x:Name="InspectionsLeftValue" Text="{Binding InspectionsLeftText}" FontWeight="SemiBold" FontSize="15"/>
                             </StackPanel>
                         </WrapPanel>
+                        <!-- Row 10572, part 10: a US-dollar job's billed to date by the year invoiced, with the line that ties the years to the figure
+                             above. Row 10707, F15: under the figures, not inside the Fee Billed one, which pushed the next figures off to the right. -->
+                        <StackPanel Visibility="{Binding Visibility, ElementName=FxSplitText}">
+                            <TextBlock Text="Fee Billed, by year" Foreground="{StaticResource Text.Secondary}" FontSize="11"/>
+                            <TextBlock x:Name="FxSplitText" Visibility="Collapsed" FontFamily="Consolas" FontSize="10.5" TextWrapping="Wrap"
+                                       Foreground="{StaticResource Text.Secondary}" Margin="0,2,0,6" AutomationProperties.Name="US dollars by year"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

@@ -327,6 +327,25 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal((Dash, Dash), (new BacklogRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText, new BillingsRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText));
     });
 
+    // ── F15 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F15_TheYearsOfAUsJob_StandUnderTheFigures_AndPushNoneAside() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        double Place(string? years, string file)
+        {
+            var page = new ProjectFinancialDetailWindow(new FinancialsProjectRow { Wbs1 = "31006-01", Name = "Example US job", Pm = "Lee", Org = "USA", Fee = 400_000, FeeBilled = 300_000, SubconsultantCost = 200, EngBudget = 300, EngHrs = 100 });
+            var block = (TextBlock)page.FindName("FxSplitText");
+            if (years != null) { block.Text = years; block.Visibility = Visibility.Visible; }
+            Render(page, Path.Combine(Dir, file));
+            var root = (FrameworkElement)page.Content;
+            var supplier = All<TextBlock>(root).Single(t => t.Text == "Supplier Costs");
+            if (years != null) Assert.True(block.ActualHeight > 40 && Left(block, root) < 60, $"the years stand at {Left(block, root):0}, {block.ActualHeight:0} px high");
+            return Left(supplier, root);
+        }
+        var lines = string.Join("\n", new[] { "US dollars in this total, by the year invoiced:" }.Concat(Enumerable.Range(2021, 6).Select(y => $"{y}: USD 50,000.00 x 1.36 (provisional) = CAD 68,000.00")).Append("In the total shown: USD 300,000.00 x 1.36, the 2026 rate (provisional) = CAD 408,000.00"));
+        Assert.Equal(Place(null, "f15-job-plain.png"), Place(lines, "f15-job-years.png"), 1);
+    });
+
     // ── F16 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void F16_TheReceivablesRows_NameTheProjectManager_WithoutTheCode_UnlessTwoShareIt()
