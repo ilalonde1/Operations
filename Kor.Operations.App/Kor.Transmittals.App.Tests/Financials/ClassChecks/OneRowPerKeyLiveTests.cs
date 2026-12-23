@@ -313,7 +313,7 @@ WHERE a.TableNo = {table.TableNo}");
         using (var cn = factory.Create())
         {
             cn.Open();
-            var revenue = Kor.Operations.Financials.Loaders.RevenueLoader.Load(cn, jobs, 1.36, CancellationToken.None, odbc.Catalog);
+            var revenue = Kor.Operations.Financials.Loaders.RevenueLoader.Load(cn, jobs, Kor.Operations.Financials.FxRates.FixedForTests(1.36), CancellationToken.None, odbc.Catalog);
             Add("RevenueLoader.Load", revenue);
         }
         var clients = Strings(factory, $"SELECT TOP 12 LTRIM(RTRIM(ClientID)) FROM [{DeltekCatalogValidator.ResolveCatalog(odbc.Catalog)}].dbo.AR WHERE ABS(COALESCE(InvBalanceSourceCurrency,0)) > 0.004 AND ClientID IS NOT NULL GROUP BY LTRIM(RTRIM(ClientID)) ORDER BY SUM(InvBalanceSourceCurrency) DESC")

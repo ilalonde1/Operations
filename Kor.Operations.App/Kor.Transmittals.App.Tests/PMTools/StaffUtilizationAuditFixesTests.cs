@@ -45,7 +45,7 @@ public sealed class StaffUtilizationAuditFixesTests
     [Fact]
     public void D40_TheQueryBoundsEveryWindowAboveAndReadsOneCompanyRowPerPerson()
     {
-        var sql = StaffUtilizationWindow.UtilizationSql("CAT");
+        var sql = StaffUtilizationWindow.UtilizationSql("CAT", "1.36");
         Assert.Contains("t.TransDate < ?", sql);
         Assert.DoesNotContain("LEFT JOIN [CAT].dbo.EMCompany ec ON ec.Employee = t.Employee", sql);
         Assert.Matches(new Regex(@"FROM \[CAT\]\.dbo\.EMCompany\s+GROUP BY Employee"), sql);
@@ -54,7 +54,7 @@ public sealed class StaffUtilizationAuditFixesTests
     [Fact]
     public void D41_TheRosterComesFirst_SoAPersonWithNoTimeIsStillListed()
     {
-        var sql = StaffUtilizationWindow.UtilizationSql("CAT");
+        var sql = StaffUtilizationWindow.UtilizationSql("CAT", "1.36");
         var firstFrom = sql.IndexOf("\nFROM ", StringComparison.Ordinal);
         Assert.True(firstFrom >= 0);
         Assert.DoesNotContain("tkDetail", sql.Substring(firstFrom, 40));
@@ -63,7 +63,7 @@ public sealed class StaffUtilizationAuditFixesTests
     [Fact]
     public void D41_ProjectsCountsRealJobsOnly_AndLeaveIsRead()
     {
-        var sql = StaffUtilizationWindow.UtilizationSql("CAT");
+        var sql = StaffUtilizationWindow.UtilizationSql("CAT", "1.36");
         Assert.DoesNotContain("COUNT(DISTINCT t.WBS1) AS ProjectCount", sql);
         Assert.Contains("COUNT(DISTINCT CASE WHEN", sql);
         Assert.Contains("'99999-05'", sql); // vacation, one of EmployeePerformanceService.LeaveWbs1

@@ -74,7 +74,7 @@ public sealed class FinancialsSharedAuditFixesTests
             rows.Add(new ImpactLedgerRow(period, "CAD", period == 202501 ? 1_000_000 : 100, 0, 0));
         }
 
-        var months = ImpactHistory.Build(rows, 1.36, arNowCadEquiv: 1_000, lastClosedPeriod: 202601);
+        var months = ImpactHistory.Build(rows, Kor.Operations.Financials.FxRates.FixedForTests(1.36), arNowCadEquiv: 1_000, lastClosedPeriod: 202601);
 
         Assert.Equal(13, months.Count);                          // June is present, as a zero month
         Assert.Contains(months, m => m.Period == 202506 && m.Invoiced == 0);

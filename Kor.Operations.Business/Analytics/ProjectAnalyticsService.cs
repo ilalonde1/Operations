@@ -14,7 +14,15 @@ public sealed class ProjectAnalyticsService
 {
     private readonly DeltekOdbcOptions _opts;
     private readonly string _catalog;
-    private readonly double _usdToCadRate;
+    // The US dollar rule (FxRates; row 10572), RE-READ at the top of every load of the project rows: this service lives as long
+    // as the MCP server (a singleton there), so a read kept from the constructor would hold the start-up rate until a restart
+    // and the old year after 1 January (code review 22 Dec, B1). A job's fee and totals to date are positions as of today and
+    // convert at the rate of today's year; its billing by month converts each month at its own year's rate.
+    private readonly FinancialsOptions? _financialsOpts;
+    private FxRates? _fx;
+    private FxRates Fx => _fx ?? (_fx = FxRates.Load(_financialsOpts));
+
+    private double _usdToCadRate => Fx.PositionRate();
     private readonly double _overheadRate;
     private readonly HistoricalPeerBudgetEstimator? _peerBudgetEstimator;
 
@@ -25,13 +33,14 @@ public sealed class ProjectAnalyticsService
     {
         _opts = opts ?? throw new ArgumentNullException(nameof(opts));
         _catalog = DeltekCatalogValidator.ResolveCatalog(opts.Catalog);
-        _usdToCadRate = OrgFx.ParseUsdToCadRate(financialsOpts?.BilledUsdToCadRate);
+        _financialsOpts = financialsOpts;
         _overheadRate = FinancialsOverheadRate.ParseOrDefault(financialsOpts?.PnLOverheadRate);
         _peerBudgetEstimator = peerBudgetEstimator;
     }
 
     public List<HistoricalProjectRow> LoadProjectRowsSync(CancellationToken ct)
     {
+        _fx = FxRates.Load(_financialsOpts);   // one read for this load; never the read of an earlier one
         var u1 = _opts.EngRate;
         var u2 = _opts.DraftRate;
         var u3 = (u1 > 0 && u2 > 0) ? 1.0 / (1.0 / u1 + 1.0 / u2) : 0.0;
@@ -289,11 +298,11 @@ ORDER BY pr.Fee DESC;";
         foreach (var row in rows)
         {
             if (!timeline.TryGetValue(row.Wbs1, out var periods)) continue;
-            if (OrgFx.IsUsaOrg(row.Org) && _usdToCadRate != 1.0)
+            if (OrgFx.IsUsaOrg(row.Org))
             {
-                var rate = _usdToCadRate;
+                var fx = Fx;
                 row.RevenueTimeline = periods
-                    .Select(p => new PeriodRevenue(p.Period, p.Billed * rate))
+                    .Select(p => new PeriodRevenue(p.Period, p.Billed * fx.RateForPeriod(p.Period)))
                     .ToList();
             }
             else

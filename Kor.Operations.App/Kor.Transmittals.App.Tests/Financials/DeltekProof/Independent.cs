@@ -15,7 +15,7 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 internal sealed partial class Independent
 {
     // Settled constants, typed here on purpose.
-    private const decimal Usd = 1.36m;                                             // Financials.Billed / Cash.UsdToCadRate
+    private const decimal Settled = 1.36m;                                         // the one rate of before the US dollar rule; today only where no published rate applies (Independent.Fx.cs)
     private static readonly Dictionary<int, decimal> PartnerUsd = new() { [2024] = 1.3698m, [2025] = 1.3985m, [2026] = 1.378457m };
     private const double Target = 185, EngRate = 474, DraftRate = 655, Overhead = 1.65;
     private static readonly HashSet<string> RevenueAccounts = new() { "4001", "4003", "4210", "4220", "4240" };
@@ -32,7 +32,6 @@ internal sealed partial class Independent
     private sealed record Element(string W1, string W2, string W3, string Name, string Status, string Pm, string Principal, string Org, decimal? Fee, DateTime? Open, DateTime? Close, string Client, string Stage = "", string ChargeType = "")
     {
         public bool Active => Status.Equals("A", StringComparison.OrdinalIgnoreCase) || Status.Equals("ACTIVE", StringComparison.OrdinalIgnoreCase);
-        public decimal Fx => IsUsa(Org) ? Usd : 1m;
     }
     private sealed record Extra(string W1, bool Hot, string Dm, decimal Gfa);
     private sealed record Posting(string W1, string W2, string W3, string Period, decimal? BilledFee, decimal Revenue, decimal Billed, decimal Ar, decimal Labour)
@@ -78,7 +77,6 @@ internal sealed partial class Independent
     private readonly ILookup<string, Time> _timeByJob;
 
     private static bool IsUsa(string org) => org.Trim().Equals("USA", StringComparison.OrdinalIgnoreCase);
-    private static decimal Fx(string org) => IsUsa(org) ? Usd : 1m;
     private static bool Blank(string s) => s.Trim().Length == 0;
     /// <summary>Client work: not a number starting with a letter, 9 then a letter, or 99 (intercompany, staff, partner, overhead).</summary>
     internal static bool ClientJob(string w1)
@@ -86,7 +84,6 @@ internal sealed partial class Independent
         var w = w1.Trim();
         return w.Length > 0 && !char.IsLetter(w[0]) && !(w.Length > 1 && w[0] == '9' && (w[1] == '9' || char.IsLetter(w[1])));
     }
-    private decimal JobFx(string w1) => _master.TryGetValue(w1, out var m) ? m.Fx : 1m;
     private int DaysOld(DateTime? d) => d is DateTime x ? (int)(_today - x.Date).TotalDays : int.MinValue;
     private static decimal Of(Dictionary<string, decimal> d, string k) => d.GetValueOrDefault(k);
     private static double Ratio(double a, double b) => Math.Abs(b) > 0.004 ? a / b : 0;
@@ -173,7 +170,7 @@ internal sealed partial class Independent
     /// <summary>Every client job (its master row), with the figures of the Overview's definitions.</summary>
     private Dictionary<string, Job> Jobs => _jobs ??= BuildJobs();
 
-    private static (double Eng, double Draft) Budget(double fee, bool usa)
+    private (double Eng, double Draft) Budget(double fee, bool usa)
     {
         if (fee <= 0) return (0, 0);
         var hours = fee * (usa ? (double)Usd : 1) / Target;
@@ -200,7 +197,7 @@ internal sealed partial class Independent
         var all = new Dictionary<string, Job>(Ic);
         foreach (var m in _master.Values.Where(m => ClientJob(m.W1)))
         {
-            var j = new Job { M = m, Hot = _extra.GetValueOrDefault(m.W1)?.Hot ?? false, Dm = _extra.GetValueOrDefault(m.W1)?.Dm ?? "", Fx = (double)m.Fx };
+            var j = new Job { M = m, Hot = _extra.GetValueOrDefault(m.W1)?.Hot ?? false, Dm = _extra.GetValueOrDefault(m.W1)?.Dm ?? "", Fx = (double)(IsUsa(m.Org) ? Usd : 1m) };
             j.PublishedFee = (double)((m.Fee ?? 0) + Of(_hourly, m.W1));
             j.Billed = (double)Of(_invoiced, m.W1);
             j.Posted = (double)Of(inPosted, m.W1);
@@ -272,6 +269,18 @@ internal sealed partial class Independent
         _f.One(p + "Total Fees [$]", fees);
         _f.One(p + "Total Fee Billed [$]", billed);
         _f.One(p + "Total Fee Billed, posted part [$]", jobs.Sum(j => j.Posted * j.Fx));
+        // Row 10572, part 10, in this side's own code: the US-dollar jobs' invoices by the year invoiced, each year at its own rate,
+        // and the closing line: the whole at this year's rate less the sum of the years.
+        var usJobs = jobs.Where(j => IsUsa(j.M.Org)).Select(j => j.W1).ToHashSet(Ic);
+        var byYear = Invoices.Where(e => usJobs.Contains(e.W1)).GroupBy(e => e.Period / 100).Select(g => (Year: g.Key, Usd: g.Sum(e => -e.Amount))).Where(y => y.Usd != 0m).OrderBy(y => y.Year).ToList();
+        _f.Declare(p + AppFigures.SplitUsd);
+        _f.Declare(p + AppFigures.SplitCad);
+        foreach (var y in byYear)
+        {
+            _f.Put(p + AppFigures.SplitUsd, y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
+            _f.Put(p + AppFigures.SplitCad, y.Year.ToString(CultureInfo.InvariantCulture), y.Usd * YearRate(y.Year));
+        }
+        _f.One(p + AppFigures.SplitClosing, byYear.Sum(y => y.Usd) * Usd - byYear.Sum(y => y.Usd * YearRate(y.Year)));
         _f.One(p + "Hours Spent [h]", spent);
         _f.One(p + "Hours Budgeted [h]", budget);
         _f.One(p + "Total Unbilled [$]", fees - billed);
@@ -343,7 +352,7 @@ internal sealed partial class Independent
     {
         var p = $"5 Forecast / {scope} / ";
         // "Historical billings": the invoices of client jobs, by accounting month.
-        var byMonth = Invoices.Where(e => ClientJob(e.W1)).GroupBy(e => e.Period).ToDictionary(g => g.Key, g => (double)g.Sum(e => -e.Amount * JobFx(e.W1)));
+        var byMonth = Invoices.Where(e => ClientJob(e.W1)).GroupBy(e => e.Period).ToDictionary(g => g.Key, g => (double)g.Sum(e => -e.Amount * JobFx(e.W1, e.Period)));
         var last = byMonth.Keys.Max();
         var months = Enumerable.Range(-23, 24).Select(i => AddMonths(last, i)).ToList();
         var history = months.Select(m => byMonth.GetValueOrDefault(m)).ToList();

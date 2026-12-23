@@ -255,7 +255,7 @@ GROUP BY e.FirstName + ' ' + e.LastName, u.Id ORDER BY 1, 2";
         var tileNet = 0.0;
         await Part("GL Net Income tile (Executive)", () =>
         {
-            var t = Kor.Operations.Financials.Loaders.GlPnlT12moLoader.Load(cn, fin, rate, ct, catalog);
+            var t = Kor.Operations.Financials.Loaders.GlPnlT12moLoader.Load(cn, fin, Kor.Operations.Financials.FxRates.FixedForTests(rate), ct, catalog);
             tileNet = t.NetIncome12Mo;
             _out.WriteLine($"    {t.FromPeriod}..{t.ToPeriod}: revenue {t.Revenue12Mo:N2}, expenses {t.Expenses12Mo:N2}, net {t.NetIncome12Mo:N2}, loaded {t.DataLoaded}");
             return System.Threading.Tasks.Task.CompletedTask;

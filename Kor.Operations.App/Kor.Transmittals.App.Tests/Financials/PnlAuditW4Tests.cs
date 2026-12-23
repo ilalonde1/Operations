@@ -139,7 +139,7 @@ public sealed class PnlAuditW4Tests
                 Rows(("4001", 100m)),            // revenue rows are read credit-positive (SUM(-Amount))
                 Rows(("6000", 40m)),             // expense rows debit-positive
                 Rows(("7970", -10m)),            // a 10 credit (a gain) on an Other Income account, as Deltek stores it
-                false, 1.36m, new Dictionary<string, string>(),
+                false, Kor.Operations.Financials.FxRates.FixedForTests(1.36), new Dictionary<string, string>(),
             })!;
 
         decimal Line(string item) => System.Linq.Enumerable.First(lines, l => l.LineItem == item && l.RowKind == "GrandTotal").AmountsByPeriod[202611];

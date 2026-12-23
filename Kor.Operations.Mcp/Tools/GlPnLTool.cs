@@ -194,7 +194,7 @@ public sealed class GlPnLTool
                     "whenever you give a net income, say which of the two it is and give the dividend's amount. The Executive Summary tile and the Billed P&L never hold it. " +
                     "The current calendar month is unfinished: do not compare it. " +
                     "`maxPostedPeriod` shows the latest period with posted data (there is no 3-month posting lag: on 21 Dec 2026 the GL held every month through November 2026). " +
-                    "USA-org rows FX-converted to CAD when org is null.",
+                    "USA-org rows converted to CAD when org is null, each month at the average US dollar rate of its own year.",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

@@ -1,5 +1,6 @@
 #nullable enable
 using Kor.Operations.FileSync.Service.Jobs.ConcreteTestReports;
+using Kor.Operations.FileSync.Service.Jobs.FxDailyRates;
 using Kor.Operations.FileSync.Service.Jobs.KorMapSync;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
@@ -78,6 +79,10 @@ internal static class QuartzInstaller
         else if (schedule.JobType == typeof(WorkloadFridayReminderJob))
         {
             AddScheduledJob<WorkloadFridayReminderJob>(q, schedule);
+        }
+        else if (schedule.JobType == typeof(FxDailyRatesJob))
+        {
+            AddScheduledJob<FxDailyRatesJob>(q, schedule);
         }
         else
         {

@@ -22,10 +22,10 @@ internal static partial class FinancialMetricDefinitions
                 "for each CFGBanks-registered (Account, Org) pair through the latest period it has entries for (often the current, unfinished month), bucketed by Org " +
                 "(CAD / USA / BCC). Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + LedgerMisc).Amount for the " +
                 "same (Account, Org) pairs over the last three GL periods up to today, less what GLSummary already holds for them, added to the matching " +
-                "Org bucket so the headline holds the entries of the current month that are not in GLSummary yet (Deltek's general ledger is posted month by month: on 21 Dec 2026 it held every month through November 2026 and the ledgers equalled it). USA bucket is FX-converted to CAD at " +
-                "Financials.Cash.UsdToCadRate. Deltek stores each bank account in its home-org functional currency, " +
+                "Org bucket so the headline holds the entries of the current month that are not in GLSummary yet (Deltek's general ledger is posted month by month: on 21 Dec 2026 it held every month through November 2026 and the ledgers equalled it). USA bucket is converted to CAD at the average US dollar rate of the year the balance date is in (a balance at a date, not a year's activity). " +
+                "Deltek stores each bank account in its home-org functional currency, " +
                 "so no per-account FX reclassification is applied (Financials.Cash.UsdAccounts override is empty).",
-            Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount, last three periods up to today, less GLSummary for the same periods; bucket by CFGBanks.Org; USA bucket × UsdToCadRate"
+            Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount, last three periods up to today, less GLSummary for the same periods; bucket by CFGBanks.Org; USA bucket × the rate of the balance date's year"
         };
         d["Exec_Liquidity"] = new FinancialMetricDefinition
         {
@@ -126,7 +126,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Measures pricing power and labor efficiency together. ZweigGroup benchmarks: ≥ 3.0 healthy, ≥ 3.5 strong, < 2.5 margin-compressed.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Trailing-12-month firmwide Net Service Revenue (LedgerAR billed for revenue accounts 4001/4003/4210/4220/4240, FX-converted to CAD) divided by trailing-12-month Direct Labor Cost (tkDetail.RegAmt+OvtAmt+SpecialOvtAmt for every labor code except 70 (Admin) and 80 (NonBillable) on direct projects, excluding overhead WBS1 prefixes 99%/9[A-Z]%/[A-Z]%).\n" +
+                "Trailing-12-month firmwide Net Service Revenue (LedgerAR billed for revenue accounts 4001/4003/4210/4220/4240, each month converted to CAD at the average US dollar rate of its own year) divided by trailing-12-month Direct Labor Cost (tkDetail.RegAmt+OvtAmt+SpecialOvtAmt for every labor code except 70 (Admin) and 80 (NonBillable) on direct projects, excluding overhead WBS1 prefixes 99%/9[A-Z]%/[A-Z]%).\n" +
                 ExecutiveSummaryService.NsrBasisText,
             Formula = "NetMultiplier = SUM(-LedgerAR.Amount where TransType='IN' and revenue accounts and trailing 12mo) / SUM(tkDetail.RegAmt+OvtAmt+SpecialOvtAmt where billable code on direct project and trailing 12mo)"
         };

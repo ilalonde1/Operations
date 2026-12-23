@@ -13,7 +13,7 @@ public sealed class BilledDrillCurrencyTests
     [Fact]
     public void D75_AllOrgs_ConvertsUsaLinesAtTheParentRate_AndTrimsTheOrg()
     {
-        var sql = BilledFinancialsService.DrillCurrencyFactorSql(null, 1.36m);
+        var sql = BilledFinancialsService.DrillCurrencyFactorSql(null, Kor.Operations.Financials.FxRates.FixedForTests(1.36), 202612);
         Assert.Contains("'USA' THEN 1.36", sql, System.StringComparison.Ordinal);
         Assert.Contains("LTRIM(RTRIM(", sql, System.StringComparison.Ordinal);
     }
@@ -22,5 +22,5 @@ public sealed class BilledDrillCurrencyTests
     [InlineData("CAD")]
     [InlineData("USA")]
     public void D75_OneOrg_IsNotConverted(string org)
-        => Assert.Equal("1", BilledFinancialsService.DrillCurrencyFactorSql(org, 1.36m));
+        => Assert.Equal("1", BilledFinancialsService.DrillCurrencyFactorSql(org, Kor.Operations.Financials.FxRates.FixedForTests(1.36), 202612));
 }

@@ -620,6 +620,7 @@ public sealed class MetricDetailVm : ObservableObject
         _arInvoiceGrid.Load(arInvoiceRows ?? Array.Empty<KpiArInvoiceRow>());
         _backlogGrid.Load(backlogRows ?? Array.Empty<KpiBacklogRow>());
         _billingsGrid.Load(billingsRows ?? Array.Empty<KpiBillingsRow>());
+        BilledSplitJobs = (billingsRows ?? Array.Empty<KpiBillingsRow>()).Select(r => r.Wbs1).Where(w => !string.IsNullOrWhiteSpace(w)).ToList();
         _budgetBurnGrid.Load(budgetBurnRows ?? Array.Empty<KpiBudgetBurnRow>());
         _utilizationGrid.Load(utilizationRows ?? Array.Empty<KpiUtilizationRow>());
         _deliveryRiskGrid.Load(deliveryRiskRows ?? Array.Empty<KpiDeliveryRiskRow>());
@@ -628,6 +629,18 @@ public sealed class MetricDetailVm : ObservableObject
 
     /// <summary>B4 (row 10464): the scope the figure was built for, when the tile is scoped; said in the copied text.</summary>
     public string ScopeLine { get; init; } = "";
+
+    // Row 10572, part 10: the jobs whose billed to date this detail opens, and their US dollars split by the year invoiced
+    // (read on demand by the window, FinancialsService.BilledSplitTextAsync). Empty for a detail with no billings rows and
+    // when none of the jobs is a US-dollar job.
+    public IReadOnlyList<string> BilledSplitJobs { get; private set; } = Array.Empty<string>();
+    private string _fxSplitText = "";
+    public string FxSplitText
+    {
+        get => _fxSplitText;
+        set { if (SetField(ref _fxSplitText, value ?? "")) OnPropertyChanged(nameof(FxSplitVisibility)); }
+    }
+    public Visibility FxSplitVisibility => string.IsNullOrWhiteSpace(_fxSplitText) ? Visibility.Collapsed : Visibility.Visible;
 
     public string ToClipboardText()
     {

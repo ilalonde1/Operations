@@ -59,8 +59,8 @@ namespace Kor.Operations.Financials
                 ct.ThrowIfCancellationRequested();
                 using var cn = CreateConnection();
                 cn.Open();
-                var usdToCadRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
-                return LoadCore(cn, new List<string>(), usdToCadRate, activeCaseInvoices, ct);
+                var fx = FxRates.Load(_financialsOptions); // a balance today: the rate of today's year
+                return LoadCore(cn, new List<string>(), fx.PositionRate(), activeCaseInvoices, ct) with { FxNote = fx.PositionNote() };
             }, ct).ConfigureAwait(false);
         }
 
@@ -504,10 +504,13 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
         double FirmwideOutstandingInCollectionsCadEquiv = 0.0,
         double FirmwideOutstandingRegularCadEquiv = 0.0)
     {
+        // The rate in words (FxRates): the year, the rate and, for a provisional one, the days it rests on and the last date.
+        public string FxNote { get; init; } = "";
+
         public static readonly ArFinancialsResult Empty = new(
             0.0, 0.0,
             Array.Empty<ArProjectOutstandingRow>(),
             Array.Empty<ArInvoiceOutstandingRow>(),
-            0.0, 0.0, 0.0, 0.0, 1.36, 0.0, 0.0);
+            0.0, 0.0, 0.0, 0.0, FxRates.UnloadedRate, 0.0, 0.0);
     }
 }

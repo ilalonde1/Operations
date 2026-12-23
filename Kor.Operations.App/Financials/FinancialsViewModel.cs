@@ -80,7 +80,43 @@ namespace Kor.Operations.Financials
         public ClientRollupRow? SelectedClient
         {
             get => _selectedClient;
-            set { if (SetField(ref _selectedClient, value)) OnPropertyChanged(nameof(SelectedClientHasValue)); }
+            set
+            {
+                if (!SetField(ref _selectedClient, value)) return;
+                OnPropertyChanged(nameof(SelectedClientHasValue));
+                _ = LoadSelectedClientFxSplitAsync(value);
+            }
+        }
+
+        // Row 10572, part 10: the opened client's billed to date also shows its US dollars by the year invoiced, read on demand
+        // for this one client's jobs. Empty for a client with no US-dollar job.
+        private string _selectedClientFxSplit = "";
+        public string SelectedClientFxSplit
+        {
+            get => _selectedClientFxSplit;
+            private set { if (SetField(ref _selectedClientFxSplit, value)) OnPropertyChanged(nameof(SelectedClientFxSplitVisibility)); }
+        }
+        public Visibility SelectedClientFxSplitVisibility => string.IsNullOrWhiteSpace(_selectedClientFxSplit) ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>The jobs whose billed to date the split of a client covers: the jobs its Lifetime Billed counts. A row
+        /// listed only because the client is owed on ANOTHER client's job (IsReceivableOnly) adds nothing to Lifetime Billed,
+        /// so it is left out here too, or the split's total would exceed the figure beside it (second review 22 Dec, B2).</summary>
+        internal static IReadOnlyList<string> BilledJobsOf(ClientRollupRow client)
+            => client.Projects.Where(p => !p.IsReceivableOnly).Select(p => p.Wbs1).ToList();
+
+        internal async Task LoadSelectedClientFxSplitAsync(ClientRollupRow? client)
+        {
+            SelectedClientFxSplit = "";
+            if (client is null || BilledJobsOf(client).Count == 0) return;
+            try
+            {
+                var text = await _svc.BilledSplitTextAsync(BilledJobsOf(client), CancellationToken.None).ConfigureAwait(true);
+                if (ReferenceEquals(_selectedClient, client)) SelectedClientFxSplit = text;   // a slower answer for a client no longer open is dropped
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "The US dollar split by year could not be shown for client {Client}.", client.ClientId);
+            }
         }
         public bool SelectedClientHasValue => _selectedClient != null;
 
@@ -518,9 +554,9 @@ namespace Kor.Operations.Financials
                 trendScope: ShownScopeKey);
         }
         /// <summary>The line under the title of the utilization export: which jobs and which currency, as in PM Tools.</summary>
-        internal string ExportBasis => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate);
+        internal string ExportBasis => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate, fxNote: LastSnapshot?.Fx.PositionNote() ?? "");
         /// <summary>B3 (row 10464): the line for a workbook of the filtered capacity list: the filter, the jobs listed and the jobs in scope.</summary>
-        internal string ExportBasisFor(int listed) => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate, listed,
+        internal string ExportBasisFor(int listed) => Kor.Operations.PMTools.PmToolsExportService.Basis(_shownWatchlistOnly ?? _showWatchlistOnly, Rows.Count, LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate, listed, fxNote: LastSnapshot?.Fx.PositionNote() ?? "", filter:
             Kor.Operations.PMTools.PmToolsExportService.FilterWords(("PM", SelectedUtilizationPm), ("risk", SelectedUtilizationRisk), ("search", UtilizationSearchText)));
 
         /// <summary>D05: the method the rows on screen were built with, not the radio button's draft choice.</summary>
@@ -602,6 +638,15 @@ namespace Kor.Operations.Financials
         /// <summary>D90 (Codex 20 Dec): the configured USD to CAD rate / year table, when a value was not used.</summary>
         public string? FxConfigWarning => FxConfigProblems(_financialsOptions);
         public Visibility FxConfigWarningVisibility => string.IsNullOrEmpty(FxConfigWarning) ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>Row 10572: the rate the figures on screen were converted at, in words: the year, the rate, and for a
+        /// provisional one the days it rests on and the last date. Null before the first load.</summary>
+        public string? FxRateNote => LastSnapshot?.Fx is { } fx ? FxRateNoteFor(fx) : null;
+        public Visibility FxRateNoteVisibility => string.IsNullOrEmpty(FxRateNote) ? Visibility.Collapsed : Visibility.Visible;
+
+        internal static string FxRateNoteFor(FxRates fx)
+            => fx.PositionNote() + " Job totals, receivables and backlog are positions as of today and use this rate; billing by month uses the rate of each month's own year. " + FxYearSplit.InTheDetail
+               + (fx.Position().IsProvisional ? " " + fx.Position().Reason : "");
 
         internal static string? FxConfigProblems(FinancialsOptions? options)
         {
@@ -828,6 +873,8 @@ namespace Kor.Operations.Financials
                 _shownWatchlistOnly = watchlistOnly;
                 _hasLoaded = true;
                 LastSnapshot = snap;
+                OnPropertyChanged(nameof(FxRateNote));
+                OnPropertyChanged(nameof(FxRateNoteVisibility));
                 _appliedTargetRateBudget = _odbcOptions?.UseTargetRateBudget ?? _useTargetRateBudget;
                 if (_odbcOptions is not null) _appliedRates = (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate);
                 OnPropertyChanged(nameof(IsAppliedTargetRateBudget));
@@ -1027,7 +1074,7 @@ namespace Kor.Operations.Financials
             var noBudget = UtilizationRows.Count(r => r.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget);
             PortfolioNoBudgetNote = PortfolioHealthCounts.NoBudgetNote(noBudget);
             OnPropertyChanged(nameof(PortfolioNoBudgetNote));
-            var usdToCad = LastSnapshot?.UsdToCadRate ?? OrgFx.DefaultUsdToCadRate;
+            var usdToCad = LastSnapshot?.UsdToCadRate ?? FxRates.UnloadedRate;
             var total = UtilizationRows.Count - noBudget;
             if (total <= 0)
             {

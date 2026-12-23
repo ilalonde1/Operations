@@ -70,7 +70,7 @@ public sealed class DeltekProofFixesTests
         ("4999.00", "", 202605, "CAD", -50m),
         ("6999.00", "Nets to nothing", 202605, "CAD", 5m),
         ("6999.00", "Nets to nothing", 202605, "CAD", -5m),
-    }, flipSign: true, convertUsaToCad: true, usdToCadRate: 1.36m);
+    }, flipSign: true, convertUsaToCad: true, fx: Kor.Operations.Financials.FxRates.FixedForTests(1.36));
 
     [Fact]
     public void P3_AnAccountOnNoStatementLine_IsOneNamedLine_SignedAndConvertedAsTheGrid()
@@ -177,7 +177,7 @@ public sealed class DeltekProofFixesTests
             var ws = wb.Worksheet(1);
             double Fee(string wbs1) => ws.Cell(ws.CellsUsed().First(c => c.GetString() == wbs1).Address.RowNumber,
                 ws.Row(3).CellsUsed().Single(c => c.GetString() == "Fee (CAD)").Address.ColumnNumber).GetDouble();
-            Assert.Equal("Deltek hot list only: 2 jobs, not every active job. Amounts in CAD; US jobs converted at 1.36 CAD per USD.", ws.Cell(2, 1).GetString());
+            Assert.Equal("Deltek hot list only: 2 jobs, not every active job. Amounts in CAD; US jobs converted at 1.36 CAD per USD, the current year's rate (the Financials window names it and what it rests on).", ws.Cell(2, 1).GetString());
             Assert.Equal(136_000, Fee("60001-01"), 6);
             Assert.Equal(100_000, Fee("31001-01"), 6);
         }

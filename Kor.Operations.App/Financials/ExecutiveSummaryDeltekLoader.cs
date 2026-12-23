@@ -102,7 +102,19 @@ public sealed record ExecutiveSummaryDeltekData(
     // Finding 6 (row 10464): the allowance for doubtful accounts (GL account 1205), CAD-equivalent; null = not read.
     double? ArDoubtfulAllowance = null,
     // Finding 1: the dividend from KOR's own US company, left out of the three GL figures above.
-    double GlOwnDividend12Mo = 0.0);
+    double GlOwnDividend12Mo = 0.0)
+{
+    /// <summary>The one read of the US dollar rule this load converted on (FxRates; row 10572): the tiles take the words
+    /// beside their converted figures from it (the rate, and for a provisional one the days and the last date).</summary>
+    public FxRates? Fx { get; init; }
+
+    /// <summary>The words for a balance or a to-date position (FxRates.PositionNote), with a leading space; "" when no read is held.</summary>
+    public string FxPositionNote(FxConfiguredUse use = FxConfiguredUse.Billed) => Fx is null ? "" : " " + Fx.PositionNote(use);
+
+    /// <summary>The words for the cash balance: the rate of the year of its latest month, and only that year (in January the
+    /// latest month is still December: code review 22 Dec, M3). With a leading space; "" when no read is held.</summary>
+    public string FxCashNote() => Fx is null ? "" : " " + Fx.BalanceNote(FxRates.YearOfPeriod(CashPeriod) ?? Fx.Today.Year, FxConfiguredUse.Cash);
+}
 
 public sealed record TrendPayerAmountRow(
     string Wbs1,
@@ -191,11 +203,11 @@ public sealed class ExecutiveSummaryDeltekLoader
                 schemaDrift = new[] { $"{DeltekSchemaValidator.CheckFailedPrefix}: {ex.GetType().Name}: {ex.Message})" };
             }
 
-            // Two FX rates are tracked separately so cash-on-hand FX can diverge from
-            // billed-revenue FX if needed: Cash uses Financials.Cash.UsdToCadRate; AR/
-            // revenue and project rollups elsewhere use Financials.Billed.UsdToCadRate.
-            // They default to the same value but can be configured independently.
-            var billedFxRate = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
+            // ONE read of the US dollar rule for this whole load (FxRates; row 10572): activity converts each year at its own
+            // rate (revenue, the P&L, the trailing twelve months); a balance (cash, receivables, the allowance) at the rate
+            // of the year its date is in.
+            var fx = FxRates.Load(_financialsOptions);
+            var billedFxRate = fx.PositionRate();
 
             // Capture per-loader exceptions in a list the UI surfaces as an amber
             // "Loader Failures" banner. Without this, a loader catch silently
@@ -205,7 +217,7 @@ public sealed class ExecutiveSummaryDeltekLoader
 
             CashFinancialsResult cash;
             var cashOk = true;
-            try { cash = _cashService.Load(cn, ct); }
+            try { cash = _cashService.Load(cn, ct, fx); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -216,7 +228,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             RevenueLoadResult revenue;
-            try { revenue = RevenueLoader.Load(cn, wbs1, billedFxRate, ct, _catalog); }
+            try { revenue = RevenueLoader.Load(cn, wbs1, fx, ct, _catalog); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -262,7 +274,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             FirmHealthResult firmHealth;
-            try { firmHealth = _firmHealthService.Load(cn, ar.FirmwideOutstandingCadEquiv, billedFxRate, ct); }
+            try { firmHealth = _firmHealthService.Load(cn, ar.FirmwideOutstandingCadEquiv, fx, ct); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -272,7 +284,7 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             GlPnlT12moLoadResult glPnl;
-            try { glPnl = GlPnlT12moLoader.Load(cn, _financialsOptions, billedFxRate, ct, _catalog); }
+            try { glPnl = GlPnlT12moLoader.Load(cn, _financialsOptions, fx, ct, _catalog); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -289,6 +301,7 @@ public sealed class ExecutiveSummaryDeltekLoader
                 with
                 {
                     ArLoaded = arOk,
+                    Fx = fx,
                     ArDoubtfulAllowance = allowance,
                     CashLoaded = cashOk,
                     // D56 (Codex 20 Dec)

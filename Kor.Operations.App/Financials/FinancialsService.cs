@@ -71,8 +71,12 @@ namespace Kor.Operations.Financials
             => (_deltekFactory, DeltekCatalogValidator.ResolveCatalog(_odbcOptions.Catalog));
 
         // USD→CAD rate used to roll USA-org rows into firmwide CAD-equivalent KPIs.
-        // Reads Financials.Billed.UsdToCadRate (defaults to 1.36 — same as Cash + AR).
-        private double UsdToCadRate => OrgFx.ParseUsdToCadRate(_financialsOptions?.BilledUsdToCadRate);
+        // ONE read of the US dollar rule per snapshot load (FxRates; row 10572), taken at the top of LoadSnapshotAsync. A job's fee,
+        // totals to date, receivables and backlog are positions as of today and convert at the rate of today's year
+        // (UsdToCadRate); billing by month converts each month at its own year's rate (LoadFx).
+        private FxRates? _loadFx;
+        private FxRates LoadFx => _loadFx ??= FxRates.Load(_financialsOptions);
+        private double UsdToCadRate => LoadFx.PositionRate();
 
         private bool? _cacheWatchlistOnly;
         private bool? _cacheTargetMode;
@@ -251,6 +255,67 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             return await Task.Run<IReadOnlyDictionary<string, Kor.Operations.PMTools.JobNames>>(() => LoadJobNamesSync(factory, catalog, wbs1s.ToList(), ct), ct).ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Row 10572, part 10 (Ian 22 Dec: both the total across years and the split by year, and they tie): the US dollars of
+        /// the billed to date of <paramref name="wbs1s"/>, by the year invoiced, each at its own year's rate, with the
+        /// closing line that ties them to the total shown. Read on demand, for the one job, client or total a reader opens;
+        /// never for every grid row. Null when none of the jobs is a US-dollar job with an invoice: no split is shown.
+        /// The rates are the snapshot's own read, so the split and the total it opens from rest on one read.
+        /// </summary>
+        internal async Task<FxYearSplit?> GetBilledSplitByYearAsync(IReadOnlyList<string> wbs1s, CancellationToken ct, FxRates? rates = null)
+        {
+            ct.ThrowIfCancellationRequested();
+            var list = wbs1s.Select(w => (w ?? string.Empty).Trim()).Where(w => w.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (list.Count == 0) return null;
+            var (factory, catalog) = Deltek();
+            // The read the total on screen was converted on, when the caller holds it (a job's row carries its own); else this
+            // service's snapshot read. A service that has loaded no snapshot takes a read now (the Billings detail of the tiles).
+            var fx = rates ?? LoadFx;
+            var byYear = await Task.Run(() => LoadUsaBilledByYearSync(factory, catalog, list, ct), ct).ConfigureAwait(false);
+            return FxYearSplit.Build(fx, byYear);
+        }
+
+        /// <summary>The split as the text a detail shows: "" when there is none to show (Canadian-dollar jobs), and a plain
+        /// sentence when it could not be read. Never throws except on cancel.</summary>
+        internal async Task<string> BilledSplitTextAsync(IEnumerable<string> wbs1s, CancellationToken ct, FxRates? rates = null)
+        {
+            try
+            {
+                var split = await GetBilledSplitByYearAsync(wbs1s.ToList(), ct, rates).ConfigureAwait(false);
+                return split?.ToText() ?? "";
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "The US dollar split by year could not be read.");
+                return FxYearSplit.Heading + ": could not be read (" + ex.GetType().Name + "). The total shown is not affected.";
+            }
+        }
+
+        private static List<(int Year, decimal Usd)> LoadUsaBilledByYearSync(VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
+        {
+            var byYear = new List<(int Year, decimal Usd)>();
+            using var cn = factory.Create();
+            try { cn.Open(); }
+            catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (billed by year).", ex); }
+            foreach (var chunk in Chunk(wbs1List, ExecutiveSummaryLoaderSupport.OdbcParameterChunkSize))
+            {
+                using var cmd = cn.CreateCommand();
+                cmd.CommandTimeout = SqlTimeouts.Batch;
+                cmd.CommandText = BillingSql.UsaBilledPerYear(catalog, MakeInListPlaceholders(chunk.Count)) + ";";
+                AddInListParameters(cmd, chunk);
+                using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
+                    byYear.Add((Convert.ToInt32(r.GetValue(0), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(1), CultureInfo.InvariantCulture)));
+                }
+            }
+            return byYear;
+        }
+
         private static Dictionary<string, Kor.Operations.PMTools.JobNames> LoadJobNamesSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
@@ -317,6 +382,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 
         private async Task<FinancialsSnapshot> LoadSnapshotAsync(CancellationToken ct, bool watchlistOnly = true)
         {
+            // Off the calling thread: the caller is a window (code review 22 Dec, O2: no SQL read on the UI thread).
+            _loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);
             // D04 (Codex 20 Dec): "Last refreshed" is when the load FINISHED (read at each return below), not when it started.
 
             var (factory, catalog) = Deltek();
@@ -386,7 +453,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 var emptyInCollections = await inCollectionsTask.ConfigureAwait(false);
                 var emptyActivity = await activityTask.ConfigureAwait(false);
                 var emptyRollupsTask = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, emptyInCollections.Split, ct, emptyActivity), ct);
-                var emptyHistoryTask = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
+                var emptyHistoryTask = Task.Run(() => LoadRevenueHistorySync(factory, catalog, LoadFx, ct), ct);
                 var emptyMaxPostedTask = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
                 await Task.WhenAll(emptyRollupsTask, emptyHistoryTask, emptyMaxPostedTask).ConfigureAwait(false);
                 return new FinancialsSnapshot
@@ -420,7 +487,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             var inCollectionsSplit = await inCollectionsTask.ConfigureAwait(false);
             var activity = await activityTask.ConfigureAwait(false);
             var t8  = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, inCollectionsSplit.Split, ct, activity), ct);
-            var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, UsdToCadRate, ct), ct);
+            var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, LoadFx, ct), ct);
             var t10 = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
 
             await Task.WhenAll(t2, t2b, t2d, t3, t3b, t3c, t5, t6, t7, t8, t9, t10).ConfigureAwait(false);
@@ -566,6 +633,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     BilledPerHoursWithUnposted = el.Rows > 0 ? 0.0 : SafeDiv(feeBilled + unpostedFeeBilled, billedHoursDen),
                     OverheadRate = overheadRate,
                     UsdToCadRate = UsdToCadRate,
+                    Rates = LoadFx,   // the read this row was converted on: its detail window splits by year on the same read
                 };
                 row.BudgetPeerCount = peerCount;
                 row.BudgetSource = budgetSource;
@@ -600,6 +668,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 MaxPostedPeriod = maxPostedPeriod,
                 CollectionsSplitUnknownReason = inCollectionsSplit.UnknownReason,
                 UsdToCadRate = fxRate,
+                Fx = LoadFx,
             };
         }
 
@@ -1483,7 +1552,7 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
         /// Months with no entry are returned as zero so the forecast chart has a continuous timeline.
         /// </summary>
         private static (List<RevenueMonthRow> Months, string? Note) LoadRevenueHistorySync(
-            VpOdbcDsnFactory factory, string catalog, double usdToCadRate, CancellationToken ct)
+            VpOdbcDsnFactory factory, string catalog, FxRates fx, CancellationToken ct)
         {
             var monthlyTotals = new Dictionary<DateTime, double>();
             using var cn = factory.Create();
@@ -1544,7 +1613,7 @@ LEFT JOIN [{catalog}].dbo.PR pr
                 rows.Add((GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), GetDouble(r, 3)));
             }
 
-            foreach (var (period, revenue) in ClientRevenueByPeriod(rows, usdToCadRate))
+            foreach (var (period, revenue) in ClientRevenueByPeriod(rows, fx))
             {
                 DateTime monthStart;
                 if (calendar.TryGetValue(period, out var calMonth))
@@ -1596,13 +1665,13 @@ LEFT JOIN [{catalog}].dbo.PR pr
         /// 312,596, and the pace and the forecast were built on it.
         /// </summary>
         internal static Dictionary<string, double> ClientRevenueByPeriod(
-            IEnumerable<(string Period, string Wbs1, string Bucket, double Revenue)> rows, double usdToCadRate)
+            IEnumerable<(string Period, string Wbs1, string Bucket, double Revenue)> rows, FxRates rates)
         {
             var byPeriod = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in rows)
             {
                 if (row.Period.Length == 0 || row.Revenue == 0 || !PrSummaryPeriod.IsClientJob(row.Wbs1)) continue;
-                var fx = string.Equals(row.Bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
+                var fx = string.Equals(row.Bucket, "USA", StringComparison.OrdinalIgnoreCase) ? rates.RateForPeriod(row.Period) : 1.0;
                 byPeriod[row.Period] = byPeriod.GetValueOrDefault(row.Period) + (row.Revenue * fx);
             }
             return byPeriod;
@@ -1924,7 +1993,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public string? RevenueHistoryNote { get; set; }
         public DateTime? MaxPostedPeriod { get; set; }
         // USD→CAD rate applied to USA-org rows when rolling into firmwide CAD-equivalent KPIs.
-        public double UsdToCadRate { get; set; } = 1.36;
+        public double UsdToCadRate { get; set; } = FxRates.UnloadedRate;
+        // The one read of the US dollar rule this snapshot was built on: the screens take their rates and their words from it.
+        public FxRates Fx { get; set; } = FxRates.Unloaded;
         // D12 (Codex 20 Dec): null when the In Collections split is known; otherwise why it is not (lookup failed / not configured).
         public string? CollectionsSplitUnknownReason { get; set; }
     }
@@ -2152,8 +2223,10 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         // ── What the Overview grid and the project detail show (finding 7, row 10464): CAD on every row. The grid showed USA jobs
         //    in USD under a plain dollar sign, so its Total Fee column added up to 31.64M under a header of 32.94M. ──
         /// <summary>The rate the snapshot was built with.</summary>
-        public double UsdToCadRate { get; set; } = OrgFx.DefaultUsdToCadRate;
+        public double UsdToCadRate { get; set; } = FxRates.UnloadedRate;
         public double Fx => OrgFx.IsUsaOrg(Org) ? UsdToCadRate : 1.0;
+        // The one read of the US dollar rule this row was converted on (set by the snapshot load); null on a row built by hand.
+        public FxRates? Rates { get; set; }
         public double TotalFeeCad => TotalFee * Fx;
         public double FeeBilledCad => FeeBilledWithUnposted * Fx;
         public double SupplierCostCad => SubconsultantCost * Fx;

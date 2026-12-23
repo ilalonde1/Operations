@@ -123,7 +123,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Concentration / loyalty signal. Combined with project count gives a quick read of relationship depth and breadth.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The contract fee (PR.Fee) of every job with an invoice to this client, USA jobs converted to CAD at Financials.Billed.UsdToCadRate. It is a fee, not billing; the Fee billed column beside each job is the job's invoices.",
+                "The contract fee (PR.Fee) of every job with an invoice to this client, USA jobs converted to CAD at the US dollar rate of the current year (a fee is a position as of today). It is a fee, not billing; the Fee billed column beside each job is the job's invoices.",
             Formula = "LifetimeFee = SUM(PR.Fee) over the jobs invoiced to client X, in CAD"
         };
 

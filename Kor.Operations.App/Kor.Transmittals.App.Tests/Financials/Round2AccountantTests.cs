@@ -332,7 +332,7 @@ public sealed class Round2AccountantTests
         Assert.Equal(52, Staff(year, full, Today.AddYears(-5)).WeeksAvailable, 6);
         Assert.Equal(52, Staff(year, full, null).WeeksAvailable, 6);
         Assert.Equal(full / (37.5 * 52), Staff(year, full, null).UtilizationPct!.Value, 6);
-        Assert.Contains("MIN(HireDate) AS HireDate", StaffUtilizationWindow.UtilizationSql("Cat"));
+        Assert.Contains("MIN(HireDate) AS HireDate", StaffUtilizationWindow.UtilizationSql("Cat", "1.36"));
         Assert.Contains("from the person's hire date", Definition("StaffUtil_UtilizationPct"));
     }
 

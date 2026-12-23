@@ -323,6 +323,10 @@ namespace Kor.Operations.Financials
         private string _errorMessage = "";
         private int _selectedYear;
         private double _resolvedUsdToCadRate;
+        // The one read of the US dollar rule the rows on screen are converted on (FxRates; row 10572): taken when the rows are
+        // loaded, kept while the year is switched. Every row converts at the rate of ITS OWN year, on both pages.
+        private FxRates? _fx;
+        private FxYearRate? _fxYear;
         private bool _isFxProvisional;
         // D71 (Codex 20 Dec): every load is numbered and only the newest may change the screen, with the year it asked
         // for; _shownYear is the year of the rows on screen, where a failed switch goes back to. A second year asked
@@ -395,8 +399,9 @@ namespace Kor.Operations.Financials
         public string StatusHint => IsLoading ? "Loading..." : "";
         public bool IsFxProvisional => _isFxProvisional;
         public string FxBadgeText => $"FX provisional";
-        // D73 (Codex 20 Dec): says what the code does - both years in the YoY are converted at the selected year's rate.
-        public string FxTooltip => $"USD billings are converted at {_resolvedUsdToCadRate:N6} CAD per USD for {SelectedYear}; the prior year in the YoY uses the same {SelectedYear} rate.";
+        // Row 10572: each year converts at its own rate, so the tooltip names the rate of both years of the YoY, and for a
+        // provisional one the days it rests on and the last date.
+        public string FxTooltip => _fx is null ? "" : ("USD billings: " + _fx.RatesNote(SelectedYear - 1, SelectedYear, FxConfiguredUse.ByYear) + " " + (_fxYear?.Reason ?? "")).TrimEnd();
         /// <summary>D90 (Codex 20 Dec): a configured USD to CAD rate or year-table entry that was not used, in the Financials
         /// window's own words (one rule: FinancialsViewModel.FxConfigProblems). The options are fixed for the window's life.</summary>
         public string? FxConfigWarning => FinancialsViewModel.FxConfigProblems(_financialsOptions);
@@ -446,12 +451,16 @@ namespace Kor.Operations.Financials
 
             try
             {
-                ResolveFx();
+                // One read of the rates for these rows, off the window's thread and beside the rows' own read (code review 22 Dec, O2).
+                var fxRead = FxRates.LoadOffThreadAsync(_financialsOptions, ct);
                 var minPeriod = (year - 4) * 100 + 1;
                 var maxPeriod = year * 100 + 12;
                 var rows = await _load(minPeriod, maxPeriod, ct).ConfigureAwait(true);
+                var fx = await fxRead.ConfigureAwait(true);
                 if (version != _loadVersion)
                     return; // a newer year was asked for while this ran; its load fills the screen
+                _fx = fx;   // this load's own read; a superseded load never sets it
+                ResolveFx();
                 ApplyRows(rows, year);
             }
             catch (OperationCanceledException)
@@ -525,6 +534,7 @@ namespace Kor.Operations.Financials
         /// asked for; SelectedYear when not given).</summary>
         internal void ApplyRows(IReadOnlyList<BilledFinancialsService.PartnerBilledRevenueRow> sourceRows, int? year = null)
         {
+            if (_fx is null) { _ = RowsFx; ResolveFx(); }   // rows applied with no load before them: one read now
             var y = year ?? SelectedYear;
             var selectedPeriods = Enumerable.Range(1, 12).Select(m => y * 100 + m).ToArray();
             var priorPeriods = Enumerable.Range(1, 12).Select(m => (y - 1) * 100 + m).ToArray();
@@ -557,7 +567,7 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(YoyBasisText));
 
             _detailsByHeader.Clear();
-            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, completeIdx, months, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0, _ => true);
+            var combinedGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, completeIdx, months, RowRate, _ => true);
             var cadGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, completeIdx, months, _ => 1.0, r => r.OrgBucket.Equals("CAD", StringComparison.OrdinalIgnoreCase));
             var usdGroups = BuildGroups(sourceRows, selectedPeriods, priorPeriods, comparedPrior, completeIdx, months, _ => 1.0, r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase));
 
@@ -746,17 +756,24 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(YoyDifferenceTotalText));
         }
 
+        // Before the first load there is no read: the badge and the tooltip then speak for the unloaded case, and nothing is
+        // read on the window's thread. Each load of the rows takes its own read (LoadAsync).
         private void ResolveFx()
         {
-            var table = OrgFx.ParseUsdToCadRateTable(_financialsOptions.UsdToCadRateByYear);
-            var fallback = OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
-            var resolved = OrgFx.ResolveUsdToCadRate(table, SelectedYear, fallback);
-            _resolvedUsdToCadRate = resolved.Rate;
-            _isFxProvisional = resolved.IsProvisional;
+            _fxYear = (_fx ?? FxRates.Unloaded).ForYear(SelectedYear, FxConfiguredUse.ByYear);
+            _resolvedUsdToCadRate = _fxYear.RateAsDouble;
+            _isFxProvisional = _fxYear.IsProvisional;
         }
 
+        // Rows applied with no load before them (the tests' path, ApplyRows) take one read then; a load always sets its own first.
+        private FxRates RowsFx => _fx ?? (_fx = FxRates.Load(_financialsOptions));
+
+        // A row's rate is the rate of the year its period is in, never the selected year's for a prior-year row.
+        private double RowRate(BilledFinancialsService.PartnerBilledRevenueRow row)
+            => row.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? RowsFx.Rate(row.Period / 100, FxConfiguredUse.ByYear) : 1.0;
+
         private double CombinedAmount(BilledFinancialsService.PartnerBilledRevenueRow row)
-            => (double)row.Amount * (row.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) ? _resolvedUsdToCadRate : 1.0);
+            => (double)row.Amount * RowRate(row);
 
         private static double[] Monthly(IEnumerable<BilledFinancialsService.PartnerBilledRevenueRow> rows, IReadOnlyList<int> periods, Func<BilledFinancialsService.PartnerBilledRevenueRow, double> fx)
             => periods.Select(p => rows.Where(r => r.Period == p).Sum(r => (double)r.Amount * fx(r))).ToArray();

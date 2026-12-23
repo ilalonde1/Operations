@@ -31,7 +31,7 @@ internal sealed partial class Independent
                 var hours = rows.Sum(t => t.Hours);
                 var leave = rows.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
                 var billable = rows.Where(BillableTime).Sum(t => t.Hours);
-                var cost = (double)rows.Sum(t => t.Amount * JobFx(t.W1));
+                var cost = (double)rows.Sum(t => t.Amount * JobFx(t.W1, t.Date));
                 var available = 37.5 * weeks - leave;
                 _f.Put(p + "This Week [h]", id, Since(7));
                 _f.Put(p + "4-Wk Avg [h]", id, Since(28) / 4);
@@ -40,7 +40,7 @@ internal sealed partial class Independent
                 _f.Put(p + "Overtime [h]", id, rows.Sum(t => t.Ot));
                 _f.Put(p + "Leave [h]", id, leave);
                 _f.Put(p + "Labor Cost [$]", id, cost);
-                _f.Put(p + "OT Cost [$]", id, (double)rows.Sum(t => t.OtAmt * JobFx(t.W1)));
+                _f.Put(p + "OT Cost [$]", id, (double)rows.Sum(t => t.OtAmt * JobFx(t.W1, t.Date)));
                 _f.Put(p + "Cost per billable hour [$]", id, billable > 0 ? cost / billable : (double?)null);
                 _f.Put(p + "Billable % [r]", id, hours > 0 ? billable / hours : (double?)null);
                 _f.Put(p + "Projects [n]", id, (double)rows.Where(t => ClientJob(t.W1)).Select(t => t.W1).Distinct(Ic).Count());
@@ -116,7 +116,7 @@ internal sealed partial class Independent
             AnalyticsDetails(p, x, byJob[k].ToList());
         }
         foreach (var g in Invoices.Where(e => past.ContainsKey(e.W1)).GroupBy(e => (W: e.W1.ToUpperInvariant(), e.Period)))
-            if (g.Sum(e => e.Amount) != 0) _f.Put(p + "every job, invoices by month [$]", g.Key.W + "/" + g.Key.Period, -(double)g.Sum(e => e.Amount * JobFx(e.W1)));
+            if (g.Sum(e => e.Amount) != 0) _f.Put(p + "every job, invoices by month [$]", g.Key.W + "/" + g.Key.Period, -(double)g.Sum(e => e.Amount * JobFx(e.W1, e.Period)));
         var shown = past.Values.Where(x => x.Production > 0 && x.Fee > 0).ToList();
         var sample = shown.Where(x => x.Production >= 50).ToList();
         var rated = sample.Where(x => !LeftOut(x)).ToList();   // item 1: the median and its count leave out the jobs with labour before 2019

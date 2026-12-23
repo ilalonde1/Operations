@@ -49,7 +49,7 @@ internal static class RevenueLoader
 {
     // D69 (Codex 20 Dec): the catalog is an argument (the loader's own, resolved once), not a process-wide static that
     // the last constructed loader overwrote for every other one.
-    public static RevenueLoadResult Load(OdbcConnection cn, List<string> wbs1, double usdToCadRate, CancellationToken ct, string? catalog = null)
+    public static RevenueLoadResult Load(OdbcConnection cn, List<string> wbs1, FxRates rates, CancellationToken ct, string? catalog = null)
     {
         catalog = DeltekCatalogValidator.ResolveCatalog(catalog);
         Dictionary<string, CalRow> calendar;
@@ -66,7 +66,7 @@ internal static class RevenueLoader
 
         var seriesLoaded = true;
         Dictionary<string, PrAgg> prByPeriod;
-        try { prByPeriod = LoadPrSummaryByPeriod(cn, catalog, wbs1, usdToCadRate, ct); }
+        try { prByPeriod = LoadPrSummaryByPeriod(cn, catalog, wbs1, rates, ct); }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
@@ -120,8 +120,8 @@ internal static class RevenueLoader
         IReadOnlyList<TrendPayerAmountRow> billedPayerRows;
         try
         {
-            revenuePayerRows = LoadPrAmountByProjectForPeriods(cn, catalog, wbs1, recentPeriods, amountField: "Revenue", payerByWbs, usdToCadRate, ct);
-            billedPayerRows = LoadPrAmountByProjectForPeriods(cn, catalog, wbs1, recentPeriods, amountField: "Billed", payerByWbs, usdToCadRate, ct);
+            revenuePayerRows = LoadPrAmountByProjectForPeriods(cn, catalog, wbs1, recentPeriods, amountField: "Revenue", payerByWbs, rates, ct);
+            billedPayerRows = LoadPrAmountByProjectForPeriods(cn, catalog, wbs1, recentPeriods, amountField: "Billed", payerByWbs, rates, ct);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -145,7 +145,7 @@ internal static class RevenueLoader
             {
                 try
                 {
-                    ledgerArSinceLatestPosted = LoadLedgerArInvoicedSince(cn, catalog, wbs1, NextPeriodInt(latestInt), usdToCadRate, ct);
+                    ledgerArSinceLatestPosted = LoadLedgerArInvoicedSince(cn, catalog, wbs1, NextPeriodInt(latestInt), rates, ct);
                     ledgerArSincePeriodInt = NextPeriodInt(latestInt);
                 }
                 catch (OperationCanceledException) { throw; }
@@ -194,7 +194,7 @@ internal static class RevenueLoader
         string catalog,
         List<string> wbs1,
         int sincePeriodInt,
-        double usdToCadRate,
+        FxRates rates,
         CancellationToken ct)
     {
         var cadTotal = 0.0;
@@ -210,13 +210,14 @@ internal static class RevenueLoader
             cmd.CommandText = $@"
 SELECT
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
-    SUM(-Amount) AS Invoiced
+    SUM(-Amount) AS Invoiced,
+    Period / 100 AS Yr
 FROM [{catalog}].dbo.LedgerAR
 WHERE TransType = 'IN'
   AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001', '4003', '4210', '4220', '4240')
   AND Period >= ?
   AND WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count)})
-GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
+GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END, Period / 100;";
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = sincePeriodInt });
             ExecutiveSummaryLoaderSupport.AddInListParameters(cmd, chunk);
@@ -229,13 +230,13 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(Org,'')))) = 'USA' THEN 'USA' ELSE
                 var bucket = ExecutiveSummaryLoaderSupport.GetTrimmed(r, 0);
                 var amt = ExecutiveSummaryLoaderSupport.GetDouble(r, 1);
                 if (string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase))
-                    usaTotal += amt;
+                    usaTotal += amt * rates.Rate(Convert.ToInt32(r.GetValue(2), System.Globalization.CultureInfo.InvariantCulture)); // each year at its own rate
                 else
                     cadTotal += amt;
             }
         }
 
-        return cadTotal + (usaTotal * usdToCadRate);
+        return cadTotal + usaTotal;
     }
 
     private static Dictionary<string, CalRow> TryLoadCalendar(OdbcConnection cn, string catalog, CancellationToken ct)
@@ -268,7 +269,7 @@ ORDER BY Period;";
         return map;
     }
 
-    private static Dictionary<string, PrAgg> LoadPrSummaryByPeriod(OdbcConnection cn, string catalog, List<string> wbs1, double usdToCadRate, CancellationToken ct)
+    private static Dictionary<string, PrAgg> LoadPrSummaryByPeriod(OdbcConnection cn, string catalog, List<string> wbs1, FxRates rates, CancellationToken ct)
     {
         var acc = new Dictionary<string, PrAgg>(StringComparer.OrdinalIgnoreCase);
 
@@ -302,11 +303,13 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
                 if (period.Length == 0) continue;
 
                 var bucket = ExecutiveSummaryLoaderSupport.GetTrimmed(r, 1);
-                var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
+                var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? rates.RateForPeriod(period) : 1.0;
 
                 var rev = ExecutiveSummaryLoaderSupport.GetDouble(r, 2) * fx;
                 var billed = ExecutiveSummaryLoaderSupport.GetDouble(r, 3) * fx;
-                var ar = ExecutiveSummaryLoaderSupport.GetDouble(r, 4) * fx;
+                // Receivables are a balance: every month's change converts at the rate of today's year, so the trend adds up to the
+                // AR Outstanding tile beside it (a balance at a date, not a year's activity; FxRates.Position).
+                var ar = ExecutiveSummaryLoaderSupport.GetDouble(r, 4) * (string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? rates.PositionRate() : 1.0);
 
                 if (acc.TryGetValue(period, out var existing))
                 {
@@ -334,7 +337,7 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
         List<string> periods,
         string amountField,
         IReadOnlyDictionary<string, string> payerByWbs,
-        double usdToCadRate,
+        FxRates rates,
         CancellationToken ct)
     {
         if (wbs1.Count == 0 || periods.Count == 0)
@@ -355,13 +358,14 @@ GROUP BY sm.Period, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' T
 SELECT
     sm.WBS1,
     CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END AS Bucket,
-    SUM({field}) AS Amount
+    SUM({field}) AS Amount,
+    sm.Period
 FROM [{catalog}].dbo.PRSummaryMain sm
 LEFT JOIN [{catalog}].dbo.PR pr
   ON pr.WBS1 = sm.WBS1 AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
 WHERE sm.WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count)})
   AND sm.Period IN ({periodPlaceholders})
-GROUP BY sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END;";
+GROUP BY sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' ELSE 'CAD' END, sm.Period;";
 
             ExecutiveSummaryLoaderSupport.AddInListParameters(cmd, chunk);
             foreach (var period in periods)
@@ -381,7 +385,7 @@ GROUP BY sm.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
                 var w = ExecutiveSummaryLoaderSupport.GetTrimmed(r, 0);
                 if (w.Length == 0) continue;
                 var bucket = ExecutiveSummaryLoaderSupport.GetTrimmed(r, 1);
-                var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
+                var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? rates.RateForPeriod(ExecutiveSummaryLoaderSupport.GetTrimmed(r, 3)) : 1.0;
                 var amt = ExecutiveSummaryLoaderSupport.GetDouble(r, 2) * fx;
                 if (Math.Abs(amt) < AnalyticsThresholds.RoundingDollarFloor) continue;
 

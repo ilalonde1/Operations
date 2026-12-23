@@ -1,6 +1,7 @@
 #nullable enable
 using Kor.Operations.FileSync.Service.Jobs;
 using Kor.Operations.FileSync.Service.Jobs.ConcreteTestReports;
+using Kor.Operations.FileSync.Service.Jobs.FxDailyRates;
 using Kor.Operations.FileSync.Service.Jobs.KorMapSync;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToEor;
 using Kor.Operations.FileSync.Service.Jobs.MoveReportsToToSend;
@@ -66,6 +67,12 @@ internal static class FileSyncSchedulingCatalog
             typeof(WorkloadFridayReminderJob),
             WorkloadFridayReminderRunner.Name + "-trigger",
             "0 0 7 ? * FRI"),
+        new(
+            typeof(FxDailyRatesRunner),
+            FxDailyRatesRunner.Name,
+            typeof(FxDailyRatesJob),
+            FxDailyRatesRunner.Name + "-trigger",
+            "0 0 15 * * ?"),
     ];
 
     internal static IReadOnlyList<JobRunnerSchedulingExemption> SchedulingExemptions { get; } =

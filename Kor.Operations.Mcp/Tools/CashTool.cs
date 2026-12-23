@@ -107,6 +107,7 @@ public sealed class CashTool
                 note = "Not in any bucket above. CAD and USD are separate amounts; do not add them together.",
             },
             usdToCadRate = result.UsdToCadRate,
+            usdToCadRateNote = result.FxNote,
             perAccount = result.PerAccount
                 .OrderByDescending(a => Math.Abs(a.Balance))
                 .Select(a => new
@@ -123,14 +124,15 @@ public sealed class CashTool
                 cad = h.Cad,
                 usa = h.Usa,
                 bcc = h.Bcc,
-                totalCadEquivalent = h.Cad + (h.Usa * result.UsdToCadRate) + h.Bcc,
+                usdToCadRate = h.UsdToCadRate,
+                totalCadEquivalent = h.CadEquivalent,
             }),
             methodology =
                 (result.OverlayLoaded ? "" : "The ledgers could not be read, so the balances hold only what the GL summary holds and are NOT real-time: say so. When they are read: ") +
                 "Canonical KOR cash position per CashFinancialsService (real-time, Batch 105). " +
                 "Posted layer = cumulative GLSummary.Amount for CFGBanks-registered accounts through the " +
                 "latest period it has entries for (often the current, unfinished month), bucketed by Org (CAD / USA / BCC); USA bucket FX-converted to CAD at " +
-                "Financials.Cash.UsdToCadRate. Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + " +
+                "the average US dollar rate of the year the balance date is in (each history month at its own year's rate). Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + " +
                 "LedgerMisc).Amount for the last three GL periods up to today, less what GLSummary already holds for them, added to the headline " +
                 "buckets so the answer matches the accountant's real-time balance sheet (the overlay holds the entries " +
                 "of the current month that GLSummary does not hold yet). Deltek already records each bank " +

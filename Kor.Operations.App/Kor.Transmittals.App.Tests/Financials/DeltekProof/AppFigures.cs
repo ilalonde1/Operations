@@ -53,6 +53,8 @@ internal static partial class AppFigures
         foreach (var (scope, snap) in snaps)
         {
             await Part($"Overview {scope}", () => { Overview(f, scope, snap, odbc, fin); return Task.CompletedTask; });
+            // Row 10572, part 10: the total's US dollars by the year invoiced and the closing line, as the detail reads them on demand.
+            await Part($"Overview {scope}, US dollars by year", async () => OverviewSplit(f, scope, await svc.GetBilledSplitByYearAsync(snap.Rows.Select(r => r.Wbs1).ToList(), ct)));
             await Part($"Overview details {scope}", () => { OverviewDetails(f, scope, snap); return Task.CompletedTask; });
             await Part($"Executive {scope}", () => ExecutiveAsync(f, scope, snap, odbc, fin, ct));
             await Part($"PM Tools {scope}", () => PmToolsAsync(f, scope, snap, svc));
@@ -98,6 +100,22 @@ internal static partial class AppFigures
         Call(vm, "RecalcPortfolio");
         Call(vm, "RecomputeForecast", snap.RevenueHistory, snap.Rows, snap.UsdToCadRate, !hot);
         return vm;
+    }
+
+    internal const string SplitUsd = "Total Fee Billed, US dollars by year [$]", SplitCad = "Total Fee Billed, US dollars by year in CAD [$]",
+        SplitClosing = "Total Fee Billed, difference from converting the whole at this year's rate [$]";
+
+    private static void OverviewSplit(Figures f, string scope, FxYearSplit? split)
+    {
+        var p = $"1 Overview / {scope} / ";
+        f.Declare(p + SplitUsd);
+        f.Declare(p + SplitCad);
+        foreach (var y in split?.Years ?? Array.Empty<FxSplitYear>())
+        {
+            f.Put(p + SplitUsd, y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
+            f.Put(p + SplitCad, y.Year.ToString(CultureInfo.InvariantCulture), y.Cad);
+        }
+        f.One(p + SplitClosing, split?.Difference ?? 0m);
     }
 
     private static void Overview(Figures f, string scope, FinancialsSnapshot snap, DeltekOdbcOptions odbc, FinancialsOptions fin)
@@ -485,7 +503,7 @@ internal static partial class AppFigures
     private static void StaffUtilization(Figures f, ServiceProvider sp, DeltekOdbcOptions odbc, FinancialsOptions fin, List<StaffUtilizationRow> twelveWeeks)
     {
         var today = DateTime.Today;
-        var fx = OrgFx.ParseUsdToCadRate(fin.BilledUsdToCadRate);
+        var fx = FxRates.Load(fin);
         using var cn = sp.GetRequiredService<VpOdbcDsnFactory>().Create();
         cn.Open();
         foreach (var period in StaffUtilizationPeriod.Options(today))
@@ -493,12 +511,11 @@ internal static partial class AppFigures
             var p = $"8 Staff Utilization / {period.Label} / ";
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = 300;
-            cmd.CommandText = StaffUtilizationWindow.UtilizationSql(DeltekCatalogValidator.ResolveCatalog(odbc.Catalog));
+            cmd.CommandText = StaffUtilizationWindow.UtilizationSql(DeltekCatalogValidator.ResolveCatalog(odbc.Catalog),
+                fx.RateByYearSql("YEAR(t.TransDate)", period.StartFrom(today).Year, StaffUtilizationPeriod.EndBefore(today).AddDays(-1).Year));
             void Dt(DateTime d) => cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = d });
             Dt(StaffUtilizationPeriod.ThisWeekStart(today));
             Dt(StaffUtilizationPeriod.FourWeekStart(today));
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fx });
-            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Double, Value = fx });
             Dt(period.StartFrom(today));
             Dt(StaffUtilizationPeriod.EndBefore(today));
             using var r = cmd.ExecuteReader();

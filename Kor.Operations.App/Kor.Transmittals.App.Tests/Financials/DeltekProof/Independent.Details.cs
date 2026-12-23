@@ -168,7 +168,7 @@ internal sealed partial class Independent
         foreach (var g in _ar.Where(a => a.Client.Length > 0).GroupBy(a => a.Client, Ic))
         {
             var jobs = g.Select(a => a.W1).Distinct(Ic).Where(_master.ContainsKey).Select(w => _master[w]);
-            _f.Put(p + "Lifetime Fee, contract fees [$]", g.Key, jobs.Sum(m => (m.Fee ?? 0) * m.Fx));
+            _f.Put(p + "Lifetime Fee, contract fees [$]", g.Key, jobs.Sum(m => (m.Fee ?? 0) * JobFx(m.W1)));
             if (!flags.TryGetValue(g.Key, out var c)) continue;
             foreach (var (name, i) in new[] { ("Prior Work", 2), ("Recommend", 3), ("Government Agency", 4), ("Competitor", 5) })
                 _f.Put(p + $"flag {name} [n]", g.Key, c.Length > i ? c[i].Trim().ToUpperInvariant() is "Y" or "YES" or "TRUE" or "1" ? 1.0 : 0.0 : (double?)null);

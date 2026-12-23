@@ -402,7 +402,7 @@ internal sealed partial class Independent
                 : l.A4 is "8200" or "8300" || (l.A4[0] is '5' or '6' or '7' && l.A4 is not ("7290" or "7970")) ? "Expenses"
                 : l.A4 == "7970" || l.A4[0] == '8' ? "Other Income" : null;
             foreach (var g in _lines.Where(l => months.Contains(l.Period) && InOrg(l.Org)).Select(l => (L: l, S: Section(l))).Where(x => x.S != null).GroupBy(x => $"{x.S}/{x.L.Account}/{x.L.Period}", Ic))
-                List(p, g.Key, g.Select(x => (x.L, x.L.Amount * (x.S == "Expenses" ? 1 : -1) * (org.Length == 0 ? Fx(x.L.Org) : 1m))).ToList(), false);
+                List(p, g.Key, g.Select(x => (x.L, x.L.Amount * (x.S == "Expenses" ? 1 : -1) * (org.Length == 0 ? Fx(x.L.Org, x.L.Period) : 1m))).ToList(), false);
         }
 
         static string Pad(string a) => a.Trim().PadLeft(13, '0');

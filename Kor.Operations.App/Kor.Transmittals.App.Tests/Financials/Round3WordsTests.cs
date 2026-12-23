@@ -100,7 +100,7 @@ public sealed class Round3WordsTests
 
     private static List<GlProfitLossService.OffStatementLine> Dividend(bool allOrgs)
         => (List<GlProfitLossService.OffStatementLine>)Static(typeof(GlProfitLossService), "OwnDividendLines",
-            new[] { ("4500.00", "Dividend Income", 202605, "CAD", -30_000m) }, true, allOrgs, 1.36m)!;
+            new[] { ("4500.00", "Dividend Income", 202605, "CAD", -30_000m) }, true, allOrgs, Kor.Operations.Financials.FxRates.FixedForTests(1.36))!;
 
     private static decimal Grand(DataTable dt, string item, string col)
         => (decimal)dt.Rows.Cast<DataRow>().Single(r => (string)r["RowKind"] == "GrandTotal" && (string)r["LineItem"] == item)[col];

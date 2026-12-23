@@ -28,7 +28,7 @@ internal static class ProofRegistry
     {
         // ---- Overview ----
         ["TotalFees"] = new[] { Ov + "Total Fees [$]" },
-        ["TotalFeeBilled"] = new[] { Ov + "Total Fee Billed [$]", Ov + "Total Fee Billed, posted part [$]" },
+        ["TotalFeeBilled"] = new[] { Ov + "Total Fee Billed [$]", Ov + "Total Fee Billed, posted part [$]", Ov + AppFigures.SplitUsd, Ov + AppFigures.SplitCad, Ov + AppFigures.SplitClosing },
         ["TotalUnbilled"] = new[] { Ov + "Total Unbilled [$]" },
         ["PercentFeeUnbilled"] = new[] { Ov + "% Fee Unbilled [r]" },
         ["HoursSpent"] = new[] { Ov + "Hours Spent [h]" },
@@ -230,7 +230,7 @@ internal static class ProofRegistry
         ["GlPnL_HideZeros"] = "It is a switch that hides empty lines, not a figure.",
         ["GlPnL_Export"] = "It is the button that saves the table to Excel, not a figure.",
         ["BM_YearSelector"] = "It is the choice of year, not a figure.",
-        ["BM_FxProvisional"] = "It is a badge saying that no final US dollar rate is entered for the year; the rate is a KOR setting, not a Deltek figure.",
+        ["BM_FxProvisional"] = "It is a badge saying the selected year's US dollar rate is provisional (the year is not closed, or no published rate applies). Deltek does not hold the rate: it is the accountants' final rate or the average of the Bank of Canada's daily rates, kept in KOR's own tables. What IS proved: the proof's side reads those two tables itself and applies the rule in its own code (Independent.Fx.cs), so every converted figure of the partner pages and the other screens is held to it; until the tables exist (KorTransmittals migration 017) a live run proves only the settled constants.",
         // Business Development, from KOR's own database or public sources.
         ["Bd_EngagementStage"] = "It is a stage KOR staff enter in the Business Development database; Deltek does not hold it.",
         ["Bd_WinRate"] = "It is worked out from the pursuits in KOR's Business Development database; Deltek does not hold them.",

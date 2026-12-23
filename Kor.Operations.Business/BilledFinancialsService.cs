@@ -14,7 +14,7 @@ namespace Kor.Operations.Financials
     /// <summary>
     /// Builds a billed P&amp;L directly from Vantagepoint sub-ledgers. When
     /// <c>orgFilter</c> is null, rows from Org="USA" are converted to CAD
-    /// equivalent using <c>Financials.Billed.UsdToCadRate</c>; single-org
+    /// equivalent, each month at the US dollar rate of its own year (FxRates); single-org
     /// calls return the ledger currency for that org so the presenter can show
     /// the CAD and USD views separately.
     /// </summary>
@@ -103,7 +103,7 @@ namespace Kor.Operations.Financials
                 var expenseIncludes = ParseAccounts(_financialsOptions.BilledExpenseAccountIncludes, DefaultExpenseAccountIncludes);
                 var otherIncomeExcludes = ParseAccounts(_financialsOptions.BilledOtherIncomeAccountExcludes, DefaultOtherIncomeAccountExcludes);
                 var otherIncomeIncludes = ParseAccounts(_financialsOptions.BilledOtherIncomeAccountIncludes, DefaultOtherIncomeAccountIncludes);
-                var usdToCadRate = (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate);
+                var fx = FxRates.Load(_financialsOptions);
                 var convertUsaToCad = org == null;
 
                 using var cn = CreateConnection();
@@ -118,7 +118,7 @@ namespace Kor.Operations.Financials
                     revenueRows.Concat(expenseRows).Concat(otherIncomeRows).Select(r => r.Account),
                     ct);
 
-                var lines = BuildLines(periods, revenueRows, expenseRows, otherIncomeRows, convertUsaToCad, usdToCadRate, accountNames);
+                var lines = BuildLines(periods, revenueRows, expenseRows, otherIncomeRows, convertUsaToCad, fx, accountNames);
                 // Findings 4 and 5: the trends end at a complete month (a range of the current month alone has only itself).
                 var lastComplete = PrSummaryPeriod.LastComplete(DateTime.Today);
                 var trendPeriods = periods.Any(p => p <= lastComplete) ? periods.Where(p => p <= lastComplete).ToList() : periods;
@@ -140,7 +140,7 @@ namespace Kor.Operations.Financials
                     minPeriod,
                     reconciliationEndPeriod,
                     convertUsaToCad,
-                    usdToCadRate,
+                    fx,
                     lines,
                     ct);
 
@@ -153,7 +153,10 @@ namespace Kor.Operations.Financials
                     expenseTrend,
                     trendLabels,
                     maxBilledPeriod,
-                    reconciliation);
+                    reconciliation)
+                {
+                    Fx = fx,
+                };
             }, ct).ConfigureAwait(false);
         }
 
@@ -348,7 +351,7 @@ GROUP BY Account, Period, Org;";
             int rangeStartPeriod,
             int rangeEndPeriod,
             bool convertUsaToCad,
-            decimal usdToCadRate,
+            FxRates fx,
             IReadOnlyList<BilledLine> lines,
             CancellationToken ct)
         {
@@ -375,7 +378,7 @@ GROUP BY Account, Period, Org;";
             AddNullableOrgParameters(cmd, orgFilter);
 
             var postedRows = ReadAmountRows(cmd, ct);
-            var posted = postedRows.Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate));
+            var posted = postedRows.Sum(r => ApplyCurrency(r, convertUsaToCad, fx));
             // Q6 (round 3): the dividend from KOR's own US company (4500) is not billing; its amount over the same months and
             // org is read so the Net Income card can name what it leaves out.
             using var div = cn.CreateCommand();
@@ -385,7 +388,7 @@ GROUP BY Account, Period, Org;";
             div.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = rangeEndPeriod });
             div.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = GlProfitLossService.OwnDividendAccount });
             AddNullableOrgParameters(div, orgFilter);
-            var ownDividend = ReadAmountRows(div, ct).Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate));
+            var ownDividend = ReadAmountRows(div, ct).Sum(r => ApplyCurrency(r, convertUsaToCad, fx));
             return new BilledPostedReconciliation(billedRange, posted, billedRange - posted, maxPostedPeriod, rangeStartPeriod, rangeEndPeriod, ownDividend);
         }
 
@@ -395,7 +398,7 @@ GROUP BY Account, Period, Org;";
             IReadOnlyList<LedgerAmountRow> expenseRows,
             IReadOnlyList<LedgerAmountRow> otherIncomeRows,
             bool convertUsaToCad,
-            decimal usdToCadRate,
+            FxRates fx,
             IReadOnlyDictionary<string, string> accountNames)
         {
             var lines = new List<BilledLine>();
@@ -434,7 +437,7 @@ GROUP BY Account, Period, Org;";
                 {
                     var amounts = periods.ToDictionary(
                         p => p,
-                        p => sign * group.Where(r => r.Period == p).Sum(r => ApplyCurrency(r, convertUsaToCad, usdToCadRate)));
+                        p => sign * group.Where(r => r.Period == p).Sum(r => ApplyCurrency(r, convertUsaToCad, fx)));
                     target.Add(new BilledLine(section, FormatAccountLabel(group.Key, accountNames), "Detail", sectionSort, AccountSort(group.Key), amounts, group.Key));
                 }
             }
@@ -464,9 +467,9 @@ GROUP BY Account, Period, Org;";
         private static decimal SumLineRange(IReadOnlyList<BilledLine> lines, string lineItem, int startPeriod, int endPeriod)
             => FindAmounts(lines, lineItem).Where(kvp => kvp.Key >= startPeriod && kvp.Key <= endPeriod).Sum(kvp => kvp.Value);
 
-        private static decimal ApplyCurrency(LedgerAmountRow row, bool convertUsaToCad, decimal usdToCadRate)
+        private static decimal ApplyCurrency(LedgerAmountRow row, bool convertUsaToCad, FxRates fx)
             => convertUsaToCad && string.Equals(row.Org?.Trim(), "USA", StringComparison.OrdinalIgnoreCase)
-                ? row.Amount * usdToCadRate
+                ? row.Amount * fx.ForYear(row.Period / 100).Rate
                 : row.Amount;
 
         private static decimal Get(IReadOnlyDictionary<int, decimal> amounts, int period)
@@ -502,9 +505,9 @@ GROUP BY Account, Period, Org;";
         /// D75: the SQL factor a drill line is multiplied by. With no org filter (all orgs) a USA line is converted to
         /// CAD at the rate the parent line used; with a filter nothing is converted, as in the parent.
         /// </summary>
-        public static string DrillCurrencyFactorSql(string? orgFilter, decimal usdToCadRate)
+        public static string DrillCurrencyFactorSql(string? orgFilter, FxRates fx, int period)
             => string.IsNullOrWhiteSpace(orgFilter)
-                ? $"CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(l.Org, '')))) = 'USA' THEN {usdToCadRate.ToString(CultureInfo.InvariantCulture)} ELSE 1 END"
+                ? fx.UsaFactorByYearSql("l.Org", "l.Period / 100", period / 100, period / 100)
                 : "1";
 
         /// <summary>
@@ -551,7 +554,7 @@ GROUP BY Account, Period, Org;";
                 //  - the org is trimmed ("USA " was missed).
                 var whereOrg = " AND " + OrgPredicateSql("l.Org") + " ";
                 var isRevenue = string.Equals(section?.Trim(), "Revenue", StringComparison.OrdinalIgnoreCase);
-                var fx = DrillCurrencyFactorSql(orgFilter, (decimal)OrgFx.ParseUsdToCadRate(_financialsOptions.BilledUsdToCadRate));
+                var fx = DrillCurrencyFactorSql(orgFilter, FxRates.Load(_financialsOptions), period);
                 var signed = DrillSignedAmountSql(section);
 
                 var sourceSql = isRevenue
@@ -887,7 +890,12 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
         decimal[] ExpenseTrendValues,
         string[] TrendLabels,
         int? MaxBilledPeriod,
-        BilledPostedReconciliation Reconciliation);
+        BilledPostedReconciliation Reconciliation)
+    {
+        /// <summary>The one read of the US dollar rule this result was converted on (FxRates): the words beside the figures
+        /// come from it, so they name the rates the figures used. Null for a result built without one (tests).</summary>
+        public FxRates? Fx { get; init; }
+    }
 
     public sealed record BilledLine(
         string Section,
