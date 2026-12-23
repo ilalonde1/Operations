@@ -119,15 +119,15 @@
                                                xml:space="preserve"
                                                TextWrapping="Wrap"/>
 
-                                    <Expander Header="Technical Query" Margin="0,6,0,0">
+                                    <Expander Header="Technical detail (for the accounting team)" Margin="0,6,0,0">
                                         <Expander.Style>
                                             <Style TargetType="Expander">
                                                 <Setter Property="Visibility" Value="Visible"/>
                                                 <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Formula}" Value="">
+                                                    <DataTrigger Binding="{Binding TechnicalDetail}" Value="">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding Formula}" Value="{x:Null}">
+                                                    <DataTrigger Binding="{Binding TechnicalDetail}" Value="{x:Null}">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
@@ -135,7 +135,7 @@
                                         </Expander.Style>
 
                                         <Border Background="#0A000000" CornerRadius="6" Padding="8" Margin="0,4,0,0">
-                                            <TextBlock Text="{Binding Formula}"
+                                            <TextBlock Text="{Binding TechnicalDetail}"
                                                        Foreground="{StaticResource Text.Secondary}"
                                                        FontFamily="Consolas"
                                                        FontSize="11"

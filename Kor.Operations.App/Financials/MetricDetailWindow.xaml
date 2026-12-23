@@ -1289,7 +1289,7 @@
                             </Grid>
                         </Border>
 
-                        <Expander Header="Technical Query" Margin="0,14,0,0" Visibility="{Binding TechnicalQueryVisibility}">
+                        <Expander Header="Technical detail (for the accounting team)" Margin="0,14,0,0" Visibility="{Binding TechnicalQueryVisibility}">
                             <Border Background="#0A000000" CornerRadius="8" Padding="10" Margin="0,6,0,0">
                                 <TextBox Text="{Binding TechnicalQueryText, Mode=OneWay}"
                                          Background="Transparent"

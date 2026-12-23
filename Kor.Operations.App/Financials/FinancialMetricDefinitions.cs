@@ -12,6 +12,9 @@ namespace Kor.Operations.Financials
         public string DisplayName { get; init; } = "";
         public string Description { get; init; } = "";
         public string Formula { get; init; } = "";
+        /// <summary>The Formula as a screen shows it, in the closed "Technical detail" part: blank when it only repeats the
+        /// description or stands for none (row 10707). Ask AI and the MCP server read Formula itself.</summary>
+        public string TechnicalDetail => Formula == FinancialMetricDefinitions.FormulaPlaceholder || Description.Contains(Formula, StringComparison.Ordinal) ? "" : Formula;
     }
 
     /// <summary>
@@ -118,20 +121,16 @@ namespace Kor.Operations.Financials
         internal static string? TryGetTooltipText(string key)
         {
             if (!TryGet(key, out var def)) return null;
-            if (string.IsNullOrWhiteSpace(def.Description) && string.IsNullOrWhiteSpace(def.Formula)) return null;
 
+            // Row 10707: the words only. The formula is code or SQL and often repeats them; it is under "Technical detail".
             var desc = (def.Description ?? string.Empty).Trim();
-            var formula = (def.Formula ?? string.Empty).Trim();
-            if (desc.Length == 0 && formula.Length == 0) return null;
-            if (formula.Length == 0) return desc.Length == 0 ? null : desc;
-            if (desc.Length == 0) return $"Formula: {formula}";
-            return $"{desc}\nFormula: {formula}";
+            return desc.Length == 0 ? null : desc;
         }
 
         // Sentinel emitted by EnsureFormula when neither Formula nor a HOW
         // section exists — skip it in AI snippets since "see business
         // definition" is noise, not methodology.
-        private const string FormulaPlaceholder = "Calculation: see business definition.";
+        internal const string FormulaPlaceholder = "Calculation: see business definition.";
 
         /// <summary>
         /// Returns the HOW IT IS CALCULATED section + Formula for the given

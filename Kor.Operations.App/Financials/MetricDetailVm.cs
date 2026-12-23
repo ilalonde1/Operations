@@ -824,7 +824,7 @@ public sealed class MetricDetailVm : ObservableObject
         if (!string.IsNullOrWhiteSpace(TechnicalQueryText))
         {
             lines.Add("");
-            lines.Add("Technical query:");
+            lines.Add("Technical detail (for the accounting team):");
             lines.Add(TechnicalQueryText.TrimEnd());
         }
         return string.Join(Environment.NewLine, lines);
@@ -937,8 +937,7 @@ public sealed class MetricDetailVm : ObservableObject
             return (defaultDefinition, string.Empty);
 
         var definition = string.IsNullOrWhiteSpace(def.Description) ? defaultDefinition : def.Description.Trim();
-        var query = string.IsNullOrWhiteSpace(def.Formula) ? string.Empty : def.Formula.Trim();
-        return (definition, query);
+        return (definition, def.TechnicalDetail.Trim());
     }
 
     public void GoToPreviousProjectPage()

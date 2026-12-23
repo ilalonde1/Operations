@@ -51,4 +51,24 @@ public sealed class PartnerPlainWordsRow10707Tests
             NoTables.RatesNote(2025, 2026, FxConfiguredUse.ByYear));
     }
 
+    [Fact]
+    public void Item2_NoTooltipEndsWithItsFormula_AndTheTechnicalDetailIsHiddenWhenItOnlyRepeats()
+    {
+        foreach (var (key, d) in FinancialMetricDefinitions.Definitions)
+        {
+            Assert.Equal(d.Description.Trim(), FinancialMetricDefinitions.TryGetTooltipText(key));
+            Assert.True(d.TechnicalDetail.Length == 0 || !d.Description.Contains(d.TechnicalDetail, StringComparison.Ordinal), key + " repeats its own words as technical detail");
+        }
+        Assert.Contains("Formula:", FinancialMetricDefinitions.TryGetAiMethodology("ProjectProfit"), StringComparison.Ordinal);   // Ask AI keeps it
+        Assert.NotEqual("", FinancialMetricDefinitions.Definitions["ProjectProfit"].TechnicalDetail);
+        Assert.Equal("", FinancialMetricDefinitions.Definitions["GlPnL_HideZeros"].TechnicalDetail);   // its Formula was a copy of the paragraph
+        foreach (var file in new[] { "FinancialMetricDictionaryWindow.xaml", "MetricDetailWindow.xaml" })
+        {
+            var xaml = Src("Financials", file);
+            Assert.DoesNotContain("Technical Query\"", xaml, StringComparison.Ordinal);
+            Assert.Equal(1, Count(xaml, "<Expander Header=\"Technical detail (for the accounting team)\""));
+            Assert.DoesNotContain("IsExpanded=\"True\"", xaml, StringComparison.Ordinal);
+        }
+    }
+
 }
