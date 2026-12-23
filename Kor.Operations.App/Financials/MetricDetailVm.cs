@@ -99,8 +99,8 @@ public sealed class MetricDetailVm : ObservableObject
             var pctOver60 = over60 / total;
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Current {0:C0} | 31-60 {1:C0} | 61-90 {2:C0} | 90+ {3:C0} | Over 60 {4:P1}",
-                current, aged31, aged61, aged90, pctOver60)
+                "Current {0:C0} | 31-60 {1:C0} | 61-90 {2:C0} | 90+ {3:C0} | Over 60 {4}",
+                current, aged31, aged61, aged90, PercentText.Of(pctOver60, "P1"))
                 // Open balance on lines with no date is in the total and in no bucket; without this the buckets fall short of it.
                 + (Math.Abs(undated) < 0.005 ? "" : string.Format(CultureInfo.CurrentCulture, " | No date {0:C0}", undated));
         }
@@ -127,8 +127,8 @@ public sealed class MetricDetailVm : ObservableObject
             var top5Pct = totalBacklog <= 0.0 ? 0.0 : top5 / totalBacklog;
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Total backlog {0:C0} | Top 5 concentration {1:P1}",
-                totalBacklog, top5Pct);
+                "Total backlog {0:C0} | Top 5 concentration {1}",
+                totalBacklog, PercentText.Share(top5Pct, Math.Max(0.0, totalBacklog), "P1"));
         }
     }
     public ObservableCollection<BillingsRowVm> PagedBillingsRows => _billingsGrid.PagedRows;
@@ -147,8 +147,8 @@ public sealed class MetricDetailVm : ObservableObject
             var top5Pct = total <= 0.0 ? 0.0 : top5 / total;
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Total billed {0:C0} | Top 5 concentration {1:P1}",
-                total, top5Pct);
+                "Total billed {0:C0} | Top 5 concentration {1}",
+                total, PercentText.Share(top5Pct, Math.Max(0.0, total), "P1"));
         }
     }
     public ObservableCollection<BudgetBurnRowVm> PagedBudgetBurnRows => _budgetBurnGrid.PagedRows;
@@ -256,7 +256,7 @@ public sealed class MetricDetailVm : ObservableObject
             var total = _trendPayerGrid.AllRows.Sum(r => r.Amount);
             var top5 = _trendPayerGrid.AllRows.OrderByDescending(r => r.Amount).Take(5).Sum(r => r.Amount);
             var top5Pct = Math.Abs(total) <= AnalyticsThresholds.RoundingDollarFloor ? 0.0 : top5 / Math.Abs(total);
-            return string.Format(CultureInfo.CurrentCulture, "Total {0:C0} | Top 5 concentration {1:P1}", total, top5Pct);
+            return string.Format(CultureInfo.CurrentCulture, "Total {0:C0} | Top 5 concentration {1}", total, PercentText.Share(top5Pct, total, "P1"));
         }
     }
 
@@ -780,9 +780,9 @@ public sealed class MetricDetailVm : ObservableObject
             {
                 lines.Add(string.Format(
                     CultureInfo.CurrentCulture,
-                    "- {0} {1} | PM {2} | Billed incl. unposted {3:C0} | Fee {4:C0} | % billed {5:P1} | % of total billed {6:P1}",
+                    "- {0} {1} | PM {2} | Billed incl. unposted {3:C0} | Fee {4:C0} | % billed {5} | % of total billed {6}",
                     row.Wbs1, row.ProjectName, row.Pm,
-                    row.FeeBilledWithUnposted, row.Fee, row.PercentBilledWithUnposted, row.ContributionPercent));
+                    row.FeeBilledWithUnposted, row.Fee, PercentText.Share(row.PercentBilledWithUnposted, row.Fee, "P1"), PercentText.Of(row.ContributionPercent, "P1")));
             }
         }
         if (_budgetBurnGrid.RowCount > 0)

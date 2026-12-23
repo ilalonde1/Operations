@@ -165,7 +165,7 @@ namespace Kor.Operations.Financials
             var text = new FrameworkElementFactory(typeof(TextBlock));
             text.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
             text.SetValue(TextBlock.MarginProperty, new Thickness(0, 0, 6, 0));
-            var value = new Binding(bindingPath) { StringFormat = format };
+            var value = format == "{0:P1}" ? new Binding(bindingPath) { Converter = PercentText.OneDecimal } : new Binding(bindingPath) { StringFormat = format };
             if (nullText != null) value.TargetNullValue = nullText;
             text.SetBinding(TextBlock.TextProperty, value);
             text.SetBinding(TextBlock.ForegroundProperty, new Binding(bindingPath) { Converter = SignToBrush });
@@ -196,7 +196,7 @@ namespace Kor.Operations.Financials
                 revenue.ToString("C0", CultureInfo.CurrentCulture),
                 (negateExpenses ? -expenses : expenses).ToString("C0", CultureInfo.CurrentCulture),
                 net.ToString("C0", CultureInfo.CurrentCulture),
-                margin.HasValue ? margin.Value.ToString("P1", CultureInfo.CurrentCulture) : "");
+                margin.HasValue ? PercentText.Of(margin.Value, "P1") : "");
         }
 
         /// <summary>One trend series for the Ask-AI context (Batch 67): the values the sparklines show, and its direction.</summary>

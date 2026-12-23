@@ -889,7 +889,7 @@ namespace Kor.Operations.Financials
                 Prior = prior?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
                 YTD = ytd?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
                 TTM = ttm?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
-                PercentOfRevenue = pctRev?.ToString("P1", CultureInfo.CurrentCulture) ?? "";
+                PercentOfRevenue = pctRev is { } share ? PercentText.Of(share, "P1") : "";
             }
         }
 

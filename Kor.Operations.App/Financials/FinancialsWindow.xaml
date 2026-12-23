@@ -714,7 +714,7 @@
                                 <TextBlock Style="{StaticResource InfoIconText}"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding Headline.PercentFeeUnbilled, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="18"/>
+                        <TextBlock Text="{Binding Headline.PercentFeeUnbilledText}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="8" Margin="0,0,18,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=HoursRemaining}" Cursor="Hand">
@@ -759,7 +759,7 @@
                                 <TextBlock Style="{StaticResource InfoIconText}"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="{Binding Headline.PercentHoursSpent, StringFormat={}{0:P0}}" FontWeight="SemiBold" FontSize="18"/>
+                        <TextBlock Text="{Binding Headline.PercentHoursSpentText}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="9" Margin="0,0,0,0">
                         <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=TeamDaysRemaining}" Cursor="Hand">
@@ -1023,7 +1023,7 @@
                             <DataGridTextColumn Header="Supplier Costs" Binding="{Binding SupplierCostCad, StringFormat={}{0:C0}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_SubCost}"/>
                             <DataGridTextColumn x:Name="ColPercentBilled"
-                                                Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="90">
+                                                Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="90">
                                 <DataGridTextColumn.Header>
                                     <StackPanel Orientation="Horizontal" ToolTip="{fin:FinancialMetricTooltip Key=PercentBilled}" Cursor="Hand">
                                         <TextBlock Text="% Billed"/>
@@ -1121,7 +1121,7 @@
                                             <TextBlock VerticalAlignment="Center">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
-                                                        <Setter Property="Text" Value="{Binding Margin, StringFormat={}{0:P0}}"/>
+                                                        <Setter Property="Text" Value="{Binding Margin, Converter={x:Static fin:PercentText.Whole}}"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding MarginTier}" Value="NoData">
                                                                 <Setter Property="Text" Value="—"/>
@@ -1174,9 +1174,9 @@
                             <DataGridTextColumn Header="# Last Mo" Binding="{Binding LastMonthInspections}" Width="65"
                                                 ToolTipService.ToolTip="Days with inspection time charged in the previous calendar month"/>
 
-                            <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudget, StringFormat={}{0:N1}}" Width="110"
+                            <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudgetText}" SortMemberPath="DraftBudget" Width="110"
                                                 ToolTipService.ToolTip="Estimated drafting hours for this project."/>
-                            <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudget, StringFormat={}{0:N1}}" Width="110"
+                            <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudgetText}" SortMemberPath="EngBudget" Width="110"
                                                 ToolTipService.ToolTip="Estimated engineering hours for this project."/>
                             <DataGridTextColumn Header="Budget Src" Binding="{Binding BudgetSource}" Width="85"
                                                 ToolTipService.ToolTip="How this budget was built: Target Rate (fee ÷ target fee per hour, the default method), Peers (n) (median hours of n similar closed projects, Peer method), or Formula (the target-rate formula, used by the Peer method when fewer than 3 peers are found). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two. Budgets entered in Deltek are not read."/>
@@ -1385,7 +1385,7 @@
                                                     ToolTipService.ToolTip="Project Manager"/>
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
                                                     ToolTipService.ToolTip="Current project phase"/>
-                                <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudget, StringFormat={}{0:N1}}" Width="110"
+                                <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudgetText}" SortMemberPath="EngBudget" Width="110"
                                                     ToolTipService.ToolTip="Estimated engineering hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two."/>
                                 <DataGridTextColumn Header="Eng Hours" Binding="{Binding EngHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Engineering hours spent to date (includes checking)"/>
@@ -1450,7 +1450,7 @@
                                 </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Total Fee" Binding="{Binding FeeCad, StringFormat={}{0:C0}}" Width="110"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
-                                <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="90"
+                                <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="90"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PercentBilled}">
                                     <DataGridTextColumn.ElementStyle>
                                         <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
@@ -1516,7 +1516,7 @@
                                                     ToolTipService.ToolTip="Project Manager"/>
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
                                                     ToolTipService.ToolTip="Current project phase"/>
-                                <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudget, StringFormat={}{0:N1}}" Width="110"
+                                <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudgetText}" SortMemberPath="DraftBudget" Width="110"
                                                     ToolTipService.ToolTip="Estimated drafting hours. Fee ÷ target fee per hour, split between engineering and drafting (the default method), or the median hours of similar closed projects (Peer method; the same formula when fewer than 3 are found). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two."/>
                                 <DataGridTextColumn Header="Draft Hours" Binding="{Binding DraftHours, StringFormat={}{0:N1}}" Width="110"
                                                     ToolTipService.ToolTip="Drafting hours spent to date"/>
@@ -1580,7 +1580,7 @@
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
                                 <DataGridTextColumn Header="Total Fee" Binding="{Binding FeeCad, StringFormat={}{0:C0}}" Width="110"/>
-                                <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="90"
+                                <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="90"
                                                     ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PercentBilled}">
                                     <DataGridTextColumn.ElementStyle>
                                         <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
@@ -1768,7 +1768,7 @@
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                     <Run Text="{Binding TopClientFee, Mode=OneWay, StringFormat={}{0:C0}}" FontWeight="SemiBold"/>
                                     <Run Text="·"/>
-                                    <Run Text="{Binding TopClientPercentOfTotal, Mode=OneWay, StringFormat={}{0:P0}}"/>
+                                    <Run Text="{Binding TopClientPercentOfTotal, Mode=OneWay, Converter={x:Static fin:PercentText.Whole}}"/>
                                     <Run Text="of total"/>
                                 </TextBlock>
                             </StackPanel>
@@ -1890,7 +1890,7 @@
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="70">
+                                    <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="70">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=Client_PercentBilled}"/>
@@ -1984,7 +1984,7 @@
                                                     <TextBlock VerticalAlignment="Center">
                                                         <TextBlock.Style>
                                                             <Style TargetType="TextBlock">
-                                                                <Setter Property="Text" Value="{Binding LifetimeMargin, StringFormat={}{0:P0}}"/>
+                                                                <Setter Property="Text" Value="{Binding LifetimeMargin, Converter={x:Static fin:PercentText.Whole}}"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding LifetimeMarginTier}" Value="NoData">
                                                                         <Setter Property="Text" Value="—"/>
@@ -2217,7 +2217,7 @@
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnposted, StringFormat={}{0:P0}}" Width="70"
+                                        <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="70"
                                                             ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PercentBilled}">
                                             <DataGridTextColumn.ElementStyle>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>

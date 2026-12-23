@@ -34,13 +34,13 @@ grid: 12 columns
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_MoM: text 'MoM' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_MoM child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[MoM]' format='{0:C0}' converter=none] fg=[bind '[MoM]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_MoMPct: text 'MoM %' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_MoMPct child=TextBlock '' style=InfoIconText] width=90Pixel
-    TextBlock align=Right trim=None text=[bind '[MoMPct]' format='{0:P1}' converter=none] fg=[bind '[MoMPct]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
+    TextBlock align=Right trim=None text=[bind '[MoMPct]' format='' converter=PercentConverter] fg=[bind '[MoMPct]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_YTD: text 'YTD' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_YTD child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[YTD]' format='{0:C0}' converter=none] fg=[bind '[YTD]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_TTM: text 'TTM' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_TTM child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[TTM]' format='{0:C0}' converter=none] fg=[bind '[TTM]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_PctOfRevenue: text '% Rev' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_PctOfRevenue child=TextBlock '' style=InfoIconText] width=90Pixel
-    TextBlock align=Right trim=None text=[bind '[PctOfRevenue]' format='{0:P1}' converter=none] fg=[bind '[PctOfRevenue]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
+    TextBlock align=Right trim=None text=[bind '[PctOfRevenue]' format='' converter=PercentConverter] fg=[bind '[PctOfRevenue]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   sign colours: 1->#FF166534@1, -1->#FFB91C1C@1, 0->#FF6B7280@1, -->#FF6B7280@1, null->#FF6B7280@1, abc->#FF6B7280@1, 2.5->#FF166534@1
   indents: Detail->14,0,8,0, detail->14,0,8,0, SectionTotal->0,0,8,0, GrandTotal->0,0,8,0, null->0,0,8,0
   group by: Section
@@ -165,13 +165,13 @@ grid: 9 columns
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_MoM: text 'MoM' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_MoM child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[MoM]' format='{0:C0}' converter=none] fg=[bind '[MoM]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_MoMPct: text 'MoM %' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_MoMPct child=TextBlock '' style=InfoIconText] width=90Pixel
-    TextBlock align=Right trim=None text=[bind '[MoMPct]' format='{0:P1}' converter=none] fg=[bind '[MoMPct]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
+    TextBlock align=Right trim=None text=[bind '[MoMPct]' format='' converter=PercentConverter] fg=[bind '[MoMPct]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_YTD: text 'YTD' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_YTD child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[YTD]' format='{0:C0}' converter=none] fg=[bind '[YTD]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_TTM: text 'TTM' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_TTM child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[TTM]' format='{0:C0}' converter=none] fg=[bind '[TTM]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_PctOfRevenue: text '% Rev' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_PctOfRevenue child=TextBlock '' style=InfoIconText] width=90Pixel
-    TextBlock align=Right trim=None text=[bind '[PctOfRevenue]' format='{0:P1}' converter=none] fg=[bind '[PctOfRevenue]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
+    TextBlock align=Right trim=None text=[bind '[PctOfRevenue]' format='' converter=PercentConverter] fg=[bind '[PctOfRevenue]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   sign colours: 1->#FF166534@1, -1->#FFB91C1C@1, 0->#FF6B7280@1, -->#FF6B7280@1, null->#FF6B7280@1, abc->#FF6B7280@1, 2.5->#FF166534@1
   indents: Detail->14,0,8,0, detail->14,0,8,0, SectionTotal->0,0,8,0, GrandTotal->0,0,8,0, null->0,0,8,0
   group by: Section
@@ -219,13 +219,13 @@ grid: 9 columns
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_MoM: text 'MoM' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_MoM child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[MoM]' format='{0:C0}' converter=none] fg=[bind '[MoM]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_MoMPct: text 'MoM %' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_MoMPct child=TextBlock '' style=InfoIconText] width=90Pixel
-    TextBlock align=Right trim=None text=[bind '[MoMPct]' format='{0:P1}' converter=none] fg=[bind '[MoMPct]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
+    TextBlock align=Right trim=None text=[bind '[MoMPct]' format='' converter=PercentConverter] fg=[bind '[MoMPct]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_YTD: text 'YTD' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_YTD child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[YTD]' format='{0:C0}' converter=none] fg=[bind '[YTD]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_TTM: text 'TTM' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_TTM child=TextBlock '' style=InfoIconText] width=120Pixel
     TextBlock align=Right trim=None text=[bind '[TTM]' format='{0:C0}' converter=none] fg=[bind '[TTM]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_PctOfRevenue: text '% Rev' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_PctOfRevenue child=TextBlock '' style=InfoIconText] width=90Pixel
-    TextBlock align=Right trim=None text=[bind '[PctOfRevenue]' format='{0:P1}' converter=none] fg=[bind '[PctOfRevenue]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
+    TextBlock align=Right trim=None text=[bind '[PctOfRevenue]' format='' converter=PercentConverter] fg=[bind '[PctOfRevenue]' format='' converter=SignToBrushConverter] margin=[local 0,0,6,0]
   sign colours: 1->#FF166534@1, -1->#FFB91C1C@1, 0->#FF6B7280@1, -->#FF6B7280@1, null->#FF6B7280@1, abc->#FF6B7280@1, 2.5->#FF166534@1
   indents: Detail->14,0,8,0, detail->14,0,8,0, SectionTotal->0,0,8,0, GrandTotal->0,0,8,0, null->0,0,8,0
   group by: Section

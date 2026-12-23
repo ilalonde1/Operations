@@ -27,7 +27,7 @@ public sealed class DeliveryRiskRowVm
         Pm = pm ?? string.Empty;
         DeliveryRiskText = deliveryRisk ?? string.Empty;
         BudgetStatusText = budgetStatus ?? string.Empty;
-        PercentUsedText = percentUsed.ToString("P1", CultureInfo.CurrentCulture);
+        PercentUsedText = BudgetStatusText == DeliveryConfidenceCalculator.NoBudgetStatus ? PercentText.None : PercentText.Of(percentUsed, "P1");
         RemainingHoursText = remainingHours.ToString("N1", CultureInfo.CurrentCulture);
     }
 }

@@ -190,8 +190,8 @@ public sealed class OverviewBarAndAnalyticsNameTests
         Assert.Equal(0, cells["Projects"]);
         foreach (var (heading, figures) in new[]
                  {
-                     ("Money", new[] { "TotalFees", "TotalFeeBilledWithUnposted", "TotalUnbilled", "PercentFeeUnbilled" }),
-                     ("Hours", new[] { "HoursSpent", "HoursBudgeted", "PercentHoursSpent" }),
+                     ("Money", new[] { "TotalFees", "TotalFeeBilledWithUnposted", "TotalUnbilled", "PercentFeeUnbilledText" }),
+                     ("Hours", new[] { "HoursSpent", "HoursBudgeted", "PercentHoursSpentText" }),
                      ("Remaining work", new[] { "HoursLeftText", "TeamDaysText" }),   // A11, A6: the two hours figures and team-days at the counted headcount
                  })
         {

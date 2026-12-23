@@ -401,7 +401,7 @@ public sealed class OneDefinitionPerMetricTests
         Assert.True(gone.Count == 0, "Fixed, take it off the known list: " + string.Join("; ", gone));
     }
 
-    /// <summary>Row 10464: a grid column that shows a with-unposted figure (its binding ends in WithUnposted) and takes
+    /// <summary>Row 10464: a grid column that shows a with-unposted figure (its binding ends in WithUnposted, or WithUnpostedText) and takes
     /// its tooltip from the dictionary must get an entry whose HOW IT IS CALCULATED counts the unposted invoices, so the
     /// key matches what the column shows. Reads the column's ToolTip attribute and its HeaderStyle ToolTip setter
     /// (ColumnTooltip). Would NOT catch: a tooltip inside a header template (DataGridTemplateColumn.Header content), or a
@@ -416,7 +416,7 @@ public sealed class OneDefinitionPerMetricTests
                 var tip = ColumnTooltip(col) ?? "";
                 var key = Regex.Match(tip,@"FinancialMetricTooltip\s+Key=([A-Za-z0-9_]+)");
                 var path = Regex.Match((string?)col.Attribute("Binding") ?? "", @"^\{Binding\s+(?:Path=)?([A-Za-z0-9_]+)");
-                if (key.Success && path.Success && path.Groups[1].Value.EndsWith("WithUnposted", StringComparison.Ordinal))
+                if (key.Success && path.Success && path.Groups[1].Value.EndsWith("WithUnposted", StringComparison.Ordinal) || key.Success && path.Groups[1].Value.EndsWith("WithUnpostedText", StringComparison.Ordinal))
                     keyed.Add(($"{Rel(f)}|{col.Attribute("Header")?.Value}", path.Groups[1].Value, key.Groups[1].Value));
             }
         Assert.True(keyed.Count >= 2, $"only {keyed.Count} with-unposted columns take a dictionary tooltip (FinancialsWindow's two % Billed columns should)");

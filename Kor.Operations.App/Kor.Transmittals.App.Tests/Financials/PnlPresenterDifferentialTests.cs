@@ -33,7 +33,8 @@ namespace Kor.Operations.App.Tests.Financials;
 /// line's points (on the bars' scale); the org, currency, whole months, Other Income and Flip Sign named in the labels, the
 /// Ask-AI text and the workbook's second row; and, 22 Dec 2026 (row 10464), what could not be read: the names wrap, the month
 /// columns are 128 wide on screen and 19 in the workbook, and the workbook's headings are white on slate; and (row 10707) the
-/// workbook's notes stand under the table, with one line above the headings that says so.
+/// workbook's notes stand under the table, with one line above the headings that says so; and (row 10707, F14) the MoM % and % Rev cells
+/// are written by PercentText, so a share that rounds to nothing is not "-0.0%".
 ///
 /// COMPARES, per presenter, for three results (mixed signs over four months; a flat trend; a one-month zero trend) and
 /// then after the stale-data clear: the summary cards and labels (ApplySummary); the Ask-AI context text with its trend

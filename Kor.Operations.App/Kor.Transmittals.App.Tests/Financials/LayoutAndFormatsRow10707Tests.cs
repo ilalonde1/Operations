@@ -1,0 +1,150 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using Kor.Operations.App.Tests.PMTools;
+using Kor.Operations.Financials;
+using Xunit;
+using static Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests;
+
+namespace Kor.Operations.App.Tests.Financials;
+
+/// <summary>
+/// Row 10707 step 6: the nine layout and format faults of the look at 2fbbc96a (F6, F7, F9, F11 to F16), each on the real window or
+/// view, drawn on made-up rows to PNGs a person opens (%TEMP%\kor-fin-layout). COVERS: the text a cell shows, and where the named
+/// elements stand, at the sizes given. DOES NOT COVER: a live load, a real tooltip popup, or another window's text. A same-class fault
+/// it would NOT catch: a percent on a screen that is not listed here, or a column cut off at a width not drawn.
+/// </summary>
+[Trait("Speed", "Slow")]
+public sealed class LayoutAndFormatsRow10707Tests
+{
+    private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+    private const string Dash = "—";
+    private static readonly string Dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kor-fin-layout")).FullName;
+
+    // ── what is on the screen ────────────────────────────────────────────────────────────────────────────────────────────
+    private static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T t) yield return t;
+            foreach (var below in All<T>(child)) yield return below;
+        }
+    }
+
+    private static string TextOf(TextBlock t) => t.Inlines.Count == 0 ? t.Text : new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text;
+
+    private static double Left(FrameworkElement e, UIElement of) => e.TranslatePoint(new Point(), of).X;
+
+    /// <summary>The text a grid's column shows for a row, by the column's own binding or template.</summary>
+    private static string Cell(DataGridColumn column, object row)
+    {
+        FrameworkElement element;
+        if (column is DataGridBoundColumn bound)
+        {
+            element = new TextBlock { DataContext = row };
+            element.SetBinding(TextBlock.TextProperty, bound.Binding);
+        }
+        else
+        {
+            element = (FrameworkElement)((DataGridTemplateColumn)column).CellTemplate.LoadContent();
+            element.DataContext = row;
+        }
+        var host = new ContentControl { Content = element };
+        host.Measure(new Size(400, 60));
+        host.Arrange(new Rect(0, 0, 400, 60));
+        host.UpdateLayout();
+        DrainDispatcher();
+        return element is TextBlock one ? one.Text : string.Join("|", All<TextBlock>(element).Select(TextOf));
+    }
+
+    private static string HeaderOf(DataGridColumn c) => c.Header as string ?? (c.Header is Panel p ? string.Join(" ", p.Children.OfType<TextBlock>().Select(t => t.Text)) : "");
+
+    private static DataGridColumn Column(DataGrid grid, string header) => grid.Columns.Single(c => HeaderOf(c) == header);
+
+    private static DataGrid GridWith(DependencyObject root, params string[] headers)
+        => All<DataGrid>(root).First(g => headers.All(h => g.Columns.Any(c => HeaderOf(c) == h)));
+
+    private static FinancialsProjectRow NoFee() => new() { Wbs1 = "31004-01", Name = "Job with no fee", Pm = "Lee", Org = "CAD" };
+
+    /// <summary>A job whose loss is a fifth of a percent of its billing, with nothing billed yet of a small part of its fee.</summary>
+    private static FinancialsProjectRow SmallLoss() => new()
+    {
+        Wbs1 = "31005-01", Name = "Job with a small loss", Pm = "Lee", Org = "CAD", Fee = 100_000, FeeBilled = 100_000,
+        EngLaborCost = 100_200 / 2.65, OverheadRate = 1.65, EngBudget = 300, EngHrs = 100, DraftBudget = 200, DraftHrs = 80,
+    };
+
+    private static FrameworkElement Laid(FrameworkElement e, double width, double height)
+    {
+        e.Measure(new Size(width, height));
+        e.Arrange(new Rect(0, 0, width, height));
+        e.UpdateLayout();
+        DrainDispatcher();
+        return e;
+    }
+
+    private static IEnumerable<T> Logical<T>(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is T t) yield return t;
+            foreach (var below in Logical<T>(child)) yield return below;
+        }
+    }
+
+    /// <summary>As the shared renderer, for a picture too small for its "not blank" floor.</summary>
+    private static void RenderSmall(Window window, Size size, string path, long floor)
+    {
+        try { InspectionsWindowRenderTests.Render(window, size, path); }
+        catch (Xunit.Sdk.TrueException) when (new FileInfo(path).Length > floor) { }
+    }
+
+    // ── F14 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F14_NothingToDivideBy_IsADash_AndRoundedToNothing_IsZeroWithoutASign() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var (none, small) = (NoFee(), SmallLoss());
+        Assert.InRange(small.Margin, -0.0049, -0.0001);   // the case: "P0" writes it "-0%"
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        foreach (var j in new[] { none, small }) { vm.Rows.Add(j); vm.UtilizationRows.Add(UtilizationRow.FromProject(j)); vm.DraftUtilizationRows.Add(DraftUtilizationRow.FromProject(j)); }
+        vm.SectionIndex = 0;
+        var window = new FinancialsWindow(vm);
+        Render(window, new Size(2900, 1300), Path.Combine(Dir, "f14-overview.png"));
+
+        var (zero, full) = (0.0.ToString("P0"), 1.0.ToString("P0"));
+        var jobs = GridWith((FrameworkElement)window.Content, "Supplier Costs", "% Billed", "Eng Budget");
+        Assert.Equal((Dash, full), (Cell(Column(jobs, "% Billed"), none), Cell(Column(jobs, "% Billed"), small)));
+        Assert.Equal(zero, Cell(Column(jobs, "Margin"), small));
+        Assert.Equal(Dash, Cell(Column(jobs, "Margin"), none));
+        Assert.Equal((Dash, Dash), (Cell(Column(jobs, "Eng Budget"), none), Cell(Column(jobs, "Draft Budget"), none)));
+        Assert.Equal(300.0.ToString("N1"), Cell(Column(jobs, "Eng Budget"), small));
+        var nothingBilled = new FinancialsProjectRow { Fee = 1000 };
+        Assert.Equal(zero, Cell(Column(jobs, "% Billed"), nothingBilled));   // a fee with nothing billed is a real 0%
+        Assert.Equal(("PercentBilledWithUnposted", "Margin", "EngBudget", "DraftBudget"),
+            (Column(jobs, "% Billed").SortMemberPath, Column(jobs, "Margin").SortMemberPath, Column(jobs, "Eng Budget").SortMemberPath, Column(jobs, "Draft Budget").SortMemberPath));
+
+        foreach (var (row, budget) in new (object, string)[] { (UtilizationRow.FromProject(none), "Eng Budget"), (DraftUtilizationRow.FromProject(none), "Draft Budget") })
+        {
+            var grid = Logical<DataGrid>(window).First(g => g.Columns.Any(c => HeaderOf(c) == budget) && g.Columns.All(c => HeaderOf(c) != "Supplier Costs"));
+            Assert.Equal((Dash, Dash), (Cell(Column(grid, budget), row), Cell(Column(grid, "% Billed"), row)));
+        }
+
+        var page = new ProjectFinancialDetailWindow(none);
+        Render(page, Path.Combine(Dir, "f14-job-no-fee.png"));
+        string Under(string label) => All<StackPanel>((FrameworkElement)page.Content).Where(p => p.Children.Count >= 2 && All<TextBlock>(p.Children[0]).Append(p.Children[0] as TextBlock).Any(t => t?.Text == label))
+            .Select(p => p.Children[1]).OfType<TextBlock>().First().Text;
+        Assert.Equal((Dash, Dash, Dash, "no budget"), (Under("% Billed"), Under("Backlog %"), Under("Hours Budgeted"), Under("Hours Remaining")));
+        Assert.Equal(Dash, Cell(Column(GridWith((FrameworkElement)page.Content, "Discipline"), "% of Total"), ((System.Collections.IEnumerable)page.DataContext.GetType().GetProperty("Disciplines")!.GetValue(page.DataContext)!).Cast<object>().First()));
+
+        Assert.Equal((Dash, Dash), (new BacklogRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText, new BillingsRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText));
+    });
+}

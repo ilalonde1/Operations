@@ -2152,6 +2152,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
             "Healthy";
         public double PercentBilled => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilled / TotalFee : 0;
         public double PercentBilledWithUnposted => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / TotalFee : 0;
+        public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, TotalFee);
         public bool   HasUnpostedBilling => UnpostedFeeBilled > AnalyticsThresholds.RoundingDollarFloor;
         public bool   HasCollectionsExposure => OutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor;
         // D11 (Codex 20 Dec): a row for invoices on a job now owned by another client; it adds AR only, no fee or count.
@@ -2228,6 +2229,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
 
         public double PercentBilled => Math.Abs(LifetimeFee) > AnalyticsThresholds.RoundingDollarFloor ? LifetimeBilled / LifetimeFee : 0;
         public double PercentBilledWithUnposted => Math.Abs(LifetimeFee) > AnalyticsThresholds.RoundingDollarFloor ? LifetimeBilledWithUnposted / LifetimeFee : 0;
+        public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, LifetimeFee);
         public bool   HasUnpostedBilling => LifetimeUnpostedBilled > AnalyticsThresholds.RoundingDollarFloor;
         public double AvgFeePerProject => ProjectCount > 0 ? LifetimeFee / ProjectCount : 0;
         /// <summary>A12: the client's records with no fee and no billing; they are projects in Deltek and not work won.</summary>
@@ -2314,6 +2316,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double SubconsultantCost { get; set; }
         public double PercentBilled { get; set; }
         public double PercentBilledWithUnposted => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / TotalFee : 0;
+        public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, TotalFee);
         public bool   HasUnpostedBilling => UnpostedFeeBilled > AnalyticsThresholds.RoundingDollarFloor;
 
         public double EngHrs { get; set; }
@@ -2412,6 +2415,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
 
         public double DraftBudget { get; set; }
         public double EngBudget { get; set; }
+        public string DraftBudgetText => PercentText.BudgetHours(DraftBudget);
+        public string EngBudgetText => PercentText.BudgetHours(EngBudget);
         public double DraftPercent { get; set; }
         public double EngPercent { get; set; }
         /// <summary>Row 10572, item 10: what the Overview shows. A job with no budget read 0% (6 of the 60 hot-list jobs when counted

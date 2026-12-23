@@ -290,7 +290,7 @@ namespace Kor.Operations.Financials
             // A share of nothing, or of a net credit, means nothing (-100 to +100 read "-200%").
             ChangePercentText = lastYear < AnalyticsThresholds.RoundingDollarFloor
                 ? "-"
-                : ((currentYear - lastYear) / lastYear).ToString("P0", CultureInfo.CurrentCulture);
+                : PercentText.Of((currentYear - lastYear) / lastYear);
         }
     }
 
