@@ -1,0 +1,27 @@
+Board row 10464, D06: what tkDetail.LaborCode holds. Read-only, live Deltek, 22 Dec 2026.
+Command (worktree Operations-fin-close at 9500eb41 + LedgerClosingTests.cs, KOR_FINANCIALS_RENDER_LIVE=1):
+  dotnet test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --no-build --filter FullyQualifiedName~CodexDataQuestionsLiveTests --logger console;verbosity=detailed
+The three D06 questions of LiveAnswers (which passed), copied whole from its output (lines 444 and 631 to 647 of 795):
+
+ LIVE 2026-12-22 18:09; this period 202612; 24 months from 202501
+ --- 2-D06a/D06b every stored labor code
+     [code as stored | type of value | rows | jobs | hours | cost | last date]
+     [10] | 10 | 131909 | 1804 | 241687.50 | 11581853.28 | 2026-12-27
+     [20] | 20 | 74033 | 1243 | 169058.00 | 7436660.66 | 2026-12-27
+     [30] | 30 | 10656 | 1012 | 17303.00 | 917118.74 | 2026-12-12
+     [40] | 40 | 28965 | 588 | 42932.00 | 1956448.06 | 2026-12-27
+     [50] | 50 | 42 | 19 | 50.50 | 2311.20 | 2026-08-16
+     [60] | 60 | 35776 | 44 | 81079.50 | 3916217.95 | 2026-12-27
+     [70] | 70 | 6286 | 176 | 38772.00 | 1356651.47 | 2026-12-18
+     [80] | 80 | 11 | 4 | 42.50 | 2075.14 | 2021-05-11
+     rows: 8
+ --- 2-D06a jobs with two spellings of one code
+     [WBS1 | code | spellings]
+     rows: 0
+ --- 2-D06b jobs with hours on codes outside 10-80 (step 10) or null
+     [WBS1 | name | status | codes | hours | cost | last date]
+     rows: 0
+
+The class's other test, LiveScreenFigures, failed in the same run (not a D06 question, not looked into here):
+  Error Message:
+   NOT CHECKED: P5: the tile shows 414,955.31, the GL P&L tab 818,979.37
