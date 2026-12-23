@@ -339,10 +339,18 @@
                         </StackPanel>
                         <TextBlock Text="{Binding TotalFeeRemaining, StringFormat={}{0:C0}}" FontWeight="SemiBold" FontSize="18"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="7" VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <TextBlock Text="Search" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
-                        <TextBox Width="220" MinHeight="32" VerticalContentAlignment="Center" Text="{Binding ProjectSearchText, UpdateSourceTrigger=PropertyChanged}"/>
-                    </StackPanel>
+                    <!-- Second look, new 1: at laptop width the search box was wider than the room left and ran back over the Fee Remaining
+                         icon. It keeps 24 clear of the figure beside it, is 220 wide where there is room and narrower where there is not. -->
+                    <Grid Grid.Column="7" VerticalAlignment="Center" Margin="24,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1000*" MaxWidth="220"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Search" Foreground="{StaticResource Text.Secondary}" FontSize="12"/>
+                            <TextBox MinHeight="32" VerticalContentAlignment="Center" Text="{Binding ProjectSearchText, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
                 </StackPanel>
             </Border>

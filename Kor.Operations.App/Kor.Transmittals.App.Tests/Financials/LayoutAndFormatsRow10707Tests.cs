@@ -418,4 +418,44 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal(Math.Abs(Dollars(Shown(view, "CY Total")) - Dollars(Shown(view, "LY Total"))), Dollars(Shown(view, "Difference")));
         Assert.Equal("-" + 686_451.ToString("C0"), Shown(view, "Difference"));   // 5,212,353 (from 5,212,352.8) less 4,525,902: of the totals as shown
     });
+
+    private static Rect BoxOf(FrameworkElement e, UIElement of) => new(e.TranslatePoint(new Point(), of), new Size(e.ActualWidth, e.ActualHeight));
+
+    /// <summary>New 1: PM Capacity at laptop width: the search box of the totals strip stands clear of the Fee Remaining label and its
+    /// info icon, inside the window, and still wide enough to type in. COVERS that one pair at 1520 wide (the room the look's 1554
+    /// window left its content beside the scroll bar) and at 1900, on made-up jobs whose figures are as long as the live ones. NOT the
+    /// other tiles of the strip against each other, nor a width under 1520.</summary>
+    [Theory]
+    [InlineData(1520)]
+    [InlineData(1900)]
+    public void Look2_Item4_TheCapacitySearchBox_StandsClearOfFeeRemaining(int width) => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var pm = new Kor.Operations.PMTools.PmToolsViewModel(new FinancialsService(new Kor.Operations.App.Options.DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn" }, new Kor.Operations.App.Options.FinancialsOptions()));
+        for (var i = 0; i < 60; i++)
+        {
+            var (over, none) = (i % 4 == 0, i % 10 == 9);
+            var job = new FinancialsProjectRow
+            {
+                Wbs1 = $"31{i:000}-01", Name = "Made-up job " + i, Pm = "Lee", Org = "CAD", Fee = 400_000, FeeBilled = 348_000,
+                EngBudget = none ? 0 : 400, EngHrs = over ? 560 : 160, DraftBudget = none ? 0 : 300, DraftHrs = over ? 430 : 125,
+            };
+            job.DeliveryResult = DeliveryConfidenceCalculator.Compute(job);
+            pm.ProjectRows.Add(Kor.Operations.PMTools.PmProjectRow.FromProject(job, 1.36));
+            pm.UtilizationRows.Add(UtilizationRow.FromProject(job));
+        }
+        typeof(Kor.Operations.PMTools.PmToolsViewModel).GetMethod("RecalcKpis", Any)!.Invoke(pm, null);
+        typeof(Kor.Operations.PMTools.PmToolsViewModel).GetField("_shownWatchlistOnly", Any)!.SetValue(pm, (bool?)true);   // as after a load, or the figures stay hidden
+
+        var window = new Kor.Operations.PMTools.PmCapacityWindow(pm);
+        Render(window, new Size(width, 978), Path.Combine(Dir, $"look2-item4-capacity-{width}.png"));
+        var root = (FrameworkElement)window.Content;
+        var fee = BoxOf((FrameworkElement)VisualTreeHelper.GetParent(All<TextBlock>(root).Single(t => t.Text == "Fee Remaining")), root);
+        var label = All<TextBlock>(root).Where(t => t.Text == "Search").OrderBy(t => BoxOf(t, root).Top).First();
+        var box = BoxOf(All<TextBox>((DependencyObject)VisualTreeHelper.GetParent(label)).Single(), root);
+        Assert.True(BoxOf(label, root).Left >= fee.Right + 16, $"\"Search\" starts at {BoxOf(label, root).Left:0}; Fee Remaining and its icon end at {fee.Right:0}");
+        Assert.True(box.Left >= fee.Right + 16, $"the search box starts at {box.Left:0}; Fee Remaining and its icon end at {fee.Right:0}");
+        Assert.True(box.Right <= root.ActualWidth, $"the search box ends at {box.Right:0} in a window {root.ActualWidth:0} wide");
+        Assert.True(box.Width >= 140, $"the search box is {box.Width:0} wide");
+        if (width == 1900) Assert.Equal(220, box.Width, 1);
+    });
 }
