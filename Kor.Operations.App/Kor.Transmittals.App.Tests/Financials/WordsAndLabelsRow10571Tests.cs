@@ -447,4 +447,23 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.DoesNotContain("C closed", text, StringComparison.Ordinal);
         Assert.Contains("Any other code is shown as Deltek holds it.", text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Final5_StaffUtilizationSaysADash_WhereTheScreenDrawsOne_AndAskAisTextAgreesWithTheDefinitions()
+    {
+        var xaml = Src("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.xaml");
+        foreach (var (key, binding) in new[] { ("StaffUtil_CostPerBillableHr", "CostPerBillableHr, StringFormat={}{0:C0}"), ("StaffUtil_BillablePct", "BillablePct, StringFormat={}{0:P0}"), ("StaffUtil_UtilizationPct", "UtilizationPct, StringFormat={}{0:P0}") })
+        {
+            Assert.Contains("{Binding " + binding + ", TargetNullValue=\u2014}", xaml, StringComparison.Ordinal);   // the screen: a dash
+            Assert.DoesNotContain("Blank when", Definition(key), StringComparison.Ordinal);
+            Assert.Contains("A dash when", Definition(key), StringComparison.Ordinal);
+        }
+
+        // Ask AI's hand-written copy of the definitions: the two texts that the reworded Cash and Backlog definitions left behind.
+        var ask = Src("Kor.Operations.Mcp", "Ai", "AskService.cs");
+        Assert.DoesNotContain("(Financials.Cash.UsdAccounts override is empty)", ask, StringComparison.Ordinal);
+        Assert.Contains("except an account listed in the Financials.Cash.UsdAccounts setting, which is counted as USA whatever its org", ask, StringComparison.Ordinal);
+        Assert.Contains("It is NOT the Executive Summary's Backlog card, which is over the scope on screen (the hot list or All active)", ask, StringComparison.Ordinal);
+        foreach (var tool in new[] { "USE THE `get_cash_position` TOOL", "USE THE `get_backlog` TOOL" }) Assert.Contains(tool, ask, StringComparison.Ordinal);
+    }
 }

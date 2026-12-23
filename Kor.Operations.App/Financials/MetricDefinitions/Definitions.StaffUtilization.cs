@@ -102,7 +102,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\nThe minimum hourly billing rate this person needs to break even on their fully-loaded cost. If this number is above the project rate they bill at, that billing does not cover the cost. The metric absorbs admin / non-billable / leave time as overhead spread across the billable hours, so it answers \"what does an actual billable hour from this person cost the firm?\"\n\n" +
                 "HOW IT IS CALCULATED:\nPeriod Labor Cost / Period Billable Hours.\n" +
                 "Billable hours are timesheet hours on any time code except 70 (Admin) and 80 (Non-Billable), on a real project (its number does not start with a letter, 9 then a letter, or 99).\n" +
-                "Blank when there are no billable hours (e.g., a period of pure admin/leave, or nothing logged).",
+                "A dash when there are no billable hours (e.g., a period of pure admin/leave, or nothing logged).",
             Formula = "(SUM RegAmt + OvtAmt + SpecialOvtAmt) / (SUM billable RegHrs + OvtHrs + SpecialOvtHrs)"
         };
         d["StaffUtil_BillablePct"] = new FinancialMetricDefinition
@@ -113,7 +113,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\nPercentage of this person's hours in the period posted to billable labor codes on real jobs (a project's share is Project Billable % in Analytics).\n\n" +
                 "WHY IT MATTERS:\nA high billable rate means most of this person's time is generating revenue. Low rates can indicate significant administrative overhead, leave, business development, or non-billable project phases.\n\n" +
                 "HOW IT IS CALCULATED:\nBillable hours are timesheet hours on any time code except 70 (Admin) and 80 (Non-Billable) on a real job (the project number does not start with a letter, 9 then a letter, or 99: overhead, leave and business development numbers are left out).\n" +
-                "Billable % = Billable Hours / Period Total Hours. Blank when nothing was logged.\n\n" +
+                "Billable % = Billable Hours / Period Total Hours. A dash when nothing was logged.\n\n" +
                 "Bands: ≥ 85% = Good (green)  |  65–84% = Fair (amber)  |  < 65% = High overhead (red).",
             Formula = "SUM(hours where LaborCode NOT IN (70,80) AND WBS1 NOT LIKE '[A-Z]%' AND NOT LIKE '9[A-Z]%' AND NOT LIKE '99%') / SUM(RegHrs + OvtHrs + SpecialOvtHrs)"
         };
@@ -136,7 +136,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\nThe primary capacity gauge in the Staff Utilization window. Values above 100% indicate sustained overtime. Values below 60% may signal bench time or material non-billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n(Period hours - leave hours) / (37.5 × weeks available - leave hours).\n" +
                 "Weeks available are the weeks of the period from the person's hire date in Deltek (the whole period for a person hired before it, or with no hire date): the weeks before a hire are not available time. From a hire date inside the period they are counted in working days (Monday to Friday) over 5, so a weekend is not part of a week; public holidays are not taken off. The rule for a leaver is the same at the other end: availability ends at the leaving date. The list is active employees only. If one of them has a leaving date in Deltek, the screen does not read it yet, so the period is not shortened for it.\n" +
-                "Blank when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\", or \"New hire\" for a person with fewer than 5 working days since the hire date).\n\n" +
+                "A dash when nothing was logged in the period (Status \"No time\") or when less than one week was available (Status \"On leave\", or \"New hire\" for a person with fewer than 5 working days since the hire date).\n\n" +
                 "Status bands:\n" +
                 "High ≥ 90%     — fully loaded or working overtime\n" +
                 "Normal 60–89% — a normal workload (all work counts here, billable or not; see Billable %)\n" +
