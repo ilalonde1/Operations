@@ -7,18 +7,19 @@ Your area: Analytics & Insights, the grades (Performance Summary, the review she
 Your tasks: 0 (your share of the 81 left over: 30: the 30 you called PARTLY in your second review's part 3), 1, 2 and 4 for your area. Task 3: write "task 3: part 2".
 
 ## What this part asks you to read (measured at the pin, with git ls-tree -r -l)
-96 of the 303 changed files in scope are yours: 1795051 bytes (1 of the 96 was deleted and has no bytes: read its removal in the diff).
-3 of the 96 were not on this list at the first pin: Kor.Operations.Business/Analytics/ProjectStatus.cs and the test SmallFaultsRow10707Tests changed first after 2fbbc96a (board row 10707); Kor.Operations.App/PMTools/EmployeeIdentityLinkStore.cs is the deleted one: it moved to Kor.Operations.Business/Analytics (also on this list), and at the pin git diff shows the move as a deletion and an addition, where at the first pin it showed one rename.
+97 of the 304 changed files in scope are yours: 1810159 bytes (1 of the 97 was deleted and has no bytes: read its removal in the diff).
+4 of the 97 were not on this list at the first pin: Kor.Operations.Business/Analytics/ProjectStatus.cs and the test SmallFaultsRow10707Tests changed first after 2fbbc96a (board row 10707); Kor.Operations.App/PMTools/EmployeeIdentityLinkStore.cs is the deleted one: it moved to Kor.Operations.Business/Analytics (also on this list), and at the pin git diff shows the move as a deletion and an addition, where at the first pin it showed one rename. The fourth is Kor.Operations.App/PMTools/DetailMetric.cs (1,555 bytes), which changed first on 23 Dec in the second look's fixes (row 10707: a row of the Analytics detail panel with nothing to say has no tooltip).
+10 more of the 97 have another size than at the commit this brief named before, 2d6be56b (the same fixes). Among them: Kor.Operations.App/Financials/PartnerFinancialsViewModel.cs, where the year-over-year difference is now the difference of the two figures as shown (the brief's task 1 says what to check), and Kor.Operations.App/PMTools/PmToolsExportService.cs, where the workbooks now write a dash for no budget and for no fee.
 You also read two files on part 1's list: docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-LEDGER.md (50,498 bytes; only the rows of your findings) and Kor.Operations.Business/FinancialCaveats.cs (15,777 bytes; for task 4).
-Total asked: 1861326 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
+Total asked: 1876434 bytes (1810159 and the two files above, measured again at the pin and unchanged), which leaves 5,862 under the limit; no test file had to be left out. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
 
 Bytes, then path:
 
 - 19558 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Historical.cs
 - 18964 Kor.Operations.App/Financials/MetricDefinitions/Definitions.PmTools.cs
-- 18236 Kor.Operations.App/Financials/MetricDefinitions/Definitions.StaffUtilization.cs
+- 18560 Kor.Operations.App/Financials/MetricDefinitions/Definitions.StaffUtilization.cs
 - 36563 Kor.Operations.App/Financials/PartnerFinancialsView.xaml
-- 44643 Kor.Operations.App/Financials/PartnerFinancialsViewModel.cs
+- 44956 Kor.Operations.App/Financials/PartnerFinancialsViewModel.cs
 - 22424 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/AdversarialRound1FiguresTests.cs
 - 8793 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/CodeReviewFiguresTests.cs
 - 11663 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LiveComparisonAnalyticsFixesTests.cs
@@ -45,7 +46,7 @@ Bytes, then path:
 - 2472 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/PmDmScoresLiveTests.cs
 - 12048 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/PmToolsExportTests.cs
 - 10429 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/PmToolsReloadTests.cs
-- 19325 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/SmallFaultsRow10707Tests.cs
+- 30161 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/SmallFaultsRow10707Tests.cs
 - 5229 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/StaffUtilizationAuditFixesTests.cs
 - 5634 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/WorkloadMeetingNotesWithoutPriorityTests.cs
 - 6908 Kor.Operations.App/Kor.Transmittals.App.Tests/PMTools/WorkloadMeetingWindowFlowTests.cs
@@ -54,20 +55,21 @@ Bytes, then path:
 - 8636 Kor.Operations.App/PMTools/CalendarHeatmapPanel.xaml.cs
 - 1997 Kor.Operations.App/PMTools/ComparisonConverters.cs
 - 1369 Kor.Operations.App/PMTools/ConstructionTypeSummaryRow.cs
+- 1555 Kor.Operations.App/PMTools/DetailMetric.cs
 - deleted Kor.Operations.App/PMTools/EmployeeIdentityLinkStore.cs
 - 1459 Kor.Operations.App/PMTools/FeeBandSummaryRow.cs
 - 9607 Kor.Operations.App/PMTools/GradeReviewSheet.cs
 - 27059 Kor.Operations.App/PMTools/HistoricalAnalyticsHelpWindow.xaml
 - 10702 Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.FilterBar.cs
-- 96285 Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.cs
-- 154475 Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml
+- 96304 Kor.Operations.App/PMTools/HistoricalAnalyticsViewModel.cs
+- 154528 Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml
 - 14658 Kor.Operations.App/PMTools/HistoricalAnalyticsWindow.xaml.cs
 - 3921 Kor.Operations.App/PMTools/MeetingJobNames.cs
-- 59664 Kor.Operations.App/PMTools/PmCapacityWindow.xaml
+- 60247 Kor.Operations.App/PMTools/PmCapacityWindow.xaml
 - 5562 Kor.Operations.App/PMTools/PmCapacityWindow.xaml.cs
 - 4884 Kor.Operations.App/PMTools/PmGroupViewModel.cs
 - 17169 Kor.Operations.App/PMTools/PmProjectRow.cs
-- 23941 Kor.Operations.App/PMTools/PmToolsExportService.cs
+- 24781 Kor.Operations.App/PMTools/PmToolsExportService.cs
 - 53275 Kor.Operations.App/PMTools/PmToolsViewModel.cs
 - 14714 Kor.Operations.App/PMTools/StaffHoursDetailWindow.xaml.cs
 - 4617 Kor.Operations.App/PMTools/StaffUtilizationPeriod.cs
@@ -76,7 +78,7 @@ Bytes, then path:
 - 25248 Kor.Operations.App/PMTools/StaffUtilizationWindow.xaml.cs
 - 67038 Kor.Operations.App/PMTools/WorkloadMeetingPanelViewModel.cs
 - 9705 Kor.Operations.App/PMTools/WorkloadMeetingReport.cs
-- 136514 Kor.Operations.App/PMTools/WorkloadMeetingWindow.xaml
+- 136842 Kor.Operations.App/PMTools/WorkloadMeetingWindow.xaml
 - 39783 Kor.Operations.App/PMTools/WorkloadMeetingWindow.xaml.cs
 - 6467 Kor.Operations.App/PMTools/WorkloadMeetingWindowFlow.cs
 - 6780 Kor.Operations.App/Shared/PeerBudgetEstimator.cs
@@ -87,7 +89,7 @@ Bytes, then path:
 - 3551 Kor.Operations.Business/Analytics/EmployeeIdentityLinkStore.cs
 - 19744 Kor.Operations.Business/Analytics/EmployeePerformanceService.cs
 - 13963 Kor.Operations.Business/Analytics/EmployeeSummaryRow.cs
-- 16415 Kor.Operations.Business/Analytics/GradeReasoning.cs
+- 16724 Kor.Operations.Business/Analytics/GradeReasoning.cs
 - 4707 Kor.Operations.Business/Analytics/GradeTrust.cs
 - 9714 Kor.Operations.Business/Analytics/PerformanceScoring.cs
 - 10391 Kor.Operations.Business/Analytics/PmPerformanceService.cs
@@ -102,7 +104,7 @@ Bytes, then path:
 - 3276 Kor.Operations.Mcp.Tests/Analytics/PmPerformanceServiceTests.cs
 - 10479 Kor.Operations.Mcp.Tests/Analytics/YearTrendServiceTests.cs
 - 1773 Kor.Operations.Mcp.Tests/Tools/EmployeeIdentityLinksInAskTests.cs
-- 90891 Kor.Operations.Mcp/Ai/AskService.cs
+- 90839 Kor.Operations.Mcp/Ai/AskService.cs
 - 9171 Kor.Operations.Mcp/Tools/DmPerformanceTool.cs
 - 10978 Kor.Operations.Mcp/Tools/EmployeePerformanceTool.cs
 - 4362 Kor.Operations.Mcp/Tools/FirmUtilizationByYearTool.cs

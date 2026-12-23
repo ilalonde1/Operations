@@ -7,9 +7,11 @@ Your area: Executive Summary and the P&L (Billed and Posted, the shared presente
 Your tasks: 0 (your share of the 81 left over: 24: D55 to D70, D75, D77 to D81, D83 and D84, which is every finding of your second review's part 1 except D76 and D82), 1, 2 and 4 for your area. Task 3: write "task 3: part 2".
 
 ## What this part asks you to read (measured at the pin, with git ls-tree -r -l)
-126 of the 303 changed files in scope are yours: 1760111 bytes (4 of the 126 were deleted and have no bytes: read their removal in the diff).
+126 of the 304 changed files in scope are yours: 1799686 bytes (4 of the 126 were deleted and have no bytes: read their removal in the diff).
 10 of the 126 changed first after 2fbbc96a (board row 10707): Kor.Operations.App/App.xaml (the rest of the app shell is out of scope; this file's one changed line is a tooltip on a Financials figure), Financials/PercentText.cs (the percent text rule: every part's screens call it, and it is listed here only), the five RowViewModels Backlog, Billings, BudgetBurn, DeliveryRisk and ProjectDrilldown, and the tests LayoutAndFormatsRow10707Tests, MarksBeforePartnersTests and PartnerPlainWordsRow10707Tests (listed here by name; they cover screens of all three parts).
-Total asked: 1760111 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
+19 of the 126 have another size than at the commit this brief named before, 2d6be56b (the second look's wording and format fixes of 23 Dec, row 10707); none is new on this list since then.
+One extra is asked of you, not on this list and not counted: tools/MorningBrief/MorningFacts.cs is out of scope (a development tool), and one commit of the second look changed the share it writes for a job with no fee. Read only its change, with `git diff 2fbbc96a <FIXED> -- tools/MorningBrief/MorningFacts.cs`, against the percent text rule.
+Total asked: 1799686 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
 
 Bytes, then path:
 
@@ -18,25 +20,25 @@ Bytes, then path:
 - 34049 Kor.Operations.App/Financials/BilledFinancialsPresenter.cs
 - 1225 Kor.Operations.App/Financials/BoolToActualLabelConverter.cs
 - 28630 Kor.Operations.App/Financials/ExecutiveSummaryDeltekLoader.cs
-- 91275 Kor.Operations.App/Financials/ExecutiveSummaryService.cs
-- 23392 Kor.Operations.App/Financials/ExecutiveSummaryView.xaml
-- 5584 Kor.Operations.App/Financials/ExecutiveSummaryView.xaml.cs
+- 91326 Kor.Operations.App/Financials/ExecutiveSummaryService.cs
+- 23384 Kor.Operations.App/Financials/ExecutiveSummaryView.xaml
+- 5592 Kor.Operations.App/Financials/ExecutiveSummaryView.xaml.cs
 - 30299 Kor.Operations.App/Financials/ExecutiveSummaryViewModel.cs
 - 3082 Kor.Operations.App/Financials/FinancialPostingPeriodLabels.cs
-- 28748 Kor.Operations.App/Financials/GlProfitLossPresenter.cs
-- 33380 Kor.Operations.App/Financials/GlProfitLossView.xaml
+- 29010 Kor.Operations.App/Financials/GlProfitLossPresenter.cs
+- 33395 Kor.Operations.App/Financials/GlProfitLossView.xaml
 - 46348 Kor.Operations.App/Financials/GlProfitLossView.xaml.cs
 - 5776 Kor.Operations.App/Financials/Loaders/GlPnlT12moLoader.cs
 - 24780 Kor.Operations.App/Financials/Loaders/RevenueLoader.cs
-- 3312 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Alerts.cs
+- 3281 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Alerts.cs
 - 8393 Kor.Operations.App/Financials/MetricDefinitions/Definitions.BilledPnL.cs
-- 22136 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Executive.cs
-- 16699 Kor.Operations.App/Financials/MetricDefinitions/Definitions.GlPnL.cs
-- 51625 Kor.Operations.App/Financials/MetricDetailVm.cs
+- 22469 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Executive.cs
+- 16871 Kor.Operations.App/Financials/MetricDefinitions/Definitions.GlPnL.cs
+- 51874 Kor.Operations.App/Financials/MetricDetailVm.cs
 - 89270 Kor.Operations.App/Financials/MetricDetailWindow.xaml
 - 7513 Kor.Operations.App/Financials/MetricDetailWindow.xaml.cs
-- 2539 Kor.Operations.App/Financials/PercentText.cs
-- 39603 Kor.Operations.App/Financials/PnlPresenterParts.cs
+- 3458 Kor.Operations.App/Financials/PercentText.cs
+- 40216 Kor.Operations.App/Financials/PnlPresenterParts.cs
 - 1711 Kor.Operations.App/Financials/PortfolioHealthCounts.cs
 - 2638 Kor.Operations.App/Financials/PortfolioTrendPoint.cs
 - 1496 Kor.Operations.App/Financials/RowViewModels/BacklogRowVm.cs
@@ -55,7 +57,7 @@ Bytes, then path:
 - 3236 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/AlertPathParityTests.cs
 - deleted Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/AlignedFlagTests.cs
 - 1653 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/EmptyScopeTests.cs
-- 16647 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/ExecutiveAuditW4Tests.cs
+- 16804 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/ExecutiveAuditW4Tests.cs
 - 9146 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/ExecutiveSecondReviewTests.cs
 - 8099 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/Integration/LoaderIntegrationTests.cs
 - 2744 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/PostingLagTierTests.cs
@@ -71,7 +73,7 @@ Bytes, then path:
 - 6008 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxSecondReviewTests.cs
 - 10665 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxYearSplitTests.cs
 - 4686 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LastPassWordsTests.cs
-- 28721 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LayoutAndFormatsRow10707Tests.cs
+- 45607 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LayoutAndFormatsRow10707Tests.cs
 - 18898 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LedgerClosingTests.cs
 - 7032 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LeftoversGlMonthTests.cs
 - 6140 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LeftoversRereadAndScopeTests.cs
@@ -79,17 +81,17 @@ Bytes, then path:
 - 8972 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/NoEarnedButUnbilledFigureTests.cs
 - 11840 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/PartnerPlainWordsRow10707Tests.cs
 - 7553 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/PnlAuditW4Tests.cs
-- 15282 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/PnlLabelsAndDrillsTests.cs
-- 38083 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/PnlPresenterDifferentialTests.cs
+- 15379 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/PnlLabelsAndDrillsTests.cs
+- 38231 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/PnlPresenterDifferentialTests.cs
 - 9417 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/RateRuleEverywhereTests.cs
 - 4116 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/RateRuleLastPlacesTests.cs
 - 8941 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Round2AccountantA3Tests.cs
 - 25246 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Round2AccountantTests.cs
 - 34801 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Round3WordsTests.cs
-- 49411 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/SecondReviewFixesTests.cs
+- 49460 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/SecondReviewFixesTests.cs
 - deleted Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WipFinancialsSignConventionTests.cs
-- 7302 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordingLeftovers22DecTests.cs
-- 38298 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordsAndLabelsRow10571Tests.cs
+- 7307 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordingLeftovers22DecTests.cs
+- 57451 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordsAndLabelsRow10571Tests.cs
 - 25038 Kor.Operations.Business/ArFinancialsService.cs
 - 11218 Kor.Operations.Business/BacklogService.cs
 - 48103 Kor.Operations.Business/BilledFinancialsService.cs
@@ -100,7 +102,7 @@ Bytes, then path:
 - 5509 Kor.Operations.Business/FxRateStore.cs
 - 24905 Kor.Operations.Business/FxRates.cs
 - 4890 Kor.Operations.Business/FxYearSplit.cs
-- 78064 Kor.Operations.Business/GlProfitLossService.cs
+- 78561 Kor.Operations.Business/GlProfitLossService.cs
 - 1957 Kor.Operations.Business/LedgerSql.cs
 - 1866 Kor.Operations.Business/PnlMonths.cs
 - 3847 Kor.Operations.Business/PrSummaryPeriod.cs

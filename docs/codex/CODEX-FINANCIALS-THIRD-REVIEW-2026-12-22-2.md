@@ -7,29 +7,30 @@ Your area: the Financials Overview, Clients, Revenue Forecast, the project page,
 Your tasks: 0 (your share of the 81 left over: 27: the 23 you called PARTLY and D06 to D09 in your second review's part 2; D46 to D49 and D51 to D53 are Collections, so PAUSED may apply as the brief says), 1, 2 and 4 for your area. Task 3 (the proof's claims) is yours alone.
 
 ## What this part asks you to read (measured at the pin, with git ls-tree -r -l)
-81 of the 303 changed files in scope are yours: 1788989 bytes (0 of the 81 were deleted and have no bytes: read their removal in the diff).
+81 of the 304 changed files in scope are yours: 1791188 bytes (0 of the 81 were deleted and have no bytes: read their removal in the diff).
 1 of the 81 changed first after 2fbbc96a (board row 10707): Kor.Operations.App/Financials/FinancialMetricDictionaryWindow.xaml (the KPI Dictionary window, with the closed "Technical detail" part).
+11 of the 81 have another size than at the commit this brief named before, 2d6be56b (the second look's wording and format fixes of 23 Dec, row 10707); none is new on this list since then. Three of the 11 are the proof's independent side, Independent.Prove1.cs, .Prove2.cs and .Prove3.cs: the brief's task 1 says what changed in them and what to check for task 3. One more is Kor.Operations.App/Financials/FinancialsWindow.xaml.cs, where a workbook now writes a dash for no budget and for no fee.
 You also read two files on part 1's list: docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-LEDGER.md (50,498 bytes; only the rows of your findings) and Kor.Operations.Business/FinancialCaveats.cs (15,777 bytes; for task 4).
-Total asked: 1855264 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
+Total asked: 1857463 bytes (1791188 and the two files above, measured again at the pin and unchanged). The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
 
 Bytes, then path:
 
-- 7221 Kor.Operations.App/Financials/DeliveryConfidenceCalculator.cs
+- 7261 Kor.Operations.App/Financials/DeliveryConfidenceCalculator.cs
 - 9237 Kor.Operations.App/Financials/DeltekSchemaValidator.cs
 - 4600 Kor.Operations.App/Financials/DraftUtilizationRow.cs
 - 15018 Kor.Operations.App/Financials/FinancialMetricDefinitions.cs
-- 8732 Kor.Operations.App/Financials/FinancialMetricDictionaryWindow.xaml
+- 8746 Kor.Operations.App/Financials/FinancialMetricDictionaryWindow.xaml
 - 12438 Kor.Operations.App/Financials/FinancialsHeadlineCalculator.cs
-- 145100 Kor.Operations.App/Financials/FinancialsService.cs
+- 145118 Kor.Operations.App/Financials/FinancialsService.cs
 - 78739 Kor.Operations.App/Financials/FinancialsViewModel.cs
-- 223988 Kor.Operations.App/Financials/FinancialsWindow.xaml
-- 24609 Kor.Operations.App/Financials/FinancialsWindow.xaml.cs
+- 224161 Kor.Operations.App/Financials/FinancialsWindow.xaml
+- 25479 Kor.Operations.App/Financials/FinancialsWindow.xaml.cs
 - 6231 Kor.Operations.App/Financials/HotlistToggle.cs
 - 5208 Kor.Operations.App/Financials/JobActivity.cs
-- 15238 Kor.Operations.App/Financials/MetricDefinitions/Definitions.BillingManager.cs
-- 26758 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Core.cs
+- 15662 Kor.Operations.App/Financials/MetricDefinitions/Definitions.BillingManager.cs
+- 26867 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Core.cs
 - 10689 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Portfolio.cs
-- 67405 Kor.Operations.App/Financials/ProjectFinancialDetailWindow.xaml
+- 67428 Kor.Operations.App/Financials/ProjectFinancialDetailWindow.xaml
 - 59876 Kor.Operations.App/Financials/ProjectFinancialDetailWindow.xaml.cs
 - 9230 Kor.Operations.App/Financials/UtilizationRow.cs
 - 6459 Kor.Operations.App/Financials/WatchlistSyncClient.cs
@@ -54,9 +55,9 @@ Bytes, then path:
 - 10893 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Fx.cs
 - 43114 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Money.cs
 - 21447 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.People.cs
-- 45193 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove1.cs
-- 49037 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove2.cs
-- 8875 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove3.cs
+- 45520 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove1.cs
+- 49141 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove2.cs
+- 8972 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove3.cs
 - 18891 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Quality.cs
 - 2022 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.TableRates.cs
 - 5825 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Tables.cs
