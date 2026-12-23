@@ -526,4 +526,57 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal(new[] { "Dividend from KOR's own US company (4500.00)", "Total of account 4500, named again" }, export.Rows.Where(r => r.Section == section).Select(r => r.LineItem).ToArray());
         Assert.DoesNotContain(export.Rows, r => r.LineItem == "Total");
     });
+
+    /// <summary>Where the character at <paramref name="index"/> of a text block's text is drawn.</summary>
+    private static Rect CharBox(TextBlock block, int index)
+    {
+        for (var p = block.ContentStart; p != null; p = p.GetNextContextPosition(System.Windows.Documents.LogicalDirection.Forward))
+        {
+            if (p.GetPointerContext(System.Windows.Documents.LogicalDirection.Forward) != System.Windows.Documents.TextPointerContext.Text) continue;
+            var run = p.GetTextInRun(System.Windows.Documents.LogicalDirection.Forward);
+            if (index < run.Length) return p.GetPositionAtOffset(index)!.GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward);
+            index -= run.Length;
+        }
+        throw new InvalidOperationException("the text block holds no such character");
+    }
+
+    /// <summary>New 8: the client detail at laptop width: a line of the US dollar split that is too long wraps between amounts, and no
+    /// amount is parted from its currency (it broke as "= CAD" and, under it, the amount). COVERS every USD and CAD amount of the split
+    /// drawn in the client detail at 1554 wide, on a made-up client. NOT the same text in the job detail and the tile detail (other
+    /// text blocks, wider), nor the text copied from them.</summary>
+    [Fact]
+    public void Look2_Item7_TheClientsSplit_KeepsEachAmountOnOneLineWithItsCurrency() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        vm.SectionIndex = 4;
+        vm.ClientRows.Clear();
+        for (var i = 0; i < 12; i++)
+            vm.ClientRows.Add(new ClientRollupRow { ClientId = "C" + i, ClientName = $"Client {i:0000} Developments Ltd.", ProjectCount = 1, ActiveProjectCount = 1, LifetimeFee = 500_000 - i, LifetimeBilled = 385_000, LifetimeDirectLaborCost = 90_000,
+                Projects = { new ClientProjectRow { Wbs1 = "31001-01", Name = "Example tower", Phase = "4.CD", IsActive = true, Fee = 500_000, FeeBilled = 385_000, Outstanding = 40_000, Outstanding90Plus = 10_000 } } });
+        vm.ClientView.Refresh();
+        vm.SelectedClient = vm.ClientRows[1];
+        // The opened client's own read (no Deltek here) answers first, with its "could not be read" line; the made-up text goes in after it.
+        for (var i = 0; i < 500 && vm.SelectedClientFxSplit.Length == 0; i++) { DrainDispatcher(); System.Threading.Thread.Sleep(10); }
+        Assert.Contains("could not be read", vm.SelectedClientFxSplit, StringComparison.Ordinal);
+        var split = string.Join("\n", new[] { "US dollars in this total, by the year invoiced:" }
+            .Concat(Enumerable.Range(2021, 6).Select(y => $"{y}: USD 150,000.00 x 1.36 (provisional) = CAD 204,000.00"))
+            .Append("Sum of the years: USD 1,352,177.29 = CAD 1,838,961.11")
+            .Append("In the total shown: USD 1,352,177.29 x 1.36, the 2026 rate (provisional) = CAD 1,838,961.11"));
+        typeof(FinancialsViewModel).GetProperty(nameof(FinancialsViewModel.SelectedClientFxSplit))!.SetValue(vm, split);
+
+        var window = new FinancialsWindow(vm);
+        Render(window, Laptop, Path.Combine(Dir, "look2-item7-client-detail.png"));
+        var block = All<TextBlock>((FrameworkElement)window.Content).Single(t => System.Windows.Automation.AutomationProperties.GetName(t) == "US dollars by year");
+        var text = TextOf(block);
+        Assert.Contains("In the total shown", text, StringComparison.Ordinal);
+        var last = text.LastIndexOf("In the total shown", StringComparison.Ordinal);
+        Assert.True(CharBox(block, text.TrimEnd().Length - 1).Top > CharBox(block, last).Top + 5, "the long line did not wrap at this width, so this drawing proves nothing");
+
+        var amounts = System.Text.RegularExpressions.Regex.Matches(text, @"(USD|CAD)\s[0-9,]+\.[0-9]{2}");
+        Assert.Equal(16, amounts.Count);
+        foreach (System.Text.RegularExpressions.Match amount in amounts)
+            Assert.True(Math.Abs(CharBox(block, amount.Index).Top - CharBox(block, amount.Index + amount.Length - 1).Top) < 1,
+                $"\"{amount.Value.Replace('\u00A0', ' ')}\" at {amount.Index} is drawn on two lines");
+    });
 }
