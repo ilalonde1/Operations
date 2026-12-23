@@ -207,9 +207,9 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal(0.0.ToString("P0"), new PartnerFinancialsYoyRow("Feb", 465_038, 464_743).ChangePercentText);
         Assert.Equal((-0.32).ToString("P0"), new PartnerFinancialsYoyRow("May", 100, 68).ChangePercentText);
         Assert.Equal("-", new PartnerFinancialsYoyRow("Jun", 0, 68).ChangePercentText);
-        // The difference is taken from the cents, then rounded: 100.4 to 99.5 reads $100, $100 and -$1. By rounding, not by fault.
+        // Second look, fault 17: the difference is of the two figures as shown: 100.4 to 99.5 reads $100, $100 and +$0 (it read -$1).
         var rounded = new PartnerFinancialsYoyRow("Jul", 100.4, 99.5);
-        Assert.Equal("-" + 1.ToString("C0"), rounded.DifferenceText);
+        Assert.Equal("+" + 0.ToString("C0"), rounded.DifferenceText);
 
         var view = new PartnerFinancialsView();
         var trends = All<DataGrid>(Laid(view, 1850, 900)).Concat(Logical<DataGrid>(view)).Distinct().Where(g => g.Columns.Any(c => c.Header is "TREND")).ToList();
@@ -377,4 +377,45 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal("Pat Example", Assert.Single(vm.PagedArInvoiceRows).Pm);
         Assert.DoesNotContain("P0002", vm.ToClipboardText(), StringComparison.Ordinal);
     }
+
+    // ── The second look (23 Dec 2026): what the first nine left, drawn at the look's laptop size ─────────────────────────────────────
+    private static readonly Size Laptop = new(1554, 978);
+
+    private static string Shown(DependencyObject root, string label)
+    {
+        var texts = All<TextBlock>(root).ToList();
+        return texts[texts.FindIndex(t => t.Text == label) + 1].Text;
+    }
+
+    /// <summary>Fault 17: the Partner year-over-year difference is the difference of the two figures shown (each to the dollar, then
+    /// subtracted). COVERS the DIFF cell of a month and the Difference under the table, read off the drawn YoY tab, against the LY and CY
+    /// drawn beside them. NOT the CHANGE percent (still from the unrounded figures), nor the grids' YOY column, whose prior year is not
+    /// shown. Would miss a difference on another screen taken from the cents.</summary>
+    [Fact]
+    public void Look2_Item3_ThePartnerDifference_IsTheDifferenceOfTheTwoFiguresShown() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        double Dollars(string text) => double.Parse(new string(text.Where(char.IsDigit).ToArray()), System.Globalization.CultureInfo.InvariantCulture);
+        var options = new Kor.Operations.App.Options.FinancialsOptions();
+        var vm = new PartnerFinancialsViewModel(new BilledFinancialsService(new Kor.Operations.App.Options.DeltekOdbcOptions(), options), options);
+        vm.YoyRows.Add(new PartnerFinancialsYoyRow("Jan", 5_211_352.4, 4_523_901.6));   // shown 5,211,352 and 4,523,902: 687,450, not the 687,451 of the cents
+        vm.YoyRows.Add(new PartnerFinancialsYoyRow("Feb", 1_000.4, 2_000.4));
+        typeof(PartnerFinancialsViewModel).GetField("_shownYear", Any)!.SetValue(vm, (int?)vm.SelectedYear);   // as after a load, or the tables stay hidden
+
+        var view = new PartnerFinancialsView { DataContext = vm };
+        var window = new Window { Content = view };
+        var tabs = Logical<TabControl>(view).First(t => t.Items.OfType<TabItem>().Any(i => i.Header is "YoY"));
+        tabs.SelectedItem = tabs.Items.OfType<TabItem>().Single(i => i.Header is "YoY");
+        Render(window, Laptop, Path.Combine(Dir, "look2-item3-partner-yoy.png"));
+
+        var grid = All<DataGrid>(view).Single(g => g.Columns.Any(c => c.Header is "DIFF"));
+        foreach (var row in vm.YoyRows)
+        {
+            var (ly, cy, diff) = (Cell(Column(grid, "LY"), row), Cell(Column(grid, "CY"), row), Cell(Column(grid, "DIFF"), row));
+            Assert.Equal(Math.Abs(Dollars(cy) - Dollars(ly)), Dollars(diff));
+            Assert.Equal(Dollars(cy) >= Dollars(ly) ? '+' : '-', diff[0]);
+        }
+        Assert.Equal("-" + 687_450.ToString("C0"), vm.YoyRows[0].DifferenceText);
+        Assert.Equal(Math.Abs(Dollars(Shown(view, "CY Total")) - Dollars(Shown(view, "LY Total"))), Dollars(Shown(view, "Difference")));
+        Assert.Equal("-" + 686_451.ToString("C0"), Shown(view, "Difference"));   // 5,212,353 (from 5,212,352.8) less 4,525,902: of the totals as shown
+    });
 }
