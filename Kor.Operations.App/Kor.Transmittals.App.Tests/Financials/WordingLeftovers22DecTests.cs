@@ -87,7 +87,7 @@ public sealed class WordingLeftovers22DecTests
     public void TheClientsScreen_SaysItsClientIsThePartyLastInvoiced()
     {
         var line = Source("Kor.Operations.App", "Financials", "FinancialsWindow.xaml").Split('\n')
-            .Single(l => l.Contains("Client display name from Deltek Clendor table.", StringComparison.Ordinal));
+            .Single(l => l.Contains("The client's name as Deltek's client list holds it.", StringComparison.Ordinal));
         Assert.Contains("counted under the party last invoiced for it, not the client on Deltek's project record", line, StringComparison.Ordinal);
     }
 }

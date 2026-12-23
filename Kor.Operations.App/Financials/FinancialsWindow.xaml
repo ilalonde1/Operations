@@ -965,7 +965,7 @@
                             <DataGridTemplateColumn Header="Hot list" Width="60" SortMemberPath="IsOnHotlist">
                                 <DataGridTemplateColumn.HeaderStyle>
                                     <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                        <Setter Property="ToolTip" Value="Toggle the Deltek hot list (the CustWatchlist field) — click to add/remove project. Changes sync to Deltek within ~5 seconds."/>
+                                        <Setter Property="ToolTip" Value="Toggle the Deltek hot list — click to add/remove project. Changes sync to Deltek within ~5 seconds."/>
                                     </Style>
                                 </DataGridTemplateColumn.HeaderStyle>
                                 <DataGridTemplateColumn.CellTemplate>
@@ -1815,7 +1815,7 @@
                                     <DataGridTemplateColumn Header="Client" Width="*" MinWidth="262" SortMemberPath="ClientName">
                                         <DataGridTemplateColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Client display name from Deltek Clendor table. A job is counted under the party last invoiced for it, not the client on Deltek's project record (the PM and DM analytics go by that record), so the two can count a job under different clients. ⭐ = repeat client (more than one job with a fee or a billing). Red badge = significant aged AR. Gray = cold (billed, and no time or invoice in the last 12 months)."/>
+                                                <Setter Property="ToolTip" Value="The client's name as Deltek's client list holds it. A job is counted under the party last invoiced for it, not the client on Deltek's project record (the PM and DM analytics go by that record), so the two can count a job under different clients. ⭐ = repeat client (more than one job with a fee or a billing). Red badge = significant aged AR. Gray = cold (billed, and no time or invoice in the last 12 months)."/>
                                             </Style>
                                         </DataGridTemplateColumn.HeaderStyle>
                                         <DataGridTemplateColumn.CellTemplate>

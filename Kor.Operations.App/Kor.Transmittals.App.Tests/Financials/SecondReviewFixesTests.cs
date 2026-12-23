@@ -518,7 +518,7 @@ public sealed class SecondReviewFixesTests
     [Fact]
     public void L4_ThePnlWorkbooksFilterTexts_AreWhole()
     {
-        var filters = new[] { ("From", "2026-10-01"), ("To", "2027-02-28"), ("Table", "1500 - Income Statement Grouped Expenses"), ("Org", "All (CAD, USA, BCC)"), ("Flip Sign", "On"),
+        var filters = new[] { ("Statement", "Income Statement Grouped Expenses, as laid out in Deltek"), ("From", "2026-10-01"), ("To", "2027-02-28"), ("Org", "All (CAD, USA, BCC)"), ("Flip Sign", "On"),
             ("Currency", "CAD (USA converted at 1.36 CAD per USD)"), ("Not whole months", "Dec 2026 is not finished: its figures run to 22 Dec 2026 and will change.") };
         var cut = ReadBack(p => PnlPresenterParts.ExportToExcel(p, OneLine(), "GL", filters), ws => filters.SelectMany((f, i) => new[] { (Col: 2 * i + 1, Text: f.Item1), (Col: 2 * i + 2, Text: f.Item2) }).Where(x =>
         {

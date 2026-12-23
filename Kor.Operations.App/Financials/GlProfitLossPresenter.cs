@@ -325,10 +325,11 @@ namespace Kor.Operations.Financials
             var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
             var filters = new[]
             {
+                // Row 10707, the second look: the statement is named in words, first, where the wide line-name column holds it on one line.
+                ("Statement", PnlPresenterParts.StatementName(applied.TableDisplay)),
                 ("From", first.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 ("To", last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                ("Table", applied.TableDisplay),
-                ("Org", PnlPresenterParts.OrgName(applied.Org)),
+                ("Org",PnlPresenterParts.OrgName(applied.Org)),
                 ("Flip Sign", applied.FlipSign ? "On" : "Off"),
                 ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx, result.Periods)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();

@@ -38,8 +38,8 @@ namespace Kor.Operations.Financials
 
         /// <summary>D60: the caveat of every tile built on cash whose sub-ledger read failed (Cash Position, Liquidity).</summary>
         private static string CashGlOnlyText(ExecutiveSummaryDeltekData d) => string.Format(CultureInfo.CurrentCulture,
-            "GL ONLY: what Deltek's GL summary holds, up to period {0}. The ledgers could not be read, so receipts and payments not yet in the GL summary are left out.",
-            d.CashPeriod ?? "");
+            "GL ONLY: what Deltek's GL summary holds, up to {0}. The ledgers could not be read, so receipts and payments not yet in the GL summary are left out.",
+            PrSummaryPeriod.Label(d.CashPeriod));
 
         /// <summary>Row 10464: ledger lines on a cash account that match no single bank account, CAD and USD apart; empty when none.</summary>
         private static string CashUnmatchedText(ExecutiveSummaryDeltekData d)
@@ -341,8 +341,8 @@ namespace Kor.Operations.Financials
     // partly in the summary, so it is not called a month-end and the rest is not "dated after it" (row 10464, 21 Dec).
     var overlayText = deltek.CashOverlayLoaded
         ? string.Format(CultureInfo.CurrentCulture,
-            "What Deltek's GL summary holds, up to period {0}, plus {1:C0} CAD-equivalent that is in the ledgers up to today but not yet in the GL summary.",
-            deltek.CashPeriod ?? "", deltek.CashOverlayCadEquivalent)
+            "What Deltek's GL summary holds, up to {0}, plus {1:C0} CAD-equivalent that is in the ledgers up to today but not yet in the GL summary.",
+            PrSummaryPeriod.Label(deltek.CashPeriod), deltek.CashOverlayCadEquivalent)
         : CashGlOnlyText(deltek);
 
     return new ExecutiveKpi(

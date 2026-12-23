@@ -60,6 +60,14 @@ namespace Kor.Operations.Financials
         internal static IEnumerable<(string, string)> UnfinishedMonthFilter(int[] periods, DateTime? today = null)
             => UnfinishedMonthNote(periods, today) is { Length: > 0 } note ? new[] { ("Not whole months", note) } : Array.Empty<(string, string)>();
 
+        /// <summary>The GL statement a workbook was built from, in words: Deltek's name for the layout without its number
+        /// ("1500 - Income Statement Grouped Expenses" → "Income Statement Grouped Expenses, as laid out in Deltek").</summary>
+        internal static string StatementName(string? tableDisplay)
+        {
+            var name = System.Text.RegularExpressions.Regex.Replace(tableDisplay ?? "", @"^\s*\d+\s*-\s*", "").Trim();
+            return name.Length == 0 ? "The income statement, as laid out in Deltek" : name + ", as laid out in Deltek";
+        }
+
         /// <summary>The org a result was built with; no org is the three orgs together.</summary>
         internal static string OrgName(string? org) => string.IsNullOrWhiteSpace(org) ? "All (CAD, USA, BCC)" : org.Trim();
 
@@ -325,8 +333,8 @@ namespace Kor.Operations.Financials
 
         /// <summary>
         /// Writes the P&amp;L workbook: sheet "P&amp;L (<paramref name="basis"/>)", its title, one row of the filters the result
-        /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org, Currency; GL: From, To,
-        /// Table, Org, Flip Sign, Currency.
+        /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org, Currency; GL: Statement, From, To,
+        /// Org, Flip Sign, Currency.
         /// </summary>
         internal static void ExportToExcel(string path, ExportSnapshot snap, string basis, IReadOnlyList<(string Label, string Value)> filters)
         {

@@ -476,4 +476,62 @@ public sealed class WordsAndLabelsRow10571Tests
         // Review 6740: the app and the server keep that list under different keys, so neither text names one.
         foreach (var t in new[] { ask.Substring(ask.IndexOf("- Cash Position:", StringComparison.Ordinal), 1400), cashTool }) Assert.DoesNotContain("Financials.Cash.UsdAccounts", t, StringComparison.Ordinal);
     }
+
+    // ── Row 10707, the second look (23 Dec) ───────────────────────────────────────────────────────────────────────
+    // COVERS: the texts named below, one by one. Does NOT cover a text built elsewhere with the same fault; the class check is
+    // InternalCodesAreNotShownTests. A same-class fault it would NOT catch: a raw period in a tile other than Cash.
+
+    /// <summary>Item 1: the Cash tile names the month ("Apr 2026"), not Deltek's period number.</summary>
+    [Fact]
+    public void SecondLook1_TheCashTile_NamesTheMonth_NotThePeriodNumber()
+    {
+        var cash = ExecutiveSummaryTestSupport.Kpi(ExecutiveSummaryTestSupport.Build(), "Cash Position");
+        var texts = string.Join("\n", cash.GetType().GetProperties().Where(p => p.PropertyType == typeof(string)).Select(p => (string?)p.GetValue(cash)));
+        Assert.Contains("What Deltek's GL summary holds, up to Apr 2026, plus", texts, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\bperiod \d{6}\b", texts);
+        var service = Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs");
+        Assert.DoesNotContain("up to period {0}", service, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(service, @"up to \{0\}[.,]").Count);   // the tile's text and the one used when the ledgers could not be read
+    }
+
+    /// <summary>Item 1: the hot list and client name tooltips name no Deltek field or table.</summary>
+    [Fact]
+    public void SecondLook1_TheHotListAndClientTooltips_NameNoDeltekFieldOrTable()
+    {
+        var financials = Src("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
+        var meeting = Src("Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml");
+        foreach (var xaml in new[] { financials, meeting })
+        {
+            Assert.DoesNotContain("CustWatchlist", xaml, StringComparison.Ordinal);
+            Assert.Contains("Value=\"Toggle the Deltek hot list — click to add/remove project. Changes sync to Deltek within ~5 seconds.\"", xaml, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("Clendor", financials, StringComparison.Ordinal);
+        Assert.Contains("Value=\"The client's name as Deltek's client list holds it. A job is counted under the party last invoiced for it", financials, StringComparison.Ordinal);
+    }
+
+    /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
+    [Fact]
+    public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()
+    {
+        var name = PnlPresenterParts.StatementName("1500 - Income Statement Grouped Expenses");
+        Assert.Equal("Income Statement Grouped Expenses, as laid out in Deltek", name);
+        Assert.Equal("The income statement, as laid out in Deltek", PnlPresenterParts.StatementName(""));
+        var presenter = Src("Kor.Operations.App", "Financials", "GlProfitLossPresenter.cs");
+        Assert.DoesNotContain("(\"Table\", applied.TableDisplay)", presenter, StringComparison.Ordinal);
+        Assert.Contains("var filters = new[]\n            {\n                // Row 10707, the second look: the statement is named in words, first, where the wide line-name column holds it on one line.\n                (\"Statement\", PnlPresenterParts.StatementName(applied.TableDisplay)),",
+            presenter.Replace("\r\n", "\n"), StringComparison.Ordinal);
+
+        // The second net row is on every GL workbook; its name sets the width of the column the statement's name stands in.
+        var snap = new PnlPresenterParts.ExportSnapshot
+        {
+            PeriodHeaders = new[] { "Oct-26", "Nov-26" },
+            Rows = new[] { new PnlPresenterParts.ExportRow { Section = "Summary", LineItem = "Net Income without the dividend from KOR's own US company (account 4500)", RowKind = "Total", PeriodValues = new[] { 1m, 2m }, PeriodBlank = new[] { false, false } } },
+        };
+        var filters = new[] { ("Statement", name), ("From", "2026-10-01"), ("To", "2026-11-30"), ("Org", "CAD") };
+        var (label, value, width) = ReadBack(p => PnlPresenterParts.ExportToExcel(p, snap, "GL", filters), ws => (ws.Cell(2, 1).GetString(), ws.Cell(2, 2).GetString(), ws.Column(2).Width));
+        Assert.Equal("Statement", label);
+        Assert.Equal(name, value);
+        Assert.DoesNotMatch(@"\d", value);
+        Assert.True(width >= value.Length, $"the statement's name ({value.Length} characters) is in a column {width:N0} wide");
+    }
 }

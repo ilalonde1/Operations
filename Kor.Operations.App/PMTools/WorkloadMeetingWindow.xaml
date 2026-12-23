@@ -896,7 +896,7 @@
                                                     <DataGridTemplateColumn Header="Hot list" Width="60" SortMemberPath="Source.IsOnHotlist">
                                                         <DataGridTemplateColumn.HeaderStyle>
                                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                                <Setter Property="ToolTip" Value="Toggle the Deltek hot list (the CustWatchlist field) — click to add/remove project. Changes sync to Deltek within ~5 seconds."/>
+                                                                <Setter Property="ToolTip" Value="Toggle the Deltek hot list — click to add/remove project. Changes sync to Deltek within ~5 seconds."/>
                                                             </Style>
                                                         </DataGridTemplateColumn.HeaderStyle>
                                                         <DataGridTemplateColumn.CellTemplate>
