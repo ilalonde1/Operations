@@ -833,7 +833,7 @@ public sealed class FailedReadScreenClassTests
         await Task.WhenAll(away, back);                                  // no such source: both fail
         Assert.NotEqual("", vm.ErrorMessage);
         Assert.True(vm.IsWatchlistOnly);
-        Assert.Contains("Watchlist  1 projects", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
+        Assert.Contains("Hot list  1 projects", vm.ExecutiveSummary.ScopeEcho, StringComparison.Ordinal);
         Assert.Equal(Visibility.Visible, vm.ExecutiveSummary.FiguresVisibility);
         Assert.DoesNotContain("All Active", ((Kor.Operations.Services.IAiContextProvider)vm.ExecutiveSummary).BuildContext(), StringComparison.Ordinal);
     }, timeoutSeconds: 120);

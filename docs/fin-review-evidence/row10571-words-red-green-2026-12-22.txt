@@ -1,0 +1,109 @@
+Board row 10571 (Financials: words and labels), 22 Dec 2026. Branch fin-r24-words, from fin-r23-assume 893b589d.
+Fix commit 68d8efb4. No figure changes: each item is a word, a heading or how a text is drawn.
+
+THE 16 ITEMS (the 15 of the row, and the accounting team's wording)
+ 1  client = the party last invoiced      already right at 893b589d: FinancialsWindow.xaml:1817 says it on the Clients column;
+                                          HistoricalAnalyticsViewModel.cs:355 says the Analytics side. Held by
+                                          WordingLeftovers22DecTests.TheClientsScreen_SaysItsClientIsThePartyLastInvoiced.
+ 2  names differ                          fixed: "Hot list" for Watchlist and Hotlist; Analytics "Margin" in dollars is headed
+                                          "Profit"; Partner Financials says its Jim DesRoches is Deltek's James DesRoches
+                                          (ASSUMED, FOR IAN: which name every screen should use; marked on the screen).
+ 3  "Did well ... (+0 pts)"               fixed: "About typical on" when the part shows as 0.0 points.
+ 4  "13 weeks shown (the last 12 weeks)"  already right at 893b589d: StaffHoursDetailWindow.xaml.cs:83 (commit 3e621572),
+                                          held by LiveComparisonD2Tests.cs:200 and :205.
+ 5  period 0 shown as month "0"           fixed: "Opening balance" in the invoices-by-month list and in two MCP tools.
+ 6  "Approved time only"                  fixed: the words say rejected lines only are left out (what the query does).
+ 7  "Backlog Declining" always shown      fixed: titled "Backlog Trend", says "Not measured".
+ 8  at-risk tool wording; "overdue"       fixed: the tool says which budget its counts rest on; no alert says overdue.
+ 9  workbooks                             "Column2..Column12" and the unlabelled Fee were already right at 893b589d
+                                          (FinancialsWindow.xaml.cs:465 table from row 3; "Fee (CAD)" at :354, :369 and
+                                          PmToolsExportService.cs:27). Fixed here: the colour column's heading and hiding,
+                                          the line over an empty TTM column, the wrapped basis line.
+10  a job under two drafters twice        fixed: the sheet says how many jobs repeat and not to add the group totals. The job
+                                          is still listed under each drafter (that is the grouping); the count in the rate
+                                          note was already once per job (SecondReviewFixesTests R10).
+11  "about 1% of it" written in           fixed: the share is taken out of the caption.
+12  ledger drill raw column names         fixed: Date, Document, Type, Entries.
+13  tooltips do not wrap                  fixed, app-wide (GridHeadingTooltip): a plain-text tooltip is drawn wrapped.
+14  /ask "first invoice"                  already right at 893b589d: AskService.cs:1095, held by
+                                          WordingLeftovers22DecTests.TheAskPrompt_SaysTheFirstInvoiceInOrAfterTheOpeningMonth.
+15  "% Rev is of $0" above dashes         fixed: "% Rev is not shown: no month in the range is complete".
+16  notes naming a staff member           fixed: 11 texts (FinancialCaveats.cs 4 sentences, Definitions.BilledPnL.cs 1,
+                                          Definitions.BillingManager.cs 4, FirmHealthTool.cs 1, AskService.cs 1) say
+                                          "the accounting team's". Searched: "Daler" in every .cs, .xaml, .json, .config and
+                                          .resx outside bin, obj and docs; what is left is comments, test names, SQL comments,
+                                          App.config comments, a proposal example under tools,
+                                          and the person's own name as a partner in Deltek's data. 16 files hold the name still:
+                                          9 test files, 5 product .cs files in comments only, App.config (XML comments) and
+                                          tools/New-ProposalOrgChart.example.json. Not searched: .md files
+                                          (Kor.Operations.Mcp/Vocabulary/candidates.md holds it; no .cs or .csproj names that file).
+
+NOT MEASURED: how many people or jobs each wording touched on live data (no live read was made; none was needed for words).
+NOT LOOKED AT ON A SCREEN: the app was not run. The tooltip test raises the Opened event by hand and reads the template;
+it does not open a tooltip on a screen.
+
+RED: the new tests on 893b589d (product edits set aside, the two test files only). 21 of 21 new tests fail; the 2 tests
+that were already in WordingLeftovers22DecTests pass. One assertion pair was added to
+Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty after this run (the rule both P&Ls compute, which holds on 893b589d too).
+
+---- red output (r10571-t1-red.txt), 22 Dec 22:18-22:20 ----
+waiting 22:18:19
+start 22:19:38 slot  head 893b589d
+Test run for C:\VIsual Studio Projects\Operations-fin-words\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:05.13]     Kor.Operations.App.Tests.Financials.WordingLeftovers22DecTests.NoMcpText_CallsTheHoursApprovedTimeOnly_WhenOnlyRejectedLinesAreLeftOut [FAIL]
+[xUnit.net 00:00:05.14]     Kor.Operations.App.Tests.Financials.WordingLeftovers22DecTests.TheArAlerts_DoNotSayOverdue_AndTheAtRiskTool_SaysWhichBudgetItsCountsRestOn [FAIL]
+[xUnit.net 00:00:05.86]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: True, jobs: 0) [FAIL]
+[xUnit.net 00:00:05.98]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: False, jobs: 1) [FAIL]
+[xUnit.net 00:00:06.00]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(engineering: True, jobs: 1) [FAIL]
+[xUnit.net 00:00:06.01]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.NoDefinition_Caveat_McpTool_OrAskText_NamesAMemberOfTheAccountingTeam [FAIL]
+[xUnit.net 00:00:06.04]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "Billed") [FAIL]
+[xUnit.net 00:00:06.05]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(basis: "GL") [FAIL]
+[xUnit.net 00:00:06.10]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item10_AJobUnderTwoGroups_IsSaidOnTheSheet_AndASheetWithNoneSaysNothing [FAIL]
+[xUnit.net 00:00:06.11]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item3_APartWorthNoPoints_IsAboutTypical_NotDidWell [FAIL]
+[xUnit.net 00:00:06.11]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item5_DelteksPeriod0_IsNamed_NotShownAsMonth0(period: "0", shown: "Opening balance") [FAIL]
+[xUnit.net 00:00:06.11]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item5_DelteksPeriod0_IsNamed_NotShownAsMonth0(period: "202611", shown: "202611") [FAIL]
+[xUnit.net 00:00:06.11]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item5_DelteksPeriod0_IsNamed_NotShownAsMonth0(period: "000000", shown: "Opening balance") [FAIL]
+[xUnit.net 00:00:06.12]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item15_WithNoCompleteMonth_TheSecondNetRowsDrill_DoesNotSayItsPercentIsOfZero [FAIL]
+[xUnit.net 00:00:06.17]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item7_TheAlertWithNoMeasure_IsNotTitledBacklogDeclining [FAIL]
+[xUnit.net 00:00:06.18]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item2_TheScopeIsCalledHotList_WhereItWasCalledWatchlist [FAIL]
+[xUnit.net 00:00:06.18]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item2_PartnerFinancials_SaysThatItsJimIsDelteksJames [FAIL]
+[xUnit.net 00:00:06.19]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item12_TheLedgerDrill_HeadsItsColumnsInWords [FAIL]
+[xUnit.net 00:00:06.19]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item11_TheNetServiceRevenueCaption_GivesNoShareItDoesNotCompute [FAIL]
+[xUnit.net 00:00:06.35]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item13_ATextTooltip_IsDrawnWrapped_AndAnyOtherTooltipIsLeftAsItIs [FAIL]
+[xUnit.net 00:00:06.35]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.Item2_TheAnalyticsDollarColumn_IsHeadedProfit_AsTheOverviewNamesIt [FAIL]
+
+Failed!  - Failed:    21, Passed:     2, Skipped:     0, Total:    23, Duration: 1 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 1 22:20:39 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~WordsAndLabelsRow10571Tests|FullyQualifiedName~WordingLeftovers22DecTests
+
+GREEN: the same tests on the fixed code, before the commit (22:21-22:22):
+Passed!  - Failed:     0, Passed:    23, Skipped:     0, Total:    23, Duration: 2 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 0 22:22:00 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~WordsAndLabelsRow10571Tests|FullyQualifiedName~WordingLeftovers22DecTests
+
+The classes that touch the changed code (22:22-22:26): 358 of 361. The 3: the two P&L workbook goldens (4 of 264 and
+4 of 253 lines differ, the accounting team's wording and the TTM line only; goldens updated) and SecondReviewFixesTests R10
+(the repeated-jobs words stood after the rate note; they now stand before it).
+[xUnit.net 00:03:44.56]     Kor.Operations.App.Tests.Financials.SecondReviewFixesTests.R10_AJobUnderTwoDrafters_IsCountedOnce_InTheWorkbooksRateNote [FAIL]
+[xUnit.net 00:03:47.37]     Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheBilledPresenter_ShowsWhatItShowedBeforeTheMerge [FAIL]
+[xUnit.net 00:03:47.47]     Kor.Operations.App.Tests.Financials.PnlPresenterDifferentialTests.TheGlPresenter_ShowsWhatItShowedBeforeTheMerge [FAIL]
+Failed!  - Failed:     3, Passed:   358, Skipped:     0, Total:   361, Duration: 3 m 46 s - Kor.Operations.App.Tests.dll (net8.0)
+
+Kor.Operations.Mcp.Tests (22:29):
+Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)
+
+THE APP FILTER, once, on 68d8efb4 (22:30-22:35), with OrphanedPublicTypeTests inside it: 1,409 of 1,411.
+start 22:30:22 slot -2 head 68d8efb4
+[xUnit.net 00:03:44.63]     Kor.Operations.App.Tests.Financials.ClassChecks.FailedReadScreenClassTests.AScopeClickedBack_WhoseLoadFails_KeepsTheScopeOfTheFigures [FAIL]
+[xUnit.net 00:04:24.56]     Kor.Operations.App.Tests.Financials.RateRuleLastPlacesTests.AnExportSheet_SaysTheRule_AndHowManyJobsItLeavesOut [FAIL]
+Failed!  - Failed:     2, Passed:  1409, Skipped:     0, Total:  1411, Duration: 4 m 34 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 1 22:35:37 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter (FullyQualifiedName~Financials|FullyQualifiedName~Executive|FullyQualifiedName~PMTools|FullyQualifiedName~Analytics|FullyQualifiedName~MorningBrief|FullyQualifiedName~Workload|FullyQualifiedName~OperatingPlan|FullyQualifiedName~OrphanedPublicTypeTests)&Speed!=Slow
+
+The 2 that failed held the old words or the old text of a call, and are put right in the commit that adds this file:
+- FailedReadScreenClassTests.AScopeClickedBack_WhoseLoadFails_KeepsTheScopeOfTheFigures asserted "Watchlist  1 projects"
+  in the scope line; it asserts "Hot list  1 projects".
+- RateRuleLastPlacesTests.AnExportSheet_SaysTheRule_AndHowManyJobsItLeavesOut counts the text ", WithRateNote(basis, " three
+  times in PmToolsExportService.cs; the two grouped sheets now add the repeated-jobs words to basis on the line before, so
+  the three calls read as they did.
+Rerun by name with the classes around them (22:36-22:37); the app filter was not run a second time:
+Passed!  - Failed:     0, Passed:   126, Skipped:     0, Total:   126, Duration: 6 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 0 22:37:06 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~FailedReadScreenClassTests|FullyQualifiedName~RateRuleLastPlacesTests|FullyQualifiedName~WordsAndLabelsRow10571Tests|FullyQualifiedName~SecondReviewFixesTests|FullyQualifiedName~PmToolsExportTests|FullyQualifiedName~WordingLeftovers22DecTests|FullyQualifiedName~PnlPresenterDi

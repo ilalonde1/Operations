@@ -81,7 +81,8 @@ namespace Kor.Operations.PMTools
             var groupLabel = byDrafter ? "Drafter Groups" : byDraftingManager ? "Drafting Mgr Groups" : "PM Groups";
             var ws = wb.Worksheets.Add(groupLabel);
 
-            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, WithRateNote(basis + RepeatedJobsNote(groups), JobsOnce(groups)));
+            basis += RepeatedJobsNote(groups);   // row 10571, item 10: before the rate note, which ends the line
+            WriteTitle(ws, $"{groupLabel} — {DateTime.Now:MMM d, yyyy}", 5, WithRateNote(basis, JobsOnce(groups)));
 
             string[] headers = { byDrafter ? "Group (Drafter, last 4 weeks)" : byDraftingManager ? "Group (Drafting Mgr)" : "PM", "Project #", "Project Name", "Phase", "Const Type", "Category", "Draft Type",
                                   "Fee (CAD)", "% Billed", "Unbilled (CAD)",
@@ -129,7 +130,8 @@ namespace Kor.Operations.PMTools
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Workload Meeting");
 
-            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, WithRateNote(basis + RepeatedJobsNote(groups), JobsOnce(groups)));
+            basis += RepeatedJobsNote(groups);   // row 10571, item 10
+            WriteTitle(ws, $"Workload Meeting — {dateLabel}", 6, WithRateNote(basis, JobsOnce(groups)));
 
             string[] headers = { "Priority", "Project #", "Project Name", "PM", "Phase", "Const Type",
                                   "Fee (CAD)", "% Billed", "Unbilled (CAD)",
