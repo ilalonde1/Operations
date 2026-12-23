@@ -111,13 +111,6 @@ public sealed record FxConfiguredRates(double Billed, double Cash, IReadOnlyDict
             _ => Billed,
         });
 
-    public static string SettingName(FxConfiguredUse use)
-        => use switch
-        {
-            FxConfiguredUse.Cash => "Financials.Cash.UsdToCadRate",
-            FxConfiguredUse.ByYear => "Financials.Billed.UsdToCadRateByYear",
-            _ => "Financials.Billed.UsdToCadRate",
-        };
 }
 
 /// <summary>One read of the two rate tables, and the rule over it. Unchanging once built.</summary>
@@ -288,7 +281,7 @@ public sealed class FxRates
         else
             why = $"No daily rate is stored for {year}.";
         return new FxYearRate(year, _configured.For(year, configuredUse), true, FxRateBasis.Configured, 0, null,
-            $"{why} The configured rate ({FxConfiguredRates.SettingName(configuredUse)}) is used.");
+            $"{why} The configured rate is used.");
     }
 
     /// <summary>A balance at a date (cash, receivables) converts at the rate of the year the date is in.</summary>
@@ -405,6 +398,9 @@ public sealed class FxRates
         var rates = new List<FxYearRate>();
         for (var y = fromYear; y <= toYear; y++)
             rates.Add(ForYear(y, configuredUse));
+        // Several years on the configured rates for one reason: the reason is said once, after the rates (row 10707).
+        if (rates.Count > 1 && rates.All(r => r.Basis == FxRateBasis.Configured) && rates.Select(r => r.Reason).Distinct().Count() == 1)
+            return $"US dollars at each year's rate: {string.Join("; ", rates.Select(r => $"{r.Year:0000} {r.RateText}"))} (the configured rates, provisional: {FirstSentence(rates[0].Reason)}).";
         // "average" only when every year named is one: a configured rate is not an average (code review 22 Dec, M5).
         var average = rates.All(r => r.Basis != FxRateBasis.Configured) ? "average " : "";
         var parts = rates.Select(YearNote).ToList();

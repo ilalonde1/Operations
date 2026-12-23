@@ -1,0 +1,54 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Kor.Operations.App.Options;
+using Kor.Operations.App.Tests.Financials.ClassChecks;
+using Kor.Operations.Services;
+using Kor.Operations.Tests.Financials.Executive;
+using Kor.Operations.Financials;
+using Xunit;
+using T = Kor.Operations.Tests.Financials.Executive.ExecutiveSummaryTestSupport;
+
+namespace Kor.Operations.App.Tests.Financials;
+
+/// <summary>
+/// Row 10707, step 6: the words a partner reads in Financials and Analytics. One test per item of the look at 2fbbc96a.
+/// COMPARES: the text each view model or definition gives its tooltip, note, heading or tile detail.
+/// DOES NOT COMPARE: how it is drawn, or any figure. Names of tables, settings and code are walked by
+/// ClassChecks/InternalCodesAreNotShownTests, not here.
+/// A same-class fault it would NOT catch: a sentence said twice in two different wordings.
+/// </summary>
+public sealed class PartnerPlainWordsRow10707Tests
+{
+    private static readonly DateOnly Dec22 = new(2026, 12, 22);
+    private static readonly FinancialsOptions Options = new()
+    {
+        BilledUsdToCadRate = "1.36", CashUsdToCadRate = "1.36", UsdToCadRateByYear = "2024:~1.3698,2025:1.3985,2026:1.378457",
+    };
+
+    private static FxRates NoTables => FxRates.NotRead(FxConfiguredRates.From(Options), Dec22, FxRateStore.NotSetUp);
+    private static string Src(params string[] parts) => File.ReadAllText(Path.Combine(new[] { XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App" }.Concat(parts).ToArray()));
+    private static int Count(string text, string words) => text.Split(words).Length - 1;
+    private static string Def(string key) => FinancialMetricDefinitions.Definitions[key].Description;
+
+    [Fact]
+    public void Item1_TheRateNote_NamesNoTableOrSetting_AndSaysWhyOnce()
+    {
+        var note = FinancialsViewModel.FxRateNoteFor(NoTables);
+        Assert.Contains("1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet)", note, StringComparison.Ordinal);
+        Assert.Equal(1, Count(note, "not set up yet"));
+        foreach (var name in new[] { "KorTransmittals", "migration", "Financials.", "UsdToCadRate" })
+        {
+            Assert.DoesNotContain(name, note, StringComparison.Ordinal);
+            foreach (var use in Enum.GetValues<FxConfiguredUse>())
+                Assert.DoesNotContain(name, NoTables.ForYear(2026, use).Describe(), StringComparison.Ordinal);
+            Assert.DoesNotContain(name, FxRateStore.NoConnection, StringComparison.Ordinal);
+        }
+        // Two years on the configured rates give the reason once, and each year keeps its own rate.
+        Assert.Equal("US dollars at each year's rate: 2025 1.3985; 2026 1.378457 (the configured rates, provisional: the US dollar rate tables are not set up yet).",
+            NoTables.RatesNote(2025, 2026, FxConfiguredUse.ByYear));
+    }
+
+}

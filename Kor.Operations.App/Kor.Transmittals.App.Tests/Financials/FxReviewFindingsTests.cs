@@ -99,8 +99,8 @@ public sealed class FxReviewFindingsTests
     {
         var none = NoTables(new DateOnly(2026, 12, 22));
 
-        Assert.Equal("US dollars at the 2026 rate: 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)).", none.PositionNote());
-        Assert.Equal("US dollars at each year's rate: 2025 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)); 2026 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)).",
+        Assert.Equal("US dollars at the 2026 rate: 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet).", none.PositionNote());
+        Assert.Equal("US dollars at each year's rate: 2025 1.36; 2026 1.36 (the configured rates, provisional: the US dollar rate tables are not set up yet).",
             none.RatesNote(2025, 2026));
         Assert.DoesNotContain("average", none.PositionNote(), StringComparison.Ordinal);
         Assert.DoesNotContain("average", PmToolsExportService.Basis(true, 2, 1.36, fxNote: none.PositionNote()), StringComparison.Ordinal);

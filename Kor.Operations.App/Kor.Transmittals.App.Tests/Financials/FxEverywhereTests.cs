@@ -208,7 +208,7 @@ public sealed class FxEverywhereTests
         Assert.Contains("Provisional until the year closes", window, StringComparison.Ordinal);
 
         var unread = FxRates.NotRead(FxConfiguredRates.From(null), Dec22, FxRateStore.NotSetUp);
-        Assert.Equal("US dollars at the 2026 rate: 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet (KorTransmittals migration 017)).", unread.PositionNote());
+        Assert.Equal("US dollars at the 2026 rate: 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet).", unread.PositionNote());
     }
 
     [Fact]

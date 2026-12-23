@@ -656,7 +656,7 @@ namespace Kor.Operations.Financials
 
         internal static string FxRateNoteFor(FxRates fx)
             => fx.PositionNote() + " Job totals, receivables and backlog are positions as of today and use this rate; billing by month uses the rate of each month's own year. " + FxYearSplit.InTheDetail
-               + (fx.Position().IsProvisional ? " " + fx.Position().Reason : "");
+               + (fx.Position() is { IsProvisional: true, Basis: not FxRateBasis.Configured } p ? " " + p.Reason : "");   // a configured rate's reason is in the note already (row 10707)
 
         internal static string? FxConfigProblems(FinancialsOptions? options)
         {
