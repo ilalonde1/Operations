@@ -1,0 +1,380 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using Kor.Operations.App.Tests.PMTools;
+using Kor.Operations.Financials;
+using Xunit;
+using static Kor.Operations.App.Tests.PMTools.InspectionsWindowRenderTests;
+
+namespace Kor.Operations.App.Tests.Financials;
+
+/// <summary>
+/// Row 10707 step 6: the nine layout and format faults of the look at 2fbbc96a (F6, F7, F9, F11 to F16), each on the real window or
+/// view, drawn on made-up rows to PNGs a person opens (%TEMP%\kor-fin-layout). COVERS: the text a cell shows, and where the named
+/// elements stand, at the sizes given. DOES NOT COVER: a live load, a real tooltip popup, or another window's text. A same-class fault
+/// it would NOT catch: a percent on a screen that is not listed here, or a column cut off at a width not drawn.
+/// </summary>
+[Trait("Speed", "Slow")]
+public sealed class LayoutAndFormatsRow10707Tests
+{
+    private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+    private const string Dash = "—";
+    private static readonly string Dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kor-fin-layout")).FullName;
+
+    // ── what is on the screen ────────────────────────────────────────────────────────────────────────────────────────────
+    private static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T t) yield return t;
+            foreach (var below in All<T>(child)) yield return below;
+        }
+    }
+
+    private static string TextOf(TextBlock t) => t.Inlines.Count == 0 ? t.Text : new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text;
+
+    private static double Left(FrameworkElement e, UIElement of) => e.TranslatePoint(new Point(), of).X;
+
+    /// <summary>The text a grid's column shows for a row, by the column's own binding or template.</summary>
+    private static string Cell(DataGridColumn column, object row)
+    {
+        FrameworkElement element;
+        if (column is DataGridBoundColumn bound)
+        {
+            element = new TextBlock { DataContext = row };
+            element.SetBinding(TextBlock.TextProperty, bound.Binding);
+        }
+        else
+        {
+            element = (FrameworkElement)((DataGridTemplateColumn)column).CellTemplate.LoadContent();
+            element.DataContext = row;
+        }
+        var host = new ContentControl { Content = element };
+        host.Measure(new Size(400, 60));
+        host.Arrange(new Rect(0, 0, 400, 60));
+        host.UpdateLayout();
+        DrainDispatcher();
+        return element is TextBlock one ? one.Text : string.Join("|", All<TextBlock>(element).Select(TextOf));
+    }
+
+    private static string HeaderOf(DataGridColumn c) => c.Header as string ?? (c.Header is Panel p ? string.Join(" ", p.Children.OfType<TextBlock>().Select(t => t.Text)) : "");
+
+    private static DataGridColumn Column(DataGrid grid, string header) => grid.Columns.Single(c => HeaderOf(c) == header);
+
+    private static DataGrid GridWith(DependencyObject root, params string[] headers)
+        => All<DataGrid>(root).First(g => headers.All(h => g.Columns.Any(c => HeaderOf(c) == h)));
+
+    private static FinancialsProjectRow NoFee() => new() { Wbs1 = "31004-01", Name = "Job with no fee", Pm = "Lee", Org = "CAD" };
+
+    /// <summary>A job whose loss is a fifth of a percent of its billing, with nothing billed yet of a small part of its fee.</summary>
+    private static FinancialsProjectRow SmallLoss() => new()
+    {
+        Wbs1 = "31005-01", Name = "Job with a small loss", Pm = "Lee", Org = "CAD", Fee = 100_000, FeeBilled = 100_000,
+        EngLaborCost = 100_200 / 2.65, OverheadRate = 1.65, EngBudget = 300, EngHrs = 100, DraftBudget = 200, DraftHrs = 80,
+    };
+
+    // ── F6 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    private static List<GlProfitLossService.LedgerTransactionDrilldownRow> Ledger() => Enumerable.Range(0, 30).Select(i =>
+        new GlProfitLossService.LedgerTransactionDrilldownRow("AR", 202611, new DateTime(2026, 11, 30), $"000{43000 + i}", "Example (West Tower) Developments Limited Partnership",
+            "4001.00", "IN", "Invoice Posting", i == 1 ? -12000m : 34200m, 1) { PostSeq = i < 25 ? 1 : 2 }).ToList();
+
+    [Fact]
+    public void F6_TheLedgerDrill_ShowsDatesAndAmounts_AndNothingIsCutOff() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var rows = Ledger();
+        var tie = GlProfitLossService.TieToPostedLine(rows, rows.Where(r => r.PostSeq == 1).Sum(r => r.Amount));
+        var plain = GlProfitLossView.DrilldownGrid(tie.Rows);
+        plain.Measure(new Size(1200, 400));
+        Assert.Equal("2026-11-30", Cell(Column(plain, "Date"), rows[0]));
+        Assert.Equal(34200m.ToString("C0"), Cell(Column(plain, "Amount"), rows[0]));
+        Assert.Equal(("TransDate", "Amount"), (Column(plain, "Date").SortMemberPath, Column(plain, "Amount").SortMemberPath));
+
+        var make = typeof(GlProfitLossView).GetMethod("DrilldownWindow", Any);
+        Assert.True(make != null, "the drill window cannot be drawn without being shown");
+        var subtitle = $"{tie.Summary} | Org CAD, amounts in CAD";
+        var window = (Window)make!.MakeGenericMethod(typeof(GlProfitLossService.LedgerTransactionDrilldownRow))
+            .Invoke(null, new object?[] { null, "Revenue - Nov-26 (202611)", subtitle, tie.Rows, null })!;
+        Render(window, Path.Combine(Dir, "f6-gl-drill.png"));
+        var root = (FrameworkElement)window.Content;
+        var words = All<TextBlock>(root).Single(t => t.Text == subtitle);
+        Assert.Equal(TextWrapping.Wrap, words.TextWrapping);
+        Assert.True(words.ActualHeight > 25, $"the subtitle is on one line ({words.ActualHeight:0} px high)");
+        var grid = All<DataGrid>(root).Single();
+        var needed = grid.Columns.Sum(c => c.ActualWidth);
+        Assert.True(needed <= grid.ActualWidth, $"the columns need {needed:0} px, the grid has {grid.ActualWidth:0}");
+    });
+
+    // ── F7 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    private static DataTable Statement()
+    {
+        var dt = new DataTable();
+        foreach (var (name, type) in new[] { ("Section", typeof(string)), ("LineItem", typeof(string)), ("RowKind", typeof(string)), ("SectionSort", typeof(int)), ("LineSort", typeof(int)), ("IsAllZero", typeof(bool)), (GlProfitLossService.TotalBucketColumn, typeof(string)), ("LineGroupCode", typeof(short)) })
+            dt.Columns.Add(name, type);
+        foreach (var name in new[] { "Feb-26 (202602)", "Current", "Prior", "MoM", "MoMPct", "YTD", "TTM", "PctOfRevenue" }) dt.Columns.Add(name, typeof(decimal));
+        void Add(string section, string line, string kind, int sort, int lineSort, string bucket, decimal amount, decimal? pct = null)
+            => dt.Rows.Add(section, line, kind, sort, lineSort, false, bucket, DBNull.Value, amount, amount, DBNull.Value, DBNull.Value, (object?)pct ?? DBNull.Value, DBNull.Value, DBNull.Value, (object?)pct ?? DBNull.Value);
+        Add("Summary", "Total Revenue", "GrandTotal", -1, 1, "", 541_000m, 1m);
+        Add("Summary", "Total Expenses", "GrandTotal", -1, 2, "", -272_000m);
+        Add("Summary", "Net Income", "GrandTotal", -1, 3, "", 269_000m, -0.0002m);
+        Add("Revenue", "Revenue", "Detail", 1, 1, "Income", 439_000m);
+        Add("Revenue", "Total", "SectionTotal", 1, 9, "", 439_000m);
+        Add("Other Income", "Dividend Income", "Detail", 2, 1, "Income", 102_000m);
+        Add("Other Income", "Total", "SectionTotal", 2, 9, "", 102_000m);
+        Add("Expenses", "Rent", "Detail", 3, 1, "Expense", -272_000m);
+        Add("Expenses", "Total", "SectionTotal", 3, 9, "", -272_000m);
+        return dt;
+    }
+
+    [Fact]
+    public void F7_EachTotalOfTheLedgerGrid_IsNamedByWhatItHolds_AndKeepsItsKey() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var table = Statement();
+        var grid = new DataGrid { AutoGenerateColumns = false, CanUserAddRows = false, IsReadOnly = true, FontSize = 12 };
+        PnlPresenterParts.BindGrid(grid, table, new[] { "Feb-26 (202602)" }, false, (text, _) => text);
+        Render(new Window { Content = grid }, new Size(1250, 420), Path.Combine(Dir, "f7-gl-grid.png"));
+        var shown = grid.Items.Cast<DataRowView>().ToDictionary(r => $"{r["Section"]}/{r["LineItem"]}", r => Cell(grid.Columns[0], r));
+        Assert.Equal("Total Revenue (Revenue + Other Income)", shown["Summary/Total Revenue"]);
+        Assert.Equal("Total Expenses", shown["Summary/Total Expenses"]);   // one section, and its name says it
+        Assert.Equal("Net Income", shown["Summary/Net Income"]);
+        Assert.Equal("Revenue section total", shown["Revenue/Total"]);
+        Assert.Equal("Other Income section total", shown["Other Income/Total"]);
+        Assert.Equal("Dividend Income", shown["Other Income/Dividend Income"]);
+
+        // The key the cards, the trends and the drills find the rows by has not moved, and the drill still adds up to its total.
+        Assert.Equal(541_000m, table.Rows.Cast<DataRow>().Single(r => (string)r["LineItem"] == "Total Revenue")["Current"]);
+        var drill = FourthReviewFixesTests.TotalDrill(table, "GrandTotal", "Total Revenue");
+        Assert.Equal(541_000m, drill.Sum(r => (decimal)r.GetType().GetProperty("CurrentRaw")!.GetValue(r)!));
+
+        // The workbook reads as the screen.
+        var export = PnlPresenterParts.BuildExportSnapshot(table, new[] { "Feb-26 (202602)" }, false);
+        Assert.Contains(export.Rows, r => r.LineItem == "Total Revenue (Revenue + Other Income)");
+
+        // F14 on this grid: a share that rounds to nothing.
+        Assert.Equal(0m.ToString("P1"), Cell(Column(grid, "% Rev"), grid.Items.Cast<DataRowView>().Single(r => (string)r["LineItem"] == "Net Income")));
+        Assert.Equal("", Cell(Column(grid, "% Rev"), grid.Items.Cast<DataRowView>().Single(r => (string)r["LineItem"] == "Rent")));
+    });
+
+    // ── F9 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F9_EveryMetricTooltip_FitsAScreen768High_Whole() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var texts = FinancialMetricDefinitions.Definitions.Keys.Select(k => (Key: k, Text: FinancialMetricDefinitions.TryGetTooltipText(k) ?? "")).Where(t => t.Text.Length > 0).ToList();
+        Assert.True(texts.Count > 100, $"only {texts.Count} tooltips");
+        var tall = new List<string>();
+        foreach (var (key, text) in texts)
+        {
+            var tip = new ToolTip { Content = text };
+            tip.RaiseEvent(new RoutedEventArgs(ToolTip.OpenedEvent));
+            var drawn = (TextBlock)tip.ContentTemplate.LoadContent();
+            drawn.Text = text;
+            drawn.FontFamily = SystemFonts.StatusFontFamily;
+            drawn.FontSize = SystemFonts.StatusFontSize;
+            drawn.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Assert.True(double.IsPositiveInfinity(drawn.MaxHeight), key + " is cut off");
+            if (drawn.DesiredSize.Height > 700 || drawn.DesiredSize.Width > 1010) tall.Add($"{key} {drawn.DesiredSize.Width:0} x {drawn.DesiredSize.Height:0}");
+            if (key == "GlPnL_NetIncomePeriod")
+                Render(new Window { Content = new Border { Child = drawn, Padding = new Thickness(6) } }, new Size(1024, 768), Path.Combine(Dir, "f9-net-income-tip.png"));
+        }
+        Assert.True(tall.Count == 0, $"{tall.Count} of {texts.Count} do not fit: " + string.Join("; ", tall));
+    });
+
+    // ── F11 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F11_BothNotesUnderNetIncome_StartAtTheSameEdge() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        const string note = "Left out: the dividend of $100,000 from KOR's own US company (account 4500), which is not billing; the GL P&L shows it as its own line.";
+        var view = new GlProfitLossView();
+        view.DataContext = new { SummaryNet = "$865,000", SummaryNetNote = note, SummaryNetNoteVisibility = Visibility.Visible, ErrorVisibility = Visibility.Collapsed, ReconciliationVisibility = Visibility.Collapsed };
+        Render(new Window { Content = view }, new Size(1590, 700), Path.Combine(Dir, "f11-notes.png"));
+        var first = All<TextBlock>(view).Single(t => t.Text == FinancialCaveats.BadDebtNote);
+        var second = All<TextBlock>(view).Single(t => t.Text == note);
+        Assert.Equal(Left(first, view), Left(second, view), 1);
+    });
+
+    // ── F12 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        Assert.Equal(0.0.ToString("P0"), new PartnerFinancialsYoyRow("Feb", 465_038, 464_743).ChangePercentText);
+        Assert.Equal((-0.32).ToString("P0"), new PartnerFinancialsYoyRow("May", 100, 68).ChangePercentText);
+        Assert.Equal("-", new PartnerFinancialsYoyRow("Jun", 0, 68).ChangePercentText);
+        // The difference is taken from the cents, then rounded: 100.4 to 99.5 reads $100, $100 and -$1. By rounding, not by fault.
+        var rounded = new PartnerFinancialsYoyRow("Jul", 100.4, 99.5);
+        Assert.Equal("-" + 1.ToString("C0"), rounded.DifferenceText);
+
+        var view = new PartnerFinancialsView();
+        var trends = All<DataGrid>(Laid(view, 1850, 900)).Concat(Logical<DataGrid>(view)).Distinct().Where(g => g.Columns.Any(c => c.Header is "TREND")).ToList();
+        Assert.Equal(3, trends.Count);
+        foreach (var column in trends.Select(g => g.Columns.Single(c => c.Header is "TREND")))
+        {
+            var cell = (Grid)((DataGridTemplateColumn)column).CellTemplate.LoadContent();
+            cell.DataContext = new { PlottedMonths = new double[] { 9, 5, 7, 2, 4, 1 }, SparklineColor = "#FFEF4444", TrendArrow = "Down" };
+            RenderSmall(new Window { Content = new Border { Child = cell, Width = column.Width.Value, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.White } },
+                new Size(1400, 60), Path.Combine(Dir, "f12-trend.png"), 0);
+            var word = cell.Children.OfType<TextBlock>().Single();
+            var line = cell.Children.OfType<System.Windows.Shapes.Polyline>().Single();
+            Assert.Equal(6, line.Points.Count);
+            Assert.True(word.TranslatePoint(new Point(), cell).X >= line.Points.Max(p => p.X) + 2, "the word is drawn over the end of the line");
+            Assert.True(cell.Width <= column.Width.Value, "the cell is wider than its column");
+        }
+    });
+
+    private static FrameworkElement Laid(FrameworkElement e, double width, double height)
+    {
+        e.Measure(new Size(width, height));
+        e.Arrange(new Rect(0, 0, width, height));
+        e.UpdateLayout();
+        DrainDispatcher();
+        return e;
+    }
+
+    private static IEnumerable<T> Logical<T>(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is T t) yield return t;
+            foreach (var below in Logical<T>(child)) yield return below;
+        }
+    }
+
+    /// <summary>As the shared renderer, for a picture too small for its "not blank" floor.</summary>
+    private static void RenderSmall(Window window, Size size, string path, long floor)
+    {
+        try { InspectionsWindowRenderTests.Render(window, size, path); }
+        catch (Xunit.Sdk.TrueException) when (new FileInfo(path).Length > floor) { }
+    }
+
+    // ── F13 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F13_TheClientsPage_ShowsNoIds_NoGaps_AndTheReceivablesColumns() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        const string id = "0123456789ABCDEF0123456789ABCDEF";
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        vm.SectionIndex = 4;
+        vm.ClientRows.Clear();
+        for (var i = 0; i < 1200; i++)
+            vm.ClientRows.Add(new ClientRollupRow { ClientId = id + i, ClientName = $"Client {i:0000} Developments Ltd.", ProjectCount = 1 + (i % 2), ActiveProjectCount = 1, LifetimeFee = 500_000 - i, LifetimeBilled = 385_000, LifetimeDirectLaborCost = 90_000, Outstanding = 40_000, Outstanding90Plus = 10_000,
+                Projects = { new ClientProjectRow { Wbs1 = "31001-01", Name = "Example tower", Phase = "4.CD", IsActive = true, Fee = 500_000, FeeBilled = 385_000, Outstanding = 40_000, Outstanding90Plus = 10_000 } } });
+        typeof(FinancialsViewModel).GetProperty("ClientsLeftOut", Any)!.SetValue(vm, new ClientsLeftOut(340, 5867, 180));
+        foreach (var p in typeof(FinancialsViewModel).GetProperties().Where(p => p.Name.StartsWith("Client", StringComparison.Ordinal)))
+            typeof(FinancialsViewModel).GetMethod("OnPropertyChanged", Any)!.Invoke(vm, new object[] { p.Name });
+        vm.ClientView.Refresh();
+        vm.SelectedClient = vm.ClientRows[1];
+
+        foreach (var width in new[] { 1900, 1400 })
+        {
+            var window = new FinancialsWindow(vm);
+            Render(window, new Size(width, 1000), Path.Combine(Dir, $"f13-clients-{width}.png"));
+            var root = (FrameworkElement)window.Content;
+            var texts = All<TextBlock>(root).Where(t => t.IsVisible || t.ActualWidth > 0).Select(TextOf).ToList();
+            Assert.DoesNotContain(texts, t => t.Contains(id, StringComparison.Ordinal));
+            Assert.Contains($"600 repeat ({0.5:P0} of the {1200:N0} with a fee or a billing)", texts);
+            Assert.Contains($"{385_000:C0} ({(385_000 / 499_999.0):P0})", texts);
+            Assert.Contains($"{1200:N0} of the {1540:N0} clients with a project in Deltek; the other 340 are not listed, because their {5867:N0} projects (180 active) have no fee, no billing and no open AR", texts);
+
+            var cut = All<TextBlock>(root).Where(t => t.ActualWidth > 0 && TextOf(t).Contains(" repeat (", StringComparison.Ordinal) && t.TextWrapping == TextWrapping.NoWrap).ToList();
+            Assert.True(cut.Count == 0, "the repeat line is cut off on a narrow card");
+
+            var grid = (DataGrid)window.FindName("ClientsGrid");
+            var names = All<TextBlock>(grid).Where(t => t.Text.EndsWith("Developments Ltd.", StringComparison.Ordinal)).Select(t => Math.Round(Left(t, grid), 1)).Distinct().ToList();
+            Assert.True(names.Count == 1, "the names start at " + string.Join(", ", names));
+
+            foreach (var g in new[] { grid, GridWith(root, "Project #", "90+") })
+            {
+                var last = g.Columns.Single(c => HeaderOf(c).StartsWith("90+", StringComparison.Ordinal));
+                var right = g.Columns.Where(c => c.Visibility == Visibility.Visible && c.DisplayIndex <= last.DisplayIndex).Sum(c => c.ActualWidth);
+                if (width == 1900 || ReferenceEquals(g, grid))
+                    Assert.True(right <= g.ActualWidth - SystemParameters.VerticalScrollBarWidth, $"at {width} the receivables end at {right:0} of {g.ActualWidth:0} px ({(ReferenceEquals(g, grid) ? "clients" : "jobs")})");
+            }
+        }
+    });
+
+    // ── F14 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F14_NothingToDivideBy_IsADash_AndRoundedToNothing_IsZeroWithoutASign() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var (none, small) = (NoFee(), SmallLoss());
+        Assert.InRange(small.Margin, -0.0049, -0.0001);   // the case: "P0" writes it "-0%"
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        foreach (var j in new[] { none, small }) { vm.Rows.Add(j); vm.UtilizationRows.Add(UtilizationRow.FromProject(j)); vm.DraftUtilizationRows.Add(DraftUtilizationRow.FromProject(j)); }
+        vm.SectionIndex = 0;
+        var window = new FinancialsWindow(vm);
+        Render(window, new Size(2900, 1300), Path.Combine(Dir, "f14-overview.png"));
+
+        var (zero, full) = (0.0.ToString("P0"), 1.0.ToString("P0"));
+        var jobs = GridWith((FrameworkElement)window.Content, "Supplier Costs", "% Billed", "Eng Budget");
+        Assert.Equal((Dash, full), (Cell(Column(jobs, "% Billed"), none), Cell(Column(jobs, "% Billed"), small)));
+        Assert.Equal(zero, Cell(Column(jobs, "Margin"), small));
+        Assert.Equal(Dash, Cell(Column(jobs, "Margin"), none));
+        Assert.Equal((Dash, Dash), (Cell(Column(jobs, "Eng Budget"), none), Cell(Column(jobs, "Draft Budget"), none)));
+        Assert.Equal(300.0.ToString("N1"), Cell(Column(jobs, "Eng Budget"), small));
+        var nothingBilled = new FinancialsProjectRow { Fee = 1000 };
+        Assert.Equal(zero, Cell(Column(jobs, "% Billed"), nothingBilled));   // a fee with nothing billed is a real 0%
+        Assert.Equal(("PercentBilledWithUnposted", "Margin", "EngBudget", "DraftBudget"),
+            (Column(jobs, "% Billed").SortMemberPath, Column(jobs, "Margin").SortMemberPath, Column(jobs, "Eng Budget").SortMemberPath, Column(jobs, "Draft Budget").SortMemberPath));
+
+        foreach (var (row, budget) in new (object, string)[] { (UtilizationRow.FromProject(none), "Eng Budget"), (DraftUtilizationRow.FromProject(none), "Draft Budget") })
+        {
+            var grid = Logical<DataGrid>(window).First(g => g.Columns.Any(c => HeaderOf(c) == budget) && g.Columns.All(c => HeaderOf(c) != "Supplier Costs"));
+            Assert.Equal((Dash, Dash), (Cell(Column(grid, budget), row), Cell(Column(grid, "% Billed"), row)));
+        }
+
+        var page = new ProjectFinancialDetailWindow(none);
+        Render(page, Path.Combine(Dir, "f14-job-no-fee.png"));
+        string Under(string label) => All<StackPanel>((FrameworkElement)page.Content).Where(p => p.Children.Count >= 2 && All<TextBlock>(p.Children[0]).Append(p.Children[0] as TextBlock).Any(t => t?.Text == label))
+            .Select(p => p.Children[1]).OfType<TextBlock>().First().Text;
+        Assert.Equal((Dash, Dash, Dash, "no budget"), (Under("% Billed"), Under("Backlog %"), Under("Hours Budgeted"), Under("Hours Remaining")));
+        Assert.Equal(Dash, Cell(Column(GridWith((FrameworkElement)page.Content, "Discipline"), "% of Total"), ((System.Collections.IEnumerable)page.DataContext.GetType().GetProperty("Disciplines")!.GetValue(page.DataContext)!).Cast<object>().First()));
+
+        Assert.Equal((Dash, Dash), (new BacklogRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText, new BillingsRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText));
+    });
+
+    // ── F15 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F15_TheYearsOfAUsJob_StandUnderTheFigures_AndPushNoneAside() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        double Place(string? years, string file)
+        {
+            var page = new ProjectFinancialDetailWindow(new FinancialsProjectRow { Wbs1 = "31006-01", Name = "Example US job", Pm = "Lee", Org = "USA", Fee = 400_000, FeeBilled = 300_000, SubconsultantCost = 200, EngBudget = 300, EngHrs = 100 });
+            var block = (TextBlock)page.FindName("FxSplitText");
+            if (years != null) { block.Text = years; block.Visibility = Visibility.Visible; }
+            Render(page, Path.Combine(Dir, file));
+            var root = (FrameworkElement)page.Content;
+            var supplier = All<TextBlock>(root).Single(t => t.Text == "Supplier Costs");
+            if (years != null) Assert.True(block.ActualHeight > 40 && Left(block, root) < 60, $"the years stand at {Left(block, root):0}, {block.ActualHeight:0} px high");
+            return Left(supplier, root);
+        }
+        var lines = string.Join("\n", new[] { "US dollars in this total, by the year invoiced:" }.Concat(Enumerable.Range(2021, 6).Select(y => $"{y}: USD 50,000.00 x 1.36 (provisional) = CAD 68,000.00")).Append("In the total shown: USD 300,000.00 x 1.36, the 2026 rate (provisional) = CAD 408,000.00"));
+        Assert.Equal(Place(null, "f15-job-plain.png"), Place(lines, "f15-job-years.png"), 1);
+    });
+
+    // ── F16 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F16_TheReceivablesRows_NameTheProjectManager_WithoutTheCode_UnlessTwoShareIt()
+    {
+        KpiArOutstandingRow Row(string job, string pm) => new(job, "Example", pm, 100, 100, 0, 0, 0, new DateTime(2026, 11, 1));
+        var ar = new[] { Row("1", "Pat Example (P0002)"), Row("2", "Lee Same (P0010)"), Row("3", "Lee Same (P0011)"), Row("4", "P0099"), Row("5", "Sam Example (Jr)"), Row("6", "") };
+        var invoices = new[] { new KpiArInvoiceRow("1", "Example", "Pat Example (P0002)", "42", "C", "Client", null, null, 3, 100) };
+        var ctor = typeof(MetricDetailVm).GetConstructors(Any).OrderByDescending(c => c.GetParameters().Length).First();
+        var vm = (MetricDetailVm)ctor.Invoke(ctor.GetParameters().Select(p => p.Name switch
+        {
+            "arOutstandingRows" => ar,
+            "arInvoiceRows" => invoices,
+            _ => p.HasDefaultValue ? p.DefaultValue : p.ParameterType == typeof(string) ? "" : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null,
+        }).ToArray());
+        Assert.Equal(new[] { "1=Pat Example", "2=Lee Same (P0010)", "3=Lee Same (P0011)", "4=P0099", "5=Sam Example (Jr)", "6=" }, vm.PagedArOutstandingRows.Select(r => $"{r.Wbs1}={r.Pm}").OrderBy(s => s, StringComparer.Ordinal));
+        Assert.Equal("Pat Example", Assert.Single(vm.PagedArInvoiceRows).Pm);
+        Assert.DoesNotContain("P0002", vm.ToClipboardText(), StringComparison.Ordinal);
+    }
+}

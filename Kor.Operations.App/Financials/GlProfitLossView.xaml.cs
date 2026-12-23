@@ -570,7 +570,7 @@ namespace Kor.Operations.Financials
                 if (contributors.Count == 0)
                     return;
 
-                var title = $"{lineItem} Breakdown";
+                var title = $"{GlProfitLossService.ShownLineItem(row)} Breakdown";
                 var ownRevenue = _postedDrillPresenter.CurrentResult is { } shown ? OtherNetsRevenueNote(shown, lineItem) : "";
                 var subtitle = $"{contributors.Count:N0} contributing line items{ownRevenue} | {_postedDrillPresenter.AppliedBasis}";
                 ShowDrilldownWindow(title, subtitle, contributors);
@@ -732,15 +732,40 @@ namespace Kor.Operations.Financials
                 if (e.PropertyDescriptor is not PropertyDescriptor property) return;
                 if (property.IsBrowsable) e.Column.Header = property.DisplayName;
                 else e.Cancel = true;
+                // Row 10707, F6: a date read "11/30/2026 12:00:00 AM" and an amount "34200.00". Written as the Billed rows write them; the
+                // column still sorts on the date or the amount.
+                if (e.Column is DataGridTextColumn { Binding: System.Windows.Data.Binding binding } column)
+                {
+                    if (e.PropertyType == typeof(DateTime?) || e.PropertyType == typeof(DateTime)) binding.StringFormat = "yyyy-MM-dd";
+                    else if (e.PropertyType == typeof(decimal))
+                    {
+                        binding.StringFormat = "C0";
+                        column.ElementStyle = RightAligned();
+                    }
+                }
             };
             grid.ItemsSource = rows;
             return grid;
         }
 
-        private void ShowDrilldownWindow<T>(string title, string subtitle, IReadOnlyList<T> rows, Action<T>? onRowDoubleClick = null)
+        private static Style RightAligned()
         {
-            var owner = Window.GetWindow(this);
+            var style = new Style(typeof(TextBlock));
+            style.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right));
+            style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(2, 0, 6, 0)));
+            return style;
+        }
+
+        private void ShowDrilldownWindow<T>(string title, string subtitle, IReadOnlyList<T> rows, Action<T>? onRowDoubleClick = null)
+            => DrilldownWindow(Window.GetWindow(this), title, subtitle, rows, onRowDoubleClick).ShowDialog();
+
+        /// <summary>The width a ledger list (its columns from Source to Posted) needs; the short lists keep the narrower window.</summary>
+        internal const double LedgerDrillWidth = 1280;
+
+        internal static Window DrilldownWindow<T>(Window? owner, string title, string subtitle, IReadOnlyList<T> rows, Action<T>? onRowDoubleClick)
+        {
             var grid = DrilldownGrid(rows);
+            var columns = TypeDescriptor.GetProperties(typeof(T)).Cast<PropertyDescriptor>().Count(p => p.IsBrowsable);
             if (onRowDoubleClick != null)
             {
                 grid.MouseDoubleClick += (_, e) =>
@@ -768,6 +793,7 @@ namespace Kor.Operations.Financials
             var subtitleBlock = new TextBlock
             {
                 Text = subtitle,
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 0),
                 Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B"))
             };
@@ -793,7 +819,7 @@ namespace Kor.Operations.Financials
                 Title = "Line Item Details",
                 Owner = owner,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Width = 900,
+                Width = columns >= 8 ? LedgerDrillWidth : 900,
                 Height = 620,
                 MinWidth = 760,
                 MinHeight = 460,
@@ -801,7 +827,7 @@ namespace Kor.Operations.Financials
                 Background = Application.Current?.TryFindResource("App.Background") as Brush ?? Brushes.White
             };
             closeBtn.Click += (_, __) => win.Close();
-            win.ShowDialog();
+            return win;
         }
 
         private async Task ExecuteDrilldownAsync(PnLPeriodAmountRow periodRow)
@@ -889,7 +915,7 @@ namespace Kor.Operations.Financials
                 Prior = prior?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
                 YTD = ytd?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
                 TTM = ttm?.ToString("C0", CultureInfo.CurrentCulture) ?? "";
-                PercentOfRevenue = pctRev?.ToString("P1", CultureInfo.CurrentCulture) ?? "";
+                PercentOfRevenue = pctRev is { } share ? PercentText.Of(share, "P1") : "";
             }
         }
 

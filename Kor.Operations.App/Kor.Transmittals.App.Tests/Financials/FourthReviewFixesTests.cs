@@ -45,7 +45,7 @@ public sealed class FourthReviewFixesTests
     }
 
     // ── 1: a range with no complete month has no Current, in the drill as in the grid ─────────────────────────────────
-    private static List<object> TotalDrill(DataTable dt, string rowKind, string lineItem)
+    internal static List<object> TotalDrill(DataTable dt, string rowKind, string lineItem)
     {
         var presenter = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GlProfitLossPresenter));
         typeof(GlProfitLossPresenter).GetField("_lastResult", Any)!.SetValue(presenter, new GlProfitLossService.BuildResult(dt, new[] { 202701 }, new[] { "Jan" }, Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202701));

@@ -29,8 +29,8 @@ public sealed class ProjectDrilldownRowVm
         Pm = pm ?? string.Empty;
         OverByHoursText = string.Format(CultureInfo.CurrentCulture, "{0:N1} hrs", overByHours);
         PercentEngUsedText = percentEngUsed.ToString("P1", CultureInfo.CurrentCulture);
-        PercentBilledText = percentBilled.ToString("P1", CultureInfo.CurrentCulture);
-        PercentBilledWithUnpostedText = estimatedPercentBilled.ToString("P1", CultureInfo.CurrentCulture);
+        PercentBilledText = PercentText.Of(percentBilled, "P1");
+        PercentBilledWithUnpostedText = PercentText.Of(estimatedPercentBilled, "P1");
         HasUnpostedBilling = hasUnpostedBilling;
     }
 }

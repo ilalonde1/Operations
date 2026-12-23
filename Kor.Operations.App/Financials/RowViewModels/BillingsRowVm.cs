@@ -32,9 +32,9 @@ public sealed class BillingsRowVm
         Pm = pm ?? string.Empty;
         FeeBilledWithUnpostedText = (feeBilled + unpostedFeeBilled).ToString("C0", CultureInfo.CurrentCulture);
         FeeText = fee.ToString("C0", CultureInfo.CurrentCulture);
-        PercentBilledText = percentBilled.ToString("P1", CultureInfo.CurrentCulture);
-        PercentBilledWithUnpostedText = estimatedPercentBilled.ToString("P1", CultureInfo.CurrentCulture);
-        ContributionText = contributionPercent.ToString("P1", CultureInfo.CurrentCulture);
+        PercentBilledText = PercentText.Share(percentBilled, fee, "P1");
+        PercentBilledWithUnpostedText = PercentText.Share(estimatedPercentBilled, fee, "P1");
+        ContributionText = PercentText.Of(contributionPercent, "P1");
         HasUnpostedBilling = hasUnpostedBilling;
     }
 }

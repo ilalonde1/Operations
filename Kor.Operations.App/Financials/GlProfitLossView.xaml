@@ -244,7 +244,7 @@
                                 <!-- P10 (round 2): bad debt is booked once a year; said where Net Income is read. -->
                                 <TextBlock Text="{x:Static finb:FinancialCaveats.BadDebtNote}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left" Margin="0,4,0,0"/>
                                 <!-- Q6 (round 3): what this Net Income holds of the dividend from KOR's own US company (4500). -->
-                                <TextBlock Text="{Binding SummaryNetNote}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" MaxWidth="320"
+                                <TextBlock Text="{Binding SummaryNetNote}" Foreground="{StaticResource Text.Secondary}" FontSize="11" TextWrapping="Wrap" MaxWidth="460" HorizontalAlignment="Left" Margin="0,4,0,0"
                                            Visibility="{Binding SummaryNetNoteVisibility, FallbackValue=Collapsed, TargetNullValue=Collapsed}"/>
                             </StackPanel>
                         </Border>
