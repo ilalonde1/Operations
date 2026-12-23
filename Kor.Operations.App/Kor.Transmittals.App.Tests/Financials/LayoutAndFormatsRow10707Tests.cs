@@ -188,6 +188,30 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal("", Cell(Column(grid, "% Rev"), grid.Items.Cast<DataRowView>().Single(r => (string)r["LineItem"] == "Rent")));
     });
 
+    // ── F9 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F9_EveryMetricTooltip_FitsAScreen768High_Whole() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var texts = FinancialMetricDefinitions.Definitions.Keys.Select(k => (Key: k, Text: FinancialMetricDefinitions.TryGetTooltipText(k) ?? "")).Where(t => t.Text.Length > 0).ToList();
+        Assert.True(texts.Count > 100, $"only {texts.Count} tooltips");
+        var tall = new List<string>();
+        foreach (var (key, text) in texts)
+        {
+            var tip = new ToolTip { Content = text };
+            tip.RaiseEvent(new RoutedEventArgs(ToolTip.OpenedEvent));
+            var drawn = (TextBlock)tip.ContentTemplate.LoadContent();
+            drawn.Text = text;
+            drawn.FontFamily = SystemFonts.StatusFontFamily;
+            drawn.FontSize = SystemFonts.StatusFontSize;
+            drawn.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Assert.True(double.IsPositiveInfinity(drawn.MaxHeight), key + " is cut off");
+            if (drawn.DesiredSize.Height > 700 || drawn.DesiredSize.Width > 1010) tall.Add($"{key} {drawn.DesiredSize.Width:0} x {drawn.DesiredSize.Height:0}");
+            if (key == "GlPnL_NetIncomePeriod")
+                Render(new Window { Content = new Border { Child = drawn, Padding = new Thickness(6) } }, new Size(1024, 768), Path.Combine(Dir, "f9-net-income-tip.png"));
+        }
+        Assert.True(tall.Count == 0, $"{tall.Count} of {texts.Count} do not fit: " + string.Join("; ", tall));
+    });
+
     // ── F12 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero() => FinancialsWindowRenderTests.WithTheApp(() =>
