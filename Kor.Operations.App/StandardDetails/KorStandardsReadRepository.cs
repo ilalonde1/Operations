@@ -597,7 +597,7 @@ FROM detail.DetailHistory h JOIN detail.Detail d ON d.Id=h.DetailId ORDER BY h.C
             var result = await cmd.ExecuteScalarAsync();
             return result as byte[];
         }
-        catch (SqlException ex) when (ex.Number is 208 or 207)
+        catch (SqlException ex) when (ex.Number is InvalidObjectName or InvalidColumnName)
         {
             // Store not installed yet — no art, but never a crash.
             return null;
@@ -626,7 +626,7 @@ FROM detail.DetailHistory h JOIN detail.Detail d ON d.Id=h.DetailId ORDER BY h.C
             if (!await r.ReadAsync()) return (null, null);
             return ((byte[])r.GetValue(0), r.IsDBNull(1) ? null : r.GetDateTimeOffset(1).UtcDateTime);
         }
-        catch (SqlException ex) when (ex.Number is 208 or 207)
+        catch (SqlException ex) when (ex.Number is InvalidObjectName or InvalidColumnName)
         {
             return (null, null);
         }
@@ -665,7 +665,7 @@ ORDER BY ProposedAtUtc DESC, Id DESC;";
 
             return rows;
         }
-        catch (SqlException ex) when (ex.Number is 208 or 207)
+        catch (SqlException ex) when (ex.Number is InvalidObjectName or InvalidColumnName)
         {
             return null;
         }
@@ -682,7 +682,7 @@ ORDER BY ProposedAtUtc DESC, Id DESC;";
             cmd.CommandTimeout = SqlTimeouts.UiFacing;
             return (int)(await cmd.ExecuteScalarAsync() ?? 0);
         }
-        catch (SqlException ex) when (ex.Number is 208 or 207)
+        catch (SqlException ex) when (ex.Number is InvalidObjectName or InvalidColumnName)
         {
             return null;
         }

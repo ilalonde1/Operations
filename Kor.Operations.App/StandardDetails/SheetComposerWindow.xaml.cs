@@ -151,7 +151,7 @@ public partial class SheetComposerWindow : Window
     // The main window's Details browser, hosted here with the main window's session (DetailsBrowserSession): the same search, chips,
     // type, List or Thumbnails and ticks, not a copy. The ticks and this sheet's details are kept the same both ways while this window is
     // open: a person's tick (here or in the main window) adds the detail, an untick takes it off; whatever puts a detail on or off the
-    // sheet here (Add, double-click, x, Remove detail, Edit sheet, Use on this job, New sheet) ticks or unticks it. Ticked sheets are not
+    // sheet here (Add, double-click, x, Edit sheet, Use on this job, New sheet) ticks or unticks it. Ticked sheets are not
     // this window's business. A detail that cannot be placed (not approved, no view) stays ticked and is not added; the line says why.
 
     /// <summary>The search box and the list of Find details: the browser's own (the names tests and the guide have used).</summary>
@@ -709,11 +709,6 @@ public partial class SheetComposerWindow : Window
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
-    }
-
-    private void Remove_Click(object sender, RoutedEventArgs e)
-    {
-        if (PlacementsGrid.SelectedItem is ComposerPlacementDisplayRow row) RemovePlacement(row);
     }
 
     /// <summary>The x on a row (Griffin 1.2 / 3.3): that row, whichever is selected.</summary>
@@ -1985,6 +1980,8 @@ public partial class SheetComposerWindow : Window
             }
 
             ShowSheetOnCanvas(set, sheet, stored, thumbnails);
+            // Cleanup row 36: a database without job titles (before db 213) says so as a job sheet opens - a typed title would not be kept.
+            if (content.JobTitlesNote(set.IsOffice) is { } note) SummaryText.Text += " " + note;
         }
         catch (Exception ex)
         {
@@ -2831,8 +2828,6 @@ public partial class SheetComposerWindow : Window
         CreatePdfSheetButton.IsEnabled = CanCreatePdfSheet(_busy, HasSheetName, _placements.Count);
         // Row 10472 (lead): nothing to act on, nothing to press - and the button says why.
         CreatePdfSheetButton.ToolTip = CreatePdfSheetButton.IsEnabled ? CreatePdfTip : DescribeActionState(_busy, HasSheetName, _placements.Count);
-        RemoveDetailButton.IsEnabled = !_busy && _placements.Count > 0;
-        RemoveDetailButton.ToolTip = _placements.Count > 0 ? "Take the detail picked below off this sheet." : "No detail on this sheet to take off.";
         RefreshFitLayout();
         ActionHintText.Text = DescribeActionState(_busy, HasSheetName, _placements.Count, NeedsProjectNumber);
         var officeOpen = ProjectSetPanel.Visibility == Visibility.Visible && OfficeMode;

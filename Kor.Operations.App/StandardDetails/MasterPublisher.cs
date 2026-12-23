@@ -171,11 +171,26 @@ internal interface IMasterPublishCatalogue
     Task<IReadOnlyDictionary<string, string>> LoadSheetDetailNumbersAsync();
 }
 
-/// <summary>F06: the built sheets captured at publish (stored with the details in the one commit), and the built sheets that have no catalogue
-/// sheet to be stored under (named, not stored).</summary>
+/// <summary>F06: the sheets captured at publish (stored with the details in the one commit), and the built sheets that have no catalogue
+/// sheet to be stored under (named, not stored). Since 22 Dec the sheets captured are every catalogue sheet that IS in the built file,
+/// built by this publish or not (D1.03 is in the file and in no office set, so its picture stayed 30 Oct's); <see cref="NotInFile"/>
+/// names the catalogue sheets the built file does not hold - no picture can be captured for those, and the summary says so.</summary>
 internal sealed record MasterPublishSheetCapture(IReadOnlyList<string> Captured, IReadOnlyList<string> NotInCatalogue, IReadOnlyList<PublishedDrawingCapture> Drawings)
 {
     internal static MasterPublishSheetCapture None { get; } = new(Array.Empty<string>(), Array.Empty<string>(), Array.Empty<PublishedDrawingCapture>());
+
+    /// <summary>Catalogue sheets that are not in the built file: not captured, named in the publish's summary, never a reason to stop.</summary>
+    internal IReadOnlyList<string> NotInFile { get; init; } = Array.Empty<string>();
+
+    /// <summary>The publish summary's lines about the sheets' own PDFs.</summary>
+    internal IEnumerable<string> SummaryLines()
+    {
+        yield return $"Sheet PDFs captured: {Captured.Count}";
+        if (NotInCatalogue.Count > 0)
+            yield return $"Built sheets that are not catalogue sheets, so their PDF was not stored: {string.Join(", ", NotInCatalogue)}";
+        if (NotInFile.Count > 0)
+            yield return $"Catalogue sheets that are not in the MASTER file, so no PDF was captured for them: {string.Join(", ", NotInFile)}";
+    }
 }
 
 /// <summary>The writes a publish makes (KorStandardsPromoterRepository; a test supplies its own).</summary>
@@ -542,13 +557,14 @@ internal sealed class MasterPublisher
             pdfCapture.EnsurePublishAllowed(allowPdfCaptureFailures);
 
             // F06 (audit 18 Dec): every built sheet is captured too, from the same built file, and stored with the details in the one commit.
+            // 22 Dec: and every other catalogue sheet the built file holds (one in no office set is not built, so it was never captured again).
             // A sheet that cannot be captured stops the publish (never skipped, never "allowed"); a built sheet with no catalogue entry has no
-            // key to be stored under and is named in the summary.
+            // key to be stored under and is named in the summary, as is a catalogue sheet the built file does not hold (that one stops nothing).
             var sheetKeys = await _standardsRepository.LoadSheetDetailNumbersAsync();
             var sheetCapture = await CaptureBuiltSheetsAsync(builtPlacements.Select(p => p.Sheet).Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(), sheetKeys, tempMasterPath, bridgeTimeout);
+                .OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(), sheetKeys, await QuerySheetNumbersAsync(tempMasterPath, bridgeTimeout), tempMasterPath, bridgeTimeout);
             drawings = drawings.Concat(sheetCapture.Drawings).ToList();
-            steps.Done($"sheet capture ({sheetCapture.Captured.Count} of {sheetCapture.Captured.Count + sheetCapture.NotInCatalogue.Count} built sheets)");
+            steps.Done($"sheet capture ({sheetCapture.Captured.Count} captured; {sheetCapture.NotInCatalogue.Count} built sheets not in the catalogue; {sheetCapture.NotInFile.Count} catalogue sheets not in the file)");
 
             var currentApproved = await _standardsRepository.LoadApprovedDetailNumbersAsync();
             if (!approved.SetEquals(currentApproved))
@@ -881,13 +897,15 @@ internal sealed class MasterPublisher
     /// to be stored with the details in the one commit. The reply must say the PDF exists and name EXACTLY one sheet, "&lt;number&gt; - &lt;name&gt;"
     /// (the verb falls back to a unique CONTAINS match, which would be another sheet): anything else, an empty PDF or no answer stops the
     /// publish - a sheet capture is never skipped.
+    /// 22 Dec (Ian #159928): the sheets exported are <see cref="SheetsToCapture"/>'s - every catalogue sheet the built file holds, not only
+    /// those this publish built. A catalogue sheet the file does not hold is not asked for (there is nothing to export): it is named in
+    /// the result's NotInFile and the publish goes on.
     /// </summary>
     private async Task<MasterPublishSheetCapture> CaptureBuiltSheetsAsync(IReadOnlyList<string> builtSheets, IReadOnlyDictionary<string, string> sheetKeys,
-        string documentPath, TimeSpan bridgeTimeout)
+        IReadOnlyCollection<string> sheetsInFile, string documentPath, TimeSpan bridgeTimeout)
     {
-        var notInCatalogue = builtSheets.Where(s => !sheetKeys.ContainsKey(s)).ToList();
-        var wanted = builtSheets.Where(sheetKeys.ContainsKey).ToList();
-        if (wanted.Count == 0) return MasterPublishSheetCapture.None with { NotInCatalogue = notInCatalogue };
+        var (wanted, notInCatalogue, notInFile) = SheetsToCapture(builtSheets, sheetKeys, sheetsInFile);
+        if (wanted.Count == 0) return MasterPublishSheetCapture.None with { NotInCatalogue = notInCatalogue, NotInFile = notInFile };
 
         var folder = Path.Combine(_options.BridgeRoot, "exports", "standard-details-publish-sheets", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
         var drawings = new List<PublishedDrawingCapture>();
@@ -916,7 +934,35 @@ internal sealed class MasterPublisher
             drawings.Add(new PublishedDrawingCapture(sheetKeys[sheet], bytes, preview.Png, preview.Width, preview.Height));
         }
 
-        return new MasterPublishSheetCapture(wanted, notInCatalogue, drawings);
+        return new MasterPublishSheetCapture(wanted, notInCatalogue, drawings) { NotInFile = notInFile };
+    }
+
+    /// <summary>Which sheets the publish captures (22 Dec): every catalogue sheet (<paramref name="sheetKeys"/>, by sheet number) that this
+    /// publish built or that the built file holds (<paramref name="sheetsInFile"/>, the file's own sheet numbers), in sheet-number order.
+    /// Also the built sheets with no catalogue sheet (nothing to store their PDF under), and the catalogue sheets that are neither built nor
+    /// in the file (nothing to export). Sheet numbers are compared without regard to case, as the catalogue's keys are.</summary>
+    internal static (IReadOnlyList<string> Wanted, IReadOnlyList<string> NotInCatalogue, IReadOnlyList<string> NotInFile) SheetsToCapture(
+        IReadOnlyList<string> builtSheets, IReadOnlyDictionary<string, string> sheetKeys, IReadOnlyCollection<string> sheetsInFile)
+    {
+        // A sheet is asked for by the number the FILE gives it (the export's reply is checked against that exact number); the catalogue's
+        // own spelling is used only to name a sheet the file does not hold.
+        var catalogue = new HashSet<string>(sheetKeys.Keys, StringComparer.OrdinalIgnoreCase);
+        var wanted = new HashSet<string>(builtSheets.Where(catalogue.Contains), StringComparer.OrdinalIgnoreCase);
+        wanted.UnionWith(sheetsInFile.Where(catalogue.Contains));
+        return (wanted.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(),
+            builtSheets.Where(s => !catalogue.Contains(s)).ToList(),
+            catalogue.Where(s => !wanted.Contains(s)).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    /// <summary>The sheet numbers of the sheets in <paramref name="documentPath"/> (query kind=sheets, the connector's QuerySheets: each
+    /// sheet's "number"). Sheets with no number are left out.</summary>
+    private async Task<IReadOnlyCollection<string>> QuerySheetNumbersAsync(string documentPath, TimeSpan bridgeTimeout)
+    {
+        var reply = await _bridge.SendAsync(new { verb = "query", docPath = documentPath, kind = "sheets" }, bridgeTimeout);
+        return EnumerateResultItems(reply.Result, "sheets")
+            .Select(item => TryGetString(item, "number")?.Trim() ?? "")
+            .Where(number => number.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>F06: an exportsheets reply for ONE sheet: "exists" true, a "pdf", and "sheets" holding exactly one entry that starts

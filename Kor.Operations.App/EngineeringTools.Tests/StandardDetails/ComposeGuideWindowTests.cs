@@ -324,9 +324,10 @@ public sealed class ComposeGuideWindowTests
                 + "SheetDownButton SheetHost SheetNameBox SheetPaper SheetUpButton ShellNumberLabel ShellSheetNumberBox SnapCheckBox SummaryText "
                 + "TitleBlockBottomLine TitleBlockMiddleLine TitleBlockRegion TitleBlockTopLine").Split(' ');
             var words = w.Descendants<Button>().Select(b => b.Content as string).ToHashSet();
+            Assert.DoesNotContain("Remove detail", words); // Ian 22 Dec (#159928): gone - each row has its own x
             var wanted = new[]
             {
-                "Find sets", "Add", "Add to set", "Combine PDF", "New sheet", "Edit sheet", "Retire set", "Fit layout", "Remove detail",
+                "Find sets", "Add", "Add to set", "Combine PDF", "New sheet", "Edit sheet", "Retire set", "Fit layout",
                 "Create PDF sheet", "Remove sheet", "Up", "Down", "Refresh", "Cancel",
             };
             return new List<string>
@@ -541,7 +542,7 @@ public sealed class ComposeGuideWindowTests
             log.Add($"opened stays {world.Layout().StartsWith(stored, StringComparison.Ordinal)}");
             log.Add($"Fit layout greyed {!world.FitButton.IsEnabled}"); // O-A leftover: an office sheet is never fitted
             var kept = world.Layout();
-            w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            world.ClickRowButton("RemovePlacementRow_Click", w.PlacementsGrid.Items[w.PlacementsGrid.Items.Count - 1]!); // the x on the last row
             world.Add(3);
             log.Add($"after a remove stays {world.Layout().StartsWith(string.Join(";", kept.Split(';').SkipLast(1)), StringComparison.Ordinal)}");
             return log;
@@ -636,12 +637,7 @@ public sealed class ComposeGuideWindowTests
             world.Enter(w.ProjectNumberBox);
             w.SetSheetsList.SelectedIndex = 0;
             world.Click(w.OpenSetSheetButton);
-            var remove = w.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail");
-            while (w.PlacementsGrid.Items.Count > 0)
-            {
-                w.PlacementsGrid.SelectedIndex = 0;
-                remove.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            }
+            while (w.PlacementsGrid.Items.Count > 0) world.ClickRowButton("RemovePlacementRow_Click", w.PlacementsGrid.Items[0]!); // each row's x
 
             world.AskAnswer = false;
             world.Click(w.OpenSetSheetButton);
@@ -891,7 +887,7 @@ public sealed class ComposeGuideWindowTests
             for (var i = 0; i < 4; i++) world.Add(i);
             var before = world.Layout().Split(';');
             world.Window.PlacementsGrid.SelectedIndex = 1;
-            world.Click(world.Window.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail"));
+            world.ClickRowButton("RemovePlacementRow_Click", world.Window.PlacementsGrid.Items[1]!); // the x on the second row
             return new List<string> { $"{world.Layout() == string.Join(";", before.Where((_, i) => i != 1))}" };
         });
         Assert.Equal(new[] { "True" }, seen);
@@ -941,7 +937,7 @@ public sealed class ComposeGuideWindowTests
             log.Add(world.Window.SummaryText.Text);
             world.ByHand("drag");
             world.Window.PlacementsGrid.SelectedIndex = 0;
-            world.Click(world.Window.Descendants<Button>().Single(b => (b.Content as string) == "Remove detail"));
+            world.ClickRowButton("RemovePlacementRow_Click", world.Window.PlacementsGrid.Items[0]!); // the row's x
             log.Add(world.Window.SummaryText.Text);
             world.Add(1);
             log.Add($"large {world.Widths()[0] > 300}");
@@ -1197,9 +1193,43 @@ public sealed class ComposeGuideWindowTests
             "saved [KOR-D-01001], sheet now [KOR-D-01001 KOR-D-01004], Save>SaveToProjectButton",
         }, seen);
     }
+
+    /// <summary>Cleanup row 36 (22 Dec): Edit sheet on a JOB sheet read from a database that holds no job titles (before db 213) says so
+    /// at the end of the status line, once; from a database that holds them the line is as it was. Pictured at 1366 and at the smallest
+    /// window (%TEMP%\kor-compose-guide\edit-sheet-no-job-titles-*.png). Covers: the Edit sheet path and the note's exact words.
+    /// Does not cover: an office sheet (ProjectSetTests: the note is null for it), nor the note on Use on this job or Add to set.
+    /// A same-class fault it would NOT catch: another path that opens a job sheet and does not say it.</summary>
+    [Fact]
+    public void Edit_sheet_says_when_this_database_holds_no_job_titles()
+    {
+        Directory.CreateDirectory(Pictures);
+        var seen = Run(() =>
+        {
+            var world = new World(canPublish: false, canContribute: true);
+            world.SeedJobSet();
+            var w = world.Window;
+            world.Type(w.ProjectNumberBox, "31180-01");
+            world.Enter(w.ProjectNumberBox);
+            w.SetSheetsList.SelectedIndex = 0;
+            world.Click(w.OpenSetSheetButton);
+            var log = new List<string> { "held: " + w.SummaryText.Text };
+            world.JobTitlesStored = false;
+            world.Click(w.OpenSetSheetButton);
+            log.Add("not held: " + w.SummaryText.Text);
+            log.AddRange(world.Arrange(Laptop, Path.Combine(Pictures, "edit-sheet-no-job-titles-1366.png")).Select(f => "1366: " + f));
+            log.AddRange(world.Arrange(Smallest, Path.Combine(Pictures, "edit-sheet-no-job-titles-min.png")).Select(f => "min: " + f));
+            return log;
+        });
+        Assert.Equal(new[]
+        {
+            "held: Opened \"Foundations\" of Typical details: 2 details. Update in set replaces this sheet.",
+            "not held: Opened \"Foundations\" of Typical details: 2 details. Update in set replaces this sheet. " + ProjectSetContent.JobTitlesNotHeld,
+        }, seen);
+    }
+
     /// <summary>Review 6106 (row 10472): the step bar and the folded job set. Job clicked while Find details is shown opens the job set and
     /// puts the cursor's target in it; Add details clicked while the set is open shows Find details again; with nothing on the sheet the
-    /// sheet's tools (Remove detail, Fit layout, Create PDF sheet) are greyed and say why.</summary>
+    /// sheet's tools (Fit layout, Create PDF sheet) are greyed and say why.</summary>
     [Fact]
     public void The_step_bar_opens_and_closes_the_job_set_and_empty_sheet_tools_say_why()
     {
@@ -1218,10 +1248,10 @@ public sealed class ComposeGuideWindowTests
             log.Add($"Job clicked: {Shown()}");
             w.GoToStep(ComposeStep.Details);
             log.Add($"Add details clicked: {Shown()}");
-            log.Add($"empty: remove {w.RemoveDetailButton.IsEnabled} [{w.RemoveDetailButton.ToolTip}], fit {w.FitLayoutButton.IsEnabled} [{w.FitLayoutButton.ToolTip}], "
+            log.Add($"empty: fit {w.FitLayoutButton.IsEnabled} [{w.FitLayoutButton.ToolTip}], "
                 + $"pdf {w.CreatePdfSheetButton.IsEnabled} [{w.CreatePdfSheetButton.ToolTip}]");
             world.Add(0);
-            log.Add($"one detail: remove {w.RemoveDetailButton.IsEnabled}, fit {w.FitLayoutButton.IsEnabled}, pdf {w.CreatePdfSheetButton.IsEnabled}");
+            log.Add($"one detail: fit {w.FitLayoutButton.IsEnabled}, pdf {w.CreatePdfSheetButton.IsEnabled}");
             return log;
         });
         Assert.Equal(new[]
@@ -1229,8 +1259,8 @@ public sealed class ComposeGuideWindowTests
             "details step: set Collapsed, find Visible",
             "Job clicked: set Visible, find Collapsed",
             "Add details clicked: set Collapsed, find Visible",
-            "empty: remove False [No detail on this sheet to take off.], fit False [No detail on this sheet to arrange.], pdf False [Create PDF sheet needs a detail on the sheet.]",
-            "one detail: remove True, fit True, pdf True",
+            "empty: fit False [No detail on this sheet to arrange.], pdf False [Create PDF sheet needs a detail on the sheet.]",
+            "one detail: fit True, pdf True",
         }, seen);
     }
 
@@ -2443,7 +2473,7 @@ public sealed class ComposeGuideWindowTests
                 return _sets.Values.Where(s => s.Set.JobNumber == job && s.Set.Owner == owner).Select(s => s.Set with { SheetCount = s.Sheets.Count }).ToArray();
             }));
             Replace("_loadSetContent", (Func<int, Task<ProjectSetContent>>)(id => Task.FromResult(
-                new ProjectSetContent(_sets[id].Sheets.Select(s => s.Sheet).ToArray(), _sets[id].Sheets.SelectMany(s => s.Rows).ToArray()))));
+                new ProjectSetContent(_sets[id].Sheets.Select(s => s.Sheet).ToArray(), _sets[id].Sheets.SelectMany(s => s.Rows).ToArray(), JobTitlesStored))));
             Replace("_saveSetAndSheet", (Func<ProjectSetSave?, int?, ProjectSheetSave, string, Task<ProjectSheetSaveResult>>)(
                 (set, existing, sheet, _) => Task.FromResult(Save(set, existing, sheet))));
             // Row 10472: Rename set (detail.SaveProjectSet with the id), the name box, and Remove sheet, in memory.
@@ -2646,6 +2676,9 @@ public sealed class ComposeGuideWindowTests
 
         /// <summary>Each sheet's version, as db 208's ProjectSheet.RowVer: bumped by every save.</summary>
         private readonly Dictionary<int, long> _versions = new();
+
+        /// <summary>False = this database has no ProjectPlacement.JobTitle (before db 213): the set content read says so.</summary>
+        internal bool JobTitlesStored { get; set; } = true;
 
         internal List<ProjectSheetSave> Saves { get; } = new();
 

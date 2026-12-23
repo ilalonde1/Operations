@@ -1433,10 +1433,8 @@ public partial class StandardDetailsWindow
         text.AppendLine($"PDF capture failures: {result.PdfCapture.FailedCount}");
         if (result.SheetCapture is { } sheetCapture)
         {
-            // F06: the built sheets' own PDFs, stored with the details.
-            text.AppendLine($"Sheet PDFs captured: {sheetCapture.Captured.Count}");
-            if (sheetCapture.NotInCatalogue.Count > 0)
-                text.AppendLine($"Built sheets that are not catalogue sheets, so their PDF was not stored: {string.Join(", ", sheetCapture.NotInCatalogue)}");
+            // F06: the sheets' own PDFs, stored with the details; and (22 Dec) any catalogue sheet the MASTER file does not hold, named.
+            foreach (var line in sheetCapture.SummaryLines()) text.AppendLine(line);
         }
 
         if (result.RemovedViews.Count > 0)
