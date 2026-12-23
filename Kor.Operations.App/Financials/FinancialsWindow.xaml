@@ -1669,9 +1669,8 @@
                             <StackPanel>
                                 <TextBlock Text="TOTAL CLIENTS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ClientsTotalCount, StringFormat={}{0:N0}}" FontSize="22" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,2,0,0"/>
-                                <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
-                                    <Run Text="{Binding ClientsRepeatCount, Mode=OneWay}"/><Run Text=" repeat ("/>
-                                    <Run Text="{Binding ClientsRepeatPercent, Mode=OneWay, StringFormat={}{0:P0}}"/><Run Text=" of the "/><Run Text="{Binding ClientsWithValuedJobCount, Mode=OneWay}"/><Run Text=" with a fee or a billing)"/>
+                                <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0" TextWrapping="Wrap">
+                                    <Run Text="{Binding ClientsRepeatCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" repeat ("/><Run Text="{Binding ClientsRepeatPercent, Mode=OneWay, Converter={x:Static fin:PercentText.Whole}}"/><Run Text=" of the "/><Run Text="{Binding ClientsWithValuedJobCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" with a fee or a billing)"/>
                                 </TextBlock>
                                 <!-- Row 10574: the clients with a project that are not listed, with their count. -->
                                 <TextBlock Text="{Binding ClientsLeftOutNote, Mode=OneWay}" Visibility="{Binding ClientsLeftOutNoteVisibility}" ToolTip="{x:Static bus:FinancialCaveats.AssumeClientsWithNothingNotCounted}"
@@ -1778,9 +1777,9 @@
                     <!-- Master/detail layout -->
                     <Grid Grid.Row="2" Visibility="{Binding TotalsVisibility}">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="3*"/>
+                            <ColumnDefinition Width="19*"/>
                             <ColumnDefinition Width="5"/>
-                            <ColumnDefinition Width="2*"/>
+                            <ColumnDefinition Width="10*"/>
                         </Grid.ColumnDefinitions>
 
                         <!-- Master: client list with rich columns and color coding -->
@@ -1814,7 +1813,7 @@
                                     </Style>
                                 </DataGrid.RowStyle>
                                 <DataGrid.Columns>
-                                    <DataGridTemplateColumn Header="Client" Width="*" MinWidth="280" SortMemberPath="ClientName">
+                                    <DataGridTemplateColumn Header="Client" Width="*" MinWidth="262" SortMemberPath="ClientName">
                                         <DataGridTemplateColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Client display name from Deltek Clendor table. A job is counted under the party last invoiced for it, not the client on Deltek's project record (the PM and DM analytics go by that record), so the two can count a job under different clients. ⭐ = repeat client (more than one job with a fee or a billing). Red badge = significant aged AR. Gray = cold (billed, and no time or invoice in the last 12 months)."/>
@@ -1825,8 +1824,19 @@
                                                 <DockPanel VerticalAlignment="Center">
                                                     <TextBlock Text="⭐" FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center"
                                                                Foreground="#F59E0B"
-                                                               Visibility="{Binding IsRepeatClient, Converter={StaticResource BoolToVis}}"
-                                                               ToolTip="Repeat client: more than one job with a fee or a billing"/>
+                                                               ToolTip="Repeat client: more than one job with a fee or a billing">
+                                                        <!-- Row 10707, F13: hidden, not collapsed, so a name without a star starts where the others do. -->
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Hidden"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsRepeatClient}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
                                                     <Border DockPanel.Dock="Right" Background="#FEE2E2" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
                                                             Visibility="{Binding HasArRisk, Converter={StaticResource BoolToVis}}"
                                                             ToolTip="Has more than $5K in AR over 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
@@ -1842,35 +1852,35 @@
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
-                                    <DataGridTextColumn Header="Projects" Binding="{Binding ProjectCount}" Width="65">
+                                    <DataGridTextColumn Header="Projects" Binding="{Binding ProjectCount}" Width="58">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Total number of projects (active + closed) for this client"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Active" Binding="{Binding ActiveProjectCount}" Width="55">
+                                    <DataGridTextColumn Header="Active" Binding="{Binding ActiveProjectCount}" Width="48">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Number of currently active projects"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Tenure" Binding="{Binding TenureDisplay}" Width="65" SortMemberPath="YearsAsClient">
+                                    <DataGridTextColumn Header="Tenure" Binding="{Binding TenureDisplay}" Width="58" SortMemberPath="YearsAsClient">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="{x:Static fin:ClientRollupRow.TenureRule}"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Last Activity" Binding="{Binding LastActivityDisplay}" Width="85" SortMemberPath="LastActivityDate">
+                                    <DataGridTextColumn Header="Last Activity" Binding="{Binding LastActivityDisplay}" Width="82" SortMemberPath="LastActivityDate">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="{x:Static fin:ClientRollupRow.LastActivityRule}"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Lifetime Fee" Binding="{Binding LifetimeFee, StringFormat={}{0:C0}}" Width="105">
+                                    <DataGridTextColumn Header="Lifetime Fee" Binding="{Binding LifetimeFee, StringFormat={}{0:C0}}" Width="92">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Sum of contracted fees across all projects for this client"/>
@@ -1883,14 +1893,52 @@
                                             </Style>
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="Avg/Project" Binding="{Binding AvgFeePerProject, StringFormat={}{0:C0}}" Width="90" SortMemberPath="AvgFeePerProject">
+                                    <DataGridTextColumn Header="{x:Static fin:ArWording.ColumnHeader}" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                                <Setter Property="ToolTip" Value="{x:Static fin:ArWording.ClientColumnTip}"/>
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="In Collections" Visibility="{x:Static app:PausedFeatures.CollectionsVisibility}" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                                <Setter Property="ToolTip" Value="Portion on a non-Resolved collections case (Lien / Foreclosure / WriteOff / Open). Held separately from Active AR — different workflow."/>
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#9CA3AF"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasCollectionsExposure}" Value="True">
+                                                        <Setter Property="Foreground" Value="#C2410C"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="90+ AR" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="76">
+                                        <DataGridTextColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                                <Setter Property="ToolTip" Value="{x:Static fin:ArWording.Aged90ColumnTip}"/>
+                                            </Style>
+                                        </DataGridTextColumn.HeaderStyle>
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                <Setter Property="Foreground" Value="#DC2626"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                    <DataGridTextColumn Header="Avg/Project" Binding="{Binding AvgFeePerProject, StringFormat={}{0:C0}}" Width="82" SortMemberPath="AvgFeePerProject">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="Average fee per project (Lifetime Fee ÷ Project Count)"/>
                                             </Style>
                                         </DataGridTextColumn.HeaderStyle>
                                     </DataGridTextColumn>
-                                    <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="70">
+                                    <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="62">
                                         <DataGridTextColumn.HeaderStyle>
                                             <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                                 <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=Client_PercentBilled}"/>
@@ -2024,44 +2072,6 @@
                                         </DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
 
-                                    <DataGridTextColumn Header="{x:Static fin:ArWording.ColumnHeader}" Binding="{Binding OutstandingRegularDisplay}" SortMemberPath="OutstandingRegular" Width="100">
-                                        <DataGridTextColumn.HeaderStyle>
-                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="{x:Static fin:ArWording.ClientColumnTip}"/>
-                                            </Style>
-                                        </DataGridTextColumn.HeaderStyle>
-                                    </DataGridTextColumn>
-                                    <DataGridTextColumn Header="In Collections" Visibility="{x:Static app:PausedFeatures.CollectionsVisibility}" Binding="{Binding OutstandingInCollectionsDisplay}" SortMemberPath="OutstandingInCollections" Width="100">
-                                        <DataGridTextColumn.HeaderStyle>
-                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="Portion on a non-Resolved collections case (Lien / Foreclosure / WriteOff / Open). Held separately from Active AR — different workflow."/>
-                                            </Style>
-                                        </DataGridTextColumn.HeaderStyle>
-                                        <DataGridTextColumn.ElementStyle>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="#9CA3AF"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding HasCollectionsExposure}" Value="True">
-                                                        <Setter Property="Foreground" Value="#C2410C"/>
-                                                        <Setter Property="FontWeight" Value="SemiBold"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </DataGridTextColumn.ElementStyle>
-                                    </DataGridTextColumn>
-                                    <DataGridTextColumn Header="90+ AR" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="90">
-                                        <DataGridTextColumn.HeaderStyle>
-                                            <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                                                <Setter Property="ToolTip" Value="{x:Static fin:ArWording.Aged90ColumnTip}"/>
-                                            </Style>
-                                        </DataGridTextColumn.HeaderStyle>
-                                        <DataGridTextColumn.ElementStyle>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                                <Setter Property="Foreground" Value="#DC2626"/>
-                                            </Style>
-                                        </DataGridTextColumn.ElementStyle>
-                                    </DataGridTextColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </Border>
@@ -2109,12 +2119,7 @@
                                         <TextBlock Text="{Binding SelectedClientFxSplit}" Visibility="{Binding SelectedClientFxSplitVisibility}" FontFamily="Consolas" FontSize="10.5"
                                                    TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}" Margin="0,4,0,4" AutomationProperties.Name="US dollars by year"/>
                                         <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,2,0,0">
-                                            <Run Text="ClientID:"/><Run Text="{Binding SelectedClient.ClientId, Mode=OneWay}" FontWeight="SemiBold"/>
-                                            <Run Text=" · "/>
-                                            <Run Text="{Binding SelectedClient.ProjectCount, Mode=OneWay}"/><Run Text=" total ("/>
-                                            <Run Text="{Binding SelectedClient.ActiveProjectCount, Mode=OneWay}"/><Run Text=" active)"/>
-                                            <Run Text=" · Tenure: "/>
-                                            <Run Text="{Binding SelectedClient.TenureDisplay, Mode=OneWay}" FontWeight="SemiBold"/>
+                                            <Run Text="Projects: "/><Run Text="{Binding SelectedClient.ProjectCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" ("/><Run Text="{Binding SelectedClient.ActiveProjectCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" active) · Tenure: "/><Run Text="{Binding SelectedClient.TenureDisplay, Mode=OneWay}" FontWeight="SemiBold"/>
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>
@@ -2143,10 +2148,7 @@
                                         <StackPanel>
                                             <TextBlock Text="LIFETIME BILLED" FontSize="9" FontWeight="SemiBold" Foreground="#1E3A8A"/>
                                             <TextBlock FontSize="16" FontWeight="Bold" Foreground="#2563EB">
-                                                <Run Text="{Binding SelectedClient.LifetimeBilledWithUnposted, Mode=OneWay, StringFormat={}{0:C0}}"/>
-                                                <Run Text=" ("/>
-                                                <Run Text="{Binding SelectedClient.PercentBilledWithUnposted, Mode=OneWay, StringFormat={}{0:P0}}"/>
-                                                <Run Text=")"/>
+                                                <Run Text="{Binding SelectedClient.LifetimeBilledWithUnposted, Mode=OneWay, StringFormat={}{0:C0}}"/><Run Text=" ("/><Run Text="{Binding SelectedClient.PercentBilledWithUnpostedText, Mode=OneWay}"/><Run Text=")"/>
                                             </TextBlock>
                                         </StackPanel>
                                     </Border>
@@ -2201,23 +2203,19 @@
                                         </Style>
                                     </DataGrid.RowStyle>
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="Project #" Binding="{Binding Wbs1}" Width="100"
+                                        <DataGridTextColumn Header="Project #" Binding="{Binding Wbs1}" Width="72"
                                                             ToolTipService.ToolTip="Deltek WBS1. Bold = active project."/>
-                                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" MinWidth="240"
+                                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" MinWidth="135"
                                                             ToolTipService.ToolTip="Project name"/>
-                                        <DataGridTextColumn Header="Opened" Binding="{Binding OpenDate, StringFormat=MMM yyyy}" Width="80"
-                                                            ToolTipService.ToolTip="Project open date"/>
-                                        <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="70"
-                                                            ToolTipService.ToolTip="Current project phase"/>
-                                        <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat={}{0:C0}}" Width="100"
+                                        <DataGridTextColumn Header="Total Fee" Binding="{Binding TotalFee, StringFormat={}{0:C0}}" Width="84"
                                                             ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
-                                        <DataGridTextColumn Header="Billed" Binding="{Binding FeeBilledWithUnposted, StringFormat={}{0:C0}}" Width="100"
+                                        <DataGridTextColumn Header="Billed" Binding="{Binding FeeBilledWithUnposted, StringFormat={}{0:C0}}" Width="84"
                                                             ToolTipService.ToolTip="Total billed to date (incl. unposted invoices). Italic + amber when unposted billings are folded in.">
                                             <DataGridTextColumn.ElementStyle>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="70"
+                                        <DataGridTextColumn Header="% Billed" Binding="{Binding PercentBilledWithUnpostedText}" SortMemberPath="PercentBilledWithUnposted" Width="62"
                                                             ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PercentBilled}">
                                             <DataGridTextColumn.ElementStyle>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
@@ -2239,8 +2237,12 @@
                                                 </Style>
                                             </DataGridTextColumn.ElementStyle>
                                         </DataGridTextColumn>
-                                        <DataGridTextColumn Header="90+" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="80"
+                                        <DataGridTextColumn Header="90+" Binding="{Binding Outstanding90Plus, StringFormat={}{0:C0}}" Width="66"
                                                             ToolTipService.ToolTip="{x:Static fin:ArWording.Aged90ColumnTip}"/>
+                                        <DataGridTextColumn Header="Opened" Binding="{Binding OpenDate, StringFormat=MMM yyyy}" Width="72"
+                                                            ToolTipService.ToolTip="Project open date"/>
+                                        <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="60"
+                                                            ToolTipService.ToolTip="Current project phase"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </Grid>

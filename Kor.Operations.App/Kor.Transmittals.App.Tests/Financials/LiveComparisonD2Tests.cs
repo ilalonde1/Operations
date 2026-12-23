@@ -227,7 +227,7 @@ public sealed class LiveComparisonD2Tests
         Assert.Equal(2, Prop(leftOut, "Clients"));
         Assert.Equal(3, Prop(leftOut, "Projects"));
         Assert.Equal(1, Prop(leftOut, "ActiveProjects"));
-        Assert.Equal("1 of the 3 clients with a project in Deltek; the other 2 have no fee, billing or open AR on any job (3 projects, 1 active) and are not listed",
+        Assert.Equal("1 of the 3 clients with a project in Deltek; the other 2 are not listed, because their 3 projects (1 active) have no fee, no billing and no open AR",
             (string)Method(leftOut.GetType(), "NotListedNote").Invoke(leftOut, new object[] { 1 })!);
 
         // Nobody left out: nothing to say.

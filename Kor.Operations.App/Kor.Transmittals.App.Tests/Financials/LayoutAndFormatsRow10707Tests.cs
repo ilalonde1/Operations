@@ -138,6 +138,52 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.True(needed <= grid.ActualWidth, $"the columns need {needed:0} px, the grid has {grid.ActualWidth:0}");
     });
 
+    // ── F13 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F13_TheClientsPage_ShowsNoIds_NoGaps_AndTheReceivablesColumns() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        const string id = "0123456789ABCDEF0123456789ABCDEF";
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        vm.SectionIndex = 4;
+        vm.ClientRows.Clear();
+        for (var i = 0; i < 1200; i++)
+            vm.ClientRows.Add(new ClientRollupRow { ClientId = id + i, ClientName = $"Client {i:0000} Developments Ltd.", ProjectCount = 1 + (i % 2), ActiveProjectCount = 1, LifetimeFee = 500_000 - i, LifetimeBilled = 385_000, LifetimeDirectLaborCost = 90_000, Outstanding = 40_000, Outstanding90Plus = 10_000,
+                Projects = { new ClientProjectRow { Wbs1 = "31001-01", Name = "Example tower", Phase = "4.CD", IsActive = true, Fee = 500_000, FeeBilled = 385_000, Outstanding = 40_000, Outstanding90Plus = 10_000 } } });
+        typeof(FinancialsViewModel).GetProperty("ClientsLeftOut", Any)!.SetValue(vm, new ClientsLeftOut(340, 5867, 180));
+        foreach (var p in typeof(FinancialsViewModel).GetProperties().Where(p => p.Name.StartsWith("Client", StringComparison.Ordinal)))
+            typeof(FinancialsViewModel).GetMethod("OnPropertyChanged", Any)!.Invoke(vm, new object[] { p.Name });
+        vm.ClientView.Refresh();
+        vm.SelectedClient = vm.ClientRows[1];
+
+        foreach (var width in new[] { 1900, 1400 })
+        {
+            var window = new FinancialsWindow(vm);
+            Render(window, new Size(width, 1000), Path.Combine(Dir, $"f13-clients-{width}.png"));
+            var root = (FrameworkElement)window.Content;
+            var texts = All<TextBlock>(root).Where(t => t.IsVisible || t.ActualWidth > 0).Select(TextOf).ToList();
+            Assert.DoesNotContain(texts, t => t.Contains(id, StringComparison.Ordinal));
+            Assert.Contains($"600 repeat ({0.5:P0} of the {1200:N0} with a fee or a billing)", texts);
+            Assert.Contains($"{385_000:C0} ({(385_000 / 499_999.0):P0})", texts);
+            Assert.Contains($"{1200:N0} of the {1540:N0} clients with a project in Deltek; the other 340 are not listed, because their {5867:N0} projects (180 active) have no fee, no billing and no open AR", texts);
+
+            var cut = All<TextBlock>(root).Where(t => t.ActualWidth > 0 && TextOf(t).Contains(" repeat (", StringComparison.Ordinal) && t.TextWrapping == TextWrapping.NoWrap).ToList();
+            Assert.True(cut.Count == 0, "the repeat line is cut off on a narrow card");
+
+            var grid = (DataGrid)window.FindName("ClientsGrid");
+            var names = All<TextBlock>(grid).Where(t => t.Text.EndsWith("Developments Ltd.", StringComparison.Ordinal)).Select(t => Math.Round(Left(t, grid), 1)).Distinct().ToList();
+            Assert.True(names.Count == 1, "the names start at " + string.Join(", ", names));
+
+            foreach (var g in new[] { grid, GridWith(root, "Project #", "90+") })
+            {
+                var last = g.Columns.Single(c => HeaderOf(c).StartsWith("90+", StringComparison.Ordinal));
+                var right = g.Columns.Where(c => c.Visibility == Visibility.Visible && c.DisplayIndex <= last.DisplayIndex).Sum(c => c.ActualWidth);
+                if (width == 1900 || ReferenceEquals(g, grid))
+                    Assert.True(right <= g.ActualWidth - SystemParameters.VerticalScrollBarWidth, $"at {width} the receivables end at {right:0} of {g.ActualWidth:0} px ({(ReferenceEquals(g, grid) ? "clients" : "jobs")})");
+            }
+        }
+    });
+
     // ── F14 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void F14_NothingToDivideBy_IsADash_AndRoundedToNothing_IsZeroWithoutASign() => FinancialsWindowRenderTests.WithTheApp(() =>

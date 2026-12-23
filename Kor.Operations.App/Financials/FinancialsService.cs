@@ -2075,8 +2075,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
 
         /// <summary>The line under the Total Clients figure, which is <paramref name="listed"/>; empty when nobody is left out.</summary>
         public string NotListedNote(int listed) => Clients <= 0 ? "" : string.Format(System.Globalization.CultureInfo.CurrentCulture,
-            "{0:N0} of the {1:N0} clients with a project in Deltek; the other {2:N0} {3} no fee, billing or open AR on any job ({4:N0} project{5}, {6:N0} active) and {7} not listed",
-            listed, listed + Clients, Clients, Clients == 1 ? "has" : "have", Projects, Projects == 1 ? "" : "s", ActiveProjects, Clients == 1 ? "is" : "are");
+            "{0:N0} of the {1:N0} clients with a project in Deltek; the other {2:N0} {3} not listed, because {4} {5:N0} project{6} ({7:N0} active) {8} no fee, no billing and no open AR",
+            listed, listed + Clients, Clients, Clients == 1 ? "is" : "are", Clients == 1 ? "its" : "their", Projects, Projects == 1 ? "" : "s", ActiveProjects, Projects == 1 ? "has" : "have");
     }
 
     /// <summary>
