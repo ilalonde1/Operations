@@ -38,7 +38,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Different GL tables can produce different section layouts and account groupings.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Uses GLTable + GLParentHeading/GLParentDetail + GLGroupDetail to determine which accounts roll into each line.",
+                "The headings and account groups set up in Deltek for that layout say which accounts add up into each line.",
             Formula = ""
         };
         d["GlPnL_Org"] = new FinancialMetricDefinition
@@ -65,7 +65,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Some GL setups store income as negative (credits) and expenses as positive (debits). Flipping can make the report easier to read.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Multiplies all aggregated GLSummary amounts by -1 before displaying them.",
+                "Turns the sign of every general ledger amount before it is shown.",
             Formula = ""
         };
         d["GlPnL_HideZeros"] = new FinancialMetricDefinition
@@ -182,7 +182,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows which cost or income drivers are moving the business.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Account ranges are defined in GLGroupDetail for the selected GL table.",
+                "The account ranges of each line are set up in Deltek, in the statement layout selected.",
             Formula = ""
         };
         d["GlPnL_PeriodColumn"] = new FinancialMetricDefinition
@@ -191,11 +191,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Accounting Period",
             Description =
                 "WHAT:\n" +
-                "A single accounting period column from Deltek (YYYYMM).\n\n" +
+                "A single accounting period column from Deltek: one month.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Period-by-period view helps pinpoint when changes occurred.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Aggregates GLSummary.Amount for the period into each P&L line group.",
+                "Adds up the general ledger's amounts for the period into each P&L line.",
             Formula = ""
         };
         d["GlPnL_Current"] = new FinancialMetricDefinition

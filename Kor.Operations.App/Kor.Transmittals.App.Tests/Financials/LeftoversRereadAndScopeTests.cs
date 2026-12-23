@@ -85,7 +85,7 @@ public sealed class LeftoversRereadAndScopeTests
     public void TheAvailabilityDefinition_StatesTheLeavingDateRule_AndThatTheScreenDoesNotReadItYet()
     {
         var d = FinancialMetricDefinitions.Definitions["StaffUtil_UtilizationPct"].Description;
-        Assert.Contains("availability ends at the leaving date (EMCompany.TerminationDate)", d);
+        Assert.Contains("availability ends at the leaving date", d);
         Assert.Contains("If one of them has a leaving date in Deltek, the screen does not read it yet", d);
         Assert.DoesNotContain("A leaving date is not read;", d);
     }

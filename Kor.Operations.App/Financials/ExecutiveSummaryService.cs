@@ -364,7 +364,7 @@ namespace Kor.Operations.Financials
             .Select(a => new KpiCashAccountRow(a.Company, a.Account, a.Org, a.Currency, a.Balance))
             .ToList(),
         Scope: ScopeKind.Firmwide);
-}, "Deltek/ODBC CFGBanks+GLSummary"));
+}, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             kpis.Add(SafeKpi("Liquidity (Cash + AR)", () =>
             {
@@ -405,7 +405,7 @@ namespace Kor.Operations.Financials
                     subText,
                     "",
                     Scope: ScopeKind.Firmwide);
-            }, "Deltek/ODBC CFGBanks+GLSummary+AR"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             kpis.Add(SafeKpi("AR Outstanding", () =>
             {
@@ -479,7 +479,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR Outstanding",
                     deltek.ArFirmwideOutstanding.ToString("C0"),
-                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) on every job, the staff, partner and intercompany numbers included; the Clients tab counts client jobs only. The balances include the GST on the invoices; billings do not. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail + " " + FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed,
+                    "Sum of open invoice balances on every job, the staff, partner and intercompany numbers included; the Clients tab counts client jobs only. The balances include the GST on the invoices; billings do not. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail + " " + FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed,
                     "",
                     null,
                     null,
@@ -487,7 +487,7 @@ namespace Kor.Operations.Financials
                     arInvoiceRows,
                     Scope: ScopeKind.Firmwide,
                     InlineSubText: collectionsInline);
-            }, "Deltek/ODBC AR"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
             kpis.Add(SafeKpi("AR > 60 Days", () =>
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
@@ -541,14 +541,14 @@ namespace Kor.Operations.Financials
                     ar60Rows,
                     ar60InvoiceRows,
                     Scope: ScopeKind.Firmwide);
-            }, "Deltek/ODBC AR"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             // Per-project FX so breakdown totals match the CAD-equivalent headline tile.
             var fxRate = snap?.UsdToCadRate ?? FxRates.UnloadedRate;
 
             kpis.Add(SafeKpi("Backlog", () =>
             {
-                if (headline == null) return ExecutiveKpi.DataUnavailable("Backlog", "Deltek/ODBC snapshot unavailable.", ScopeKind.Scoped);
+                if (headline == null) return ExecutiveKpi.DataUnavailable("Backlog", "The project figures from Deltek are not loaded. Try Refresh.", ScopeKind.Scoped);
                 // Empty scope (e.g., watchlist toggled on with zero hotlisted projects) makes
                 // headline a populated-but-zero record, which would render "$0 backlog" — that's
                 // not "you have no backlog", it's "no projects in scope". Surface that explicitly.
@@ -584,7 +584,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Backlog",
                     $"{headline.TotalUnbilled:C0}",
-                    "Fee remaining not yet billed across the current scope (the hot list or All active, as picked on the Overview): Σ TotalFee − Σ invoices to date (Deltek LedgerAR), current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
+                    "Fee remaining not yet billed across the current scope (the hot list or All active, as picked on the Overview): total fee less the invoices to date in Deltek, current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
                     "",
                     null,
                     null,
@@ -592,11 +592,11 @@ namespace Kor.Operations.Financials
                     null,
                     backlogRows,
                     Scope: ScopeKind.Scoped);
-            }, "Deltek/ODBC snapshot"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             kpis.Add(SafeKpi("Billings To Date", () =>
             {
-                if (headline == null) return ExecutiveKpi.DataUnavailable("Billings To Date", "Deltek/ODBC snapshot unavailable.", ScopeKind.Scoped);
+                if (headline == null) return ExecutiveKpi.DataUnavailable("Billings To Date", "The project figures from Deltek are not loaded. Try Refresh.", ScopeKind.Scoped);
                 if (rows.Count == 0) return ExecutiveKpi.DataUnavailable("Billings To Date", "No projects in current scope.", ScopeKind.Scoped);
                 var billingsRows = rows
                     .Select(r =>
@@ -631,7 +631,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Billings To Date",
                     $"{headline.TotalFeeBilledWithUnposted:C0}",
-                    "Lifetime fee billed across the current scope (the hot list or All active, as picked on the Overview). It is the jobs' invoices in Deltek (LedgerAR), current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : "") + " " + FxYearSplit.InTheDetail,
+                    "Lifetime fee billed across the current scope (the hot list or All active, as picked on the Overview). It is the jobs' invoices in Deltek, current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : "") + " " + FxYearSplit.InTheDetail,
                     "",
                     null,
                     null,
@@ -640,7 +640,7 @@ namespace Kor.Operations.Financials
                     null,
                     billingsRows,
                     Scope: ScopeKind.Scoped);
-            }, "Deltek/ODBC snapshot"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             // D57 (Codex 20 Dec): the firm-health tiles name the 12 whole months they cover.
             string FirmHealthWindowText()
@@ -669,7 +669,7 @@ namespace Kor.Operations.Financials
                     caption,
                     "",
                     Scope: ScopeKind.Firmwide);
-            }, "Deltek/ODBC LedgerAR + tkDetail"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             // Labor margin only: NSR - DLC. Does not subtract overhead. Kept
             // alongside the new "Net Income (T12mo)" tile (which is overhead-
@@ -693,7 +693,7 @@ namespace Kor.Operations.Financials
                     caption,
                     "",
                     Scope: ScopeKind.Firmwide);
-            }, "Deltek/ODBC LedgerAR + tkDetail"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             // Bottom-line, overhead-inclusive: Total Revenue + Total Expenses
             // from GLSummary using the same income / expense group-type buckets
@@ -718,7 +718,7 @@ namespace Kor.Operations.Financials
 
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    "12 complete months ({0} - {1}): firmwide Net Income from GLSummary: Revenue {2:C0} - Expenses {3:C0}. Includes every expense in the chart of accounts (rent, software, admin staff, IT, marketing). It is BEFORE partner draws and profit share, which KOR posts to equity and not to expenses, so it is not what is left after the partners are paid. Same source as the GL P&L tab. USA-org rows FX-converted to CAD-equivalent.{4}",
+                    "12 complete months ({0} - {1}): firmwide Net Income from the general ledger: Revenue {2:C0} - Expenses {3:C0}. Includes every expense in the chart of accounts (rent, software, admin staff, IT, marketing). It is BEFORE partner draws and profit share, which KOR posts to equity and not to expenses, so it is not what is left after the partners are paid. Same source as the GL P&L tab. USA-org rows FX-converted to CAD-equivalent.{4}",
                     FormatPeriod(deltek.GlPnlFromPeriod),
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
@@ -733,7 +733,7 @@ namespace Kor.Operations.Financials
                     Scope: ScopeKind.Firmwide,
                     // Q6 (round 3): the caption is read only in the drill-in; the tile says it under the figure.
                     InlineSubText: OwnDividendText(deltek).Trim());
-            }, "Deltek/ODBC GLSummary"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             kpis.Add(SafeKpi("Days Sales Outstanding", () =>
             {
@@ -756,7 +756,7 @@ namespace Kor.Operations.Financials
                     caption,
                     "",
                     Scope: ScopeKind.Firmwide);
-            }, "Deltek/ODBC LedgerAR + AR"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             kpis.Add(SafeKpi("Portfolio Delivery Risk", () =>
             {
@@ -838,7 +838,7 @@ namespace Kor.Operations.Financials
     // D58 (Codex 20 Dec): the window is the 30 whole days before today (no future time), and the drill holds the same
     // hours as the headline: time with no project is its own row and corrections are kept with their sign.
     var (utilStart, utilEnd) = UtilizationService.Last30DaysWindow(now.Date);
-    var sub = string.Format(CultureInfo.CurrentCulture, "The 30 days {2:d} - {3:d}, firmwide active labor: {0:N1} billable hrs of {1:N1} total charged hrs. Billable = LaborCode NOT IN Admin/NonBillable AND WBS1 not in overhead prefixes. Drilldown rows mirror this firmwide scope; time charged to no project is the \"" + UtilizationService.NoProjectWbs1 + "\" row.", deltek.UtilizationBillableHours30, deltek.UtilizationTotalHours30, utilStart, utilEnd.AddDays(-1));
+    var sub = string.Format(CultureInfo.CurrentCulture, "The 30 days {2:d} - {3:d}, firmwide active labor: {0:N1} billable hrs of {1:N1} total charged hrs. Billable = every time code except Admin and Non-Billable, on a project number that is not an overhead one. Drilldown rows mirror this firmwide scope; time charged to no project is the \"" + UtilizationService.NoProjectWbs1 + "\" row.", deltek.UtilizationBillableHours30, deltek.UtilizationTotalHours30, utilStart, utilEnd.AddDays(-1));
     if (!deltek.UtilizationRowsLoaded)
         sub += " The per-project breakdown could not be read, so no rows are listed.";
     var utilRows = deltek.UtilizationProjectRows
@@ -866,7 +866,7 @@ namespace Kor.Operations.Financials
         StatusMessage: "",
         UtilizationRows: utilRows,
         Scope: ScopeKind.Firmwide);
-}, "Deltek/ODBC tkDetail"));
+}, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             // D56 (Codex 20 Dec): the real-time LedgerAR segment of the revenue and billing trends. A failed read says so;
             // it used to leave "since <period>: $0".
@@ -926,10 +926,10 @@ namespace Kor.Operations.Financials
             // 46,025 client rows (KOR does not run Revenue Generation), so "earned" and its "unbilled gap" measured nothing.
             trends.Add(SafeTrend("Billings (Invoiced) (latest 1 / 3 periods)", () =>
             {
-                if (deltek == null) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "Deltek PRSummaryMain dataset unavailable.", ScopeKind.Scoped);
+                if (deltek == null) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "Deltek's project summary is not loaded. Try Refresh.", ScopeKind.Scoped);
                 if (rows.Count == 0) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "No projects in current scope.", ScopeKind.Scoped);
                 // D56 (Codex 20 Dec): a failed series read is unavailable, not $0 invoiced.
-                if (!deltek.RevenueLoaded) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "The PRSummaryMain read from Deltek failed, so this trend is not shown. Try Refresh.", ScopeKind.Scoped);
+                if (!deltek.RevenueLoaded) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "The read of Deltek's project summary failed, so this trend is not shown. Try Refresh.", ScopeKind.Scoped);
                 var v = string.Format(
                     CultureInfo.CurrentCulture,
                     "Latest period: Invoiced {0:C0} | Last 3 periods: Invoiced {1:C0}",
@@ -969,13 +969,13 @@ namespace Kor.Operations.Financials
                     status += string.Format(CultureInfo.CurrentCulture, "  •  {0:N0} project(s) with open AR ({1:C0}) and no positive billing in the last 3 periods", arNoBilling.Count, arNoBilling.Sum(a => a.Amount));
                 if (!deltek.RevenuePayerRowsLoaded) status += BreakdownFailedText(deltek);
                 return new ExecutiveTrend("Billings (Invoiced) (latest 1 / 3 periods)", v, status, deltek.BilledSeries, payerRows, Scope: ScopeKind.Scoped);
-            }, "Deltek/ODBC PRSummaryMain"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
             trends.Add(SafeTrend("AR Outstanding (Recent Months)", () =>
             {
-                if (deltek == null) return ExecutiveTrend.DataUnavailable("AR Outstanding (Recent Months)", "Deltek PRSummaryMain dataset unavailable.", ScopeKind.Scoped);
+                if (deltek == null) return ExecutiveTrend.DataUnavailable("AR Outstanding (Recent Months)", "Deltek's project summary is not loaded. Try Refresh.", ScopeKind.Scoped);
                 // D62 (Codex 20 Dec): an empty scope has no AR series; it used to chart $0.
                 if (rows.Count == 0) return ExecutiveTrend.DataUnavailable("AR Outstanding (Recent Months)", "No projects in current scope.", ScopeKind.Scoped);
-                if (!deltek.RevenueLoaded) return ExecutiveTrend.DataUnavailable("AR Outstanding (Recent Months)", "The PRSummaryMain read from Deltek failed, so this trend is not shown. Try Refresh.", ScopeKind.Scoped);
+                if (!deltek.RevenueLoaded) return ExecutiveTrend.DataUnavailable("AR Outstanding (Recent Months)", "The read of Deltek's project summary failed, so this trend is not shown. Try Refresh.", ScopeKind.Scoped);
                 var latest = (deltek.ArSeries == null || deltek.ArSeries.Length == 0) ? 0.0 : deltek.ArSeries[deltek.ArSeries.Length - 1];
                 var billedByWbs = deltek.BilledPayerRows.ToDictionary(
                     x => (x.Wbs1 ?? string.Empty).Trim(),
@@ -1002,7 +1002,7 @@ namespace Kor.Operations.Financials
                     .ToList();
                 var topAr = payerRows.Take(3).Select(r => $"{r.PayerName} ({r.ArOutstandingAmount:C0})").ToList();
                 var asOf = string.IsNullOrWhiteSpace(deltek.SeriesLatestPeriod)
-                    ? "Period-end AR from PRSummaryMain."
+                    ? "Period-end AR from Deltek's project summary."
                     : $"Balance at end of {PrSummaryPeriod.Label(deltek.SeriesLatestPeriod)}, the last closed month.";
                 // D63 (Codex 20 Dec): the chart is the period-end balance; the rows are open AR TODAY. Say both.
                 asOf += string.Format(CultureInfo.CurrentCulture, " The project rows are open AR as of today ({0:d}), not at that period end.", now.Date);
@@ -1016,7 +1016,7 @@ namespace Kor.Operations.Financials
                     ? BreakdownFailedText(deltek)
                     : " The per-project breakdown could not be read, so the rows' invoiced column is not filled.";
                 return new ExecutiveTrend("AR Outstanding (Recent Months)", latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
-            }, "Deltek/ODBC PRSummaryMain"));
+            }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             trends.Add(SafeTrend("Delivery Risk (Critical Count)", () =>
             {

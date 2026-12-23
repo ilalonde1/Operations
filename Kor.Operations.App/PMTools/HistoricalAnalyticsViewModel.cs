@@ -527,7 +527,7 @@ namespace Kor.Operations.PMTools
                 {
                     // D36 (Codex 20 Dec, second half): no store to read is said, not shown as a missing section.
                     trendMetrics.Add(new DetailMetric(SavedQuartersLabel, "Not available",
-                        "The saved quarterly grades are kept in KorTransmittals, and this app has no connection to it."));
+                        "The saved quarterly grades are kept in a KOR database, and this app has no connection to it."));
                 }
             }
             catch (Exception ex)
@@ -537,7 +537,7 @@ namespace Kor.Operations.PMTools
                 if (!ReferenceEquals(SelectedEmployee, row)) return;   // D34: a late failure does not touch another person
                 trendMetrics.Clear();
                 trendMetrics.Add(new DetailMetric(SavedQuartersLabel, "Could not be read",
-                    "The saved quarterly grades could not be read from KorTransmittals. Select the person again to retry."));
+                    "The saved quarterly grades could not be read. Select the person again to retry."));
             }
             var months = EmployeePerformanceService.ReviewWindowMonths;
             var metrics = new List<DetailMetric>
@@ -589,7 +589,7 @@ namespace Kor.Operations.PMTools
             };
             if (row.DeltekIds.Count > 1) // after PROFILE + Tenure (row 10364)
                 metrics.Insert(2, new DetailMetric("Deltek IDs", string.Join(" + ", row.DeltekIds),
-                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the pair is on the approved list (KorTransmittals EmployeeIdentityLink), never by name alone."));
+                    "This person's hours under every Deltek ID they have held, combined (e.g. a partner ID before re-hire as an employee). Combined only when the pair is on the approved list, never by name alone."));
             // D29: a same-name earlier ID that is NOT approved is shown, not counted.
             var suggested = _identitySuggestions
                 .Where(kv => string.Equals(kv.Value, row.EmployeeId, StringComparison.OrdinalIgnoreCase)
@@ -599,7 +599,7 @@ namespace Kor.Operations.PMTools
                 .ToList();
             if (suggested.Count > 0)
                 metrics.Insert(2, new DetailMetric("Possible earlier ID", string.Join(", ", suggested) + " (not combined)",
-                    "A former Deltek ID with exactly this person's first and last name. It is NOT counted in this grade until the pair is approved (KorTransmittals EmployeeIdentityLink). " + _identityLinkStatus));
+                    "A former Deltek ID with exactly this person's first and last name. It is NOT counted in this grade until the pair is approved. " + _identityLinkStatus));
             // The reasoning first: what lifted the grade and what pulled it down, in points (Ian 19 Dec, row 10365).
             // The synopsis leads it in bold (Ian 19 Dec: "even one line in bold that states that at the top of the explanation").
             // The actions get their own box under a bold heading, right after the explanation (Ian 19 Dec: "the things to

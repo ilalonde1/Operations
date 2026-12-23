@@ -237,9 +237,9 @@ public sealed class ExecutiveSummaryDeltekLoader
                 loaderFailures.Add($"Revenue: {ex.GetType().Name}: {ex.Message}");
             }
             // D56 (Codex 20 Dec): a part of the revenue read that failed inside the loader is named on the banner too.
-            if (!revenue.SeriesLoaded) loaderFailures.Add("Revenue: the PRSummaryMain series read failed.");
+            if (!revenue.SeriesLoaded) loaderFailures.Add("Revenue: the read of the monthly billing and AR figures failed.");
             if (!revenue.PayerRowsLoaded) loaderFailures.Add("Revenue: the per-project breakdown read failed.");
-            if (!revenue.RealtimeLoaded) loaderFailures.Add("Revenue: the real-time LedgerAR read failed.");
+            if (!revenue.RealtimeLoaded) loaderFailures.Add("Revenue: the read of the invoices since the last posted month failed.");
 
             UtilizationResult utilization;
             try { utilization = _utilizationService.Load(cn, wbs1, ct); }
@@ -380,17 +380,17 @@ public sealed class ExecutiveSummaryDeltekLoader
         const double zeroThreshold = AnalyticsThresholds.RoundingDollarFloor;
 
         if (cashRead && Math.Abs(cash.CombinedCadEquivalent) <= zeroThreshold)
-            issues.Add("Cash Position firmwide is $0 — likely no GLSummary entries for whitelisted bank accounts, or whitelist/format mismatch.");
+            issues.Add("Cash Position firmwide is $0 — likely no general ledger entries for the bank accounts counted, or those accounts are written differently in Deltek.");
 
         if (arRead && Math.Abs(ar.FirmwideOutstandingCadEquiv) <= zeroThreshold)
-            issues.Add("AR Outstanding firmwide is $0 — predicate likely filtered every row (SQL contamination, missing column, or empty AR table).");
+            issues.Add("AR Outstanding firmwide is $0 — the read likely left every invoice out, or Deltek returned none.");
 
         if (firmHealth.DataLoaded)
         {
             if (firmHealth.NetServiceRevenue12Mo <= zeroThreshold)
-                issues.Add("Trailing-12mo billed is $0 — LedgerAR predicate filtered every row (typically the Account-format trap or wrong account list).");
+                issues.Add("Trailing-12mo billed is $0 — the read left every invoice line out (typically the accounts are written differently in Deltek, or the account list is wrong).");
             if (firmHealth.DirectLaborCost12Mo <= zeroThreshold)
-                issues.Add("Trailing-12mo Direct Labor Cost is $0 — tkDetail predicate filtered every row (check LaborCode/WBS1 overhead filters).");
+                issues.Add("Trailing-12mo Direct Labor Cost is $0 — the read left every timesheet line out (check the time codes and the overhead project numbers).");
         }
 
         return issues;

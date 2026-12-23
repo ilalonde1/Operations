@@ -15,7 +15,7 @@
                 <!-- WHERE THE DATA COMES FROM -->
                 <TextBlock Text="WHERE THE DATA COMES FROM" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Text.Primary}" Margin="0,0,0,6"/>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,16">
-                    Everything is pulled live from Deltek Vantagepoint via ODBC. Project info comes from the PR table. Hours come from tkDetail (timesheets). Fee billed is the job's invoices (LedgerAR), current whether or not Deltek has posted the month (italic + amber on a row when some are in a month not posted). Supplier costs are the job's expense lines in the ledgers: supplier invoices and staff expense claims, without sales tax, client refunds or in-house plotting. Margin is billed less labour, supplier costs and overhead, as on the Overview. AR aging comes from the AR table. Nothing is estimated except the budget numbers (see below). If a number looks wrong, the source is Deltek.
+                    Everything is pulled live from Deltek Vantagepoint. Project info comes from Deltek's project records. Hours come from the timesheets. Fee billed is the job's invoices, current whether or not Deltek has posted the month (italic + amber on a row when some are in a month not posted). Supplier costs are the job's expense lines in the ledgers: supplier invoices and staff expense claims, without sales tax, client refunds or in-house plotting. Margin is billed less labour, supplier costs and overhead, as on the Overview. AR aging comes from the open invoices. Nothing is estimated except the budget numbers (see below). If a number looks wrong, the source is Deltek.
                 </TextBlock>
 
                 <!-- THE PROJECT LIST -->
@@ -24,7 +24,7 @@
                     The left panel shows every project matching your filters. Click any row to see full details on the right. Key columns:
 
                     • Fee — total project fee from Deltek
-                    • Billed — % of fee invoiced to date (italic + amber when the cell folds in invoices issued in AR but not yet posted to PRSummaryMain)
+                    • Billed — % of fee invoiced to date (italic + amber when the cell folds in invoices issued in a month Deltek has not posted yet)
                     • E/D — engineering hours as a % of production hours (eng + draft)
                     • $/Hr — fee divided by production hours. How much the firm earns per hour of eng+draft work
                     • Net$/Hr — (fee minus supplier costs) divided by production hours: the rate after suppliers are paid. This is the number that matters for profitability

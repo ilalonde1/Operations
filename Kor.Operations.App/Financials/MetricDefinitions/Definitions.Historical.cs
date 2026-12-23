@@ -12,43 +12,43 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_Wbs1", Category = "Analytics & Insights",
             DisplayName = "Project #",
-            Description = "Deltek WBS1 project number."
+            Description = "The project number in Deltek."
         };
         d["Hist_Name"] = new FinancialMetricDefinition
         {
             Key = "Hist_Name", Category = "Analytics & Insights",
             DisplayName = "Project Name",
-            Description = "Project name from Deltek PR table."
+            Description = "The project's name in Deltek."
         };
         d["Hist_PM"] = new FinancialMetricDefinition
         {
             Key = "Hist_PM", Category = "Analytics & Insights",
             DisplayName = "Project Manager",
-            Description = "Project manager assigned in Deltek (PR.ProjMgr → EMMain name)."
+            Description = "Project manager assigned in Deltek."
         };
         d["Hist_Phase"] = new FinancialMetricDefinition
         {
             Key = "Hist_Phase", Category = "Analytics & Insights",
             DisplayName = "Phase",
-            Description = "Current project phase from ProjectCustomTabFields.CustProjectPhase (SD, DD, CD, CA)."
+            Description = "The project's current phase in Deltek (SD, DD, CD, CA)."
         };
         d["Hist_Status"] = new FinancialMetricDefinition
         {
             Key = "Hist_Status", Category = "Analytics & Insights",
             DisplayName = "Status",
-            Description = "Deltek PR.Status — typically 'A' (Active) or 'I'/'C' (Inactive/Closed)."
+            Description = "The project's status in Deltek: A is active, I inactive, C closed."
         };
         d["Hist_OpenDate"] = new FinancialMetricDefinition
         {
             Key = "Hist_OpenDate", Category = "Analytics & Insights",
             DisplayName = "Opened",
-            Description = "Date the project was opened in Deltek (PR.OpenDate)."
+            Description = "Date the project was opened in Deltek."
         };
         d["Hist_CloseDate"] = new FinancialMetricDefinition
         {
             Key = "Hist_CloseDate", Category = "Analytics & Insights",
             DisplayName = "Closed",
-            Description = "Date the project was closed in Deltek (PR.CloseDate). Blank if still active."
+            Description = "Date the project was closed in Deltek. Blank if still active."
         };
         // Hist_Fee and Hist_PctBilled are the same metrics as PmTools_Fee and PercentBilled (Analytics shows TotalFee and
         // PercentBilledWithUnposted, as the Overview does): aliases in FinancialMetricDefinitions.Aliases (row 10464).
@@ -56,14 +56,14 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_EngHrs", Category = "Analytics & Insights",
             DisplayName = "Eng Hrs",
-            Description = "Total engineering hours charged to the project. Includes checking hours (LaborCode 10 + 30).",
+            Description = "Total engineering hours charged to the project. Includes checking hours (time codes 10 and 30).",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode IN (10, 30)"
         };
         d["Hist_DraftHrs"] = new FinancialMetricDefinition
         {
             Key = "Hist_DraftHrs", Category = "Analytics & Insights",
             DisplayName = "Draft Hrs",
-            Description = "Total drafting hours charged to the project (tkDetail.LaborCode = 20).",
+            Description = "Total drafting hours charged to the project (time code 20).",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = 20"
         };
         d["Hist_TotalHrs"] = new FinancialMetricDefinition
@@ -100,7 +100,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Est Eng Budget",
             Description =
                 "Estimated engineering hours for this project, shown in purple.\n\n" +
-                "By default: the formula — (Fee / Target) × (Combined / EngRate). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two.\n" +
+                "By default: the formula — (Fee / Target) × (Combined rate / Engineering rate). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two.\n" +
                 "In peer mode (the Financials budget mode): the median eng hours from similar completed projects (3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee), and the formula where fewer than 3 are found.\n\n" +
                 "Compare to actual Eng Hrs to see how accurate the estimate is. The Eng Δ column shows the difference.",
             Formula = "(Fee / Target) × (Combined / EngRate); in peer mode: peer median"
@@ -111,7 +111,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Est Draft Budget",
             Description =
                 "Estimated drafting hours for this project, shown in purple.\n\n" +
-                "By default: the formula — (Fee / Target) × (Combined / DraftRate). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two.\n" +
+                "By default: the formula — (Fee / Target) × (Combined rate / Drafting rate). The fee here is the fixed fee plus the work billed by the hour, without anything billed past those two.\n" +
                 "In peer mode (the Financials budget mode): the median draft hours from similar completed projects (3 or more similar closed projects with fee within ±15% (±30% when fewer than 3 are found), best match on construction type, category and phase, the 8 closest in fee), and the formula where fewer than 3 are found.\n\n" +
                 "Compare to actual Draft Hrs to see how accurate the estimate is. The Draft Δ column shows the difference.",
             Formula = "(Fee / Target) × (Combined / DraftRate); in peer mode: peer median"
@@ -255,35 +255,35 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_DocPrepHrs", Category = "Analytics & Insights",
             DisplayName = "Doc Prep Hours",
-            Description = "Hours charged to document preparation labor code (LaborCode = 50).",
+            Description = "Hours charged to document preparation labor code (time code 50).",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = 50"
         };
         d["Hist_GenHrs"] = new FinancialMetricDefinition
         {
             Key = "Hist_GenHrs", Category = "Analytics & Insights",
             DisplayName = "General Hours",
-            Description = "Hours charged to general labor code (LaborCode = 60). Coordination, meetings, etc.",
+            Description = "Hours charged to general labor code (time code 60). Coordination, meetings, etc.",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = 60"
         };
         d["Hist_AdminHrs"] = new FinancialMetricDefinition
         {
             Key = "Hist_AdminHrs", Category = "Analytics & Insights",
             DisplayName = "Admin Hours",
-            Description = "Hours charged to admin labor code (LaborCode = 70).",
+            Description = "Hours charged to admin labor code (time code 70).",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = Admin (70)"
         };
         d["Hist_NonBillHrs"] = new FinancialMetricDefinition
         {
             Key = "Hist_NonBillHrs", Category = "Analytics & Insights",
             DisplayName = "Non-Billable Hours",
-            Description = "Hours charged to non-billable labor code (LaborCode = 80).",
+            Description = "Hours charged to non-billable labor code (time code 80).",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) WHERE LaborCode = NonBillable (80)"
         };
         d["Hist_TotalAllHrs"] = new FinancialMetricDefinition
         {
             Key = "Hist_TotalAllHrs", Category = "Analytics & Insights",
             DisplayName = "All Hours",
-            Description = "Total hours across all 8 labor codes (Eng + Draft + Chk + Insp + DocPrep + Gen + Admin + NonBill).",
+            Description = "Total hours across all 8 time codes: engineering, drafting, checking, inspection, document preparation, general, admin and non-billable.",
             Formula = "SUM(RegHrs + OvtHrs + SpecialOvtHrs) — all labor codes"
         };
         d["Hist_BillablePct"] = new FinancialMetricDefinition

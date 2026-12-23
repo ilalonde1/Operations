@@ -384,7 +384,7 @@ public sealed class Round2AccountantTests
         Assert.DoesNotContain("fee billed from PRSummaryMain", xaml);
         Assert.DoesNotContain("historical months from PRSummaryMain", xaml);
         Assert.DoesNotContain("sourced from PRSummaryMain", xaml);
-        Assert.Contains("24 months of invoices (Deltek LedgerAR", xaml);
+        Assert.Contains("24 months of invoices (from Deltek, client jobs", xaml);
 
         Assert.DoesNotContain("start in 2020", Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs"));
         Assert.DoesNotContain("start in 2020", Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml"));

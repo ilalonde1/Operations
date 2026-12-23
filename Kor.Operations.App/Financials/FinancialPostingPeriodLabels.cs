@@ -19,7 +19,7 @@ internal static class FinancialPostingPeriodLabels
         // C9 (round 3): two months back used to read "normal close lag" and more "a N-month posting lag"; neither is what
         // Deltek does. The source is PRSummaryMain's last posted month (PrSummaryPeriod.MaxPostedPeriodSql).
         _ = normalCloseLagAtTwoMonths;
-        return $"Deltek's project summary (PRSummaryMain) holds no month after {postedLabel}, {lag} months back. {NotAUsualLag}";
+        return $"Deltek's project summary holds no month after {postedLabel}, {lag} months back. {NotAUsualLag}";
     }
 
     /// <summary>C9 (round 3, row 10464): what the live read of 21 Dec 2026 found, in one place for every screen that says it.</summary>

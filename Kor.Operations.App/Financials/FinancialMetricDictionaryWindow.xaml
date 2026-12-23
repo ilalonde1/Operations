@@ -106,11 +106,6 @@
                                                 </TextBlock.Style>
                                             </TextBlock>
                                         </Border>
-                                        <TextBlock Text="{Binding Key}"
-                                                   DockPanel.Dock="Right"
-                                                   Foreground="{StaticResource Text.Secondary}"
-                                                   FontSize="11"
-                                                   Margin="10,0,0,0"/>
                                     </DockPanel>
 
                                     <TextBlock Text="{Binding Description}"

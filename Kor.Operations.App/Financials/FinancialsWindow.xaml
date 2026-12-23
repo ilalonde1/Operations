@@ -995,21 +995,21 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Header="{x:Static fin:DisplayTerms.ProjectNumber}" Binding="{Binding Wbs1}" Width="110"
-                                                ToolTipService.ToolTip="Deltek project number (WBS1)"/>
+                                                ToolTipService.ToolTip="Deltek project number"/>
                             <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="260"
                                                 ToolTipService.ToolTip="Project name from Deltek"/>
                             <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"
-                                                ToolTipService.ToolTip="Current project phase (PD, SD, DD, CD or CA) from ProjectCustomTabFields"/>
+                                                ToolTipService.ToolTip="Current project phase (PD, SD, DD, CD or CA) from Deltek"/>
                             <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="160"
                                                 ToolTipService.ToolTip="Project Manager assigned in Deltek"/>
                             <DataGridTextColumn Header="Drafting Manager" Binding="{Binding DraftingManager}" Width="140"
-                                                ToolTipService.ToolTip="Drafting Manager assigned in ProjectCustomTabFields"/>
+                                                ToolTipService.ToolTip="Drafting Manager assigned in Deltek"/>
                             <DataGridTextColumn Header="Construction Type" Binding="{Binding ConstructionType}" Width="195"
-                                                ToolTipService.ToolTip="Construction type (Woodframe, Concrete, Steel, etc.) from ProjectCustomTabFields"/>
+                                                ToolTipService.ToolTip="Construction type (Woodframe, Concrete, Steel, etc.) from Deltek"/>
                             <DataGridTextColumn Header="Category" Binding="{Binding ProjectCategory}" Width="100"
-                                                ToolTipService.ToolTip="Project category from ProjectCustomTabFields"/>
+                                                ToolTipService.ToolTip="Project category from Deltek"/>
                             <DataGridTextColumn Header="Drafting Type" Binding="{Binding DraftingType}" Width="85"
-                                                ToolTipService.ToolTip="Drafting type from ProjectCustomTabFields"/>
+                                                ToolTipService.ToolTip="Drafting type from Deltek"/>
 
                             <DataGridTextColumn x:Name="ColFee" Header="Total Fee" Binding="{Binding TotalFeeCad, StringFormat={}{0:C0}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
@@ -1168,7 +1168,7 @@
                             <DataGridTextColumn Header="Draft" Binding="{Binding DraftHrs, StringFormat={}{0:N1}}" Width="70"
                                                 ToolTipService.ToolTip="Drafting hours spent"/>
                             <DataGridTextColumn Header="Insp" Binding="{Binding InspHrs, StringFormat={}{0:N1}}" Width="70"
-                                                ToolTipService.ToolTip="Inspection hours spent (LaborCode 40)"/>
+                                                ToolTipService.ToolTip="Inspection hours spent (time code 40)"/>
                             <DataGridTextColumn Header="# Insp" Binding="{Binding TotalInspections}" Width="55"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=Hist_TotalInspections}"/>
                             <DataGridTextColumn Header="# Last Mo" Binding="{Binding LastMonthInspections}" Width="65"
@@ -2202,7 +2202,7 @@
                                     </DataGrid.RowStyle>
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Header="Project #" Binding="{Binding Wbs1}" Width="100"
-                                                            ToolTipService.ToolTip="Deltek WBS1. Bold = active project."/>
+                                                            ToolTipService.ToolTip="Deltek project number. Bold = active project."/>
                                         <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" MinWidth="240"
                                                             ToolTipService.ToolTip="Project name"/>
                                         <DataGridTextColumn Header="Opened" Binding="{Binding OpenDate, StringFormat=MMM yyyy}" Width="80"
@@ -2288,7 +2288,7 @@
                                         <TextBlock Text="Forecast Methodology" FontWeight="Bold" FontSize="13" Margin="0,0,0,6"/>
                                         <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,6">
                                             <Run FontWeight="SemiBold">Inputs:</Run>
-                                            <Run Text=" 24 months of invoices (Deltek LedgerAR, client jobs, firm-wide). Current backlog is not an input; it is used only for Months of Runway."/>
+                                            <Run Text=" 24 months of invoices (from Deltek, client jobs, firm-wide). Current backlog is not an input; it is used only for Months of Runway."/>
                                         </TextBlock>
 
                                         <TextBlock Text="1. Partial-month detection" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,2" Foreground="#7C3AED"/>
@@ -2359,7 +2359,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" The invoices issued to clients (Deltek LedgerAR), by accounting month, across the 12 most recent complete months. The history ends at the latest month with a client invoice; recent months still being invoiced (under 40% of the median of the older months) are left out."/>
+                                        <Run Text=" The invoices issued to clients, from Deltek, by accounting month, across the 12 most recent complete months. The history ends at the latest month with a client invoice; recent months still being invoiced (under 40% of the median of the older months) are left out."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
@@ -2389,7 +2389,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" The invoices issued to clients (Deltek LedgerAR), by accounting month, across the trailing 3 complete months."/>
+                                        <Run Text=" The invoices issued to clients, from Deltek, by accounting month, across the trailing 3 complete months."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
@@ -2419,7 +2419,7 @@
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>
-                                        <Run Text=" SUM(Fee − Fee Billed) across active projects (status A). Negative balances clamped to zero."/>
+                                        <Run Text=" The fee less the fee billed, added up across active projects. Negative balances clamped to zero."/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5">
                                         <Run FontWeight="SemiBold">Why:</Run>
@@ -2540,9 +2540,9 @@
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
                                 <TextBlock Text="MONTHLY FEE BILLED" FontWeight="SemiBold" FontSize="11" Foreground="{StaticResource Text.Primary}" VerticalAlignment="Center"
-                                           ToolTip="36-month timeline: 24 historical months of invoices (Deltek LedgerAR) followed by 12 forecast months. Bars are scaled relative to the highest single month in the timeline."/>
+                                           ToolTip="36-month timeline: 24 historical months of invoices (from Deltek) followed by 12 forecast months. Bars are scaled relative to the highest single month in the timeline."/>
                                 <Border Background="#DBEAFE" CornerRadius="3" Padding="6,2" Margin="14,0,4,0" VerticalAlignment="Center"
-                                        ToolTip="Complete months of invoices (Deltek LedgerAR). These months are used to compute the baseline, trend, and seasonality.">
+                                        ToolTip="Complete months of invoices (from Deltek). These months are used to compute the baseline, trend, and seasonality.">
                                     <TextBlock Text="actual" FontSize="9" Foreground="#1E3A8A" FontWeight="SemiBold"/>
                                 </Border>
                                 <Border Background="#FEF3C7" CornerRadius="3" Padding="6,2" Margin="0,0,4,0" VerticalAlignment="Center"
@@ -2670,7 +2670,7 @@
                                 <DataGridTextColumn Header="Fee Billed" Binding="{Binding Revenue, StringFormat={}{0:C0}}" Width="160"
                                                     ToolTipService.ToolTip="Actual fee billed (historical months) or projected fee billed (forecast months)"/>
                                 <DataGridTextColumn Header="Source" Binding="{Binding Converter={StaticResource BoolToActualLabel}, Mode=OneWay}" Width="*" MinWidth="120"
-                                                    ToolTipService.ToolTip="Actual = invoices (Deltek LedgerAR). Actual (partial) = one of the last 4 months, with invoices under 40% of a usual month so far (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
+                                                    ToolTipService.ToolTip="Actual = invoices (from Deltek). Actual (partial) = one of the last 4 months, with invoices under 40% of a usual month so far (amber in the chart, left out of the baseline). Forecast = computed by the seasonal trend model; forecast rows are tinted purple."/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </Border>

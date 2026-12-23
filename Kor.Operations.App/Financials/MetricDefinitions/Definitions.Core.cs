@@ -32,7 +32,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates how much revenue has been invoiced so far.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Adds up the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240) to date, for each project in view.\n\n" +
+                "Adds up the job's invoices in Deltek (accounts 4001, 4003, 4210, 4220 and 4240) to date, for each project in view.\n\n" +
                 "CURRENCY:\n" +
                 "USA-org rows are converted to CAD-equivalent before summing, at the US dollar rate of the current year (the average of its published daily rates so far, or the configured rate while none is loaded): a job's figures to date are a position as of today (the rate is provisional until the year closes; the screen names it). The same US dollars split by the year invoiced, each at its own year's rate, are in the detail of a billed-to-date total, with a closing line that ties them to it. CAD rows roll up unchanged.\n\n" +
                 "NOTE:\n" +
@@ -77,7 +77,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates delivery effort consumed against eng+draft budgets. Compares apples-to-apples with Hours Budgeted.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "SUM(Eng Hours + Draft Hours) across all projects in view. Other codes (insp, admin, etc.) are tracked separately in the Discipline Breakdown.",
+                "Adds up the engineering and drafting hours of every project in view. Hours on other time codes (inspection, admin, etc.) are tracked separately in the Discipline Breakdown.",
             Formula = "SUM(EngHrs + DraftHrs)"
         };
         d["HoursBudgeted"] = new FinancialMetricDefinition
@@ -157,7 +157,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on the work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Total fee (fixed contract + hourly work, plus anything billed past those two) minus fee billed to date: the job's invoices in Deltek (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240), including any not yet posted. Never below zero.",
+                "Total fee (fixed contract + hourly work, plus anything billed past those two) minus fee billed to date: the job's invoices in Deltek (accounts 4001, 4003, 4210, 4220 and 4240), including any not yet posted. Never below zero.",
             Formula = "Backlog = TotalFee - (FeeBilled + UnpostedFeeBilled)"
         };
 
@@ -172,7 +172,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "The most stable measure of firm scale. Smooths out monthly variation. Compare to Forecast Next 12 Months to see where the billing pace is heading; for how long existing backlog lasts, see Months of Runway.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The invoices issued (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240) by accounting month, client jobs only (no intercompany, staff, partner or overhead jobs), across the 12 most recent complete months. The history ends at the latest month with a client invoice (which can be the current month); recent months still being invoiced (under 40% of the median of the older months) are left out. That test is a heuristic, not a calendar rule.",
+                "The invoices issued (accounts 4001, 4003, 4210, 4220 and 4240) by accounting month, client jobs only (no intercompany, staff, partner or overhead jobs), across the 12 most recent complete months. The history ends at the latest month with a client invoice (which can be the current month); recent months still being invoiced (under 40% of the median of the older months) are left out. That test is a heuristic, not a calendar rule.",
             Formula = "SUM(-LedgerAR.Amount) (invoices) for trailing 12 complete months"
         };
         d["Forecast_Trailing3"] = new FinancialMetricDefinition
@@ -185,7 +185,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Compare to (Trailing 12 ÷ 4) to detect acceleration or slowdown. If 3-month is meaningfully below the 12-month run rate, the trend is negative.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The invoices issued (LedgerAR, accounts 4001, 4003, 4210, 4220 and 4240) by accounting month, client jobs only (no intercompany, staff, partner or overhead jobs), across the trailing 3 complete months.",
+                "The invoices issued (accounts 4001, 4003, 4210, 4220 and 4240) by accounting month, client jobs only (no intercompany, staff, partner or overhead jobs), across the trailing 3 complete months.",
             Formula = "SUM(-LedgerAR.Amount) (invoices) for trailing 3 complete months"
         };
         d["Forecast_Backlog"] = new FinancialMetricDefinition
@@ -198,7 +198,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates how much fee is locked in from existing contracts — a sales-pipeline-health signal. The 12-month forecast is NOT capped by backlog (it assumes steady-state new wins); see \"Months of Runway\" for the no-new-wins runout.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "SUM(Fee − Fee Billed incl. unposted) across the projects in scope, USA rows at the USD to CAD rate. Negative balances are clamped to zero. Months of Runway uses it only on All active, because the pace it divides by is firm-wide.",
+                "Adds up the fee less the fee billed (invoices not yet posted included) of each project in scope, USA rows at the USD to CAD rate. Negative balances are clamped to zero. Months of Runway uses it only on All active, because the pace it divides by is firm-wide.",
             Formula = "SUM(MAX(0, Fee - FeeBilled)) for active projects"
         };
         d["Forecast_MonthsOfRunway"] = new FinancialMetricDefinition
@@ -253,7 +253,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Compare this to % Hours Spent. If you've used 80% of hours but only billed 50%, there's a problem.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The job's invoices in Deltek (LedgerAR), including any not yet posted, divided by total fee (fixed contract + hourly work, plus anything billed past those two, so it is never over 100%).\n\n" +
+                "The job's invoices in Deltek, including any not yet posted, divided by total fee (fixed contract + hourly work, plus anything billed past those two, so it is never over 100%).\n\n" +
                 "NOTE:\n" +
                 "Italic + amber when some of the invoices are in a month Deltek has not posted for the job yet. The figure does not change when it is posted.",
             Formula = "PercentBilledWithUnposted = (FeeBilled + UnpostedFeeBilled) / TotalFee"
@@ -268,7 +268,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "How much of a client's lifetime fee has been billed, across every project of the client in the Clients list (active and closed), counting invoices issued but not yet posted.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "The client's billing (its jobs' invoices in Deltek, LedgerAR, including any not yet posted) divided by its Lifetime Fee (each project's total fee, CAD-equivalent), each summed over the client's projects first. A large project weighs more than a small one; it is not the average of the projects' % Billed.\n\n" +
+                "The client's billing (its jobs' invoices in Deltek, including any not yet posted) divided by its Lifetime Fee (each project's total fee, CAD-equivalent), each summed over the client's projects first. A large project weighs more than a small one; it is not the average of the projects' % Billed.\n\n" +
                 "NOTE:\n" +
                 "Italic + amber when not-yet-posted invoices are in the figure.",
             Formula = "SUM(FeeBilled + UnpostedFeeBilled) / SUM(TotalFee) over the client's projects"

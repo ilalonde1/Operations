@@ -118,7 +118,7 @@ internal static partial class FinancialMetricDefinitions
                 "PAIRS WITH:\n" +
                 "Multiplier is the LABOR lens (does not subtract overhead). The Margin and Profit columns on the same row are the OVERHEAD-INCLUSIVE lens. A project with Multiplier 2.8 (labor-decent) can show a negative Margin once overhead is allocated; both readings are simultaneously true.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Fee Billed (with unposted) divided by Direct Labor Cost. Direct Labor Cost is the sum of staff time charged to the project across LaborCodes 10–60 (Engineering, Drafting, Checking, Inspection, DocPrep, General). Labor before January 2019, when the timesheets begin, is the total Deltek posted (EarlierLaborCost). Admin (70) and NonBillable (80) are firm overhead and excluded so the per-project number reconciles with the firm-wide Net Multiplier.\n" +
+                "Fee Billed (with unposted) divided by Direct Labor Cost. Direct Labor Cost is the sum of staff time charged to the project on time codes 10 to 60 (engineering, drafting, checking, inspection, document preparation, general). Labor before January 2019, when the timesheets begin, is the total Deltek posted. Admin (70) and Non-Billable (80) are firm overhead and excluded so the per-project number reconciles with the firm-wide Net Multiplier.\n" +
                 "Shows '—' (no badge) when the project has no booked labor yet — avoids meaningless infinities on inception-stage projects.",
             Formula = "ProjectMultiplier = FeeBilledWithUnposted ÷ (EngLaborCost + DraftLaborCost + InspLaborCost + DocPrepLaborCost + GenLaborCost + EarlierLaborCost)"
         };
@@ -129,12 +129,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Project Net Margin",
             Description =
                 "WHAT:\n" +
-                "Per-project NET margin percent: bottom-line profit as a fraction of FeeBilled, after subtracting direct labor, supplier invoices on the project, and allocated firm overhead.\n\n" +
+                "Per-project NET margin percent: bottom-line profit as a fraction of the fee billed, after subtracting direct labor, supplier invoices on the project, and allocated firm overhead.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Unlike Multiplier (which is labor-only and benchmarked against 3.0), this is the actual P&L margin on a project. Industry-typical AEC net margin: 10% healthy, 0-10% mediocre (the project paid its bills but produced little firm profit), <0% loss (the project did not cover its allocated share of overhead).\n\n" +
-                "Read alongside Multiplier: a Multiplier of exactly the firm's overhead break-even point (1 + OverheadRate, e.g. 2.65 at a 1.65 rate) corresponds to about 0% Net Margin. That is before supplier costs: a project with those needs a higher Multiplier to have a positive Net Margin.\n\n" +
+                "Read alongside Multiplier: a Multiplier of exactly the firm's overhead break-even point (1 plus the overhead rate, e.g. 2.65 at a rate of 1.65) corresponds to about 0% Net Margin. That is before supplier costs: a project with those needs a higher Multiplier to have a positive Net Margin.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Profit dollars (see Project Net Profit) divided by FeeBilledWithUnposted. The overhead allocation is FirmOverheadRate * TotalDirectLaborCost; the firmwide rate is configurable in App.config (Financials.PnL.OverheadRate, default 1.65).\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,
+                "Profit dollars (see Project Net Profit) divided by the fee billed (invoices not yet posted included). The overhead share is the job's direct labor cost times the firm's overhead rate, one rate for the whole firm (1.65 unless set otherwise).\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,
             Formula = "ProjectNetMargin = (FeeBilledWithUnposted - TotalDirectLaborCost - SupplierCosts - (TotalDirectLaborCost * OverheadRate)) / FeeBilledWithUnposted"
         };
 
@@ -144,11 +144,11 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Project Net Profit",
             Description =
                 "WHAT:\n" +
-                "Per-project NET profit dollars: bottom-line dollars after subtracting direct labor, supplier invoices on the project, and allocated firm overhead from FeeBilled.\n\n" +
+                "Per-project NET profit dollars: bottom-line dollars after subtracting direct labor, supplier invoices on the project, and allocated firm overhead from the fee billed.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "This is the dollar version of Project Net Margin. Negative means the project lost the firm money once its share of overhead is subtracted, even when the labor-only Multiplier looks healthy. Sum across the active portfolio approximates the firm's contribution to bottom-line profit from the active book; the residual difference vs. firmwide Net Income is timing (posted vs. unposted) and lifetime-vs-active scope.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "FeeBilledWithUnposted minus direct labor cost, minus supplier costs (supplier invoices and staff expense claims on the project, from the ledgers), minus allocated overhead (TotalDirectLaborCost * OverheadRate). The OverheadRate is firmwide and configurable via App.config (Financials.PnL.OverheadRate, default 1.65).\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,
+                "The fee billed (invoices not yet posted included) minus direct labor cost, minus supplier costs (supplier invoices and staff expense claims on the project, from the ledgers), minus its share of overhead (direct labor cost times the firm's overhead rate, one rate for the whole firm, 1.65 unless set otherwise).\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,
             Formula = "ProjectNetProfit = FeeBilledWithUnposted - TotalDirectLaborCost - SupplierCosts - (TotalDirectLaborCost * OverheadRate)"
         };
     }

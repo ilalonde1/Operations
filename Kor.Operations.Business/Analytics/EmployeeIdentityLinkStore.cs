@@ -39,7 +39,7 @@ namespace Kor.Operations.PMTools
             }
             catch (SqlException ex) when (ex.Number == 208) // invalid object name: migration 015 not applied
             {
-                return new Result(links, "The approved-ID list is not set up yet (KorTransmittals migration 015), so every Deltek ID is graded on its own.");
+                return new Result(links, "The approved-ID list is not set up yet, so every Deltek ID is graded on its own.");
             }
         }
 
@@ -49,7 +49,7 @@ namespace Kor.Operations.PMTools
         {
             var empty = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (string.IsNullOrWhiteSpace(connectionString))
-                return new Result(empty, "The approved-ID list cannot be read (no KorTransmittals connection), so every Deltek ID is graded on its own.");
+                return new Result(empty, "The approved-ID list cannot be read (the app has no connection to it), so every Deltek ID is graded on its own.");
             try { return await new EmployeeIdentityLinkStore(connectionString).LoadAsync(ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
