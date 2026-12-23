@@ -42,7 +42,7 @@ public sealed class WatchlistSyncClient
     public async Task<EnqueueResponse> EnqueueAsync(string wbs1, bool desiredOn, string requestedBy, CancellationToken ct)
     {
         if (!_options.IsConfigured)
-            throw new InvalidOperationException("Watchlist sync service is not configured in App.config.");
+            throw new InvalidOperationException("Hot list sync service is not configured in App.config.");
         if (string.IsNullOrWhiteSpace(wbs1))
             throw new ArgumentException("wbs1 is required.", nameof(wbs1));
 
@@ -65,7 +65,7 @@ public sealed class WatchlistSyncClient
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException(
-                $"Watchlist sync enqueue failed: {(int)response.StatusCode} {response.ReasonPhrase} — {Truncate(responseBody, 300)}");
+                $"Hot list sync enqueue failed: {(int)response.StatusCode} {response.ReasonPhrase} — {Truncate(responseBody, 300)}");
         }
 
         return ParseEnqueueResponse(responseBody);
@@ -75,7 +75,7 @@ public sealed class WatchlistSyncClient
     public async Task<StatusResponse> GetStatusAsync(int id, CancellationToken ct)
     {
         if (!_options.IsConfigured)
-            throw new InvalidOperationException("Watchlist sync service is not configured in App.config.");
+            throw new InvalidOperationException("Hot list sync service is not configured in App.config.");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, $"api/watchlist-change/{id}");
         request.Headers.Authorization = AuthenticationHeaderValue.Parse(_authHeader);
@@ -86,7 +86,7 @@ public sealed class WatchlistSyncClient
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException(
-                $"Watchlist sync status check failed: {(int)response.StatusCode} {response.ReasonPhrase} — {Truncate(responseBody, 300)}");
+                $"Hot list sync status check failed: {(int)response.StatusCode} {response.ReasonPhrase} — {Truncate(responseBody, 300)}");
         }
 
         return ParseStatusResponse(responseBody);

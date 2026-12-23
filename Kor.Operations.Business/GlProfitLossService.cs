@@ -180,17 +180,19 @@ namespace Kor.Operations.Financials
         public static decimal? ShareOfRevenue(decimal amount, decimal revenue, bool revenueIsPositive = true)
             => (revenueIsPositive ? revenue : -revenue) > 0.01m ? amount / revenue : null;
 
+        // Row 10571, item 12: the ledger drill's grid takes its headings from these names (GlProfitLossView.DrilldownGrid), and
+        // showed "TransDate", "DocumentNo", "TransType" and "EntryCount". The headings are now words.
         public sealed record LedgerTransactionDrilldownRow(
             string Source,
             int Period,
-            DateTime? TransDate,
-            string DocumentNo,
+            [property: System.ComponentModel.DisplayName("Date")] DateTime? TransDate,
+            [property: System.ComponentModel.DisplayName("Document")] string DocumentNo,
             string Counterparty,
             string Account,
-            string TransType,
+            [property: System.ComponentModel.DisplayName("Type")] string TransType,
             string Description,
             decimal Amount,
-            int EntryCount)
+            [property: System.ComponentModel.DisplayName("Entries")] int EntryCount)
         {
             /// <summary>Deltek's posting run of the row (ledger PostSeq), in the order it posts.</summary>
             [System.ComponentModel.Browsable(false)]

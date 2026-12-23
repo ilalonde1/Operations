@@ -19,7 +19,7 @@ namespace Kor.Operations.PMTools
         {
             var active = new List<string>();
             if (watchlistOnly)
-                active.Add("Scope: Watchlist only (default)");
+                active.Add("Scope: Hot list only (default)");
             if (!string.IsNullOrWhiteSpace(phase) && !string.Equals(phase, "All", StringComparison.OrdinalIgnoreCase))
                 active.Add($"Phase: {phase}");
             if (!string.IsNullOrWhiteSpace(constructionType) && !string.Equals(constructionType, "All", StringComparison.OrdinalIgnoreCase))

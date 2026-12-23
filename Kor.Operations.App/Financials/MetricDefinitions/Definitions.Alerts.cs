@@ -36,15 +36,15 @@ internal static partial class FinancialMetricDefinitions
         d["Alert_BacklogDeclining"] = new FinancialMetricDefinition
         {
             Key = "Alert_BacklogDeclining",
-            DisplayName = "Alert: Backlog Declining",
+            DisplayName = "Alert: Backlog Trend",
             Description =
                 "WHAT:\n" +
-                "Placeholder alert about backlog trend deterioration.\n\n" +
+                "A place kept for a warning that the backlog is falling. It is not measured yet, and the alert says so on every load.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Would indicate diminishing future billing runway.\n\n" +
+                "A falling backlog would mean less work left to bill.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Not currently sourced because historical backlog trend is not loaded in this module.",
-            Formula = "Not currently calculated (historical backlog series unavailable)"
+                "It is not calculated: this window does not yet compare the backlog with earlier weeks. Its drill lists the jobs behind the Backlog tile.",
+            Formula = "Not calculated (the backlog is not yet compared with earlier weeks)"
         };
         d["Alert_BillingLaggingBurn"] = new FinancialMetricDefinition
         {

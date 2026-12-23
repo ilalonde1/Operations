@@ -28,6 +28,44 @@ namespace Kor.Operations
             // draws only the columns in view gives a heading another column later.
             EventManager.RegisterClassHandler(typeof(DataGridColumnHeader), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler((s, _) => Apply(s)));
             EventManager.RegisterClassHandler(typeof(DataGridColumnHeader), Mouse.MouseEnterEvent, new MouseEventHandler((s, _) => Apply(s)));
+            // Row 10571, item 13: every other tooltip that is a plain text wraps too (see WrapText). In every window of the app.
+            EventManager.RegisterClassHandler(typeof(ToolTip), ToolTip.OpenedEvent, new RoutedEventHandler((s, _) => WrapText(s as ToolTip)));
+        }
+
+        /// <summary>The widest a wrapped tooltip text is drawn.</summary>
+        internal const double WrapWidth = 460;
+
+        private static DataTemplate? _wrapped;
+
+        /// <summary>
+        /// Row 10571, item 13: a tooltip whose content is a plain text is drawn wrapped, as the heading texts are. WPF draws a text
+        /// tooltip on one line however long it is, and the Financials texts run to several sentences, off the side of the screen.
+        /// The content is left as it is (a binding keeps working); only how a text is drawn changes. A tooltip that already says
+        /// how to draw its content (a template, a selector or a format) and one whose content is not a text are left alone.
+        /// </summary>
+        internal static void WrapText(ToolTip? tip)
+        {
+            if (tip is null) return;
+            if (tip.Content is string)
+            {
+                if (tip.ContentTemplate is null && tip.ContentTemplateSelector is null && tip.ContentStringFormat is null)
+                    tip.ContentTemplate = _wrapped ??= WrappedTemplate();
+            }
+            else if (_wrapped is not null && ReferenceEquals(tip.ContentTemplate, _wrapped))
+            {
+                tip.ClearValue(ContentControl.ContentTemplateProperty);   // the same tooltip, now holding something that is not a text
+            }
+        }
+
+        private static DataTemplate WrappedTemplate()
+        {
+            var text = new FrameworkElementFactory(typeof(TextBlock));
+            text.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
+            text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+            text.SetValue(FrameworkElement.MaxWidthProperty, WrapWidth);
+            var template = new DataTemplate { VisualTree = text };
+            template.Seal();
+            return template;
         }
 
         private static void Apply(object sender)
@@ -42,7 +80,7 @@ namespace Kor.Operations
                 heading.ClearValue(CarriedProperty);
             }
             if (tip is null || heading.ToolTip is not null) return;
-            if (tip is string text) tip = new ToolTip { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 460 } };
+            if (tip is string text) tip = new ToolTip { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = WrapWidth } };
             heading.SetValue(CarriedProperty, tip);
             heading.ToolTip = tip;
         }

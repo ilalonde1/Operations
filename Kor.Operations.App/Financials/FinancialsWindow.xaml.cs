@@ -334,6 +334,9 @@ namespace Kor.Operations.Financials
 
         /// <summary>The utilization workbook, one discipline (the other list null). Fee is in CAD, a USA job's converted at the
         /// snapshot's rate, as PmToolsExportService.ExportUtilization does; it used to be written in USD, and the header now names the currency.</summary>
+        /// <summary>Row 10571, item 9: the heading of the hidden column the row colours are worked from (it was "SeverityScore").</summary>
+        internal const string ColourKeyHeading = "Row colour key (0 red, 1 amber, 3 green)";
+
         internal static void WriteUtilizationWorkbook(string path, IReadOnlyList<UtilizationRow>? engRows, IReadOnlyList<DraftUtilizationRow>? draftRows, double usdToCadRate, string basis)
         {
             using var wb = new XLWorkbook();
@@ -354,7 +357,7 @@ namespace Kor.Operations.Financials
                     "Fee (CAD)",
                     "% Billed",
                     "Delivery Risk",
-                    "SeverityScore"
+                    ColourKeyHeading
                 }
                 : new[]
                 {
@@ -369,7 +372,7 @@ namespace Kor.Operations.Financials
                     "Fee (CAD)",
                     "% Billed",
                     "Delivery Risk",
-                    "SeverityScore"
+                    ColourKeyHeading
                 };
 
             for (var c = 0; c < headers.Length; c++)
@@ -481,10 +484,13 @@ namespace Kor.Operations.Financials
                     .WhenIsTrue($"=${severityLetter}4=3")
                     .Fill.SetBackgroundColor(xlGreen);
 
-                ws.Column(severityCol).Hide();
             }
 
             ws.Columns(1, headers.Length).AdjustToContents();
+            // Row 10571, item 9: the column the row colours are worked from is hidden whether or not there are rows (with none it
+            // stood in view), and its heading is words, not "SeverityScore"; the basis line under the title wraps.
+            ws.Column(headers.Length).Hide();
+            Kor.Operations.PMTools.PmToolsExportService.FitBasis(ws);
             wb.SaveAs(path);
         }
 

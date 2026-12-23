@@ -42,10 +42,10 @@ public sealed class WorkloadMeetingWindowFlowTests
         var active = WorkloadMeetingWindowFlow.ActiveExportFilters(true, "CD", "Concrete", true, "Tower");
         Assert.Equal(new[]
         {
-            "Scope: Watchlist only (default)", "Phase: CD", "Construction Type: Concrete", "My Projects Only", "Search: \"Tower\"",
+            "Scope: Hot list only (default)", "Phase: CD", "Construction Type: Concrete", "My Projects Only", "Search: \"Tower\"",
         }, active);
         var warning = WorkloadMeetingWindowFlow.ExportFilterWarning(active);
-        Assert.Equal("The export will only include projects matching your current filters:\n\n  Scope: Watchlist only (default)\n  Phase: CD\n"
+        Assert.Equal("The export will only include projects matching your current filters:\n\n  Scope: Hot list only (default)\n  Phase: CD\n"
                    + "  Construction Type: Concrete\n  My Projects Only\n  Search: \"Tower\"\n\nContinue?", warning);
     }
 

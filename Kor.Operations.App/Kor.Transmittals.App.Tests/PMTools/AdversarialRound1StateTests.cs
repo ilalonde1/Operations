@@ -123,7 +123,7 @@ public sealed class AdversarialRound1StateTests
         Assert.Equal("W-1", Assert.Single(vm.ProjectRows).Wbs1);
         Assert.Equal(Visibility.Visible, vm.FiguresVisibility);
         Assert.Contains("still shows the hot list", vm.ErrorMessage, StringComparison.Ordinal);
-        Assert.Contains(WorkloadMeetingWindowFlow.ActiveExportFilters(vm.ShowWatchlistOnly, "All", "All", false, ""), f => f.StartsWith("Scope: Watchlist", StringComparison.Ordinal));
+        Assert.Contains(WorkloadMeetingWindowFlow.ActiveExportFilters(vm.ShowWatchlistOnly, "All", "All", false, ""), f => f.StartsWith("Scope: Hot list", StringComparison.Ordinal));
         Assert.Contains("hot list only", vm.ExportBasis, StringComparison.Ordinal);
     });
 

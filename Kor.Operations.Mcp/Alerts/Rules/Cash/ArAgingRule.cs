@@ -156,8 +156,8 @@ public sealed class ArAgingRule : IAlertRule
         Severity: AlertSeverity.High,
         Title: alreadyListed == 0 ? "AR ageing could not be read" : "AR ageing could not be read in full",
         Body: $"The check for invoices over 90 days old could not read Deltek on {today:yyyy-MM-dd} ({ex.GetType().Name}). " +
-              (alreadyListed == 0 ? "This run therefore says nothing about overdue invoices: it does not mean there are none. "
-                  : $"The read broke off after {alreadyListed} overdue invoice(s), listed in this run; the list may be incomplete. ") +
+              (alreadyListed == 0 ? "This run therefore says nothing about invoices over 90 days old: it does not mean there are none. "
+                  : $"The read broke off after {alreadyListed} invoice(s) over 90 days old, listed in this run; the list may be incomplete. ") +
               "The MCP server log has the full error.",
         Subject: $"read-failed-{today:yyyy-MM-dd}");
 
@@ -215,7 +215,7 @@ public sealed class ArAgingRule : IAlertRule
             posture = $"{clientLabel} has {clOpenN} open {currency.Trim()} invoices totalling {Amount(clTotal)}, " +
                       $"of which {Amount(clOver90)} ({pctOver90:P0}) is also >90 days. " +
                       (pctOver90 >= 0.6m ? "Pattern across the whole relationship, not a one-off. "
-                                         : "Mostly current — this overdue invoice looks like an outlier in their account. ");
+                                         : "Mostly current — this old invoice looks like an outlier in their account. ");
         }
 
         var body =

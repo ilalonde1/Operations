@@ -522,9 +522,9 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Margin" Binding="{Binding Margin, StringFormat='$\{0:#,##0\}'}" Width="85">
+                    <DataGridTextColumn Header="Profit" Binding="{Binding Margin, StringFormat='$\{0:#,##0\}'}" Width="85">
                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
-                            <Setter Property="ToolTip" Value="Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule. CAD. Negative margins display in red."/></Style>
+                            <Setter Property="ToolTip" Value="Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule (the Overview's Margin is this as a percent of what was billed). CAD. A loss displays in red."/></Style>
                         </DataGridTextColumn.HeaderStyle>
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}">
@@ -1573,8 +1573,8 @@
                                     </Style>
                                 </DataGrid.ColumnHeaderStyle>
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Period" Binding="{Binding Period}" Width="70"
-                                                        ToolTipService.ToolTip="Accounting period (YYYYMM format)"/>
+                                    <DataGridTextColumn Header="Period" Binding="{Binding PeriodText}" Width="110"
+                                                        ToolTipService.ToolTip="Accounting period (YYYYMM format). Opening balance is Deltek's period 0: invoices carried in when the ledger began, which belong to no month."/>
                                     <DataGridTextColumn Header="Billed" Binding="{Binding Billed, StringFormat='$\{0:#,##0\}'}" Width="*" MinWidth="90"
                                                         ToolTipService.ToolTip="The job's invoices in this accounting month (LedgerAR), CAD. They add up to Billed.">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>

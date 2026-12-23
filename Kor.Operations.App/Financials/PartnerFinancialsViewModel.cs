@@ -435,6 +435,8 @@ namespace Kor.Operations.Financials
         public string YoyBasisText { get; private set; } = "";
         /// <summary>Finding 14 (row 10464): what is counted, and whom it is credited to.</summary>
         public static string ScopeText => "Client jobs only: staff, partner and intercompany recharges are left out. Every year of a job's billing is credited to the partner on the job in Deltek today, not the one at the time.";
+        /// <summary>Row 10571, item 2: this screen shows one partner by another name than Deltek's (DisplayAliases), and says so.</summary>
+        public static string NameNote => FinancialCaveats.PartnerShownByAnotherName;
         public double YoyLastYearTotal => YoyRows.Sum(r => r.LastYear);
         public double YoyCurrentYearTotal => YoyRows.Sum(r => r.CurrentYear);
         // Internal helper only — the bound surface is YoyDifferenceTotalText. Kept private so

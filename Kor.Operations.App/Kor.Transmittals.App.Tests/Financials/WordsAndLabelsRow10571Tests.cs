@@ -1,0 +1,369 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using ClosedXML.Excel;
+using Kor.Operations.App.PMTools;
+using Kor.Operations.App.Tests.BusinessDevelopment;
+using Kor.Operations.Financials;
+using Kor.Operations.PMTools;
+using Kor.Operations.Tests.Financials.Executive;
+using Xunit;
+
+namespace Kor.Operations.App.Tests.Financials;
+
+/// <summary>
+/// Board row 10571 (22 Dec 2026), "words and labels": the items that were still true at 893b589d, each a label or a sentence
+/// that said something other than what the code computes. No figure is changed by any of them.
+/// COMPARES, by behaviour: a grade reason at 0.0 points (item 3); the label of Deltek's period 0 (5); the alert that has no
+/// measure (7); the utilization workbook's hidden colour column and its wrapped basis line, and the P&amp;L workbook's line
+/// over an empty TTM column (9); the grouped workbook's words when a job stands under two groups (10); the Net Service
+/// Revenue caption (11); the ledger drill's headings (12); a text tooltip's wrapping (13); the second net row's drill
+/// with no complete month (15); the scope's name on screen (2). By source text: the Analytics heading, the Partner
+/// Financials name note, the invoices-by-month binding, and that no dictionary entry, caveat, MCP tool or /ask text
+/// names a member of the accounting team (the sixteenth item).
+/// DOES NOT COMPARE: any figure against Deltek; what WPF finally draws (a tooltip is not opened on a screen here: its
+/// Opened event is raised by hand); the MCP tools' answers as sent (Kor.Operations.Mcp.Tests and WordingLeftovers22DecTests
+/// read their text); the workbooks of windows not named here.
+/// A same-class fault it would NOT catch: a label elsewhere that says "Watchlist", a text tooltip set as a ToolTip object
+/// with its own template that does not wrap, or a staff name inside a string these scans do not read (an XAML literal).
+/// </summary>
+public sealed class WordsAndLabelsRow10571Tests
+{
+    private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+    private static readonly string Root = FindRoot();
+
+    private static string FindRoot()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null && !Directory.Exists(Path.Combine(d.FullName, "Kor.Operations.Business"))) d = d.Parent;
+        return d?.FullName ?? throw new InvalidOperationException("repo root not found");
+    }
+
+    private static string Src(params string[] parts) => File.ReadAllText(Path.Combine(new[] { Root }.Concat(parts).ToArray()));
+
+    private static T ReadBack<T>(Action<string> write, Func<IXLWorksheet, T> read)
+    {
+        var dir = Directory.CreateTempSubdirectory("fin-r10571-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "b.xlsx");
+            write(path);
+            using var wb = new XLWorkbook(path);
+            return read(wb.Worksheet(1));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static FinancialsProjectRow Job(string wbs1, string pm) => new()
+    {
+        Wbs1 = wbs1, Name = "Name " + wbs1, Pm = pm, DraftingManager = "DM " + pm, Phase = "CD", ConstructionType = "Concrete",
+        ProjectCategory = "Res", DraftingType = "RV", Fee = 100_000, FeeBilled = 40_000, EngBudget = 100, EngHrs = 60,
+        DraftBudget = 50, DraftHrs = 20, InspHrs = 3, FeePerHours = 150, BilledPerHours = 90, BilledPerHoursWithUnposted = 90,
+    };
+
+    // ── Item 2: one name for the hot list, the Analytics dollar column, and the partner shown by another name ──────────
+    [Fact]
+    public void Item2_TheScopeIsCalledHotList_WhereItWasCalledWatchlist()
+    {
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        Assert.Equal("Hot list", vm.ShownScopeLabel);   // the default scope; the line under the buttons read "Scope: Watchlist"
+        vm.ExecutiveSummary.SetScope(vm.ShownScopeLabel, 3);
+        Assert.Equal("Scope: Hot list  3 projects", vm.ExecutiveSummary.ScopeEcho);
+        Assert.Equal("Scope: Hot list only (default)", WorkloadMeetingWindowFlow.ActiveExportFilters(true, "All", "All", false, "").Single(f => f.StartsWith("Scope:", StringComparison.Ordinal)));
+        // No button, heading or message of the two windows says Watchlist or Hotlist as a word of its own.
+        var word = new Regex(@"(Content|Header|Text|ToolTip|Value|FallbackValue)=['""][^'""]*\b(Watchlist|Hotlist|watchlist)\b(?! field)", RegexOptions.CultureInvariant);
+        foreach (var xaml in new[] { new[] { "Kor.Operations.App", "Financials", "FinancialsWindow.xaml" }, new[] { "Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml" } })
+        {
+            var hits = Src(xaml).Split('\n').Where(l => word.IsMatch(l) && !l.Contains("(its watchlist)", StringComparison.Ordinal)).Select(l => l.Trim()).ToList();
+            Assert.True(hits.Count == 0, $"{xaml[^1]}: {hits.Count} line(s) still say Watchlist or Hotlist: " + string.Join(" | ", hits.Select(h => h.Length > 120 ? h[..120] : h)));
+        }
+        var toggle = Src("Kor.Operations.App", "Financials", "HotlistToggle.cs");
+        Assert.DoesNotContain("\"Watchlist Sync", toggle, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"Hotlist ", toggle, StringComparison.Ordinal);
+        Assert.DoesNotContain("watchlist or all-active", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Item2_TheAnalyticsDollarColumn_IsHeadedProfit_AsTheOverviewNamesIt()
+    {
+        var xaml = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        // The Overview's Margin is a percent and its Profit is dollars; Analytics showed the dollars under "Margin".
+        Assert.DoesNotContain("Header=\"Margin\" Binding=\"{Binding Margin, StringFormat='$", xaml, StringComparison.Ordinal);
+        Assert.Contains("Header=\"Profit\" Binding=\"{Binding Margin, StringFormat='$", xaml, StringComparison.Ordinal);
+        Assert.Contains("(the Overview's Margin is this as a percent of what was billed)", xaml, StringComparison.Ordinal);
+        // What the code computes: the Overview's margin is the profit over what was billed.
+        Assert.Contains("/ FeeBilledWithUnposted", FinancialMetricDefinitions.Definitions["ProjectMargin"].Formula, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Item2_PartnerFinancials_SaysThatItsJimIsDelteksJames()
+    {
+        var note = typeof(FinancialCaveats).GetField("PartnerShownByAnotherName")?.GetRawConstantValue() as string;
+        Assert.NotNull(note);
+        Assert.Contains("Jim DesRoches", note, StringComparison.Ordinal);
+        Assert.Contains("James DesRoches", note, StringComparison.Ordinal);
+        Assert.Contains("one person", note, StringComparison.Ordinal);
+        Assert.Contains("An assumption", note, StringComparison.Ordinal);
+        // The screen carries the sentence, and the sentence names exactly the pair the screen swaps.
+        Assert.Contains("PartnerFinancialsViewModel.NameNote", Src("Kor.Operations.App", "Financials", "PartnerFinancialsView.xaml"), StringComparison.Ordinal);
+        var aliases = (IReadOnlyDictionary<string, string>)typeof(PartnerFinancialsViewModel).GetField("DisplayAliases", Any)!.GetValue(null)!;
+        var pair = Assert.Single(aliases);
+        Assert.Equal(("James DesRoches", "Jim DesRoches"), (pair.Key, pair.Value));
+    }
+
+    // ── Item 3 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void Item3_APartWorthNoPoints_IsAboutTypical_NotDidWell()
+    {
+        var r = new EmployeeSummaryRow
+        {
+            EmployeeName = "Test Person", GradeRole = "Engineering", HasGrade = true, BillableRateScore = 100, EfficiencyScore = 110,
+            Band = "Typical", ProductivityScore = 78, ValueExposure = 40, Working = Array.Empty<GradeWorkingLine>(),
+        };
+        var text = GradeReasoning.Write(r, 0.9, 1.0);
+        Assert.Contains("About typical on billable time", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Did well on billable time", text, StringComparison.Ordinal);
+        Assert.Contains("Did well on value of their work", text, StringComparison.Ordinal);   // a part with points keeps its words
+        // A hair under typical shows as 0.0 too: not "Weaker on ... (+0.0 pts)".
+        r.BillableRateScore = 99.99; r.EfficiencyScore = 90;
+        var under = GradeReasoning.Write(r, 0.9, 1.0);
+        Assert.Contains("About typical on billable time", under, StringComparison.Ordinal);
+        Assert.Contains("Weaker on value of their work", under, StringComparison.Ordinal);
+    }
+
+    // ── Item 5 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Theory]
+    [InlineData("0", "Opening balance")]
+    [InlineData("000000", "Opening balance")]
+    [InlineData("202611", "202611")]
+    public void Item5_DelteksPeriod0_IsNamed_NotShownAsMonth0(string period, string shown)
+    {
+        var text = typeof(PeriodRevenue).GetProperty("PeriodText");
+        Assert.NotNull(text);
+        Assert.Equal(shown, text!.GetValue(new PeriodRevenue(period, 1)));
+        var xaml = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        Assert.Contains("Header=\"Period\" Binding=\"{Binding PeriodText}\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("Opening balance is Deltek's period 0", xaml, StringComparison.Ordinal);
+        // The two tools that return a job's or the firm's months give the same name.
+        Assert.Contains("period = p.PeriodText,", Src("Kor.Operations.Mcp", "Tools", "ProjectDetailTool.cs"), StringComparison.Ordinal);
+        Assert.Contains("PeriodRevenue.IsOpeningPeriod(p.Period) ? PeriodRevenue.OpeningPeriodLabel : p.Period", Src("Kor.Operations.Mcp", "Tools", "RevenueTimelineTool.cs"), StringComparison.Ordinal);
+    }
+
+    // ── Item 7 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void Item7_TheAlertWithNoMeasure_IsNotTitledBacklogDeclining()
+    {
+        var result = ExecutiveSummaryTestSupport.Build();
+        Assert.DoesNotContain(result.Alerts, a => a.Title.Contains("Declining", StringComparison.OrdinalIgnoreCase));
+        var alert = Assert.Single(result.Alerts, a => a.Title == "Backlog Trend");
+        Assert.StartsWith("Not measured:", alert.Message, StringComparison.Ordinal);
+        Assert.NotNull(alert.BacklogRows);   // its drill is still the jobs behind the Backlog tile
+        var d = FinancialMetricDefinitions.Definitions["Alert_BacklogDeclining"];
+        Assert.Equal("Alert: Backlog Trend", d.DisplayName);
+        Assert.DoesNotContain("Placeholder", d.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("(MetricKind.Alert, \"Backlog Trend\") => \"Alert_BacklogDeclining\"", Src("Kor.Operations.App", "Financials", "MetricDetailVm.cs"), StringComparison.Ordinal);
+    }
+
+    // ── Item 9 ────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void Item9_TheUtilizationWorkbook_HidesItsColourColumn_NamesItInWords_AndWrapsItsBasisLine(bool engineering, int jobs)
+    {
+        var rows = Enumerable.Range(1, jobs).Select(i => Job($"3130{i}-01", "Conor")).ToList();
+        var basis = PmToolsExportService.Basis(true, jobs, 1.36, fxNote: "US jobs at the 2026 average rate 1.39347 (provisional: 243 daily rates to 21 Dec 2026).");
+        var (heading, hidden, wraps, height, length, width) = ReadBack(
+            p => FinancialsWindow.WriteUtilizationWorkbook(p, engineering ? rows.Select(UtilizationRow.FromProject).ToList() : null,
+                engineering ? null : rows.Select(DraftUtilizationRow.FromProject).ToList(), 1.36, basis),
+            ws => (ws.Cell(3, 12).GetString(), ws.Column(12).IsHidden, ws.Cell(2, 1).Style.Alignment.WrapText, ws.Row(2).Height,
+                ws.Cell(2, 1).GetString().Length, Enumerable.Range(1, 14).Sum(c => ws.Column(c).Width)));
+        Assert.NotEqual("SeverityScore", heading);
+        Assert.StartsWith("Row colour key", heading, StringComparison.Ordinal);
+        Assert.True(hidden, "the colour column is in view");   // with no rows it was not hidden
+        Assert.True(wraps, "the basis line does not wrap");
+        Assert.True(height >= 15 * Math.Ceiling(length / width), $"the basis row is {height} high for {length} characters over a width of {width}");
+    }
+
+    [Theory]
+    [InlineData("Billed")]
+    [InlineData("GL")]
+    public void Item9_ThePnlWorkbook_SaysWhyAnEmptyTtmColumnIsEmpty(string basis)
+    {
+        PnlPresenterParts.ExportSnapshot Snap(decimal? ttm) => new()
+        {
+            PeriodHeaders = new[] { "Oct 2026", "Nov 2026" },
+            Rows = new[] { new PnlPresenterParts.ExportRow { Section = "Indirect Expenses", LineItem = "Rent", RowKind = "Detail", PeriodValues = new[] { 1m, 2m }, PeriodBlank = new[] { false, false }, TTM = ttm } },
+        };
+        var filters = new[] { ("From", "2026-10-01"), ("To", "2026-11-30") };
+        (List<string> Texts, int HeadingRow, bool Wrapped) Read(decimal? ttm) => ReadBack(
+            p => PnlPresenterParts.ExportToExcel(p, Snap(ttm), basis, filters),
+            ws =>
+            {
+                var note = ws.CellsUsed().Where(c => c.GetString().StartsWith("The TTM column is blank", StringComparison.Ordinal)).ToList();
+                return (note.Select(c => c.GetString()).ToList(), ws.CellsUsed().First(c => c.GetString() == "Section").Address.RowNumber - (note.Count == 1 ? note[0].Address.RowNumber : 0),
+                    note.Count == 1 && note[0].IsMerged() && note[0].Style.Alignment.WrapText);
+            });
+        var empty = Read(null);
+        var said = Assert.Single(empty.Texts);
+        Assert.Contains("the 12 months ending at Current", said, StringComparison.Ordinal);
+        Assert.Contains("fewer than 12 months", said, StringComparison.Ordinal);
+        Assert.Equal(1, empty.HeadingRow);   // on the line just above the headings: the table still begins at its headings
+        Assert.True(empty.Wrapped, "the line is not wrapped over the table's columns");
+        // The rule the line states is the one both P&Ls compute (eleven months up to Current: no TTM; twelve: the twelve) and the
+        // dictionary's, and a workbook whose TTM holds a figure does not carry the line.
+        var year = Enumerable.Range(1, 12).Select(m => 202600 + m).ToList();
+        Assert.Null(GlProfitLossService.ExecutiveWindow(year.Take(11).ToList(), null, 1).TtmIndexes);
+        Assert.Equal(12, GlProfitLossService.ExecutiveWindow(year, null, 1).TtmIndexes!.Count);
+        Assert.Contains("Blank when the range holds fewer than 12 months up to Current", FinancialMetricDefinitions.Definitions["GlPnL_TTM"].Description, StringComparison.Ordinal);
+        Assert.Empty(Read(36m).Texts);
+    }
+
+    // ── Item 10 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void Item10_AJobUnderTwoGroups_IsSaidOnTheSheet_AndASheetWithNoneSaysNothing()
+    {
+        var shared = PmProjectRow.FromProject(Job("31300-01", "Conor"), 1.36);
+        var own = PmProjectRow.FromProject(Job("31301-01", "Conor"), 1.36);
+        var byDrafter = new[] { new PmGroupViewModel("Drafter A", new[] { shared, own }), new PmGroupViewModel("Drafter B", new[] { shared }) };
+        var basis = PmToolsExportService.Basis(true, 2, 1.36);
+        string Line(IReadOnlyList<PmGroupViewModel> groups, bool drafter) => ReadBack(p => PmToolsExportService.ExportPmGroups(p, groups, basis, byDrafter: drafter), ws => ws.Cell(2, 1).GetString());
+        var twice = Line(byDrafter, true);
+        Assert.Contains("1 of the 2 jobs here is listed under more than one group, once for each person with time on it", twice, StringComparison.Ordinal);
+        Assert.Contains("add the jobs, not the group totals", twice, StringComparison.Ordinal);
+        // The words are true of the sheet: the job stands on two rows, and the two group totals add up to more than the two jobs.
+        var (rowsOfTheJob, groupFees) = ReadBack(p => PmToolsExportService.ExportPmGroups(p, byDrafter, basis, byDrafter: true),
+            ws => (ws.RowsUsed().Count(r => r.Cell(2).GetString() == "31300-01"), ws.RowsUsed().Where(r => r.Cell(2).GetString().EndsWith(" projects", StringComparison.Ordinal)).Sum(r => r.Cell(8).GetDouble())));
+        Assert.Equal(2, rowsOfTheJob);
+        Assert.Equal(300_000, groupFees, 0);   // three listings of 100,000 for two jobs worth 200,000
+        var once = Line(new[] { new PmGroupViewModel("Conor", new[] { shared, own }) }, false);
+        Assert.DoesNotContain("more than one group", once, StringComparison.Ordinal);
+    }
+
+    // ── Item 11 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void Item11_TheNetServiceRevenueCaption_GivesNoShareItDoesNotCompute()
+    {
+        var text = (string)typeof(ExecutiveSummaryService).GetField("NsrBasisText", Any)!.GetRawConstantValue()!;
+        Assert.DoesNotContain("%", text, StringComparison.Ordinal);
+        Assert.Contains("reimbursed expenses (accounts 4210 and 4220)", text, StringComparison.Ordinal);
+    }
+
+    // ── Item 12 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void Item12_TheLedgerDrill_HeadsItsColumnsInWords()
+    {
+        // GlProfitLossView.DrilldownGrid heads a column with the property's display name and leaves out one that is not browsable.
+        var shown = TypeDescriptor.GetProperties(typeof(GlProfitLossService.LedgerTransactionDrilldownRow)).Cast<PropertyDescriptor>()
+            .Where(p => p.IsBrowsable).Select(p => p.DisplayName).ToList();
+        Assert.Equal(11, shown.Count);
+        var joined = shown.Where(h => Regex.IsMatch(h, "[a-z][A-Z]")).ToList();   // two words run together: a code name
+        Assert.True(joined.Count == 0, "headings that are code names: " + string.Join(", ", joined));
+        foreach (var heading in new[] { "Date", "Document", "Type", "Entries", "Period", "Amount", "Posted" }) Assert.Contains(heading, shown);
+        Assert.Contains("if (property.IsBrowsable) e.Column.Header = property.DisplayName;", Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml.cs"), StringComparison.Ordinal);
+    }
+
+    // ── Item 13 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void Item13_ATextTooltip_IsDrawnWrapped_AndAnyOtherTooltipIsLeftAsItIs() => DccOpportunityListTests.OnSta(() =>
+    {
+        GridHeadingTooltip.Register();
+        var text = new ToolTip { Content = string.Join(" ", Enumerable.Repeat("A sentence of a long explanation.", 12)) };
+        text.RaiseEvent(new RoutedEventArgs(ToolTip.OpenedEvent));   // what WPF raises when the tooltip opens
+        Assert.NotNull(text.ContentTemplate);
+        var drawn = Assert.IsType<TextBlock>(text.ContentTemplate.LoadContent());
+        Assert.Equal(TextWrapping.Wrap, drawn.TextWrapping);
+        Assert.Equal(460, drawn.MaxWidth);
+        Assert.IsType<string>(text.Content);   // the content is not replaced, so a binding on it keeps working
+
+        // The same tooltip later holding something that is not a text is drawn by WPF again.
+        text.Content = new StackPanel();
+        text.RaiseEvent(new RoutedEventArgs(ToolTip.OpenedEvent));
+        Assert.Null(text.ContentTemplate);
+
+        // Content that is not a text, and a tooltip that says how to draw its text, are not touched.
+        var panel = new ToolTip { Content = new StackPanel() };
+        panel.RaiseEvent(new RoutedEventArgs(ToolTip.OpenedEvent));
+        Assert.Null(panel.ContentTemplate);
+        var own = new DataTemplate();
+        var templated = new ToolTip { Content = "text", ContentTemplate = own };
+        templated.RaiseEvent(new RoutedEventArgs(ToolTip.OpenedEvent));
+        Assert.Same(own, templated.ContentTemplate);
+        var formatted = new ToolTip { Content = "text", ContentStringFormat = "{0}!" };
+        formatted.RaiseEvent(new RoutedEventArgs(ToolTip.OpenedEvent));
+        Assert.Null(formatted.ContentTemplate);
+    });
+
+    // ── Item 15 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void Item15_WithNoCompleteMonth_TheSecondNetRowsDrill_DoesNotSayItsPercentIsOfZero()
+    {
+        GlProfitLossService.BuildResult Result(object revenue, object otherNet, object net)
+        {
+            var t = new DataTable();
+            t.Columns.Add("RowKind", typeof(string)); t.Columns.Add("LineItem", typeof(string)); t.Columns.Add("Current", typeof(decimal));
+            t.Rows.Add("GrandTotal", "Total Revenue", revenue);
+            t.Rows.Add("GrandTotal", GlProfitLossService.NetWithOwnDividend, otherNet);
+            t.Rows.Add("GrandTotal", "Net Income", net);
+            return new GlProfitLossService.BuildResult(t, Array.Empty<int>(), Array.Empty<string>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), null);
+        }
+        var revenueOf = typeof(GlProfitLossView).GetMethod("OtherNetsRevenue", Any)!;
+        decimal? Revenue(GlProfitLossService.BuildResult r, string line) => (decimal?)revenueOf.Invoke(null, new object[] { r, line });
+
+        // A range with a complete month: the row's own revenue, as before (item 9 of row 10464).
+        Assert.Equal(1_100m, Revenue(Result(1_000m, 400m, 300m), GlProfitLossService.NetWithOwnDividend));
+        // No complete month: the totals hold no Current figure (the cells are dashes), so there is no revenue to be a share of.
+        var none = Result(DBNull.Value, DBNull.Value, DBNull.Value);
+        Assert.Null(Revenue(none, GlProfitLossService.NetWithOwnDividend));
+        Assert.Null(Revenue(none, "Net Income"));   // every other row: null, as before
+        var view = Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml.cs");
+        Assert.Contains("% Rev is not shown: no month in the range is complete", view, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Select(r => ReadDecimal(r, \"Current\")).FirstOrDefault();", view, StringComparison.Ordinal);
+    }
+
+    // ── The sixteenth: no note names a member of the accounting team ─────────────────────────────────────────────────
+    [Fact]
+    public void NoDefinition_Caveat_McpTool_OrAskText_NamesAMemberOfTheAccountingTeam()
+    {
+        const string name = "Daler";
+        var faults = new List<string>();
+        foreach (var d in FinancialMetricDefinitions.Definitions.Values)
+            foreach (var (what, text) in new[] { ("name", d.DisplayName), ("description", d.Description), ("formula", d.Formula) })
+                if ((text ?? "").Contains(name, StringComparison.OrdinalIgnoreCase)) faults.Add($"definition {d.Key} {what}");
+        var caveats = typeof(FinancialCaveats).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.FieldType == typeof(string)).Select(f => (f.Name, Text: (string?)f.GetValue(null)))
+            .Concat(typeof(FinancialCaveats).GetProperties(BindingFlags.Public | BindingFlags.Static).Where(p => p.PropertyType == typeof(string)).Select(p => (p.Name, Text: (string?)p.GetValue(null)))).ToList();
+        Assert.True(caveats.Count >= 20, $"only {caveats.Count} caveat texts found: the scan is broken");
+        faults.AddRange(caveats.Where(c => (c.Text ?? "").Contains(name, StringComparison.OrdinalIgnoreCase)).Select(c => "caveat " + c.Name));
+        foreach (var a in FinancialCaveats.PostedPnlAssumptions.Concat(FinancialCaveats.BilledPnlAssumptions))
+            if (a.Contains(name, StringComparison.OrdinalIgnoreCase)) faults.Add("P&L assumption: " + a[..40]);
+        // The MCP tools and the /ask text: every line that is not a comment (a C# comment, or a SQL one inside a query).
+        var files = Directory.EnumerateFiles(Path.Combine(Root, "Kor.Operations.Mcp", "Tools"), "*.cs")
+            .Append(Path.Combine(Root, "Kor.Operations.Mcp", "Ai", "AskService.cs"))
+            .Append(Path.Combine(Root, "Kor.Operations.Mcp", "Brief", "BriefPrompts.cs")).ToList();
+        Assert.True(files.Count >= 20, $"only {files.Count} MCP files found: the scan is broken");
+        foreach (var f in files)
+        {
+            var n = 0;
+            foreach (var line in File.ReadLines(f))
+            {
+                n++;
+                var t = line.TrimStart();
+                if (t.StartsWith("//", StringComparison.Ordinal) || t.StartsWith("--", StringComparison.Ordinal)) continue;
+                if (t.Contains(name, StringComparison.OrdinalIgnoreCase)) faults.Add($"{Path.GetFileName(f)}:{n}");
+            }
+        }
+        Assert.True(faults.Count == 0, $"{faults.Count} text(s) a partner can read name a member of the accounting team: " + string.Join("; ", faults));
+        // What they say now, where they said the name.
+        Assert.Contains("the accounting team's 2025 figures", FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal);
+        Assert.Contains("The accounting team's May 2026 deck counts 1110 and 1170 only", FinancialCaveats.AssumeCashIncludes1120, StringComparison.Ordinal);
+        Assert.Contains("so they do not match the accounting team's deck", FinancialCaveats.AssumeBeforeAccountantsAdjustments, StringComparison.Ordinal);
+    }
+}

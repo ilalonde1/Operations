@@ -15,7 +15,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Revenue from invoices issued to clients in the months of the date range — the immediate source-of-truth for billed top-line, no GL posting delay.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Daler's reference Crystal report uses LedgerAR (not PRSummaryMain) for billed revenue because invoices land in AR the moment they're issued, while PRSummaryMain is a posted summary. For real-time cash-flow questions this is the right source.\n\n" +
+                "The accounting team's reference Crystal report uses LedgerAR (not PRSummaryMain) for billed revenue because invoices land in AR the moment they're issued, while PRSummaryMain is a posted summary. For real-time cash-flow questions this is the right source.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "SUM(-LedgerAR.Amount) WHERE TransType='IN' AND LEFT(LTRIM(RTRIM(Account)),4) IN ('4001','4003','4210','4220','4240') AND Period from the From month through the To month (whole months, by Deltek accounting period, not by invoice date).\n" +
                 "Excludes account 4260 (intercompany). Account 4500 is Dividend Income: it is not billing, so the Billed P&L leaves it out. The GL P&L includes it for CAD; over All orgs it is shown outside the totals, because it is the profit of KOR's own US company, already counted.\n" +

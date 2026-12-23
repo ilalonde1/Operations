@@ -171,7 +171,7 @@ public sealed class FxEverywhereTests
         Assert.Equal(11 * 100 * 1.3985, vm.YoyLastYearTotal, 6);
         Assert.Equal(11 * 100 * 1.39347, vm.YoyCurrentYearTotal, 6);
         Assert.True(vm.IsFxProvisional);
-        Assert.Contains("2025 1.3985 (worked out from Daler's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)", vm.FxTooltip, StringComparison.Ordinal);
+        Assert.Contains("2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)", vm.FxTooltip, StringComparison.Ordinal);
         Assert.Contains("Provisional until the year closes", vm.FxTooltip, StringComparison.Ordinal);
     }
 
@@ -195,10 +195,10 @@ public sealed class FxEverywhereTests
     [Fact]
     public void The_words_beside_converted_figures_name_each_years_rate_and_what_a_provisional_one_rests_on()
     {
-        Assert.Equal("US dollars at each year's average rate: 2025 1.3985 (worked out from Daler's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", Fx.RatesNote(2025, 2026));
-        Assert.Equal("US dollars at the 2025 average rate: 1.3985 (worked out from Daler's 2025 figures, not yet confirmed by accounting).", Fx.RatesNote(2025, 2025));
+        Assert.Equal("US dollars at each year's average rate: 2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", Fx.RatesNote(2025, 2026));
+        Assert.Equal("US dollars at the 2025 average rate: 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting).", Fx.RatesNote(2025, 2025));
         Assert.Equal("US dollars at the 2026 average rate: 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", Fx.PositionNote());
-        Assert.Equal("CAD (US dollars at each year's average rate: 2025 1.3985 (worked out from Daler's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026))",
+        Assert.Equal("CAD (US dollars at each year's average rate: 2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026))",
             PnlPresenterParts.Currency(null, Fx, new[] { 202511, 202512, 202601 }));
         Assert.Equal("USD", PnlPresenterParts.Currency("USA", Fx, new[] { 202601 }));
         Assert.Equal("CAD (US dollars at each year's rate)", PnlPresenterParts.Currency("", Fx));

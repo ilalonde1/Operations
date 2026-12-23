@@ -104,7 +104,7 @@ public sealed class FinancialsR3OverviewTests
         var text = ai.BuildContext();
         Assert.DoesNotContain("unbilled posted", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Active Portfolio:", text, StringComparison.Ordinal);
-        Assert.Contains("Watchlist", text, StringComparison.Ordinal);       // the default scope is the hot list
+        Assert.Contains("Hot list: the Deltek hot list only", text, StringComparison.Ordinal);       // the default scope is the hot list
         Assert.Contains("Fee: $1,360 CAD", text, StringComparison.Ordinal);
         Assert.Contains("Fee: $1,360 CAD", ai.BuildLocalContext(), StringComparison.Ordinal);
     }

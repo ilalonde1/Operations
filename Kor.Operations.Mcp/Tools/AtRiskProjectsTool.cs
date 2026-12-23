@@ -27,6 +27,13 @@ public sealed class AtRiskProjectsTool
         _logger = logger;
     }
 
+    /// <summary>Row 10571, item 8: which hours budget the rating rests on. This server builds ProjectAnalyticsService with no
+    /// similar-jobs estimator (Program.cs), so the budget is the fee formula whatever the Overview's budget switch is set to: with
+    /// the Overview on budgets from similar jobs the tool's counts were called "the Overview's" and could differ from them.</summary>
+    internal const string BudgetBasis =
+        "Hours budgets are the fee formula (Target Rate), the Overview's default. If the Overview is switched to budgets from similar jobs, " +
+        "its Critical and At Risk counts can differ from these.";
+
     [McpServerTool(Name = "get_at_risk_projects")]
     [Description(
         "Get the ACTIVE projects the Financials Overview rates Critical or At Risk, by its rule: on an active job " +
@@ -34,7 +41,9 @@ public sealed class AtRiskProjectsTool
         "(invoices / total fee); Critical above 0.50, At Risk above 0.15. A job with no hours budget is not rated. " +
         "Closed jobs are not listed. overBudgetCount is a different figure, the active jobs whose engineering hours " +
         "are over 1.35 x their engineering budget (the rule inside DeliveryHealthScore); never call it the at-risk count. " +
-        "Use this for at-risk / critical / watchlist questions.")]
+        "The hours budget here is always the fee formula (the Overview's default, Target Rate); if someone has switched the " +
+        "Overview to budgets from similar jobs, its counts can differ from these (budgetBasis says so). " +
+        "Use this for at-risk / critical / hot list questions.")]
     public async Task<string> GetAtRiskProjectsAsync(
         [Description("How many rows to return, widest gap first. Default 25, max 100.")] int? topN,
         CancellationToken cancellationToken)
@@ -52,6 +61,7 @@ public sealed class AtRiskProjectsTool
             var payload = new
             {
                 scope = "active jobs in Deltek, the Overview's All active",
+                budgetBasis = BudgetBasis,
                 activeProjects = active.Count,
                 criticalCount = rated.Count(x => x.Level == DeliveryGapRule.Critical),
                 atRiskCount = rated.Count(x => x.Level == DeliveryGapRule.AtRisk),
@@ -88,7 +98,7 @@ public sealed class AtRiskProjectsTool
                     "The Financials Overview's rule on the Overview's jobs. Jobs: active in Deltek (closed jobs are left out). " +
                     "Rule: gap = (engineering + drafting hours) / (engineering + drafting budget hours) minus invoices / total fee; " +
                     "Critical when the gap is above 0.50, At Risk when above 0.15; a job with no hours budget is not rated " +
-                    "(notRatedNoBudget). criticalCount and atRiskCount are the Overview's two counts on All active. " +
+                    "(notRatedNoBudget). criticalCount and atRiskCount are the Overview's two counts on All active while the Overview is on its default budget (Target Rate). " +
                     "overBudgetCount is another measure (active jobs with engineering hours over 1.35 x the engineering budget, " +
                     "the rule inside DeliveryHealthScore of get_pm_performance / get_dm_performance); it is not the at-risk count.",
                 durationMs = (int)sw.ElapsedMilliseconds,
