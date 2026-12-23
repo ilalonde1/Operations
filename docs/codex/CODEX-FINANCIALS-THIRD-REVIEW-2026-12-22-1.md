@@ -7,11 +7,11 @@ Your area: Executive Summary and the P&L (Billed and Posted, the shared presente
 Your tasks: 0 (your share of the 81 left over: 24: D55 to D70, D75, D77 to D81, D83 and D84, which is every finding of your second review's part 1 except D76 and D82), 1, 2 and 4 for your area. Task 3: write "task 3: part 2".
 
 ## What this part asks you to read (measured at the pin, with git ls-tree -r -l)
-126 of the 304 changed files in scope are yours: 1799686 bytes (4 of the 126 were deleted and have no bytes: read their removal in the diff).
+126 of the 304 changed files in scope are yours: 1818562 bytes (4 of the 126 were deleted and have no bytes: read their removal in the diff).
 10 of the 126 changed first after 2fbbc96a (board row 10707): Kor.Operations.App/App.xaml (the rest of the app shell is out of scope; this file's one changed line is a tooltip on a Financials figure), Financials/PercentText.cs (the percent text rule: every part's screens call it, and it is listed here only), the five RowViewModels Backlog, Billings, BudgetBurn, DeliveryRisk and ProjectDrilldown, and the tests LayoutAndFormatsRow10707Tests, MarksBeforePartnersTests and PartnerPlainWordsRow10707Tests (listed here by name; they cover screens of all three parts).
-19 of the 126 have another size than at the commit this brief named before, 2d6be56b (the second look's wording and format fixes of 23 Dec, row 10707); none is new on this list since then.
+24 of the 126 changed after 2d6be56b, a commit this brief named before (the second look's wording and format fixes and the last fixes of 23 Dec, row 10707); none is new on this list since then. 7 of the 24 changed in the last 4 commits, after 892d6389: Kor.Operations.Business/FxRates.cs and FxYearSplit.cs, Kor.Operations.Mcp/Tools/RevenueTimelineTool.cs and the tests FxEverywhereTests, FxYearSplitTests, LayoutAndFormatsRow10707Tests and WordsAndLabelsRow10571Tests. FxRates.cs holds the new case g of the rate rule (an amount of no year): the brief's task 1 says what to check.
 One extra is asked of you, not on this list and not counted: tools/MorningBrief/MorningFacts.cs is out of scope (a development tool), and one commit of the second look changed the share it writes for a job with no fee. Read only its change, with `git diff 2fbbc96a <FIXED> -- tools/MorningBrief/MorningFacts.cs`, against the percent text rule.
-Total asked: 1799686 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
+Total asked: 1818562 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
 
 Bytes, then path:
 
@@ -67,13 +67,13 @@ Bytes, then path:
 - 2133 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/Executive/ThresholdParityTests.cs
 - 690 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FixedFxRatesSource.cs
 - 12929 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FourthReviewFixesTests.cs
-- 12554 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxEverywhereTests.cs
+- 17965 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxEverywhereTests.cs
 - 17563 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxRatesTests.cs
 - 9630 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxReviewFindingsTests.cs
 - 6008 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxSecondReviewTests.cs
-- 10665 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxYearSplitTests.cs
+- 10859 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/FxYearSplitTests.cs
 - 4686 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LastPassWordsTests.cs
-- 45607 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LayoutAndFormatsRow10707Tests.cs
+- 50492 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LayoutAndFormatsRow10707Tests.cs
 - 18898 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LedgerClosingTests.cs
 - 7032 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LeftoversGlMonthTests.cs
 - 6140 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/LeftoversRereadAndScopeTests.cs
@@ -91,7 +91,7 @@ Bytes, then path:
 - 49460 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/SecondReviewFixesTests.cs
 - deleted Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WipFinancialsSignConventionTests.cs
 - 7307 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordingLeftovers22DecTests.cs
-- 57451 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordsAndLabelsRow10571Tests.cs
+- 62401 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/WordsAndLabelsRow10571Tests.cs
 - 25038 Kor.Operations.Business/ArFinancialsService.cs
 - 11218 Kor.Operations.Business/BacklogService.cs
 - 48103 Kor.Operations.Business/BilledFinancialsService.cs
@@ -100,8 +100,8 @@ Bytes, then path:
 - 15777 Kor.Operations.Business/FinancialCaveats.cs
 - 12914 Kor.Operations.Business/FirmHealthService.cs
 - 5509 Kor.Operations.Business/FxRateStore.cs
-- 24905 Kor.Operations.Business/FxRates.cs
-- 4890 Kor.Operations.Business/FxYearSplit.cs
+- 27264 Kor.Operations.Business/FxRates.cs
+- 5894 Kor.Operations.Business/FxYearSplit.cs
 - 78561 Kor.Operations.Business/GlProfitLossService.cs
 - 1957 Kor.Operations.Business/LedgerSql.cs
 - 1866 Kor.Operations.Business/PnlMonths.cs
@@ -131,7 +131,7 @@ Bytes, then path:
 - 3220 Kor.Operations.Mcp/Tools/PnLToolRules.cs
 - 8359 Kor.Operations.Mcp/Tools/ProjectDetailTool.cs
 - 6525 Kor.Operations.Mcp/Tools/ProjectYoYTrendTool.cs
-- 5329 Kor.Operations.Mcp/Tools/RevenueTimelineTool.cs
+- 5402 Kor.Operations.Mcp/Tools/RevenueTimelineTool.cs
 - 4487 Kor.Operations.Mcp/Tools/UtilizationTool.cs
 - 2317 Kor.Operations.Mcp/Tools/WipTool.cs
 - 1144 db/KorTransmittals/016_McpReadsEmployeeIdentityLinks.sql
