@@ -89,6 +89,7 @@ internal static partial class AppFigures
     /// <param name="only">The parts to read, or null for all of them. The figures come back in a new set, never added to an earlier one.</param>
     internal static async Task<Figures> CaptureAsync(ServiceProvider sp, List<string> notReached, Action<string> log, IReadOnlySet<string>? only = null)
     {
+        if (only is null) Measured.Clear(); else Measured.Add("READ AGAIN: " + string.Join("; ", only));
         var f = new Figures();
         var odbc = sp.GetRequiredService<DeltekOdbcOptions>();
         var fin = sp.GetRequiredService<FinancialsOptions>();

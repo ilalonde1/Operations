@@ -192,6 +192,17 @@ public sealed class SettlementTests
     }
 
     [Fact]
+    public void ACaseThatOnlyComesWithALaterRead_IsSettledOrRefused_NeverDropped()
+    {
+        var both = new Settlement.Reading(F((G, 2), (H, 7)), F((G, 2), (H, 7)), F((G, 2), (H, 7)), Array.Empty<string>());
+        var s = Settle(Of(G, 1, 1, 2, Ledger), both, both).S;
+        Is(s, H, DeltekProofResult.Matched, Settlement.ReadAgain, 2);
+        Assert.Contains("came with read 1 again", DeltekProofResult.Judge(H, s).Why);
+        var late = Settle(Of(G, 1, 1, 2, Ledger), Of(G, 2, 2, 3, Ledger), Of(G, 3, 3, 4, Ledger), both).S;
+        Is(late, H, DeltekProofResult.Differs, Settlement.NotSettled, 3);
+    }
+
+    [Fact]
     public void ThePausedCollectionsCases_AreReadOnce_AndNothingElseIsExcused()
     {
         foreach (var p in Settlement.Paused)
@@ -286,6 +297,18 @@ public sealed class SettlementTests
         later.Put("a", "x", 1.0);
         read.AddWriters(later);
         Assert.Contains("BD client card", AppFigures.Batches(new[] { "a" }, read).SelectMany(b => b.Parts));
+    }
+
+    /// <summary>A part renamed in the capture and not in what parts need would lose what it takes from another part.</summary>
+    [Fact]
+    public void EveryPartNamedInWhatPartsNeed_IsAPartOfTheCapture()
+    {
+        var source = File.ReadAllText(Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "AppFigures.cs"));
+        string Between(string from, string to) { var i = source.IndexOf(from, StringComparison.Ordinal); return source[i..source.IndexOf(to, i, StringComparison.Ordinal)]; }
+        var needs = Between("private const string HotSnapshot", "        _ when part.Contains").Split('"').Where((_, i) => i % 2 == 1).ToList();
+        var parts = Between("internal static async Task<Figures> CaptureAsync(", "\n    }").Split("await Part(").Skip(1).Select(p => p.Split('"')[1]).ToList();
+        Assert.True(needs.Count >= 11 && parts.Count >= 20, $"{needs.Count} names, {parts.Count} parts");
+        Assert.All(needs, n => Assert.True(parts.Contains(n) || parts.Contains(n.Replace("Hot list", "{scope}").Replace("All active", "{scope}")), n));
     }
 
     /// <summary>The project pages open windows on a UI thread of their own: a second read opens them on another, after the first is gone,

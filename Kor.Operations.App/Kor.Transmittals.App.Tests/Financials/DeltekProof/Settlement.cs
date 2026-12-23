@@ -96,10 +96,19 @@ internal sealed class Settlement
                 else s.Cases[g] = new Outcome(NotSettled, round, $"not settled after it was read {round} more time{(round == 1 ? "" : "s")}: {Say(g, now)}");
                 last[g] = now;
             }
+            // A case the first read did not have (a posting brought it) is held to the same rule from here on.
+            foreach (var b in batches)
+                foreach (var g in b.Reading.App.Groups.Keys.Union(b.Reading.Before.Groups.Keys).Union(b.Reading.After.Groups.Keys).Where(g => !last.ContainsKey(g) && !s.Cases.ContainsKey(g)))
+                {
+                    s.Take(g, b.Reading);
+                    last[g] = b.Reading;
+                    firstSaid[g] = $"it was not there, and came with read {round} again";
+                    left.Add(g);
+                }
             s.Reads.Add(new Read(round, batches.SelectMany(b => b.Reading.Moved).Distinct().ToList(), open.Count, left.Count));
             open = left;
         }
-        foreach (var g in open) s.Cases[g] = new Outcome(NotSettled, round, $"not settled and not read further, because {stop(round + 1)}: {Say(g, last[g])}");
+        foreach (var g in open) s.Cases[g] = new Outcome(NotSettled, round, $"not settled and not read further, because {stop(round + 1) ?? "it came with the last read allowed"}: {Say(g, last[g])}");
         return s;
     }
 

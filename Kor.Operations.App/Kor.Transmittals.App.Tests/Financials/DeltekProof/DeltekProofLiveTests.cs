@@ -118,6 +118,7 @@ public sealed class ProofRun
                     kept.AddRange(NotReached.Skip(failedBefore).Select(n => round + "\t" + n.ReplaceLineEndings(" ")));
                     return app;
                 }
+                foreach (var old in Directory.Exists(dir) ? Directory.GetDirectories(dir, "again-*") : Array.Empty<string>()) Directory.Delete(old, recursive: true);   // left by a live read that died
                 await ReadRawAsync(dir, Log.Add);
                 var wrote = await CaptureAsync(0, null);   // which part wrote which case, over the reads so far
                 if (keep) wrote.Save(Path.Combine(dir, "app.txt"));
@@ -317,6 +318,6 @@ public sealed class DeltekProofLiveTests
         foreach (var n in _run.NotReached) _out.WriteLine("NOT REACHED: " + n);
         Assert.True(_run.NotReached.Count == 0, "NOT REACHED: " + string.Join("; ", _run.NotReached));
         LiveReport.RequireSample("figures compared", results.Count, fewestFigures);
-        Assert.True(off.Count == 0, $"{off.Count} of {results.Count} figures differ from Deltek:\n  " + string.Join("\n  ", off.Select(r => $"{r.Group}: app {r.AppSum:#,0.00}, Deltek {r.OwnSum:#,0.00}, {r.Off} rows off; {string.Join("; ", r.Examples.Take(3))}{(r.Matches ? "never settled" : "")}")));
+        Assert.True(off.Count == 0, $"{off.Count} of {results.Count} figures differ from Deltek:\n  " + string.Join("\n  ", off.Select(r => $"{r.Group}: app {r.AppSum:#,0.00}, Deltek {r.OwnSum:#,0.00}, {r.Off} rows off; {string.Join("; ", r.Examples.Take(3))}{(_run.Settled.Cases.GetValueOrDefault(r.Group) is { Why.Length: > 0 } how ? how.Why : "")}")));
     }
 }
