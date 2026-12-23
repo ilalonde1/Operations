@@ -417,4 +417,21 @@ public sealed class WordsAndLabelsRow10571Tests
         foreach (var t in new[] { text, formula }) Assert.DoesNotContain("UsdAccounts", t, StringComparison.Ordinal);   // no setting is named
         Assert.EndsWith(FinancialCaveats.AssumeCashIncludes1120, text, StringComparison.Ordinal);   // the assumption keeps its mark
     }
+
+    [Fact]
+    public void Final3_TheYearOverYearDefinition_NamesTheRate_InTheRateNotesWords()
+    {
+        // The rate note's own words (FxRates.ForYear): a final rate, the average of the published daily rates, provisional, the configured rate.
+        var note = Src("Kor.Operations.Business", "FxRates.cs");
+        foreach (var words in new[] { "The accountants' final rate for {year}.", "published daily rates of {year} (Bank of Canada).", "Provisional until the year closes.", "The configured rate is used." })
+            Assert.Contains(words, note, StringComparison.Ordinal);
+        var text = Definition("BM_YoyDelta");
+        Assert.DoesNotContain("converted at the average USD/CAD rate of the year each was invoiced in, so", text, StringComparison.Ordinal);
+        foreach (var words in new[]
+                 {
+                     "the accountants' final rate for a closed year when one is entered", "the average of the Bank of Canada's published daily rates of that year",
+                     "provisional until the year closes", "the configured rate when no published rate applies", "so the two years can carry different rates",
+                 })
+            Assert.Contains(words, text, StringComparison.Ordinal);
+    }
 }
