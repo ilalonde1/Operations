@@ -98,6 +98,32 @@ Part (b), in the commits after this one, deals with each: a comparison added, or
 | `BudgetTooltip` | WorkloadMeetingWindow.xaml:1131T,1217T | the tooltip of a job's hours budget: how the budget was made, with the number of similar jobs when it was made from them |
 | `DeliveryRisk` | WorkloadMeetingWindow.xaml:1361T | the delivery risk of each job in the list, as a word and a colour |
 
+## Part (c): is the all-period sum of account 1205 the account's balance?
+
+**Yes, on the read of 22 December 2026, 22:10.** The Executive caption says the books hold an allowance for doubtful accounts
+(`ExecutiveSummaryService.cs:82-84`). Both sides of the comparison add up Deltek's posted general ledger summary (GLSummary)
+for account 1205 over every period: the app in `ExecutiveSummaryDeltekLoader.cs:330`, the proof's own side in
+`Independent.Money.cs:146`, compared in the group `2 Executive / firm-wide / Allowance for doubtful accounts [$]`
+(`proof-groups.txt:79`). Because both sides add the same rows, a match could not show whether that sum is the balance. The rows
+themselves show it (`docs/fin-review-evidence/row10574-account-1205-2026-12-22.txt`, the 16,412 rows of that read):
+
+- **The table carries the opening balances.** Period 201812 holds 70 balance sheet rows worth 94.3 million in absolute
+  amount, and 38 equity accounts begin there: the books as they were loaded into Deltek. Account 1205 opens there at 250,000.
+  Monthly entries follow from 201901. Before 201812 the whole table has 4 balance sheet rows, none on account 1205.
+- **No period stands outside the months.** All 99 periods end in 01 to 12; there is no period 00 or 13, so no separate
+  opening or year-end closing period is added twice or left out.
+- **Account 1205 has 13 rows and no reversal pair.** Each December carries one adjustment (2018 to 2025), with three small
+  entries in 2025. The running Canadian balance after the December 2025 entry is exactly 1,000,000.00: that entry
+  (251,733.66) is the amount that brings the running sum to a round figure, so the accounting team's own entry treats the
+  running sum as the balance. The US company holds 209,166.21 US dollars (two entries, December 2024 and December 2025).
+- **The whole table adds up to 0.00**, as a ledger of balanced entries must.
+
+So the figure in the caption is 1,000,000.00 Canadian dollars plus 209,166.21 US dollars at the US dollar rate in use, as of that
+read. No figure moves and no code changed for this part.
+
+What this does not show: that the accounting team's balance sheet reports the same figure (an entry made outside Deltek, or one
+not yet posted, would not be in this table), and whether the allowance is enough. Both are for the accounting team.
+
 ## Every figure, by group
 
 ### Analytics, top cards: 14 of 15 compared

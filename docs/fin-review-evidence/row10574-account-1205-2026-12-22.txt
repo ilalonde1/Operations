@@ -1,0 +1,40 @@
+Row 10574, part (c): is the all-period sum of account 1205 the account's balance?
+Read: Deltek GLSummary (Period, Account, Org, Amount), every row, as the live comparison read it on 22 Dec 2026 at 22:10
+(the raw file of that run, 16,412 rows; read only, nothing was run against Deltek for this note).
+
+1. Periods of the whole table: first, last, distinct
+   201701 202612 99
+   month part of every period (01 to 12 only: no period 00 or 13), rows counted:
+   01:1308   02:1250   03:1318   04:1359   05:1319   06:1296   07:1267   08:1234   09:1303   10:1320   11:1330   12:2108
+
+2. Balance sheet accounts (first digit 1 to 3): rows and absolute amount by period, the first 5 periods that have any
+   201701 rows 1 abs 31250
+   201803 rows 3 abs 0
+   201812 rows 70 abs 94307771
+   201901 rows 33 abs 6960491
+   201902 rows 41 abs 4765106
+   first period of the equity accounts (3xxx), counted by period:
+   201812: 38 accounts   201912: 3 accounts   202012: 2 accounts   202304: 2 accounts   202308: 2 accounts   202312: 2 accounts   202401: 21 accounts
+   So the books were loaded into Deltek in period 201812 (the opening balances), and month by month from 201901.
+
+3. Every row of account 1205 (13 rows): period, account, company, amount, and the running balance of the company
+   201812 1205.00 CAD     -250000.00   running CAD     -250000.00
+   201912 1205.00 CAD      -25000.00   running CAD     -275000.00
+   202012 1205.00 CAD     -325000.00   running CAD     -600000.00
+   202112 1205.00 CAD      300000.00   running CAD     -300000.00
+   202212 1205.00 CAD      -50000.00   running CAD     -350000.00
+   202312 1205.00 CAD      -50000.00   running CAD     -400000.00
+   202412 1205.00 CAD     -350000.00   running CAD     -750000.00
+   202412 1205.00 USA      -19800.00   running USA      -19800.00
+   202501 1205.00 CAD        1733.51   running CAD     -748266.49
+   202503 1205.00 CAD           0.01   running CAD     -748266.48
+   202510 1205.00 CAD           0.14   running CAD     -748266.34
+   202512 1205.00 CAD     -251733.66   running CAD    -1000000.00
+   202512 1205.00 USA     -189366.21   running USA     -209166.21
+
+4. Sum over all periods, by company
+   CAD -1000000.00
+   USA -209166.21
+
+5. All accounts, all periods, add up to
+   -0.00
