@@ -448,7 +448,7 @@ namespace Kor.Operations.Financials
                 note.Style.Font.Italic = true;
                 note.Style.Alignment.WrapText = true;
                 note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
-                ws.Row(row).Height = 15 * (text.Split('\n').Sum(line => Math.Ceiling(line.Length / noteWidth)) + 1);
+                ws.Row(row).Height = 15 * (text.Split('\n').Sum(line => WrappedLines(line, noteWidth)) + 1);
                 row++;
             }
 

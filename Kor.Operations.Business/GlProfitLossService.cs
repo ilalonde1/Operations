@@ -763,7 +763,7 @@ WHERE Period >= ? AND Period <= ?
             return raw > 0 ? raw : (int?)null;
         }
 
-        /// <summary>The P&amp;L period column header, "MMM-yy (yyyymm)": one rule for the GL and the Billed P&amp;L (C2, row 10464).</summary>
+        /// <summary>The P&amp;L period column's name, "MMM-yy (yyyymm)" (a screen heads it with the month alone): one rule for the GL and the Billed P&amp;L (C2, row 10464).</summary>
         internal static string PeriodColumnHeader(int period)
         {
             // Prefer deterministic labels. CFGPostControl dates appear inconsistent in this environment.

@@ -43,7 +43,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows whether each partner's invoiced revenue is up or down against the prior year.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "YoY = selected-year invoiced revenue minus prior-year invoiced revenue, using the active currency view. A year still being billed is compared with the SAME months of the prior year (January to its last complete billed month; the current month is in the totals but not compared, and the screen names the months), a finished year with the whole prior year; USA rows in both years use the selected year's USD/CAD rate (one stated rate). While nothing is billed in the year yet, nothing is compared. A change from a prior year that is zero or a net credit is shown in dollars (the percent is blank).",
+                "YoY = selected-year invoiced revenue minus prior-year invoiced revenue, using the active currency view. A year still being billed is compared with the SAME months of the prior year (January to its last complete billed month; the current month is in the totals but not compared, and the screen names the months), a finished year with the whole prior year; USA rows are converted at the average USD/CAD rate of the year each was invoiced in, so the two years can carry different rates. While nothing is billed in the year yet, nothing is compared. A change from a prior year that is zero or a net credit is shown in dollars (the percent is blank).",
             Formula = "YoY = SUM(CY LedgerAR invoiced revenue) - SUM(LY LedgerAR invoiced revenue)"
         };
         d["BM_12MoTotal"] = new FinancialMetricDefinition

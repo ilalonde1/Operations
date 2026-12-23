@@ -18,7 +18,7 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 ///
 /// Row 10707, step 6 adds the names a program gives things: Deltek tables and columns, settings, migrations, query functions
 /// and tool names. COVERS the name and description of every definition outside Business Development (there also any
-/// JoinedWord); every text constant of FinancialCaveats; the XAML text outside bindings; and every C# text with a space in it
+/// JoinedWord); every text constant of FinancialCaveats; the XAML text outside bindings, with App.xaml's shared styles; and every C# text with a space in it
 /// that is not a query. Does NOT cover a definition's Formula, which is shown only in the closed "Technical detail" part and
 /// sent to Ask AI; the texts in <see cref="NotOnAPartnersScreen"/>, each with its reason; JoinedWords outside the definitions;
 /// or a name put into a text at run time (an exception's message).
@@ -71,6 +71,7 @@ public sealed class InternalCodesAreNotShownTests
                         && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .ToList();
         Assert.True(files.Count > 100, $"only {files.Count} files were read");
+        files.Add(Path.Combine(root, "Kor.Operations.App", "App.xaml"));   // the shared styles, tooltips among them
         return files;
     }
 

@@ -510,7 +510,7 @@ public sealed class SecondReviewFixesTests
 
     private static PnlPresenterParts.ExportSnapshot OneLine() => new()
     {
-        PeriodHeaders = new[] { "Oct-26 (202610)", "Nov-26 (202611)" },
+        PeriodHeaders = new[] { "Oct-26", "Nov-26" },
         Rows = new[] { new PnlPresenterParts.ExportRow { Section = "Indirect Expenses", LineItem = "Rent", RowKind = "Detail", PeriodValues = new[] { 1m, 2m }, PeriodBlank = new[] { false, false } } },
     };
 
