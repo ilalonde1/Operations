@@ -1,0 +1,7 @@
+waiting 20:29:16
+start 20:29:16 slot  head 3a9b5d7b
+Test run for C:\VIsual Studio Projects\Operations-fin-assume\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    39, Skipped:     0, Total:    39, Duration: 3 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 0 20:29:30 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~PnlPresenterDifferentialTests|FullyQualifiedName~EveryConversionGoesThroughTheRuleTests|FullyQualifiedName~AssumptionsNotConfirmedTests

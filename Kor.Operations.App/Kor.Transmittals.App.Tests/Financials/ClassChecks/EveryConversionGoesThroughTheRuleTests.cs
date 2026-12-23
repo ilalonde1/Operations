@@ -67,6 +67,10 @@ public sealed class EveryConversionGoesThroughTheRuleTests(ITestOutputHelper out
         // History in comments: what a figure was before a fix. Not a rate in use.
         ("AnalyticsThresholds.cs", "a USD job's budget was 26% low at 1.36", "a comment on a past fault"),
         ("FirmHealthService.cs", "$39.51/hr approx 53.90/1.36", "a comment with a worked example of cost stored in the job's currency"),
+        // Row 10652: the 2025 rate accounting has not confirmed, named so the words beside it can say so. Compared with the
+        // rate the rule gives (FxRates.AwaitsConfirmation); nothing is multiplied by it.
+        ("FinancialCaveats.cs", "public const decimal UsRateAwaiting = 1.3985m;", "the entered rate the 'not yet confirmed' words are tied to; never a multiplier"),
+        ("FinancialCaveats.cs", "the 2025 US dollar rate of 1.3985 (the rate entered as final for 2025;", "the sentence that says the 2025 rate is not confirmed"),
     };
 
     [Fact]
