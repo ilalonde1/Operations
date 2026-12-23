@@ -117,11 +117,7 @@ internal static partial class AppFigures
         var p = $"1 Overview / {scope} / ";
         f.Declare(p + SplitUsd);
         f.Declare(p + SplitCad);
-        foreach (var y in split?.Years ?? Array.Empty<FxSplitYear>())
-        {
-            f.Put(p + SplitUsd, y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
-            f.Put(p + SplitCad, y.Year.ToString(CultureInfo.InvariantCulture), y.Cad);
-        }
+        SplitYears(f, p + SplitUsd, p + SplitCad, "", split);   // the one writer of a split's years (AppFigures.Prove3.cs), shared with every detail
         f.One(p + SplitClosing, split?.Difference ?? 0m);
     }
 
@@ -327,7 +323,7 @@ internal static partial class AppFigures
         Prove1Clients(f, snap, vm);   // row 10574
         foreach (var c in snap.ClientRollups)
         {
-            var k = c.ClientId.Length == 0 ? "(none)" : c.ClientId;
+            var k = ClientKey(c);
             f.Put(p + "grid Projects [n]", k, (double)c.ProjectCount);
             f.Put(p + "grid Active projects [n]", k, (double)c.ActiveProjectCount);
             if (c.ProjectCount > 0) f.Put(p + "grid Tenure start [d]", k, c.FirstProjectDate is DateTime began ? (double)began.Date.Subtract(new DateTime(2000, 1, 1)).Days : (double?)null);

@@ -105,7 +105,7 @@ filed by screen file and binding because these figures have no dictionary key.
 | drill list, entries not yet posted | GlProfitLossService.cs:212 | Comparison added | `3 GL P&L / {org} / drill not yet posted, entries [n]` |
 | `TotalHrs` of the weeks list | StaffHoursDetailWindow.xaml:250 | Comparison added | `8 Staff hours detail / 12 weeks / week Total [h]` |
 | `ConfidenceLevel`, `DeliveryRisk` | WorkloadMeetingWindow.xaml:879-888, 1345-1377, 1361 | Comparison added | `8 Workload Meeting / {scope} / job Delivery Risk [n]` |
-| `BudgetTooltip` | WorkloadMeetingWindow.xaml:1131, 1217 | Comparison added | `8 Workload Meeting / {scope} / job budget tooltip, similar jobs named [n]` |
+| `BudgetTooltip` | WorkloadMeetingWindow.xaml:1131, 1217 | Comparison added | `8 Workload Meeting / {scope} / job budget tooltip, how the budget was made [n]` |
 | people details, the drafting share | HistoricalAnalyticsViewModel.cs:544 | Comparison added | `9 Analytics / Performance Summary / Draft share [r]` |
 
 What the new comparisons do not cover, and a fault each would miss:
@@ -113,9 +113,9 @@ What the new comparisons do not cover, and a fault each would miss:
 - The three sets of US dollars by year compare the years and their Canadian value, not the sentence the screen writes them in.
 - The labour code warning is compared as shown or not shown, not the hours and cost it names when it shows.
 - The colours are compared as the word behind them (Critical, AtRisk, Healthy, NoData), not the colour the XAML paints for the word.
-- The budget tooltip is held to naming no similar jobs, which is right while budgets come from the target fee per hour. If that
+- The budget tooltip is read as which of its three sentences it shows (made from similar jobs, by the target fee per hour, or by the formula) and held to the target fee per hour, which is right while that is the setting in force. The number of similar jobs a tooltip would name is not compared. If that
   setting changes, this comparison must change with it.
-- A client's US dollars are read once for each listed client, so this part adds one small Deltek read per listed client to a live run (the Total Clients tile read 1,137 on 22 December, FinancialsService.cs:2067).
+- A client's US dollars are read once for each listed client, one after another: one Deltek read per listed client in a live run (the Total Clients tile read 1,137 on 22 December, FinancialsService.cs:2067). How long that takes has not been measured; the live run prints the seconds of its part, "Clients, US dollars by year", and that part can be taken out on its own.
 
 One comparison can be taken out without the others: delete its `Put` line on each side and its line in `proof-groups.txt`
 (and in `Prove3OfflineTests.Added`).

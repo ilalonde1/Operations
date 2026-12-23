@@ -763,5 +763,5 @@
 1 | 4 Clients / client's US dollars by year in CAD [$]
 1 | 8 Staff hours detail / 12 weeks / week Total [h]
 2 | 8 Workload Meeting / {scope} / job Delivery Risk [n]
-2 | 8 Workload Meeting / {scope} / job budget tooltip, similar jobs named [n]
+2 | 8 Workload Meeting / {scope} / job budget tooltip, how the budget was made [n]
 1 | 9 Analytics / Performance Summary / Draft share [r]

@@ -73,7 +73,7 @@ public sealed class Prove1OfflineTests
         AllListed(f);
     }
 
-    private static void AllListed(Figures f)
+    internal static void AllListed(Figures f)
     {
         var listed = ProofRegistry.GroupList();
         Assert.All(f.Groups.Keys, g => Assert.True(listed.ContainsKey(ProofRegistry.Pattern(g)), g));

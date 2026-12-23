@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Kor.Operations.Financials;
+using Kor.Operations.PMTools;
 using Xunit;
 
 namespace Kor.Operations.App.Tests.Financials.DeltekProof;
@@ -43,7 +44,7 @@ public sealed class Prove3OfflineTests
         ["4 Clients / client's US dollars by year in CAD [$]"] = 1,
         ["8 Staff hours detail / 12 weeks / week Total [h]"] = 1,
         ["8 Workload Meeting / {scope} / job Delivery Risk [n]"] = 2,
-        ["8 Workload Meeting / {scope} / job budget tooltip, similar jobs named [n]"] = 2,
+        ["8 Workload Meeting / {scope} / job budget tooltip, how the budget was made [n]"] = 2,
         ["9 Analytics / Performance Summary / Draft share [r]"] = 1,
     };
 
@@ -90,8 +91,28 @@ public sealed class Prove3OfflineTests
         Assert.Equal(20261209, f.Groups[d + "latest date [n]"]["10/202612/AR/INV1/4000.00/IN"]);
         Assert.True(double.IsNaN(f.Groups[d + "latest date [n]"]["10/202612/AP/V7/6100.00/AP"]));
 
-        var listed = ProofRegistry.GroupList();
-        Assert.All(f.Groups.Keys, g => Assert.True(listed.ContainsKey(ProofRegistry.Pattern(g)), g));
+        Prove1OfflineTests.AllListed(f);
+    }
+
+    /// <summary>The Workload reader on the window's own rows: the tooltip's sentence is read, not the count behind it (review 6665).</summary>
+    [Fact]
+    public void TheWorkloadReader_ReadsTheTooltipsOwnSentence_AndTheRiskWord()
+    {
+        var f = new Figures();
+        const string w = "8 Workload Meeting / Hot list / ";
+        AppFigures.Prove3Workload(f, w, new[]
+        {
+            PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "1", Fee = 100, EngBudget = 100, BudgetSource = BudgetSources.TargetRate }, 1.36),
+            PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "2", Fee = 100, EngBudget = 100, BudgetSource = BudgetSources.Peers(5), BudgetPeerCount = 5 }, 1.36),
+            PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "3", Fee = 100, EngBudget = 100, BudgetSource = "Formula" }, 1.36),
+        });
+        var how = f.Groups[w + "job budget tooltip, how the budget was made [n]"].Keys;
+        Assert.Contains("1 = " + AppFigures.BudgetByTargetRate, how);
+        Assert.Contains("2 = from similar jobs", how);
+        Assert.Contains("3 = by the formula", how);
+        Assert.Equal(3, f.Groups[w + "job Delivery Risk [n]"].Count);
+        Assert.All(f.Groups[w + "job Delivery Risk [n]"].Values, v => Assert.InRange(v, 0, 4));   // each a word the reader knows, never -1
+        Prove1OfflineTests.AllListed(f);
     }
 
     [Fact]
@@ -111,7 +132,7 @@ public sealed class Prove3OfflineTests
     {
         GlProfitLossService.LedgerTransactionDrilldownRow Row(string doc, int run, decimal amount) => new("AR", 202612, null, doc, "Client", "4000.00", "IN", "", amount, 1) { PostSeq = run };
         var rows = new[] { Row("A", 96, 100), Row("B", 100, 200), Row("C", 101, 250), Row("D", 103, 50) };
-        var own = Independent.LaterEntries(rows.Select(r => (string.Join("|", r.Source, r.DocumentNo, r.Counterparty, r.Account, r.TransType, "CAD"), r.PostSeq, r.Amount)).ToList(), postedLine);
+        var own = Independent.LaterEntries(rows.Select(r => (string.Join("|", r.Source, r.DocumentNo, r.Counterparty, r.Account, r.TransType, "CAD", r.PostSeq), r.PostSeq, r.Amount)).ToList(), postedLine);
         Assert.Equal(later, own);
         Assert.Equal(GlProfitLossService.TieToPostedLine(rows, postedLine).NotYetPostedRows, own);
     }

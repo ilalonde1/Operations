@@ -50,7 +50,7 @@ internal static partial class AppFigures
         f.Text(p + "Top client name [n]", "top", vm.TopClientName);
         foreach (var c in snap.ClientRollups)
         {
-            var k = c.ClientId.Length == 0 ? "(none)" : c.ClientId;
+            var k = ClientKey(c);
             f.Put(p + "grid Tenure, years [2dp]", k, c.YearsAsClient);
             f.Put(p + "grid Last Activity [n]", k, DayOf(c.LastActivityDate));
             f.Put(p + "grid 90+ AR column [$]", k, c.Outstanding90Plus);   // the column binds this, not the figure less collections

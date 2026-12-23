@@ -76,8 +76,8 @@ internal sealed partial class Independent
             _f.Put(p + "grid COLD mark [n]", k, Math.Abs(billed) > 0.004 && !(lastAct >= _today.AddMonths(-12)) ? 1.0 : 0.0);
             var cost = jobs.Sum(j => j.DirectCost * j.Fx);
             var margin = Share(billed - cost - jobs.Sum(j => j.Sub * j.Fx) - cost * Overhead, billed);
-            _f.Text(p + "grid Multiplier colour [n]", k, cost <= 0.004 ? "NoData" : billed / cost < 2 ? "Critical" : billed / cost < 3 ? "AtRisk" : "Healthy");
-            _f.Text(p + "grid Margin colour [n]", k, billed <= 0.004 ? "NoData" : margin < 0 ? "Critical" : margin < 0.10 ? "AtRisk" : "Healthy");
+            _f.Text(p + "grid Multiplier colour [n]", k, MultiplierColour(billed, cost));
+            _f.Text(p + "grid Margin colour [n]", k, MarginColour(billed, margin));
             Prove3Client(k, id, jobs);   // row 10574: the client's name and the US dollars of its jobs by year
             foreach (var j in jobs)
             {

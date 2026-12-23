@@ -397,7 +397,7 @@ internal static partial class AppFigures
         f.Put(p + "total [$]", key, list.Sum(r => r.Amount));
         f.Put(p + "entries [n]", key, (double)list.Sum(r => r.Entries));
         f.Put(p + "rows listed [n]", key, (double)list.Count);
-        foreach (var g in list.GroupBy(r => $"{key}/{r.Source}/{One(r.Doc)}/{One(r.Account)}/{One(r.Type)}", StringComparer.OrdinalIgnoreCase))
+        foreach (var g in list.GroupBy(r => DocumentKey(key, r.Source, r.Doc, r.Account, r.Type), StringComparer.OrdinalIgnoreCase))
         {
             f.Put(p + "by document [$]", g.Key, g.Sum(r => r.Amount));
             foreach (var who in g.Select(r => One(r.Party)).Distinct(StringComparer.OrdinalIgnoreCase)) f.Text(p + "counterparty [n]", g.Key, who);

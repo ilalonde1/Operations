@@ -26,18 +26,30 @@ internal static partial class AppFigures
 {
     internal const string UsdByYear = "US dollars by year [$]", UsdByYearCad = "US dollars by year in CAD [$]", AllYears = "all years";
 
+    /// <summary>A client's key in every Clients comparison: its Deltek number, or "(none)" for the row of jobs with no client.</summary>
+    internal static string ClientKey(ClientRollupRow c) => c.ClientId.Length == 0 ? "(none)" : c.ClientId;
+
+    /// <summary>The key of the listed rows of one document in a drill list: the list opened, the ledger, the document, the account and the kind of entry.</summary>
+    internal static string DocumentKey(string key, string source, string doc, string account, string type) => $"{key}/{source}/{One(doc)}/{One(account)}/{One(type)}";
+
     /// <summary>The delivery risk word a screen shows, as the level the comparison holds: 0 Critical to 3 High Confidence, 4 no budget.</summary>
     internal static double RiskLevel(string? word) => word switch { "Critical" => 0, "At Risk" => 1, "Watch" => 2, "High Confidence" => 3, DeliveryConfidenceCalculator.NoBudgetStatus => 4, _ => -1 };
+
+    /// <summary>A split's years, in US dollars and in Canadian dollars, in the two groups named (the Overview's total and every detail write them here).</summary>
+    internal static void SplitYears(Figures f, string usdGroup, string cadGroup, string key, FxYearSplit? split)
+    {
+        foreach (var y in split?.Years ?? Array.Empty<FxSplitYear>())
+        {
+            f.Put(usdGroup, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
+            f.Put(cadGroup, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Cad);
+        }
+    }
 
     /// <summary>The split a detail shows, by year, with a row for all years so that jobs with no US dollars still give a row.</summary>
     internal static void Split(Figures f, string group, string key, FxYearSplit? split)
     {
         var years = split?.Years ?? Array.Empty<FxSplitYear>();
-        foreach (var y in years)
-        {
-            f.Put(group + UsdByYear, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
-            f.Put(group + UsdByYearCad, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Cad);
-        }
+        SplitYears(f, group + UsdByYear, group + UsdByYearCad, key, split);
         f.Put(group + UsdByYear, key + AllYears, years.Sum(y => y.Usd));
         f.Put(group + UsdByYearCad, key + AllYears, years.Sum(y => y.Cad));
     }
@@ -58,13 +70,22 @@ internal static partial class AppFigures
         }
     }
 
-    // ---- Workload Meeting: each job's delivery risk and what its budget tooltip says of similar jobs ----
+    internal const string BudgetByTargetRate = "by the target fee per hour";
+
+    /// <summary>How a budget tooltip says the hours budget was made, read from the tooltip's own sentence (PmProjectRow.BudgetTooltip).</summary>
+    internal static string BudgetWay(string tooltip)
+        => tooltip.Contains("Peer-based: median of", StringComparison.Ordinal) ? "from similar jobs"
+        : tooltip.Contains("the target fee per hour, split between", StringComparison.Ordinal) ? BudgetByTargetRate
+        : tooltip.Contains("Formula, because fewer than 3", StringComparison.Ordinal) ? "by the formula"
+        : "not said";
+
+    // ---- Workload Meeting: each job's delivery risk and how its budget tooltip says the budget was made ----
     internal static void Prove3Workload(Figures f, string w, IEnumerable<PmProjectRow> rows)
     {
         foreach (var r in rows)
         {
             f.Put(w + "job Delivery Risk [n]", r.Wbs1, RiskLevel(r.DeliveryRisk));
-            f.Put(w + "job budget tooltip, similar jobs named [n]", r.Wbs1, r.BudgetPeerCount >= 3 ? r.BudgetPeerCount : 0.0);   // the tooltip names them from 3 up (PmProjectRow.BudgetTooltip)
+            f.Text(w + "job budget tooltip, how the budget was made [n]", r.Wbs1, BudgetWay(r.BudgetTooltip));
         }
     }
 
@@ -102,7 +123,7 @@ internal static partial class AppFigures
     internal static void Prove3Clients(Figures f, FinancialsSnapshot active)
     {
         const string p = "4 Clients / ";
-        foreach (var c in active.ClientRollups) f.Text(p + "grid Client name [n]", c.ClientId.Length == 0 ? "(none)" : c.ClientId, One(c.ClientName));
+        foreach (var c in active.ClientRollups) f.Text(p + "grid Client name [n]", ClientKey(c), One(c.ClientName));
         f.Put(p + "clients not listed [n]", "clients", (double)active.ClientsLeftOut.Clients);
         f.Put(p + "clients not listed [n]", "their projects", (double)active.ClientsLeftOut.Projects);
         f.Put(p + "clients not listed [n]", "their active projects", (double)active.ClientsLeftOut.ActiveProjects);
@@ -113,7 +134,7 @@ internal static partial class AppFigures
         foreach (var c in active.ClientRollups)
         {
             var jobs = FinancialsViewModel.BilledJobsOf(c);   // the jobs the opened client's split is read for
-            Split(f, "4 Clients / client's ", (c.ClientId.Length == 0 ? "(none)" : c.ClientId) + "/", jobs.Count == 0 ? null : await svc.GetBilledSplitByYearAsync(jobs, ct));
+            Split(f, "4 Clients / client's ", ClientKey(c) + "/", jobs.Count == 0 ? null : await svc.GetBilledSplitByYearAsync(jobs, ct));
         }
     }
 
@@ -121,7 +142,7 @@ internal static partial class AppFigures
     /// <summary>The latest date among the listed rows of one document, account and kind of entry (each listed row carries the latest of its own).</summary>
     internal static void DrillDates(Figures f, string p, string key, IEnumerable<(string Source, string Doc, string Account, string Type, DateTime? Date)> rows)
     {
-        foreach (var g in rows.GroupBy(r => $"{key}/{r.Source}/{One(r.Doc)}/{One(r.Account)}/{One(r.Type)}", StringComparer.OrdinalIgnoreCase))
+        foreach (var g in rows.GroupBy(r => DocumentKey(key, r.Source, r.Doc, r.Account, r.Type), StringComparer.OrdinalIgnoreCase))
             f.Put(p + "latest date [n]", g.Key, Ymd(g.Max(r => r.Date)));
     }
 }

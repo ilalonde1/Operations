@@ -14,7 +14,7 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 ///  - a colour: Multiplier (billed over direct labour cost) under 2 Critical, under 3 AtRisk, else Healthy, NoData with no cost;
 ///    Margin under 0 Critical, under 10% AtRisk, else Healthy, NoData with nothing billed;
 ///  - a job's delivery risk is one level everywhere it is shown (0 Critical to 3 High Confidence, 4 no budget);
-///  - the budget tooltip names no similar jobs while budgets come from the target fee per hour (the setting in force);
+///  - a budget tooltip says the budget was made by the target fee per hour, the setting in force (as the grid's Budget Src);
 ///  - the burn line is over the jobs the burn table lists: their hours over their budgets, and how many are past their budget;
 ///  - US dollars by year: the invoices of the US company's jobs by the year invoiced, each year at its own rate;
 ///  - a client not listed has a project and no fee, no billing and nothing owed on any job;
@@ -30,13 +30,14 @@ internal sealed partial class Independent
     /// <summary>
     /// How many listed entries belong to posting runs after the last run up to which the entries add up to the posted line: 0 when
     /// they add up whole, and 0 when no run splits them so (the difference is then unexplained, and said so in its own group).
+    /// Entry is the key of a listed row, its posting run included (the key the drill's "rows listed" counts).
     /// </summary>
     internal static int LaterEntries(IReadOnlyList<(string Entry, int Run, decimal Amount)> rows, decimal postedLine)
     {
         if (Math.Abs(rows.Sum(r => r.Amount) - postedLine) < 0.01m) return 0;
         foreach (var cut in rows.Select(r => r.Run).Distinct().OrderByDescending(r => r))
             if (Math.Abs(rows.Where(r => r.Run < cut).Sum(r => r.Amount) - postedLine) < 0.01m)
-                return rows.Where(r => r.Run >= cut).Select(r => (r.Entry + "|" + r.Run.ToString(CultureInfo.InvariantCulture)).ToUpperInvariant()).Distinct().Count();
+                return rows.Where(r => r.Run >= cut).Select(r => r.Entry).Distinct().Count();
         return 0;
     }
 
@@ -45,14 +46,32 @@ internal sealed partial class Independent
     private ILookup<string, (int Year, decimal Usd)> UsdByJob => _usdByJob ??= Invoices.Where(e => _master.TryGetValue(e.W1, out var m) && IsUsa(m.Org))
         .Select(e => (e.W1, Year: e.Period / 100, Usd: -e.Amount)).ToLookup(e => e.W1, e => (e.Year, e.Usd), Ic);
 
-    private void SplitByYear(string group, string key, IEnumerable<string> jobs)
+    /// <summary>The US dollars invoiced on the US-company jobs among these, by the year invoiced; a year that nets to nothing is left out.</summary>
+    private List<(int Year, decimal Usd)> UsdByYearOf(IEnumerable<string> jobs)
+        => jobs.Distinct(Ic).SelectMany(w => UsdByJob[w]).GroupBy(e => e.Year).Select(g => (Year: g.Key, Usd: g.Sum(e => e.Usd))).Where(y => y.Usd != 0m).OrderBy(y => y.Year).ToList();
+
+    /// <summary>Each year in US dollars, and at its own year's rate, in the two groups named (the Overview's total and every detail write them here).</summary>
+    private void WriteByYear(string usdGroup, string cadGroup, string key, List<(int Year, decimal Usd)> byYear)
     {
-        var byYear = jobs.Distinct(Ic).SelectMany(w => UsdByJob[w]).GroupBy(e => e.Year).Select(g => (Year: g.Key, Usd: g.Sum(e => e.Usd))).Where(y => y.Usd != 0m).ToList();
         foreach (var y in byYear)
         {
-            _f.Put(group + AppFigures.UsdByYear, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
-            _f.Put(group + AppFigures.UsdByYearCad, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Usd * YearRate(y.Year));
+            _f.Put(usdGroup, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Usd);
+            _f.Put(cadGroup, key + y.Year.ToString(CultureInfo.InvariantCulture), y.Usd * YearRate(y.Year));
         }
+    }
+
+    /// <summary>The jobs the budget burn table lists; null while the alert does not fire (the alert's rule, read here once for the table and its line).</summary>
+    private static List<Job>? BurnTable(List<Job> jobs)
+    {
+        var burn = jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / jobs.Sum(j => j.Budget);
+        var fires = burn >= 0.60 && burn - jobs.Sum(j => j.Billed * j.Fx) / jobs.Sum(j => j.Fee * j.Fx) >= 0.15;
+        return fires ? jobs.Where(j => j.Budget > 0 && j.Spent / j.Budget >= 0.60 && j.Spent / j.Budget - j.Pct >= 0.15).ToList() : null;
+    }
+
+    private void SplitByYear(string group, string key, IEnumerable<string> jobs)
+    {
+        var byYear = UsdByYearOf(jobs);
+        WriteByYear(group + AppFigures.UsdByYear, group + AppFigures.UsdByYearCad, key, byYear);
         _f.Put(group + AppFigures.UsdByYear, key + AppFigures.AllYears, byYear.Sum(y => y.Usd));
         _f.Put(group + AppFigures.UsdByYearCad, key + AppFigures.AllYears, byYear.Sum(y => y.Usd * YearRate(y.Year)));
     }
@@ -72,16 +91,14 @@ internal sealed partial class Independent
             _f.Text(p + "grid Margin colour [n]", j.W1, MarginColour(j.Billed, Share(j.Profit, j.Billed)));
             _f.Put(p + "grid row colour, delivery risk [n]", j.W1, (double)j.Level);
             _f.Put(w + "job Delivery Risk [n]", j.W1, (double)j.Level);
-            _f.Put(w + "job budget tooltip, similar jobs named [n]", j.W1, 0.0);
+            _f.Text(w + "job budget tooltip, how the budget was made [n]", j.W1, AppFigures.BudgetByTargetRate);   // the setting in force, as the grid's Budget Src
         }
 
         var x = $"2 Executive / {scope} / detail ";
-        // The alert and its table, as Independent.Prove2 reads them: the line is there only while the alert fires.
-        var burn = jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / jobs.Sum(j => j.Budget);
-        var fires = burn >= 0.60 && burn - jobs.Sum(j => j.Billed * j.Fx) / jobs.Sum(j => j.Fee * j.Fx) >= 0.15;
-        var listed = jobs.Where(j => j.Budget > 0 && j.Spent / j.Budget >= 0.60 && j.Spent / j.Budget - j.Pct >= 0.15).ToList();
-        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", fires && listed.Count > 0 ? listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget) : (double?)null);
-        _f.Put(x + "budget burn line [n]", "Over budget projects", fires && listed.Count > 0 ? listed.Count(j => j.Budget - j.Spent < 0) : (double?)null);
+        // The line is there only while the alert fires and its table lists a job.
+        var listed = BurnTable(jobs) is { Count: > 0 } table ? table : null;
+        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", listed is null ? (double?)null : listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget));
+        _f.Put(x + "budget burn line [n]", "Over budget projects", listed is null ? (double?)null : listed.Count(j => j.Budget - j.Spent < 0));
         SplitByYear(x + "billings, ", "", jobs.Where(j => Math.Abs(j.Billed * j.Fx) > 0.004).Select(j => j.W1));
     }
 
