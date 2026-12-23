@@ -289,4 +289,72 @@ public sealed class SmallFaultsRow10707Tests
         Assert.Contains($"| Engineering used {Dash} |", Copied(risk, "31008-01"), StringComparison.Ordinal);
         Assert.Contains($"| Engineering used {P1(0)} |", Copied(risk, "31009-01"), StringComparison.Ordinal);
     }
+
+    // ── Row 10707, the second look (23 Dec 2026), fault 14: the workbooks ───────────────────────────────────────────────
+
+    /// <summary>The Overview workbook and the PM Capacity workbook, engineering and drafting sheets: a job with no budget has a dash under
+    /// the budget (it read 0.0 beside "no budget") and a job with no fee a dash under % Billed (it read 0.0%). COVERS those two cells of
+    /// the four sheets, that a dash cell is text while a budget and the Overview's share stay numbers, and that a job with a fee and
+    /// nothing billed keeps its zero. NOT the PM group and meeting sheets' own % Billed (text before this), nor the sheets' other columns.
+    /// Would miss a dash written by a number format over a real zero on a sheet this does not open.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(bool engineering)
+    {
+        const string Dash = "\u2014";
+        FinancialsProjectRow Job(string wbs1, double fee, double billed, double budget) => new()
+        {
+            Wbs1 = wbs1, Name = "Job " + wbs1, Pm = "Lee", Phase = "CD", Fee = fee, FeeBilled = billed,
+            EngBudget = budget, EngHrs = 10, DraftBudget = budget, DraftHrs = 10,
+        };
+        var jobs = new[] { Job("31001-01", 0, 0, 0), Job("31002-01", 100_000, 0, 100), Job("31003-01", 100_000, 40_000, 100) };
+        var eng = engineering ? jobs.Select(UtilizationRow.FromProject).ToList() : null;
+        var draft = engineering ? null : jobs.Select(DraftUtilizationRow.FromProject).ToList();
+        Assert.Equal(0, engineering ? eng![0].Fee : draft![0].Fee);
+
+        var dir = Directory.CreateTempSubdirectory("look2-item1-").FullName;
+        try
+        {
+            var (overview, capacity) = (Path.Combine(dir, "overview.xlsx"), Path.Combine(dir, "capacity.xlsx"));
+            FinancialsWindow.WriteUtilizationWorkbook(overview, eng, draft, 1.36, "Basis.");
+            PmToolsExportService.ExportUtilization(capacity, engineering ? "Engineering" : "Drafting", engineering, eng, draft, 1.36, "Basis.");
+
+            foreach (var (path, numericShare) in new[] { (overview, true), (capacity, false) })
+            {
+                using var wb = new ClosedXML.Excel.XLWorkbook(path);
+                var ws = wb.Worksheet(1);
+                ClosedXML.Excel.IXLCell Cell(string wbs1, string header)
+                    => ws.Cell(ws.CellsUsed().Single(c => c.GetString() == wbs1).Address.RowNumber,
+                               ws.Row(3).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber);
+                var budget = engineering ? "Eng Budget" : "Draft Budget";
+
+                // No budget, no fee: a dash, held as text (a sum leaves it out, a sort puts it after the numbers).
+                foreach (var header in new[] { budget, "% Billed" })
+                {
+                    Assert.Equal(Dash, Cell("31001-01", header).GetString());
+                    Assert.Equal(ClosedXML.Excel.XLDataType.Text, Cell("31001-01", header).DataType);
+                }
+
+                // A budget is still a number; a fee with nothing billed is still a zero, not a dash.
+                foreach (var wbs1 in new[] { "31002-01", "31003-01" })
+                {
+                    Assert.Equal(ClosedXML.Excel.XLDataType.Number, Cell(wbs1, budget).DataType);
+                    Assert.Equal(100, Cell(wbs1, budget).GetDouble(), 6);
+                }
+                if (numericShare)
+                {
+                    Assert.Equal(ClosedXML.Excel.XLDataType.Number, Cell("31002-01", "% Billed").DataType);
+                    Assert.Equal(0, Cell("31002-01", "% Billed").GetDouble(), 6);
+                    Assert.Equal(0.4, Cell("31003-01", "% Billed").GetDouble(), 6);
+                }
+                else
+                {
+                    Assert.Equal(0.0.ToString("P0", CultureInfo.CurrentCulture), Cell("31002-01", "% Billed").GetString());
+                    Assert.Equal(0.4.ToString("P0", CultureInfo.CurrentCulture), Cell("31003-01", "% Billed").GetString());
+                }
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

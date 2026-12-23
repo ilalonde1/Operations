@@ -399,7 +399,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 3).Value = r.Pm;
                     ws.Cell(rowIndex, 4).Value = r.Phase;
 
-                    ws.Cell(rowIndex, 5).Value = r.EngBudget;
+                    if (r.EngBudget > 0) ws.Cell(rowIndex, 5).Value = r.EngBudget; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 5));   // second look, F14: a dash beside "no budget", as on the screen; a budget stays a number
                     ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
 
                     ws.Cell(rowIndex, 6).Value = r.EngHours;
@@ -414,7 +414,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);
                     ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
 
-                    ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
+                    if (System.Math.Abs(r.Fee) > AnalyticsThresholds.RoundingDollarFloor) ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 10));   // second look, F14: no fee, no share (PercentText.Share); a real 0% stays a number
                     ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
                     // Round 3, Q3: the Delivery Risk the screen shows, from the row (it wrote the hours-against-budget status under "Risk":
@@ -435,7 +435,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 3).Value = r.Pm;
                     ws.Cell(rowIndex, 4).Value = r.Phase;
 
-                    ws.Cell(rowIndex, 5).Value = r.DraftBudget;
+                    if (r.DraftBudget > 0) ws.Cell(rowIndex, 5).Value = r.DraftBudget; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 5));   // second look, F14: a dash beside "no budget", as on the screen; a budget stays a number
                     ws.Cell(rowIndex, 5).Style.NumberFormat.Format = "0.0";
 
                     ws.Cell(rowIndex, 6).Value = r.DraftHours;
@@ -450,7 +450,7 @@ namespace Kor.Operations.Financials
                     ws.Cell(rowIndex, 9).Value = r.Fee * (OrgFx.IsUsaOrg(r.Project.Org) ? usdToCadRate : 1.0);
                     ws.Cell(rowIndex, 9).Style.NumberFormat.Format = "$#,##0";
 
-                    ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted;
+                    if (System.Math.Abs(r.Fee) > AnalyticsThresholds.RoundingDollarFloor) ws.Cell(rowIndex, 10).Value = r.PercentBilledWithUnposted; else Kor.Operations.PMTools.PmToolsExportService.WriteDash(ws.Cell(rowIndex, 10));   // second look, F14: no fee, no share (PercentText.Share); a real 0% stays a number
                     ws.Cell(rowIndex, 10).Style.NumberFormat.Format = "0.0%";
 
                     // Round 3, Q3: the Delivery Risk the screen shows, from the row (it wrote the hours-against-budget status under "Risk":
