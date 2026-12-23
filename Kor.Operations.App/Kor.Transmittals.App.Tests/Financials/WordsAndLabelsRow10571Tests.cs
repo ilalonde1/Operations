@@ -632,6 +632,17 @@ public sealed class WordsAndLabelsRow10571Tests
         if (key == "Exec_CashPosition") Assert.Contains("; a balance at a date, not a year's activity).", text, StringComparison.Ordinal);
     }
 
+    /// <summary>Item 7: Ask AI's Collection Exposure text gives the rule and no reading taken on one day; its tool name is unchanged.</summary>
+    [Fact]
+    public void SecondLook7_AskAisCollectionExposureText_CarriesNoDatedReading()
+    {
+        var line = Src("Kor.Operations.Mcp", "Ai", "AskService.cs").Split('\n').Single(l => l.StartsWith("- Collection Exposure (AR / 90-day Billed):", StringComparison.Ordinal));
+        Assert.Contains("USE THE `get_collection_exposure` TOOL", line, StringComparison.Ordinal);
+        Assert.Contains("It is NOT the Executive Summary's collection exposure, which counts the active jobs in its scope only and reads lower whenever a job that is no longer active still has an open balance. Say which one you are quoting.", line, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w* 20\d\d\b", line);
+        foreach (var figure in new[] { "1.85", "1.22", "0.94", "830,551", "37 jobs" }) Assert.DoesNotContain(figure, line, StringComparison.Ordinal);
+    }
+
     /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
     [Fact]
     public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()
