@@ -224,4 +224,23 @@ public sealed class LayoutAndFormatsRow10707Tests
 
         Assert.Equal((Dash, Dash), (new BacklogRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText, new BillingsRowVm("1", "a", "p", 0, 0, 0, 0, 0, 0, false).PercentBilledWithUnpostedText));
     });
+
+    // ── F16 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F16_TheReceivablesRows_NameTheProjectManager_WithoutTheCode_UnlessTwoShareIt()
+    {
+        KpiArOutstandingRow Row(string job, string pm) => new(job, "Example", pm, 100, 100, 0, 0, 0, new DateTime(2026, 11, 1));
+        var ar = new[] { Row("1", "Pat Example (P0002)"), Row("2", "Lee Same (P0010)"), Row("3", "Lee Same (P0011)"), Row("4", "P0099"), Row("5", "Sam Example (Jr)"), Row("6", "") };
+        var invoices = new[] { new KpiArInvoiceRow("1", "Example", "Pat Example (P0002)", "42", "C", "Client", null, null, 3, 100) };
+        var ctor = typeof(MetricDetailVm).GetConstructors(Any).OrderByDescending(c => c.GetParameters().Length).First();
+        var vm = (MetricDetailVm)ctor.Invoke(ctor.GetParameters().Select(p => p.Name switch
+        {
+            "arOutstandingRows" => ar,
+            "arInvoiceRows" => invoices,
+            _ => p.HasDefaultValue ? p.DefaultValue : p.ParameterType == typeof(string) ? "" : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null,
+        }).ToArray());
+        Assert.Equal(new[] { "1=Pat Example", "2=Lee Same (P0010)", "3=Lee Same (P0011)", "4=P0099", "5=Sam Example (Jr)", "6=" }, vm.PagedArOutstandingRows.Select(r => $"{r.Wbs1}={r.Pm}").OrderBy(s => s, StringComparer.Ordinal));
+        Assert.Equal("Pat Example", Assert.Single(vm.PagedArInvoiceRows).Pm);
+        Assert.DoesNotContain("P0002", vm.ToClipboardText(), StringComparison.Ordinal);
+    }
 }

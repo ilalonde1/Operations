@@ -616,15 +616,35 @@ public sealed class MetricDetailVm : ObservableObject
         _projectGrid.Load(projectDrilldownRows ?? Array.Empty<KpiProjectDrilldownRow>());
         _cashHistoryGrid.Load(cashHistoryRows ?? Array.Empty<KpiCashHistoryRow>());
         _cashAccountsGrid.Load(cashAccountRows ?? Array.Empty<KpiCashAccountRow>());
-        _arOutstandingGrid.Load(arOutstandingRows ?? Array.Empty<KpiArOutstandingRow>());
-        _arInvoiceGrid.Load(arInvoiceRows ?? Array.Empty<KpiArInvoiceRow>());
+        // Row 10707, F16: the receivables reads name a project manager "Name (P0002)"; shown, and copied, as the name alone.
+        var pmName = PmNames((arOutstandingRows ?? Array.Empty<KpiArOutstandingRow>()).Select(r => r.Pm)
+            .Concat((arInvoiceRows ?? Array.Empty<KpiArInvoiceRow>()).Select(r => r.Pm))
+            .Concat((trendPayerRows ?? Array.Empty<TrendPayerRow>()).Select(r => r.Pm)));
+        _arOutstandingGrid.Load((arOutstandingRows ?? Array.Empty<KpiArOutstandingRow>()).Select(r => r with { Pm = pmName(r.Pm) }).ToList());
+        _arInvoiceGrid.Load((arInvoiceRows ?? Array.Empty<KpiArInvoiceRow>()).Select(r => r with { Pm = pmName(r.Pm) }).ToList());
         _backlogGrid.Load(backlogRows ?? Array.Empty<KpiBacklogRow>());
         _billingsGrid.Load(billingsRows ?? Array.Empty<KpiBillingsRow>());
         BilledSplitJobs = (billingsRows ?? Array.Empty<KpiBillingsRow>()).Select(r => r.Wbs1).Where(w => !string.IsNullOrWhiteSpace(w)).ToList();
         _budgetBurnGrid.Load(budgetBurnRows ?? Array.Empty<KpiBudgetBurnRow>());
         _utilizationGrid.Load(utilizationRows ?? Array.Empty<KpiUtilizationRow>());
         _deliveryRiskGrid.Load(deliveryRiskRows ?? Array.Empty<KpiDeliveryRiskRow>());
-        _trendPayerGrid.Load(trendPayerRows ?? Array.Empty<TrendPayerRow>());
+        _trendPayerGrid.Load((trendPayerRows ?? Array.Empty<TrendPayerRow>()).Select(r => r with { Pm = pmName(r.Pm) }).ToList());
+    }
+
+    /// <summary>"Name (P0002)" as "Name", unless two people of <paramref name="shown"/> have that name: then the code tells them apart.
+    /// Only a code with a digit in it is taken off, so a name that ends in brackets of its own stays whole.</summary>
+    internal static Func<string?, string> PmNames(IEnumerable<string?> shown)
+    {
+        static (string Name, string Code) Parts(string? pm)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(pm ?? "", @"^(.+?) \(([^()\s]*[0-9][^()\s]*)\)$");
+            return m.Success ? (m.Groups[1].Value, m.Groups[2].Value) : (pm ?? "", "");
+        }
+
+        var shared = shown.Select(Parts).Where(p => p.Code.Length > 0).Distinct()
+            .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
+            .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return pm => Parts(pm) is { Code.Length: > 0 } p && !shared.Contains(p.Name) ? p.Name : pm ?? "";
     }
 
     /// <summary>B4 (row 10464): the scope the figure was built for, when the tile is scoped; said in the copied text.</summary>
