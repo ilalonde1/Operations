@@ -14,9 +14,12 @@ namespace Kor.Operations.App.Tests.Financials;
 /// COMPARES: (2) that the overhead rate carries one sentence saying it is an assumption not yet confirmed by accounting, with
 /// the rate the books imply and what moves, in the four definitions of a job's and a client's profit and margin, in the
 /// Analytics Cost and Margin tooltips, in every MCP tool that returns a job margin or its overhead (two), that the sentence
-/// names 1.65 only as the rate "unless set otherwise", and that the rate itself is still 1.65;
+/// names 1.65 only as the rate "unless set otherwise", that each of the four definitions carries the supplier cost sentence
+/// beside it, and that the rate itself is still 1.65;
 /// (6) a new hire's weeks available on a period that holds the hire date, counted in working days, on the screen's rule and on
-/// the live proof's own rule, and the period average shown as a dash when the hire date leaves no week for the hours;
+/// the live proof's own rule, when "New hire" is said, and the period average shown as a dash when the hire date leaves no
+/// week for the hours: on the grid's binding, the detail window's summary and the built Ask AI text, whose status mix is
+/// also checked to count the new hire;
 /// (9) the client count line while the list is searched, and the mark on the Total Clients note; (10) the Overview's Draft%
 /// and Eng% on a job with no budget, and that the grid binds those texts and still sorts on the figures.
 /// DOES NOT COMPARE: a live Deltek read; how any of it is drawn; public holidays, which neither the 37.5 hour week nor this

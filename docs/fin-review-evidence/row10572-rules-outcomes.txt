@@ -119,3 +119,9 @@ supplier cost sentence beside the overhead one, as the other three definitions d
 itself and its status mix now counts "New hire" (it did not add up to the headcount); a wrong test comment is corrected;
 and the run now holds SecondReviewFixesTests, which opens the Analytics window with the new Margin tooltip (40 of its
 tests pass). Green: row10572-rules-green-round3.txt (301 of 301).
+What each kept run was run ON (review 6660): every run above was made on the working folder BEFORE its commit, so each
+log's "head" line names the parent: the first green and the app filter (1397 of 1397, with Mcp.Tests 164 of 164) on the
+changes that became f2c4ee5e, round 2 on those that became 719fe3b5, round 3 on those that became ac779e09. The app
+filter was run once, as the brief allowed, and not again after f2c4ee5e. The last run, row10572-rules-green-final.txt,
+was made on a committed head with a clean working folder; its "head" line is the commit it tested, and the one commit
+after that adds only that log file.
