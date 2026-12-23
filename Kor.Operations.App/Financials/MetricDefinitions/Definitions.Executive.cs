@@ -22,7 +22,7 @@ internal static partial class FinancialMetricDefinitions
                 "for each CFGBanks-registered (Account, Org) pair through the latest period it has entries for (often the current, unfinished month), bucketed by Org " +
                 "(CAD / USA / BCC). Unposted overlay = SUM(LedgerAR + LedgerAP + LedgerEX + LedgerMisc).Amount for the " +
                 "same (Account, Org) pairs over the last three GL periods up to today, less what GLSummary already holds for them, added to the matching " +
-                "Org bucket so the headline holds the entries of the current month that are not in GLSummary yet (Deltek's general ledger is posted month by month: on 21 Dec 2026 it held every month through November 2026 and the ledgers equalled it). USA bucket is converted to CAD at the average US dollar rate of the year the balance date is in (a balance at a date, not a year's activity). " +
+                "Org bucket so the headline holds the entries of the current month that are not in GLSummary yet (Deltek's general ledger is posted month by month). USA bucket is converted to CAD at the average US dollar rate of the year the balance date is in (a balance at a date, not a year's activity). " +
                 "Deltek stores each bank account in its home-org functional currency, " +
                 "so no per-account FX reclassification is applied (Financials.Cash.UsdAccounts override is empty).\n\n" + FinancialCaveats.AssumeCashIncludes1120,
             Formula = "Posted SUM(GLSummary.Amount) cumulative + Unposted SUM(LedgerAR+LedgerAP+LedgerEX+LedgerMisc).Amount, last three periods up to today, less GLSummary for the same periods; bucket by CFGBanks.Org; USA bucket × the rate of the balance date's year"
@@ -113,7 +113,7 @@ internal static partial class FinancialMetricDefinitions
                 "A project is marked Over Budget when Remaining Engineering Hours is below zero.\n" +
                 "Projects with no engineering budget are left out: there is nothing to be over.\n" +
                 "The KPI value is the count of those projects.\n" +
-                $"WHAT IT COUNTS, AGAINST THE OTHER SCREENS: jobs {OverBudgetNames.Engineering}, the same count as PM Capacity's Over Eng Budget. The Overview's \"over on N jobs\" under Hours Left and Hours Over counts another thing, {OverBudgetNames.EngineeringPlusDrafting} hours against the two budgets together, so it is a different number (87 against 95 on 21 Dec 2026).",
+                $"WHAT IT COUNTS, AGAINST THE OTHER SCREENS: jobs {OverBudgetNames.Engineering}, the same count as PM Capacity's Over Eng Budget. The Overview's \"over on N jobs\" under Hours Left and Hours Over counts another thing, {OverBudgetNames.EngineeringPlusDrafting} hours against the two budgets together, so it is a different number.",
             Formula = "RemainingEngHours = EngBudget - EngHours; OverBudget when EngBudget > 0 and RemainingEngHours < 0; KPI = COUNT(OverBudget projects)"
         };
         d["Exec_NetMultiplier"] = new FinancialMetricDefinition
@@ -165,7 +165,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Days Sales Outstanding",
             Description =
                 "WHAT:\n" +
-                "Receivables measured in days of billing: AR outstanding over the last 12 months' billing, times 365. It is not the average time taken to collect an invoice: old invoices that stay unpaid raise it however quickly the others are paid. On 21 Dec 2026 it read 164 days, while the receipts of the same 12 months (5,297,224) were collected in 96.6 days on average.\n\n" +
+                "Receivables measured in days of billing: AR outstanding over the last 12 months' billing, times 365. It is not the average time taken to collect an invoice: old invoices that stay unpaid raise it however quickly the others are paid. So it can read well above the days the paid invoices took.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Velocity dimension that AR Outstanding alone cannot show. A growing figure means receivables are growing faster than billing — collections slowing, or old balances building up. Industry rule of thumb for AEC: < 60 days strong, 60-90 days typical, > 90 days collection problems.\n\n" +
                 "HOW IT IS CALCULATED:\n" +

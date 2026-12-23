@@ -62,7 +62,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "What percentage of the total fee has NOT been billed yet.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Shows billing progress at a glance. A high percentage means much of the fee is still to be billed, whether or not the work has been done: it is fee not yet billed, not work done and waiting for an invoice (16 active jobs with 1,297,510 unbilled on 21 Dec 2026 had no hour and no invoice ever).\n\n" +
+                "Shows billing progress at a glance. A high percentage means much of the fee is still to be billed, whether or not the work has been done: it is fee not yet billed, not work done and waiting for an invoice (some active jobs have a fee and no hour and no invoice yet).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Total Unbilled divided by Total Fees. Both include fixed fees, hourly work and any billing past them.",
             Formula = ""
@@ -101,7 +101,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Two figures. Hours left: the engineering + drafting budget hours not yet used, on the jobs still under their budget. Hours over: the hours spent past the budget, on the jobs over it. On one project's own window it is that project's budget less its hours.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "One job's overrun does not give hours back to another, so the two are not netted: on 21 Dec 2026 the net was 34,742 hours, which also took off the hours spent on jobs with no budget at all.\n\n" +
+                "One job's overrun does not give hours back to another, so the two are not netted: one net figure would hide the overruns, and would also take off the hours spent on jobs with no budget at all.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Per job, Hours Budgeted minus Hours Spent (engineering and drafting combined). Hours left is the sum of the results above zero; hours over is the sum of those below zero. A job with no hours budget is in neither figure, whatever hours it holds; the line under the figures says how many such jobs there are. The \"over on N jobs\" there counts jobs whose engineering plus drafting hours together are past the two budgets together; the Executive Summary and PM Capacity count jobs over the engineering hours budget alone, a different number.",
             Formula = "left = SUM(MAX(0, budget - spent)); over = SUM(MAX(0, spent - budget)), per job with a budget"
@@ -116,7 +116,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Quickly signals delivery burn against plan across the selected work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Engineering plus drafting hours on the jobs with an hours budget, divided by their budgets. The hours on a job with no budget are left out: there is no budget for them to be a share of (on 21 Dec 2026, 4,326 hours on 487 such jobs made it read 80% where the budgeted jobs stood at 77%). The Hours Spent figure beside it is every job's hours.",
+                "Engineering plus drafting hours on the jobs with an hours budget, divided by their budgets. The hours on a job with no budget are left out: there is no budget for them to be a share of (counting them would make the share read too high). The Hours Spent figure beside it is every job's hours.",
             Formula = "PercentHoursSpent = (EngHours + DraftHours on jobs with a budget) / (EngBudget + DraftBudget)"
         };
         d["AvgFeePerFt2"] = new FinancialMetricDefinition
@@ -143,7 +143,7 @@ internal static partial class FinancialMetricDefinitions
                 "Translates remaining hours into an intuitive capacity signal for staffing decisions.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Hours left ÷ 7.5 hrs/day ÷ the production headcount. Hours left is the figure shown beside it (engineering plus drafting, on the jobs still under their budget); the hours over on other jobs are not taken off, since one job's overrun is not work removed from another, and a job with no budget is in neither.\n" +
-                "7.5 = standard KOR working hours per day. The headcount is counted from Deltek at each load and shown under the figure: the people with engineering, drafting or checking time in the last 12 weeks (21 on 21 Dec 2026; a fixed 35 was used before).\n" +
+                "7.5 = standard KOR working hours per day. The headcount is counted from Deltek at each load and shown under the figure: the people with engineering, drafting or checking time in the last 12 weeks.\n" +
                 "A person with two Deltek IDs in those weeks would count twice.",
             Formula = "hoursLeft / 7.5 / people with production time in the last 12 weeks"
         };
@@ -211,7 +211,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "The single most actionable BD metric. Below 6 months: BD effort needs to ramp aggressively. Above 12 months: pipeline is well-stocked. Assumes no new project wins.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Current Backlog ÷ Baseline pace. Baseline = (3 × trailing-6mo median + 1 × trailing-12mo median) / 4 — robust to lumpy invoicing. The backlog counts every active job's unbilled fee, whether or not the job is moving: the line under the figure gives the part on jobs with no time and no invoice in the last 6 months (5.57M of 13.82M on 21 Dec 2026), which may never be billed.",
+                "Current Backlog ÷ Baseline pace. Baseline = (3 × trailing-6mo median + 1 × trailing-12mo median) / 4 — robust to lumpy invoicing. The backlog counts every active job's unbilled fee, whether or not the job is moving: the line under the figure gives the part on jobs with no time and no invoice in the last 6 months, which may never be billed.",
             Formula = "Backlog / Baseline pace"
         };
         d["Forecast_Next3"] = new FinancialMetricDefinition

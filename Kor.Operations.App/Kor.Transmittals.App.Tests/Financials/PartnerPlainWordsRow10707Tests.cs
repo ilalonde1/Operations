@@ -133,4 +133,15 @@ public sealed class PartnerPlainWordsRow10707Tests
         Assert.Contains(FinancialCaveats.UsRateAwaitingNote, tip, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Item5_NoDefinitionQuotesADatedReading_OutsideTheMarkedAssumptions()
+    {
+        // Kept: the assumption sentences (said "as read on"), the bad debt entry (a posted entry, watched by a live test), the
+        // week the rating rule changed, and the partners' draws of a named finished 12 months.
+        var dated = new System.Text.RegularExpressions.Regex(@"\b\d{1,2} (?:Dec|Nov)\w* 2026|\bFeb 2026");
+        var found = FinancialMetricDefinitions.Definitions
+            .Select(kv => (kv.Key, Text: kv.Value.Description.Replace(PortfolioTrendPoint.RuleChangeNote, "", StringComparison.Ordinal)))
+            .SelectMany(d => d.Text.Split('\n').Where(p => !p.Contains(FinancialCaveats.NotConfirmed, StringComparison.Ordinal)).SelectMany(p => dated.Matches(p).Select(m => $"{d.Key}: {m.Value}"))).ToList();
+        Assert.True(found.Count == 0, $"{found.Count} dated readings in definitions: " + string.Join("; ", found));
+    }
 }

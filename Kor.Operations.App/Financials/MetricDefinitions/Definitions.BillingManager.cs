@@ -221,7 +221,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "FX Provisional Badge",
             Description =
                 "WHAT:\n" +
-                "The selected year's USD/CAD rate is provisional: the year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. The tooltip names the rate, the days it rests on and the last date. Before the rate tables are set up every year uses its configured rate, and a prior-year row uses its OWN year's configured rate too: on the 2026 page the 2025 rows use the configured 2025 rate (until 22 Dec 2026 they used the 2026 one there), so the two pages agree on 2025.\n\n" +
+                "The selected year's USD/CAD rate is provisional: the year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. The tooltip names the rate, the days it rests on and the last date. Before the rate tables are set up every year uses its configured rate, and a prior-year row uses its OWN year's configured rate too: on the 2026 page the 2025 rows use the configured 2025 rate, so the two pages agree on 2025.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "A provisional CAD-equivalent total should not be read as reconciled to the accounting team's final deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +

@@ -147,7 +147,7 @@ public sealed class FxReviewFindingsTests
     {
         Assert.True(FinancialMetricDefinitions.TryGet("BM_FxProvisional", out var badge));
         Assert.Contains("Before the rate tables are set up", badge.Description, StringComparison.Ordinal);
-        Assert.Contains("on the 2026 page the 2025 rows use the configured 2025 rate (until 22 Dec 2026 they used the 2026 one there), so the two pages agree on 2025", badge.Description, StringComparison.Ordinal);
+        Assert.Contains("on the 2026 page the 2025 rows use the configured 2025 rate, so the two pages agree on 2025", badge.Description, StringComparison.Ordinal);
     }
 
     private static string Source(params string[] parts)
