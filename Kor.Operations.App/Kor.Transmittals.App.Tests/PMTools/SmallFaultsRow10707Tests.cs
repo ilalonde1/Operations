@@ -25,8 +25,8 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// window is also written as a picture (%TEMP%\kor-small-faults) to be looked at. DOES NOT COMPARE: any figure with Deltek, or a
 /// colour other than the ones named. A same-class fault it would NOT catch: a new column, on a view not drawn here, that writes "$-1".
 /// Final6 (23 Dec 2026): the percents of the over-budget, budget burn and delivery-risk lists of a KPI's detail, on the row and in the
-/// copied text, on made-up rows. It does NOT read the summary lines above those lists (burn of listed projects, firmwide utilization),
-/// which still write "0.0%" when there is nothing to divide by, nor the trend, Analytics or Staff percents.
+/// copied text, on made-up rows. It does NOT read the trend, Analytics or Staff percents. The summary lines above those lists (burn of
+/// listed projects, firmwide utilization) are read by Look2_Item9b.
 /// </summary>
 public sealed class SmallFaultsRow10707Tests
 {
@@ -311,6 +311,58 @@ public sealed class SmallFaultsRow10707Tests
         var tips = Under(rows).OfType<FrameworkElement>().Where(e => e.ToolTip is not null).Select(e => e.ToolTip as string).ToList();
         Assert.Equal(new[] { "Why it is 34." }, tips);
     });
+
+    // ── Row 10707, the second look (23 Dec 2026), 9: what the merge left ────────────────────────────────────────────────
+
+    /// <summary>9a: the morning brief's line for an over-budget job with no fee says it has no billed share (it read "billed 0.0 %").
+    /// COVERS that one line of MorningFacts, with and without a fee. NOT the other rows the brief writes.</summary>
+    [Fact]
+    public void Look2_Item9a_TheMorningBriefsOverBudgetLine_SaysAJobWithNoFeeHasNoBilledShare()
+    {
+        var write = typeof(Kor.MorningBrief.MorningFacts).GetMethod("ExecutiveRow", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string Line(KpiProjectDrilldownRow row) => (string)write.Invoke(null, new object[] { row })!;
+        string P(double v) => v.ToString("P1", CultureInfo.InvariantCulture);
+
+        var noFee = Line(new KpiProjectDrilldownRow("31004-01", "Job with no fee", "Lee", 12, 1.25, 0, 0, false, HasFee: false));
+        Assert.EndsWith($"engineering used {P(1.25)}; no fee, so no billed share; unposted billing no.", noFee, StringComparison.Ordinal);
+        Assert.DoesNotContain("billed " + P(0), noFee, StringComparison.Ordinal);
+        var fee = Line(new KpiProjectDrilldownRow("31005-01", "Job with a fee", "Lee", 12, 1.25, 0, 0.5, true));
+        Assert.EndsWith($"engineering used {P(1.25)}; billed {P(0)}, with unposted {P(0.5)}; unposted billing yes.", fee, StringComparison.Ordinal);
+    }
+
+    /// <summary>9b: the copied lines above the budget burn and utilization lists write a dash for a share of nothing (they read "0.0%"),
+    /// and the Deltek proof's reader of those lines takes the dash as blank, as its independent side now does. COVERS the two lines on
+    /// made-up rows and the app side's reader (keys "budget burn line share [%1]" / "Burn of listed projects" and "utilization line,
+    /// share [%1]" / "Firmwide utilization"). NOT the independent side's arithmetic, which only a live run reads.</summary>
+    [Fact]
+    public void Look2_Item9b_TheCopiedSummaryLines_WriteAShareOfNothingAsADash_AndTheProofReadsItAsBlank()
+    {
+        const string Dash = "\u2014";
+        string P1(double v) => v.ToString("P1", CultureInfo.CurrentCulture);
+        string Burn(params KpiBudgetBurnRow[] rows) => new MetricDetailVm(MetricKind.Alert, "Billing Lagging Burn", "", "", "", budgetBurnRows: rows).BudgetBurnSummaryText;
+        string Utilization(params KpiUtilizationRow[] rows) => new MetricDetailVm(MetricKind.Kpi, "Utilization", "", "", "", utilizationRows: rows).UtilizationSummaryText;
+
+        var noBudget = Burn(new KpiBudgetBurnRow("31006-01", "No budget", "Lee", 40, 0, 0, -40));
+        Assert.Equal($"Burn of listed projects {Dash} | Over budget projects {1:N0}", noBudget);
+        Assert.Equal($"Burn of listed projects {P1(0.75)} | Over budget projects {0:N0}", Burn(new KpiBudgetBurnRow("31007-01", "Budgeted", "Lee", 75, 100, 0.75, 25)));
+        Assert.Equal($"Burn of listed projects {P1(0)} | Over budget projects {0:N0}", Burn(new KpiBudgetBurnRow("31008-01", "Not started", "Lee", 0, 100, 0, 100)));   // a real zero stays
+
+        var noHours = Utilization(new KpiUtilizationRow("31006-01", "No hours", "Lee", 0, 0, 0, 0));
+        Assert.EndsWith($"| Firmwide utilization {Dash}", noHours, StringComparison.Ordinal);
+        Assert.EndsWith($"| Firmwide utilization {P1(0.75)}", Utilization(new KpiUtilizationRow("31007-01", "Hours", "Lee", 30, 10, 40, 0.75)), StringComparison.Ordinal);
+
+        // The proof's app side: a dash is a blank (NaN), not a zero and not a missing figure; the count beside it is still read.
+        const string e = "2 Executive / Hot list / detail ";
+        var f = new Kor.Operations.App.Tests.Financials.DeltekProof.Figures();
+        Kor.Operations.App.Tests.Financials.DeltekProof.AppFigures.BurnLine(f, e, noBudget);
+        Assert.True(double.IsNaN(f.Groups[e + "budget burn line share [%1]"]["Burn of listed projects"]));
+        Assert.Equal(1, f.Groups[e + "budget burn line [n]"]["Over budget projects"]);
+        var parts = typeof(Kor.Operations.App.Tests.Financials.DeltekProof.AppFigures).GetMethod("Parts", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var read = ((IEnumerable<(string Name, double? Value)>)parts.Invoke(null, new object[] { noHours.Replace(" hrs", "", StringComparison.Ordinal), '|' })!).ToDictionary(x => x.Name, x => x.Value);
+        Assert.Equal(3, read.Count);
+        Assert.Null(read["Firmwide utilization"]);
+        Assert.Equal(0.0, read["Billable"]);
+    }
 
     // ── Row 10707, the second look (23 Dec 2026), fault 14: the workbooks ───────────────────────────────────────────────
 
