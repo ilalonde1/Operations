@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using ClosedXML.Excel;
+using Kor.Operations.App.Options;
 using Kor.Operations.App.PMTools;
 using Kor.Operations.App.Tests.BusinessDevelopment;
 using Kor.Operations.Financials;
@@ -691,5 +692,56 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Equal(name, value);
         Assert.DoesNotMatch(@"\d", value);
         Assert.True(width >= value.Length, $"the statement's name ({value.Length} characters) is in a column {width:N0} wide");
+    }
+
+    // ── Row 10707, the last look (23 Dec 2026), fault 1: the split by year marks the rate accounting has not confirmed. Words only. ──
+    private static FxRates LastLookRates(params FxYearFinalRate[] finals)
+        => FxRates.Build(new[] { new FxDailyRate(new DateOnly(2026, 12, 21), 1.39m) }, finals,
+            FxConfiguredRates.From(new FinancialsOptions { BilledUsdToCadRate = "1.36", CashUsdToCadRate = "1.36", UsdToCadRateByYear = "2025:1.3985,2026:1.378457" }), new DateOnly(2026, 12, 22));
+
+    /// <summary>The three split-by-year windows (the Billings detail, the client detail, the job page) wrote "2025: ... x 1.3985 (final)"
+    /// with no mark, while the rate notes say of the same rate that it is not yet confirmed by accounting. COVERS: the year lines
+    /// FxYearSplit.Lines builds, marked for a year exactly when FxRates.YearNote marks that year's rate (the entered final 1.3985; a
+    /// 2025 rate the accountants give; the configured rate before the tables are set up); the amounts and the other lines, by value;
+    /// and, by source text, that the three windows take their text from that one builder. DOES NOT COVER: what the windows draw (the
+    /// layout tests draw the client detail), the closing "In the total shown" line (the position year's rate, 2026 today), or a text
+    /// that names the 2025 rate without going through YearNote or the split. A same-class fault it would NOT catch: a fourth window
+    /// that formats the years itself from FxYearSplit.Years.</summary>
+    [Fact]
+    public void LastLook1_TheSplitByYear_MarksTheRateAccountingHasNotConfirmed_AndChangesNoFigure()
+    {
+        var years = new[] { (2025, 50_000m), (2026, 10_000m) };
+        var entered = LastLookRates(new FxYearFinalRate(2025, 1.3985m, "migration 017"));
+        var split = FxYearSplit.Build(entered, years)!;
+        var lines = split.Lines();
+
+        Assert.Equal("2025: USD 50,000.00 x 1.3985 (final, worked out from the accounting team's 2025 figures, not yet confirmed by accounting) = CAD 69,925.00", lines[1]);
+        Assert.Contains($"({(split.Years[0].IsProvisional ? "provisional" : "final")}, {FinancialCaveats.UsRateAwaitingShort})", lines[1], StringComparison.Ordinal);
+        // Words only: the year's figures, the sum and the closing line are what they were.
+        Assert.Equal((2025, 50_000m, 1.3985m, false, 69_925.00m), (split.Years[0].Year, split.Years[0].Usd, split.Years[0].Rate, split.Years[0].IsProvisional, split.Years[0].Cad));
+        Assert.Equal("2026: USD 10,000.00 x 1.39 (provisional) = CAD 13,900.00", lines[2]);
+        Assert.Equal("Sum of the years: USD 60,000.00 = CAD 83,825.00", lines[3]);
+        Assert.Equal("Difference from converting the whole at this year's rate: CAD -425.00", lines[4]);
+        Assert.Equal("In the total shown: USD 60,000.00 x 1.39, the 2026 rate (provisional) = CAD 83,400.00", lines[5]);
+        Assert.Equal(1, lines.Count(l => l.Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal)));
+
+        // The same condition as the rate notes: a year's line carries the mark exactly when YearNote marks that year's rate.
+        var given = LastLookRates(new FxYearFinalRate(2025, 1.397762m, "ilalonde"));
+        var notSetUp = FxRates.NotRead(FxConfiguredRates.From(new FinancialsOptions { UsdToCadRateByYear = "2025:1.3985,2026:1.378457" }), new DateOnly(2026, 12, 22), "The US dollar rate tables are not set up yet.");
+        var marked = 0;
+        foreach (var (fx, use) in new[] { (entered, FxConfiguredUse.Billed), (given, FxConfiguredUse.Billed), (notSetUp, FxConfiguredUse.ByYear) })
+            foreach (var (line, year) in FxYearSplit.Build(fx, years, use)!.Lines().Skip(1).Take(2).Zip(new[] { 2025, 2026 }))
+            {
+                var note = FxRates.YearNote(fx.ForYear(year, use)).Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal);
+                Assert.True(note == line.Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal), $"the rate note {(note ? "marks" : "does not mark")} {year}, and the split line reads: {line}");
+                if (note) marked++;
+            }
+        Assert.Equal(1, marked);   // the entered 1.3985 only: this comparison is not two blanks agreeing
+        Assert.Equal(1.3985m, notSetUp.ForYear(2025, FxConfiguredUse.ByYear).Rate);   // the same year and rate, configured: provisional, no mark
+
+        // One place builds the lines, and the three windows show its text.
+        Assert.Contains("return split?.ToText() ?? \"\";", Src("Kor.Operations.App", "Financials", "FinancialsService.cs"), StringComparison.Ordinal);
+        foreach (var window in new[] { "MetricDetailWindow.xaml.cs", "ProjectFinancialDetailWindow.xaml.cs", "FinancialsViewModel.cs" })
+            Assert.Contains("BilledSplitTextAsync(", Src("Kor.Operations.App", "Financials", window), StringComparison.Ordinal);
     }
 }

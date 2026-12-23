@@ -1,0 +1,17 @@
+Row 10707 step 6, the last look (look 3 at 892d6389, 23 Dec 2026): its one WRONG and one UGLY fault. Red and green.
+Runs through dn3.sh in the worktree Operations-fin-final (branch fin-r32-final), Kor.Operations.App.Tests, times off the run files.
+
+ITEM 1, WRONG (a label): the split by year wrote "2025: USD ... x 1.3985 (final)" with no mark.
+RED, 13:41:52 to 13:42:39, the source as at 892d6389 with the new test only (filter LastLook1_ | Look3_Item2_):
+[xUnit.net 00:00:01.54]     Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.LastLook1_TheSplitByYear_MarksTheRateAccountingHasNotConfirmed_AndChangesNoFigure [FAIL]
+Failed!  - Failed:     1, Passed:     2, Skipped:     0, Total:     3, Duration: 2 s - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 1 13:42:39 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~LastLook1_|FullyQualifiedName~Look3_Item2_
+  (run at -v q: the assertion text was not printed. The test asserts the 2025 line first; the source then wrote "(final)" alone.)
+GREEN, 13:43:32 to 13:44:00, with FxYearSplit.Lines marking the year (filter LastLook1_ | FxYearSplitTests | AssumptionsNotConfirmedTests | Look2_Item7_ | Look3_Item2_):
+  Passed Kor.Operations.App.Tests.Financials.WordsAndLabelsRow10571Tests.LastLook1_TheSplitByYear_MarksTheRateAccountingHasNotConfirmed_AndChangesNoFigure [26 ms]
+Total tests: 26
+     Passed: 25
+     Failed: 1
+EXIT 1 13:44:00 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --logger console;verbosity=normal --filter FullyQualifiedName~LastLook1_|FullyQualifiedName~Look3_Item2_|FullyQualifiedName~FxYearSplitTests|FullyQualifiedName~AssumptionsNotConfirmedTests|FullyQualifiedName~Look2_Item7_
+  25 of 26 passed. The 1 that failed is item 2's new test at 1554 x 978, on the window not yet changed: its red, below.
+  FxYearSplitTests: 2 existing assertions updated in this commit (the 2025 record gains AwaitsConfirmation: true; the 2025 line gains the mark). No figure in them changed.

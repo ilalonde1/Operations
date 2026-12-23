@@ -425,11 +425,16 @@ public sealed class FxRates
         if (r.Basis == FxRateBasis.Configured)
             return $"{text} (the configured rate, provisional: {FirstSentence(r.Reason)})";
         if (!r.IsProvisional)
-            return r.Basis == FxRateBasis.FinalEntered && AwaitsConfirmation(r.Year, r.Rate) ? $"{text} ({FinancialCaveats.UsRateAwaitingShort})" : text;
+            return EnteredFinalAwaitsConfirmation(r) ? $"{text} ({FinancialCaveats.UsRateAwaitingShort})" : text;
         return r.Days > 0 && r.LastDate is { } last
             ? $"{text} (provisional: {r.Days} daily rates to {Day(last)})"
             : $"{text} (provisional)";
     }
+
+    /// <summary>The one condition of the mark, for every text that names a year's rate (YearNote, FxYearSplit.Lines): the rate in use
+    /// for the year is the one entered as final, and it is the rate accounting has not confirmed.</summary>
+    internal static bool EnteredFinalAwaitsConfirmation(FxYearRate r)
+        => !r.IsProvisional && r.Basis == FxRateBasis.FinalEntered && AwaitsConfirmation(r.Year, r.Rate);
 
     /// <summary>Row 10652: the entered final rate that accounting has not confirmed (2025 at 1.3985). Words only.</summary>
     private static bool AwaitsConfirmation(int year, decimal rate)
