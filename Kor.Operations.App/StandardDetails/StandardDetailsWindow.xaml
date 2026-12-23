@@ -403,7 +403,8 @@
                         <TextBlock x:Name="ActionHintText"
                                    FontSize="12.5" Foreground="#FF7A828B" TextWrapping="Wrap"
                                    Text=""/>
-                        <StackPanel x:Name="DecideButtons" Orientation="Horizontal">
+                        <!-- Its own size too: Reject and Approve just shown have no width until the next layout, and the row is fitted again then (FitActionRow). -->
+                        <StackPanel x:Name="DecideButtons" Orientation="Horizontal" SizeChanged="ActionRow_SizeChanged">
                             <!-- Shown to gatekeepers once the role is known (ShowForRole). -->
                             <Button x:Name="RejectButton" Style="{StaticResource RejectButtonStyle}" Margin="0,0,10,0" Click="Reject_Click" Visibility="Collapsed"
                                     ToolTipService.ShowOnDisabled="True">
@@ -450,7 +451,6 @@
             <Button x:Name="CreateRecordButton" Click="CreateDocument_Click"/>
             <Button x:Name="UploadVersionButton" Click="UploadVersion_Click"/>
             <Button x:Name="LinkDetailButton" Click="LinkDetail_Click"/>
-            <Button x:Name="RegistersButton" Click="Registers_Click"/>
             <Button x:Name="PromotionQueueButton" Click="PromotionQueue_Click"/>
             <Button x:Name="PublishToMasterButton" Click="PublishToMaster_Click"/>
             <Button x:Name="ComposeSheetButton" Click="ComposeSheet_Click"/>
