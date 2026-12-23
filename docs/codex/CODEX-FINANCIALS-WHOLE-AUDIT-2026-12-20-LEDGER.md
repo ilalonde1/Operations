@@ -263,6 +263,12 @@ number) against the old row handling moved unchanged into the shared method, sin
 no test can drive them; the other two pass in both states. Green after, 27 of 27 with LedgerClosingTests and
 OrphanedPublicTypeTests. Output: `docs/fin-review-evidence/row10464-d06-red-green-2026-12-22.txt`.
 
+After the review of 2daa3a5a (review row 6623, approved, two wording notes), in the commit that follows it: the line says
+"timesheet lines" where it said "hours or cost", because a code is named even when its lines sum to zero (the sum is over
+every job, so a zero can hide a plus and a minus); and it says the cost is "not converted", because it adds jobs in US and
+Canadian dollars as stored. A sixth test holds both (`D06_ACodeWhoseLinesSumToZero_IsStillNamed_AndTheNoteClaimsNoHours`);
+it was not seen red, being a change of words.
+
 What is NOT covered: the two SQL reads themselves; what the window draws (the line was not looked at on screen, because
 nothing in Deltek makes it appear today); and other readers of tkDetail by labour code (the job detail window, PM Tools),
 which were not read for this fault. The live answer is of 22 Dec; a later ninth code would now show on the Overview

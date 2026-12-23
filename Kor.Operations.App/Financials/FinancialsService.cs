@@ -1903,9 +1903,11 @@ LEFT JOIN [{catalog}].dbo.PR pr
                 if (cost.Unplaced.TryGetValue(c, out var k)) { codeJobs.UnionWith(k.Jobs); amt = k.Amount; }
                 jobs.UnionWith(codeJobs);
                 var name = string.Equals(c, LaborByCode.NoCode, StringComparison.OrdinalIgnoreCase) ? LaborByCode.NoCode : $"code {c}";
-                parts.Add($"{name} ({hrs.ToString("N1", CultureInfo.CurrentCulture)} hours, {amt.ToString("N0", CultureInfo.CurrentCulture)} of labour cost as Deltek stores it, {codeJobs.Count} job(s))");
+                parts.Add($"{name} ({hrs.ToString("N1", CultureInfo.CurrentCulture)} hours, {amt.ToString("N0", CultureInfo.CurrentCulture)} of labour cost as Deltek stores it, not converted, {codeJobs.Count} job(s))");
             }
-            return $"Labour codes: {jobs.Count} job(s) have hours or cost on a labour code this screen has no column for. "
+            // "timesheet lines", not "hours or cost": a code is named even when its lines sum to zero, because the sum is over
+            // every job and a zero can hide a plus on one job and a minus on another.
+            return $"Labour codes: {jobs.Count} job(s) have timesheet lines on a labour code this screen has no column for. "
                 + "They are left out of the hour and cost columns and of every figure built from them: " + string.Join("; ", parts) + ".";
         }
 

@@ -76,6 +76,20 @@ public sealed class FinancialsLaborCodeAuditFixesTests
         Assert.Contains("no code (" + 7.0.ToString("N1") + " hours, " + 90.0.ToString("N0") + " of labour cost", note, StringComparison.Ordinal);
     }
 
+    /// <summary>Review 6623: the sum is over every job, so a zero can hide a plus and a minus; the code is still named, and the
+    /// note speaks of lines and of unconverted cost, so it claims no hours it does not show and no single currency.</summary>
+    [Fact]
+    public void D06_ACodeWhoseLinesSumToZero_IsStillNamed_AndTheNoteClaimsNoHours()
+    {
+        var hours = Read(("24001", "90", 5.0), ("24002", "90", -5.0));
+        var note = FinancialsService.LaborCodeNote(hours, new FinancialsService.LaborByCode());
+
+        Assert.NotNull(note);
+        Assert.StartsWith("Labour codes: 2 job(s) have timesheet lines on a labour code", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("have hours or cost", note, StringComparison.Ordinal);
+        Assert.Contains("code 90 (" + 0.0.ToString("N1") + " hours, " + 0.0.ToString("N0") + " of labour cost as Deltek stores it, not converted, 2 job(s))", note, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void D06_TheEightNamedCodes_EachReachTheirColumn_AndGiveNoNote()
     {
