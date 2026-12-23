@@ -56,7 +56,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "This is the primary partner-production number from the accounting team's deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Adds up the invoice lines on revenue accounts 4001, 4003, 4210, 4220 and 4240, by the principal named on the job. The combined grid converts USA rows at the average USD/CAD rate of the year each was invoiced in, on both pages.",
+                "Adds up the invoice lines on revenue accounts 4001, 4003, 4210, 4220 and 4240, by the principal named on the job. The combined grid converts USA rows at the USD/CAD rate of the year each was invoiced in (the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's published daily rates of that year, provisional until the year closes (before the first daily rate of a year is stored, the average of the year before), or the configured rate when no published rate applies), on both pages.",
             Formula = "SUM(-LedgerAR.Amount) WHERE TransType='IN' AND LEFT(Account,4) IN (4001,4003,4210,4220,4240)"
         };
         d["BM_Trend"] = new FinancialMetricDefinition

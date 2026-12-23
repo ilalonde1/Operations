@@ -615,6 +615,23 @@ public sealed class WordsAndLabelsRow10571Tests
             Src("Kor.Operations.App", "Kor.Transmittals.App.Tests", "Financials", "DeltekProof", "ProofRegistry.cs"), StringComparison.Ordinal);
     }
 
+    /// <summary>Item 6: three more definitions name the US dollar rate in the rate note's words, as the year-over-year one does
+    /// (Final3 above checks those words against the note itself).</summary>
+    [Theory]
+    [InlineData("BM_12MoTotal", "converts USA rows at the USD/CAD rate of the year each was invoiced in (")]
+    [InlineData("Exec_CashPosition", "converted to CAD at the US dollar rate of the year the balance date is in (")]
+    [InlineData("StaffUtil_LaborCost", "converted to CAD-equivalent at the US dollar rate of the year each timesheet line is dated in (")]
+    public void SecondLook6_ThreeDefinitions_NameTheRate_InTheRateNotesWords(string key, string lead)
+    {
+        const string rate = "the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's published daily rates of that year, " +
+                            "provisional until the year closes (before the first daily rate of a year is stored, the average of the year before), or the configured rate when no published rate applies";
+        var text = Definition(key);
+        Assert.Contains(lead + rate, text, StringComparison.Ordinal);
+        Assert.Contains(rate, Definition("BM_YoyDelta"), StringComparison.Ordinal);   // the same words as the year-over-year definition
+        Assert.DoesNotMatch(@"at the average (?:US dollar|USD/CAD) rate of the year", text);
+        if (key == "Exec_CashPosition") Assert.Contains("; a balance at a date, not a year's activity).", text, StringComparison.Ordinal);
+    }
+
     /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
     [Fact]
     public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()
