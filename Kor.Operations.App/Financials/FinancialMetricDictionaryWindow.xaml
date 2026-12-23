@@ -38,7 +38,7 @@
                                  Height="32"
                                  VerticalContentAlignment="Center"
                                  Padding="8,0"
-                                 ToolTip="Search by name, key, definition, or query"
+                                 ToolTip="Search by a figure's name or any word in its definition"
                                  TextChanged="SearchBox_TextChanged"/>
                         <TextBlock x:Name="ResultsCountText"
                                    Grid.Column="1"

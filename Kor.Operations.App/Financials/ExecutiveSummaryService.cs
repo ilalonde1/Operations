@@ -584,7 +584,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Backlog",
                     $"{headline.TotalUnbilled:C0}",
-                    "Fee remaining not yet billed across the current scope (the hot list or All active, as picked on the Overview): total fee less the invoices to date in Deltek, current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
+                    "Fee remaining not yet billed across the current scope (the hot list or All active, as picked on the Overview): total fee less the invoices to date in Deltek, current whether or not Deltek has posted the month. Lifetime per project — not period-filtered. Amounts in the USA org are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : ""),
                     "",
                     null,
                     null,
@@ -631,7 +631,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "Billings To Date",
                     $"{headline.TotalFeeBilledWithUnposted:C0}",
-                    "Lifetime fee billed across the current scope (the hot list or All active, as picked on the Overview). It is the jobs' invoices in Deltek, current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. USA-org rows are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : "") + " " + FxYearSplit.InTheDetail,
+                    "Lifetime fee billed across the current scope (the hot list or All active, as picked on the Overview). It is the jobs' invoices in Deltek, current whether or not Deltek has posted the month. Not period-filtered. For period-specific billings see the P&L Report tab. Amounts in the USA org are converted to CAD-equivalent at " + fxRate.ToString("0.00##", CultureInfo.InvariantCulture) + " CAD per USD: a position to date, at the current year's rate." + (snap?.Fx is { } snapFx ? " " + snapFx.PositionNote() : "") + " " + FxYearSplit.InTheDetail,
                     "",
                     null,
                     null,
@@ -718,7 +718,7 @@ namespace Kor.Operations.Financials
 
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    "12 complete months ({0} - {1}): firmwide Net Income from the general ledger: Revenue {2:C0} - Expenses {3:C0}. Includes every expense in the chart of accounts (rent, software, admin staff, IT, marketing). It is BEFORE partner draws and profit share, which KOR posts to equity and not to expenses, so it is not what is left after the partners are paid. Same source as the GL P&L tab. USA-org rows FX-converted to CAD-equivalent.{4}",
+                    "12 complete months ({0} - {1}): firmwide Net Income from the general ledger: Revenue {2:C0} - Expenses {3:C0}. Includes every expense in the chart of accounts (rent, software, admin staff, IT, marketing). It is BEFORE partner draws and profit share, which KOR posts to equity and not to expenses, so it is not what is left after the partners are paid. Same source as the GL P&L tab. Amounts in the USA org are converted to CAD-equivalent.{4}",
                     FormatPeriod(deltek.GlPnlFromPeriod),
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,

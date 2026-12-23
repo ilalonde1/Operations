@@ -182,7 +182,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "CAD Only Grid",
             Description =
                 "WHAT:\n" +
-                "Partner billings for rows bucketed as CAD.\n\n" +
+                "Partner billings on the jobs whose org in Deltek is not USA.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows the Canadian operating entity without FX conversion.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
@@ -195,7 +195,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "USD Only Grid",
             Description =
                 "WHAT:\n" +
-                "Partner billings for rows bucketed as USA.\n\n" +
+                "Partner billings on the jobs whose org in Deltek is USA.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "Shows the USA source-currency billings before CAD conversion.\n\n" +
                 "HOW IT IS CALCULATED:\n" +

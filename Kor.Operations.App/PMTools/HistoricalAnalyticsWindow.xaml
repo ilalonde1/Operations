@@ -1581,7 +1581,7 @@
                                 </DataGrid.ColumnHeaderStyle>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Period" Binding="{Binding PeriodText}" Width="110"
-                                                        ToolTipService.ToolTip="Accounting period (YYYYMM format). Opening balance is Deltek's period 0: invoices carried in when the ledger began, which belong to no month."/>
+                                                        ToolTipService.ToolTip="The accounting month, as the year then the month (202611 is November 2026). Opening balance is Deltek's period 0: invoices carried in when the ledger began, which belong to no month."/>
                                     <DataGridTextColumn Header="Billed" Binding="{Binding Billed, StringFormat='\{0:$#,##0;-$#,##0\}'}" Width="*" MinWidth="90"
                                                         ToolTipService.ToolTip="The job's invoices in this accounting month, CAD. They add up to Billed.">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>

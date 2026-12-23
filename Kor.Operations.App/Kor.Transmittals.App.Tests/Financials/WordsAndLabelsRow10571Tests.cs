@@ -570,6 +570,34 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("Burn vs billed gap: {PercentText.Of(gap)} (the share of hours spent less the share of fee billed)", delivery, StringComparison.Ordinal);
     }
 
+    /// <summary>Item 4: six developer's words in tooltips and notes are plain words.</summary>
+    [Fact]
+    public void SecondLook4_DevelopersWords_AreNotInTooltips()
+    {
+        var summary = Src("Kor.Operations.App", "Financials", "ExecutiveSummaryView.xaml");
+        Assert.Contains("ToolTip=\"Copy a text summary of the dashboard, to paste into an email or Teams.\"", summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("Markdown", summary, StringComparison.Ordinal);
+        Assert.Contains("\"Executive Summary copied. Paste it into an email or Teams.\"", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryView.xaml.cs"), StringComparison.Ordinal);
+        Assert.Contains("ToolTip=\"Search by a figure's name or any word in its definition\"", Src("Kor.Operations.App", "Financials", "FinancialMetricDictionaryWindow.xaml"), StringComparison.Ordinal);
+        var people = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs");
+        Assert.Contains("\"A grade is saved once each quarter, when this window is opened.\"", people, StringComparison.Ordinal);
+        Assert.DoesNotContain("Snapshots save", people, StringComparison.Ordinal);
+        var analytics = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
+        Assert.DoesNotContain("YYYYMM", analytics, StringComparison.Ordinal);
+        Assert.Contains("ToolTipService.ToolTip=\"The accounting month, as the year then the month (202611 is November 2026). Opening balance is Deltek's period 0:", analytics, StringComparison.Ordinal);
+
+        var d = FinancialMetricDefinitions.Definitions;
+        var words = d.Where(kv => !kv.Key.StartsWith("Bd", StringComparison.Ordinal)).Where(kv => Regex.IsMatch(kv.Value.Description, @"USA-org|\bbucketed\b|\bMarkdown\b|YYYYMM")).Select(kv => kv.Key).ToList();
+        Assert.True(words.Count == 0, "a developer's word in: " + string.Join(", ", words));
+        Assert.Contains("Partner billings on the jobs whose org in Deltek is not USA.", d["BM_CadGrid"].Description, StringComparison.Ordinal);
+        Assert.Contains("Partner billings on the jobs whose org in Deltek is USA.", d["BM_UsdGrid"].Description, StringComparison.Ordinal);
+        // The rule the old words carried is kept: the USA org's amounts are converted.
+        Assert.Contains("Amounts in the USA org are converted to CAD", d["StaffUtil_LaborCost"].Description, StringComparison.Ordinal);
+        var service = Src("Kor.Operations.App", "Financials", "ExecutiveSummaryService.cs");
+        Assert.Equal(3, Regex.Matches(service, "Amounts in the USA org are converted to CAD-equivalent").Count);
+        foreach (var old in new[] { "USA-org rows are", "USA-org rows FX" }) Assert.DoesNotContain(old, service, StringComparison.Ordinal);
+    }
+
     /// <summary>Item 1: the GL workbook names its statement in words, first in the row, where the line-name column holds it on one line.</summary>
     [Fact]
     public void SecondLook1_TheGlWorkbook_NamesItsStatementInWords_OnOneLine()
