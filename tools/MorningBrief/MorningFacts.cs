@@ -399,7 +399,9 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
     private static string ExecutiveRow(object row) => row switch
     {
         KpiProjectDrilldownRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: over by {N(p.OverByHours)} hours; engineering used {P(p.PercentEngUsed)}; "
-            + $"billed {P(p.PercentBilled)}, with unposted {P(p.PercentBilledWithUnposted)}; unposted billing {(p.HasUnpostedBilling ? "yes" : "no")}.",
+            // Second look, 9a: a job with no fee has no billed share (KpiProjectDrilldownRow.HasFee); the brief read "billed 0.0%".
+            + (p.HasFee ? $"billed {P(p.PercentBilled)}, with unposted {P(p.PercentBilledWithUnposted)}" : "no fee, so no billed share")
+            + $"; unposted billing {(p.HasUnpostedBilling ? "yes" : "no")}.",
         KpiCashHistoryRow p => $"Period {p.Period}: total {Money(p.Total)}; CAD {Money(p.Cad)}; USA {Money(p.Usa)}; BCC {Money(p.Bcc)}.",
         KpiCashAccountRow p => $"{p.Company}, account {p.Account}, org {p.Org}: {p.Currency} {Money(p.Balance)}.",
         KpiArOutstandingRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: total {Money(p.Total)}; current {Money(p.Current)}; "

@@ -326,11 +326,14 @@
             <!-- Round 52M: resizable split — priorities (top) over the PM
                  project listings (bottom). Drag the divider to give either pane
                  more room (restores the upper/lower resize that was lost). -->
+            <!-- Second look, new 2: at laptop height the priorities had 100 parts in 215 and showed one and a half jobs. They take 130 in
+                 230 and each row is as high as its two lines of text (the note box grows as it is typed in): four jobs or more, with
+                 the filters and the first PM of the listings still in view. -->
             <Grid Grid.Row="1">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="100*" MinHeight="90"/>
+                    <RowDefinition Height="130*" MinHeight="90"/>
                     <RowDefinition Height="6"/>
-                    <RowDefinition Height="115*" MinHeight="150"/>
+                    <RowDefinition Height="100*" MinHeight="150"/>
                 </Grid.RowDefinitions>
 
             <!-- Round 52L: THE meeting view — every prioritized project (P1–P5)
@@ -430,7 +433,7 @@
                         <StackPanel>
                             <StackPanel.Resources>
                                 <DataTemplate x:Key="DueRowTemplate">
-                                    <Border BorderBrush="#E5E7EB" BorderThickness="0,0,0,1" Padding="0,7">
+                                    <Border BorderBrush="#E5E7EB" BorderThickness="0,0,0,1" Padding="0,5">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="92"/>
@@ -488,7 +491,7 @@
 
                                             <TextBox Grid.Column="6"
                                                      Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
-                                                     FontSize="12" MinHeight="56"
+                                                     FontSize="12" MinHeight="32"
                                                      TextWrapping="Wrap" AcceptsReturn="True"
                                                      VerticalContentAlignment="Top"
                                                      VerticalScrollBarVisibility="Auto"

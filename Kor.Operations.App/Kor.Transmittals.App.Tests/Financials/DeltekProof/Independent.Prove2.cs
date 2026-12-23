@@ -259,7 +259,7 @@ internal sealed partial class Independent
         var (hours, billable) = (window.Sum(t => t.Hours), window.Where(BillableTime).Sum(t => t.Hours));
         _f.Put(p + "utilization line, hours [h]", "Billable", Shown(billable, 1));
         _f.Put(p + "utilization line, hours [h]", "Non-billable", Shown(hours - billable, 1));
-        _f.Put(p + "utilization line, share [%1]", "Firmwide utilization", billable / hours);
+        _f.Put(p + "utilization line, share [%1]", "Firmwide utilization", hours > 0 ? billable / hours : double.NaN);   // second look, 9b: no hours, no share: the line shows a dash, read as blank
         foreach (var g in window.GroupBy(t => t.W1.Length == 0 ? "(no project)" : t.W1, Ic))
         {
             var (a, b) = (g.Sum(t => t.Hours), g.Where(BillableTime).Sum(t => t.Hours));

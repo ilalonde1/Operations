@@ -106,6 +106,9 @@ internal sealed partial class Independent
     }
 
     // ---- Partner Financials, year over year ----
+    /// <summary>A dollar figure as the screen writes it ("C0": to the dollar, a half away from zero).</summary>
+    private static double ShownDollars(double v) => Math.Round(v, 0, MidpointRounding.AwayFromZero);
+
     private void Prove1Partner()
     {
         foreach (var year in new[] { _today.Year, _today.Year - 1 })
@@ -125,11 +128,11 @@ internal sealed partial class Independent
                 double now = Of(year, m), before = Of(year - 1, m);
                 nowTotal += now;
                 beforeTotal += before;
-                _f.Put(q + "YoY DIFF by month as shown [$0]", name, now - before);
+                _f.Put(q + "YoY DIFF by month as shown [$0]", name, ShownDollars(now) - ShownDollars(before));   // second look, fault 17: of the two figures as shown
                 _f.Put(q + "YoY CHANGE by month as shown [2dp]", name, before > 0.004 ? (now - before) / before : (double?)null);   // of nothing, or of a credit, there is no share
             }
             _f.One(q + "YoY months compared [n]", (double)months);
-            _f.One(q + "YoY difference, total as shown [$0]", nowTotal - beforeTotal);
+            _f.One(q + "YoY difference, total as shown [$0]", ShownDollars(nowTotal) - ShownDollars(beforeTotal));
             foreach (var partner in inv.GroupBy(e => PartnerOf(e.W1)))
             {
                 if (partner.GroupBy(e => (W: e.W1.ToUpperInvariant(), e.Period)).All(g => Math.Abs(g.Sum(e => e.Cad)) <= 0.004m)) continue;

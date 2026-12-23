@@ -2115,7 +2115,7 @@
                                         <TextBlock Text="{Binding SelectedClient.ClientName}" FontWeight="Bold" FontSize="15" Foreground="#1E3A8A"
                                                    TextTrimming="CharacterEllipsis"/>
                                         <!-- Row 10572, part 10: the client's billed to date in US dollars by the year invoiced, tied to the Lifetime Billed shown. -->
-                                        <TextBlock Text="{Binding SelectedClientFxSplit}" Visibility="{Binding SelectedClientFxSplitVisibility}" FontFamily="Consolas" FontSize="10.5"
+                                        <TextBlock Text="{Binding SelectedClientFxSplit, Converter={x:Static fin:PercentText.AmountsOnOneLine}}" Visibility="{Binding SelectedClientFxSplitVisibility}" FontFamily="Consolas" FontSize="10.5"
                                                    TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}" Margin="0,4,0,4" AutomationProperties.Name="US dollars by year"/>
                                         <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,2,0,0">
                                             <Run Text="Projects: "/><Run Text="{Binding SelectedClient.ProjectCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" ("/><Run Text="{Binding SelectedClient.ActiveProjectCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" active) · Tenure: "/><Run Text="{Binding SelectedClient.TenureDisplay, Mode=OneWay}" FontWeight="SemiBold"/>

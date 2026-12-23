@@ -25,8 +25,8 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// window is also written as a picture (%TEMP%\kor-small-faults) to be looked at. DOES NOT COMPARE: any figure with Deltek, or a
 /// colour other than the ones named. A same-class fault it would NOT catch: a new column, on a view not drawn here, that writes "$-1".
 /// Final6 (23 Dec 2026): the percents of the over-budget, budget burn and delivery-risk lists of a KPI's detail, on the row and in the
-/// copied text, on made-up rows. It does NOT read the summary lines above those lists (burn of listed projects, firmwide utilization),
-/// which still write "0.0%" when there is nothing to divide by, nor the trend, Analytics or Staff percents.
+/// copied text, on made-up rows. It does NOT read the trend, Analytics or Staff percents. The summary lines above those lists (burn of
+/// listed projects, firmwide utilization) are read by Look2_Item9b.
 /// </summary>
 public sealed class SmallFaultsRow10707Tests
 {
@@ -288,5 +288,147 @@ public sealed class SmallFaultsRow10707Tests
             Assert.Contains($"| Engineering used {row.PercentUsedText} |", Copied(risk, row.Wbs1), StringComparison.Ordinal);
         Assert.Contains($"| Engineering used {Dash} |", Copied(risk, "31008-01"), StringComparison.Ordinal);
         Assert.Contains($"| Engineering used {P1(0)} |", Copied(risk, "31009-01"), StringComparison.Ordinal);
+    }
+
+    // ── Row 10707, the second look (23 Dec 2026), new 7: tooltips that hold nothing ─────────────────────────────────────
+
+    /// <summary>The rows of the Analytics detail panel (a person's, a PM's, a fee band's), drawn by the window's own template: a row or an
+    /// explanation card with nothing to say has no tooltip (an empty text is drawn by Windows as an empty box), and a row with a tooltip
+    /// keeps it. COVERS the two elements of that template that carry a tooltip. NOT the other tooltips of the window, nor a popup.</summary>
+    [Fact]
+    public void Look2_Item8_ADetailRowWithNothingToSay_HasNoTooltip_AndOneWithATooltipKeepsIt() => Analytics((window, _) =>
+    {
+        var panel = (Panel)window.FindName("SummaryDetailContent");
+        var template = panel.Children.OfType<ItemsControl>().First().ItemTemplate;
+        var rows = new ItemsControl
+        {
+            ItemTemplate = template,
+            ItemsSource = new[] { DetailMetric.Explanation("How the grade works: made-up words."), new DetailMetric("Made-up figure", "12"), new DetailMetric("Made-up figure with a note", "34", "Why it is 34.") },
+        };
+        var picture = Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "kor-small-faults")).FullName, "look2-item8-detail-rows.png");
+        try { InspectionsWindowRenderTests.Render(new Window { Content = new Border { Child = rows, Background = Brushes.White, Padding = new Thickness(8) } }, new Size(460, 220), picture); }
+        catch (Xunit.Sdk.TrueException) when (File.Exists(picture)) { }   // a picture this small is under the shared renderer's "not blank" floor
+        var tips = Under(rows).OfType<FrameworkElement>().Where(e => e.ToolTip is not null).Select(e => e.ToolTip as string).ToList();
+        Assert.Equal(new[] { "Why it is 34." }, tips);
+    });
+
+    // ── Row 10707, the second look (23 Dec 2026), 9: what the merge left ────────────────────────────────────────────────
+
+    /// <summary>9a: the morning brief's line for an over-budget job with no fee says it has no billed share (it read "billed 0.0 %").
+    /// COVERS that one line of MorningFacts, with and without a fee. NOT the other rows the brief writes.</summary>
+    [Fact]
+    public void Look2_Item9a_TheMorningBriefsOverBudgetLine_SaysAJobWithNoFeeHasNoBilledShare()
+    {
+        var write = typeof(Kor.MorningBrief.MorningFacts).GetMethod("ExecutiveRow", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string Line(KpiProjectDrilldownRow row) => (string)write.Invoke(null, new object[] { row })!;
+        string P(double v) => v.ToString("P1", CultureInfo.InvariantCulture);
+
+        var noFee = Line(new KpiProjectDrilldownRow("31004-01", "Job with no fee", "Lee", 12, 1.25, 0, 0, false, HasFee: false));
+        Assert.EndsWith($"engineering used {P(1.25)}; no fee, so no billed share; unposted billing no.", noFee, StringComparison.Ordinal);
+        Assert.DoesNotContain("billed " + P(0), noFee, StringComparison.Ordinal);
+        var fee = Line(new KpiProjectDrilldownRow("31005-01", "Job with a fee", "Lee", 12, 1.25, 0, 0.5, true));
+        Assert.EndsWith($"engineering used {P(1.25)}; billed {P(0)}, with unposted {P(0.5)}; unposted billing yes.", fee, StringComparison.Ordinal);
+    }
+
+    /// <summary>9b: the copied lines above the budget burn and utilization lists write a dash for a share of nothing (they read "0.0%"),
+    /// and the Deltek proof's reader of those lines takes the dash as blank, as its independent side now does. COVERS the two lines on
+    /// made-up rows and the app side's reader (keys "budget burn line share [%1]" / "Burn of listed projects" and "utilization line,
+    /// share [%1]" / "Firmwide utilization"). NOT the independent side's arithmetic, which only a live run reads.</summary>
+    [Fact]
+    public void Look2_Item9b_TheCopiedSummaryLines_WriteAShareOfNothingAsADash_AndTheProofReadsItAsBlank()
+    {
+        const string Dash = "\u2014";
+        string P1(double v) => v.ToString("P1", CultureInfo.CurrentCulture);
+        string Burn(params KpiBudgetBurnRow[] rows) => new MetricDetailVm(MetricKind.Alert, "Billing Lagging Burn", "", "", "", budgetBurnRows: rows).BudgetBurnSummaryText;
+        string Utilization(params KpiUtilizationRow[] rows) => new MetricDetailVm(MetricKind.Kpi, "Utilization", "", "", "", utilizationRows: rows).UtilizationSummaryText;
+
+        var noBudget = Burn(new KpiBudgetBurnRow("31006-01", "No budget", "Lee", 40, 0, 0, -40));
+        Assert.Equal($"Burn of listed projects {Dash} | Over budget projects {1:N0}", noBudget);
+        Assert.Equal($"Burn of listed projects {P1(0.75)} | Over budget projects {0:N0}", Burn(new KpiBudgetBurnRow("31007-01", "Budgeted", "Lee", 75, 100, 0.75, 25)));
+        Assert.Equal($"Burn of listed projects {P1(0)} | Over budget projects {0:N0}", Burn(new KpiBudgetBurnRow("31008-01", "Not started", "Lee", 0, 100, 0, 100)));   // a real zero stays
+
+        var noHours = Utilization(new KpiUtilizationRow("31006-01", "No hours", "Lee", 0, 0, 0, 0));
+        Assert.EndsWith($"| Firmwide utilization {Dash}", noHours, StringComparison.Ordinal);
+        Assert.EndsWith($"| Firmwide utilization {P1(0.75)}", Utilization(new KpiUtilizationRow("31007-01", "Hours", "Lee", 30, 10, 40, 0.75)), StringComparison.Ordinal);
+
+        // The proof's app side: a dash is a blank (NaN), not a zero and not a missing figure; the count beside it is still read.
+        const string e = "2 Executive / Hot list / detail ";
+        var f = new Kor.Operations.App.Tests.Financials.DeltekProof.Figures();
+        Kor.Operations.App.Tests.Financials.DeltekProof.AppFigures.BurnLine(f, e, noBudget);
+        Assert.True(double.IsNaN(f.Groups[e + "budget burn line share [%1]"]["Burn of listed projects"]));
+        Assert.Equal(1, f.Groups[e + "budget burn line [n]"]["Over budget projects"]);
+        var parts = typeof(Kor.Operations.App.Tests.Financials.DeltekProof.AppFigures).GetMethod("Parts", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var read = ((IEnumerable<(string Name, double? Value)>)parts.Invoke(null, new object[] { noHours.Replace(" hrs", "", StringComparison.Ordinal), '|' })!).ToDictionary(x => x.Name, x => x.Value);
+        Assert.Equal(3, read.Count);
+        Assert.Null(read["Firmwide utilization"]);
+        Assert.Equal(0.0, read["Billable"]);
+    }
+
+    // ── Row 10707, the second look (23 Dec 2026), fault 14: the workbooks ───────────────────────────────────────────────
+
+    /// <summary>The Overview workbook and the PM Capacity workbook, engineering and drafting sheets: a job with no budget has a dash under
+    /// the budget (it read 0.0 beside "no budget") and a job with no fee a dash under % Billed (it read 0.0%). COVERS those two cells of
+    /// the four sheets, that a dash cell is text while a budget and the Overview's share stay numbers, and that a job with a fee and
+    /// nothing billed keeps its zero. NOT the PM group and meeting sheets' own % Billed (text before this), nor the sheets' other columns.
+    /// Would miss a dash written by a number format over a real zero on a sheet this does not open.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Look2_Item1_TheWorkbooks_WriteADashForNoBudgetAndForNoFee_AndKeepEveryRealNumberANumber(bool engineering)
+    {
+        const string Dash = "\u2014";
+        FinancialsProjectRow Job(string wbs1, double fee, double billed, double budget) => new()
+        {
+            Wbs1 = wbs1, Name = "Job " + wbs1, Pm = "Lee", Phase = "CD", Fee = fee, FeeBilled = billed,
+            EngBudget = budget, EngHrs = 10, DraftBudget = budget, DraftHrs = 10,
+        };
+        var jobs = new[] { Job("31001-01", 0, 0, 0), Job("31002-01", 100_000, 0, 100), Job("31003-01", 100_000, 40_000, 100) };
+        var eng = engineering ? jobs.Select(UtilizationRow.FromProject).ToList() : null;
+        var draft = engineering ? null : jobs.Select(DraftUtilizationRow.FromProject).ToList();
+        Assert.Equal(0, engineering ? eng![0].Fee : draft![0].Fee);
+
+        var dir = Directory.CreateTempSubdirectory("look2-item1-").FullName;
+        try
+        {
+            var (overview, capacity) = (Path.Combine(dir, "overview.xlsx"), Path.Combine(dir, "capacity.xlsx"));
+            FinancialsWindow.WriteUtilizationWorkbook(overview, eng, draft, 1.36, "Basis.");
+            PmToolsExportService.ExportUtilization(capacity, engineering ? "Engineering" : "Drafting", engineering, eng, draft, 1.36, "Basis.");
+
+            foreach (var (path, numericShare) in new[] { (overview, true), (capacity, false) })
+            {
+                using var wb = new ClosedXML.Excel.XLWorkbook(path);
+                var ws = wb.Worksheet(1);
+                ClosedXML.Excel.IXLCell Cell(string wbs1, string header)
+                    => ws.Cell(ws.CellsUsed().Single(c => c.GetString() == wbs1).Address.RowNumber,
+                               ws.Row(3).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber);
+                var budget = engineering ? "Eng Budget" : "Draft Budget";
+
+                // No budget, no fee: a dash, held as text (a sum leaves it out, a sort puts it after the numbers).
+                foreach (var header in new[] { budget, "% Billed" })
+                {
+                    Assert.Equal(Dash, Cell("31001-01", header).GetString());
+                    Assert.Equal(ClosedXML.Excel.XLDataType.Text, Cell("31001-01", header).DataType);
+                }
+
+                // A budget is still a number; a fee with nothing billed is still a zero, not a dash.
+                foreach (var wbs1 in new[] { "31002-01", "31003-01" })
+                {
+                    Assert.Equal(ClosedXML.Excel.XLDataType.Number, Cell(wbs1, budget).DataType);
+                    Assert.Equal(100, Cell(wbs1, budget).GetDouble(), 6);
+                }
+                if (numericShare)
+                {
+                    Assert.Equal(ClosedXML.Excel.XLDataType.Number, Cell("31002-01", "% Billed").DataType);
+                    Assert.Equal(0, Cell("31002-01", "% Billed").GetDouble(), 6);
+                    Assert.Equal(0.4, Cell("31003-01", "% Billed").GetDouble(), 6);
+                }
+                else
+                {
+                    Assert.Equal(0.0.ToString("P0", CultureInfo.CurrentCulture), Cell("31002-01", "% Billed").GetString());
+                    Assert.Equal(0.4.ToString("P0", CultureInfo.CurrentCulture), Cell("31003-01", "% Billed").GetString());
+                }
+            }
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }

@@ -18,6 +18,12 @@ namespace Kor.Operations.Financials
         public static readonly IValueConverter Whole = new PercentConverter("P0");
         public static readonly IValueConverter OneDecimal = new PercentConverter("P1");
 
+        /// <summary>Second look, new 8: a line of text that holds amounts with their currency ("= CAD 478,961.11") wraps between amounts, never
+        /// inside one: the spaces after "=", "USD" and "CAD" do not break. For the screen only; the text copied or tested keeps its spaces.</summary>
+        public static readonly IValueConverter AmountsOnOneLine = new AmountConverter();
+
+        internal static string AmountsWhole(string text) => text.Replace("= CAD ", "=\u00A0CAD\u00A0").Replace("USD ", "USD\u00A0").Replace("CAD ", "CAD\u00A0");
+
         internal static string Of(double value, string format = "P0") => NoMinusZero(value.ToString(format, CultureInfo.CurrentCulture), 0.0.ToString(format, CultureInfo.CurrentCulture));
 
         internal static string Of(decimal value, string format = "P0") => NoMinusZero(value.ToString(format, CultureInfo.CurrentCulture), 0m.ToString(format, CultureInfo.CurrentCulture));
@@ -30,6 +36,13 @@ namespace Kor.Operations.Financials
         internal static string BudgetHours(double hours) => hours > 0 ? hours.ToString("N1", CultureInfo.CurrentCulture) : None;
 
         private static string NoMinusZero(string text, string zero) => text.Any(c => c is >= '1' and <= '9') ? text : zero;
+
+        private sealed class AmountConverter : IValueConverter
+        {
+            public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is string text ? AmountsWhole(text) : "";
+
+            public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+        }
 
         private sealed class PercentConverter : IValueConverter
         {

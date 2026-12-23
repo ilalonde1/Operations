@@ -97,7 +97,7 @@ internal sealed partial class Independent
         var x = $"2 Executive / {scope} / detail ";
         // The line is there only while the alert fires and its table lists a job.
         var listed = BurnTable(jobs) is { Count: > 0 } table ? table : null;
-        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", listed is null ? (double?)null : listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget));
+        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", listed is null || listed.Sum(j => j.Budget) <= 0 ? (double?)null : listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget));   // second look, 9b: no budget, no share (a dash on the line)
         _f.Put(x + "budget burn line [n]", "Over budget projects", listed is null ? (double?)null : listed.Count(j => j.Budget - j.Spent < 0));
         SplitByYear(x + "billings, ", "", jobs.Where(j => Math.Abs(j.Billed * j.Fx) > 0.004).Select(j => j.W1));
     }

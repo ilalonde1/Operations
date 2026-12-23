@@ -52,7 +52,7 @@ D6 [CD] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 E6 [Concrete] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 F6 [20000] fmt=$#,##0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 G6 [25%] fmt= font=FFFFFFFF b=True i=False fill=FF6B7280 merged=False
-H6 [0] fmt=0.0 font=FF7C3AED b=False i=True fill=Color Index: 64 merged=False
+H6 [—] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 I6 [0] fmt=0.0 font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 J6 [no budget] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False
 K6 [—] fmt= font=FF000000 b=False i=False fill=Color Index: 64 merged=False

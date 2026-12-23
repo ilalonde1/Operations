@@ -207,9 +207,9 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal(0.0.ToString("P0"), new PartnerFinancialsYoyRow("Feb", 465_038, 464_743).ChangePercentText);
         Assert.Equal((-0.32).ToString("P0"), new PartnerFinancialsYoyRow("May", 100, 68).ChangePercentText);
         Assert.Equal("-", new PartnerFinancialsYoyRow("Jun", 0, 68).ChangePercentText);
-        // The difference is taken from the cents, then rounded: 100.4 to 99.5 reads $100, $100 and -$1. By rounding, not by fault.
+        // Second look, fault 17: the difference is of the two figures as shown: 100.4 to 99.5 reads $100, $100 and +$0 (it read -$1).
         var rounded = new PartnerFinancialsYoyRow("Jul", 100.4, 99.5);
-        Assert.Equal("-" + 1.ToString("C0"), rounded.DifferenceText);
+        Assert.Equal("+" + 0.ToString("C0"), rounded.DifferenceText);
 
         var view = new PartnerFinancialsView();
         var trends = All<DataGrid>(Laid(view, 1850, 900)).Concat(Logical<DataGrid>(view)).Distinct().Where(g => g.Columns.Any(c => c.Header is "TREND")).ToList();
@@ -377,4 +377,206 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal("Pat Example", Assert.Single(vm.PagedArInvoiceRows).Pm);
         Assert.DoesNotContain("P0002", vm.ToClipboardText(), StringComparison.Ordinal);
     }
+
+    // ── The second look (23 Dec 2026): what the first nine left, drawn at the look's laptop size ─────────────────────────────────────
+    private static readonly Size Laptop = new(1554, 978);
+
+    private static string Shown(DependencyObject root, string label)
+    {
+        var texts = All<TextBlock>(root).ToList();
+        return texts[texts.FindIndex(t => t.Text == label) + 1].Text;
+    }
+
+    /// <summary>Fault 17: the Partner year-over-year difference is the difference of the two figures shown (each to the dollar, then
+    /// subtracted). COVERS the DIFF cell of a month and the Difference under the table, read off the drawn YoY tab, against the LY and CY
+    /// drawn beside them. NOT the CHANGE percent (still from the unrounded figures), nor the grids' YOY column, whose prior year is not
+    /// shown. Would miss a difference on another screen taken from the cents.</summary>
+    [Fact]
+    public void Look2_Item3_ThePartnerDifference_IsTheDifferenceOfTheTwoFiguresShown() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        double Dollars(string text) => double.Parse(new string(text.Where(char.IsDigit).ToArray()), System.Globalization.CultureInfo.InvariantCulture);
+        var options = new Kor.Operations.App.Options.FinancialsOptions();
+        var vm = new PartnerFinancialsViewModel(new BilledFinancialsService(new Kor.Operations.App.Options.DeltekOdbcOptions(), options), options);
+        vm.YoyRows.Add(new PartnerFinancialsYoyRow("Jan", 5_211_352.4, 4_523_901.6));   // shown 5,211,352 and 4,523,902: 687,450, not the 687,451 of the cents
+        vm.YoyRows.Add(new PartnerFinancialsYoyRow("Feb", 1_000.4, 2_000.4));
+        typeof(PartnerFinancialsViewModel).GetField("_shownYear", Any)!.SetValue(vm, (int?)vm.SelectedYear);   // as after a load, or the tables stay hidden
+
+        var view = new PartnerFinancialsView { DataContext = vm };
+        var window = new Window { Content = view };
+        var tabs = Logical<TabControl>(view).First(t => t.Items.OfType<TabItem>().Any(i => i.Header is "YoY"));
+        tabs.SelectedItem = tabs.Items.OfType<TabItem>().Single(i => i.Header is "YoY");
+        Render(window, Laptop, Path.Combine(Dir, "look2-item3-partner-yoy.png"));
+
+        var grid = All<DataGrid>(view).Single(g => g.Columns.Any(c => c.Header is "DIFF"));
+        foreach (var row in vm.YoyRows)
+        {
+            var (ly, cy, diff) = (Cell(Column(grid, "LY"), row), Cell(Column(grid, "CY"), row), Cell(Column(grid, "DIFF"), row));
+            Assert.Equal(Math.Abs(Dollars(cy) - Dollars(ly)), Dollars(diff));
+            Assert.Equal(Dollars(cy) >= Dollars(ly) ? '+' : '-', diff[0]);
+        }
+        Assert.Equal("-" + 687_450.ToString("C0"), vm.YoyRows[0].DifferenceText);
+        Assert.Equal(Math.Abs(Dollars(Shown(view, "CY Total")) - Dollars(Shown(view, "LY Total"))), Dollars(Shown(view, "Difference")));
+        Assert.Equal("-" + 686_451.ToString("C0"), Shown(view, "Difference"));   // 5,212,353 (from 5,212,352.8) less 4,525,902: of the totals as shown
+    });
+
+    private static Rect BoxOf(FrameworkElement e, UIElement of) => new(e.TranslatePoint(new Point(), of), new Size(e.ActualWidth, e.ActualHeight));
+
+    /// <summary>New 1: PM Capacity at laptop width: the search box of the totals strip stands clear of the Fee Remaining label and its
+    /// info icon, inside the window, and still wide enough to type in. COVERS that one pair at 1520 wide (the room the look's 1554
+    /// window left its content beside the scroll bar) and at 1900, on made-up jobs whose figures are as long as the live ones. NOT the
+    /// other tiles of the strip against each other, nor a width under 1520.</summary>
+    [Theory]
+    [InlineData(1520)]
+    [InlineData(1900)]
+    public void Look2_Item4_TheCapacitySearchBox_StandsClearOfFeeRemaining(int width) => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var pm = new Kor.Operations.PMTools.PmToolsViewModel(new FinancialsService(new Kor.Operations.App.Options.DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn" }, new Kor.Operations.App.Options.FinancialsOptions()));
+        for (var i = 0; i < 60; i++)
+        {
+            var (over, none) = (i % 4 == 0, i % 10 == 9);
+            var job = new FinancialsProjectRow
+            {
+                Wbs1 = $"31{i:000}-01", Name = "Made-up job " + i, Pm = "Lee", Org = "CAD", Fee = 400_000, FeeBilled = 348_000,
+                EngBudget = none ? 0 : 400, EngHrs = over ? 560 : 160, DraftBudget = none ? 0 : 300, DraftHrs = over ? 430 : 125,
+            };
+            job.DeliveryResult = DeliveryConfidenceCalculator.Compute(job);
+            pm.ProjectRows.Add(Kor.Operations.PMTools.PmProjectRow.FromProject(job, 1.36));
+            pm.UtilizationRows.Add(UtilizationRow.FromProject(job));
+        }
+        typeof(Kor.Operations.PMTools.PmToolsViewModel).GetMethod("RecalcKpis", Any)!.Invoke(pm, null);
+        typeof(Kor.Operations.PMTools.PmToolsViewModel).GetField("_shownWatchlistOnly", Any)!.SetValue(pm, (bool?)true);   // as after a load, or the figures stay hidden
+
+        var window = new Kor.Operations.PMTools.PmCapacityWindow(pm);
+        Render(window, new Size(width, 978), Path.Combine(Dir, $"look2-item4-capacity-{width}.png"));
+        var root = (FrameworkElement)window.Content;
+        var fee = BoxOf((FrameworkElement)VisualTreeHelper.GetParent(All<TextBlock>(root).Single(t => t.Text == "Fee Remaining")), root);
+        var label = All<TextBlock>(root).Where(t => t.Text == "Search").OrderBy(t => BoxOf(t, root).Top).First();
+        var box = BoxOf(All<TextBox>((DependencyObject)VisualTreeHelper.GetParent(label)).Single(), root);
+        Assert.True(BoxOf(label, root).Left >= fee.Right + 16, $"\"Search\" starts at {BoxOf(label, root).Left:0}; Fee Remaining and its icon end at {fee.Right:0}");
+        Assert.True(box.Left >= fee.Right + 16, $"the search box starts at {box.Left:0}; Fee Remaining and its icon end at {fee.Right:0}");
+        Assert.True(box.Right <= root.ActualWidth, $"the search box ends at {box.Right:0} in a window {root.ActualWidth:0} wide");
+        Assert.True(box.Width >= 140, $"the search box is {box.Width:0} wide");
+        if (width == 1900) Assert.Equal(220, box.Width, 1);
+    });
+
+    private static T Above<T>(DependencyObject e) where T : DependencyObject
+    {
+        for (var up = VisualTreeHelper.GetParent(e); up != null; up = VisualTreeHelper.GetParent(up)) if (up is T t) return t;
+        throw new InvalidOperationException($"no {typeof(T).Name} above the element");
+    }
+
+    /// <summary>New 2: the Workload Meeting at laptop height: the priorities show four jobs or more whole, and the listings keep their
+    /// filters and room for a PM under them. The real window and panel on a made-up store (one meeting, eight prioritised jobs, none
+    /// with a deadline read). COVERS 1554 x 930, the room the look's picture gave the window's content. NOT a meeting whose jobs have
+    /// deadlines read, a note of several lines (its row grows), or a height under 930.</summary>
+    [Fact]
+    public void Look2_Item5_TheMeetingsPriorities_ShowFourJobsWhole_AndTheListingsKeepTheirRoom() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var meeting = new Kor.Operations.Data.WorkloadMeeting { Id = Guid.NewGuid(), MeetingDate = DateTime.Today, CreatedAt = DateTime.UtcNow, CreatedBy = "made-up" };
+        var store = new Moq.Mock<Kor.Operations.Data.IWorkloadMeetingStore>();
+        store.SetupGet(s => s.AllowsNotesWithoutPriority).Returns(true);
+        store.Setup(s => s.EnsureTablesAsync(Moq.It.IsAny<System.Threading.CancellationToken>())).Returns(System.Threading.Tasks.Task.CompletedTask);
+        store.Setup(s => s.GetAllMeetingsAsync(Moq.It.IsAny<System.Threading.CancellationToken>())).Returns(() => System.Threading.Tasks.Task.FromResult<IReadOnlyList<Kor.Operations.Data.WorkloadMeeting>>(new[] { meeting }));
+        store.Setup(s => s.GetProjectsForMeetingAsync(Moq.It.IsAny<Guid>(), Moq.It.IsAny<System.Threading.CancellationToken>())).Returns(() => System.Threading.Tasks.Task.FromResult<IReadOnlyList<Kor.Operations.Data.WorkloadMeetingProject>>(Enumerable.Range(0, 8).Select(i =>
+            new Kor.Operations.Data.WorkloadMeetingProject { Id = Guid.NewGuid(), MeetingId = meeting.Id, Wbs1 = $"31{i:000}-01", Priority = i % 5 + 1, Notes = i % 3 == 0 ? "Made-up note: confirm the revised schedule." : null }).ToArray()));
+        var panel = new Kor.Operations.App.PMTools.WorkloadMeetingPanelViewModel(store.Object, "look@example.test",
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Kor.Operations.App.PMTools.WorkloadMeetingPanelViewModel>.Instance, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        var load = panel.LoadAsync();
+        for (var i = 0; i < 500 && !load.IsCompleted; i++) { DrainDispatcher(); System.Threading.Thread.Sleep(10); }   // its reads come back on another thread
+        Assert.True(load.IsCompletedSuccessfully, $"the made-up meeting did not load: {load.Exception}");
+        Assert.Equal(8, panel.NoDeadlineProjects.Count);
+
+        var pm = new Kor.Operations.PMTools.PmToolsViewModel(new FinancialsService(new Kor.Operations.App.Options.DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn" }, new Kor.Operations.App.Options.FinancialsOptions()));
+        var window = new Kor.Operations.PMTools.WorkloadMeetingWindow(pm, panel);
+        Render(window, new Size(1554, 930), Path.Combine(Dir, "look2-item5-meeting.png"));
+
+        var jobs = (ItemsControl)window.FindName("NoDeadlineListItems");
+        var scroll = Above<ScrollViewer>(jobs);
+        var rows = Enumerable.Range(0, jobs.Items.Count).Select(i => BoxOf((FrameworkElement)jobs.ItemContainerGenerator.ContainerFromIndex(i), scroll)).ToList();
+        var whole = rows.Count(r => r.Height > 20 && r.Top >= 0 && r.Bottom <= scroll.ViewportHeight + 0.5);
+        Assert.True(whole >= 4, $"{whole} of {rows.Count} prioritised jobs are whole in a list {scroll.ViewportHeight:0} high (rows {rows[0].Height:0} high, the first at {rows[0].Top:0})");
+
+        var listings = (ScrollViewer)window.FindName("ListingsScroll");
+        Assert.True(listings.ActualHeight >= 240, $"the listings are {listings.ActualHeight:0} high");
+        Assert.True(listings.ActualHeight >= 0.4 * (listings.ActualHeight + scroll.ViewportHeight), $"the listings have {listings.ActualHeight:0} against the priorities' {scroll.ViewportHeight:0}");
+        panel.Dispose();
+    });
+
+    /// <summary>New 5: the total row of the dividend's "named again" section said only "Total". COVERS the name on the ledger grid and
+    /// in the workbook's rows, and that the row keeps its key. NOT another section named by a whole sentence (it keeps "Total").</summary>
+    [Fact]
+    public void Look2_Item6_TheTotalOfTheLinesNamedAgain_IsNamedByWhatItHolds_OnTheScreenAndInTheWorkbook() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var table = Statement();
+        var section = GlProfitLossService.OwnDividendInTotalsSection;
+        var like = table.Rows.Cast<DataRow>().Single(r => (string)r["Section"] == "Other Income" && (string)r["RowKind"] == "SectionTotal");
+        foreach (var (line, kind, lineSort) in new[] { ("Dividend from KOR's own US company (4500.00)", "Detail", 1), ("Total", "SectionTotal", 9) })
+        {
+            var row = table.Rows.Add(like.ItemArray);
+            (row["Section"], row["LineItem"], row["RowKind"], row["SectionSort"], row["LineSort"]) = (section, line, kind, 8, lineSort);
+        }
+        var grid = new DataGrid { AutoGenerateColumns = false, CanUserAddRows = false, IsReadOnly = true, FontSize = 12 };
+        PnlPresenterParts.BindGrid(grid, table, new[] { "Feb-26 (202602)" }, false, (text, _) => text);
+        Render(new Window { Content = grid }, new Size(1250, 480), Path.Combine(Dir, "look2-item6-gl-grid.png"));
+        var total = grid.Items.Cast<DataRowView>().Single(r => (string)r["Section"] == section && (string)r["RowKind"] == "SectionTotal");
+        Assert.Equal("Total of account 4500, named again", Cell(grid.Columns[0], total));
+        Assert.Equal("Total", total["LineItem"]);   // the key has not moved
+
+        var export = PnlPresenterParts.BuildExportSnapshot(table, new[] { "Feb-26 (202602)" }, false);
+        Assert.Equal(new[] { "Dividend from KOR's own US company (4500.00)", "Total of account 4500, named again" }, export.Rows.Where(r => r.Section == section).Select(r => r.LineItem).ToArray());
+        Assert.DoesNotContain(export.Rows, r => r.LineItem == "Total");
+    });
+
+    /// <summary>Where the character at <paramref name="index"/> of a text block's text is drawn.</summary>
+    private static Rect CharBox(TextBlock block, int index)
+    {
+        for (var p = block.ContentStart; p != null; p = p.GetNextContextPosition(System.Windows.Documents.LogicalDirection.Forward))
+        {
+            if (p.GetPointerContext(System.Windows.Documents.LogicalDirection.Forward) != System.Windows.Documents.TextPointerContext.Text) continue;
+            var run = p.GetTextInRun(System.Windows.Documents.LogicalDirection.Forward);
+            if (index < run.Length) return p.GetPositionAtOffset(index)!.GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward);
+            index -= run.Length;
+        }
+        throw new InvalidOperationException("the text block holds no such character");
+    }
+
+    /// <summary>New 8: the client detail at laptop width: a line of the US dollar split that is too long wraps between amounts, and no
+    /// amount is parted from its currency (it broke as "= CAD" and, under it, the amount). COVERS every USD and CAD amount of the split
+    /// drawn in the client detail at 1554 wide, on a made-up client. NOT the same text in the job detail and the tile detail (other
+    /// text blocks, wider), nor the text copied from them.</summary>
+    [Fact]
+    public void Look2_Item7_TheClientsSplit_KeepsEachAmountOnOneLineWithItsCurrency() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        vm.SectionIndex = 4;
+        vm.ClientRows.Clear();
+        for (var i = 0; i < 12; i++)
+            vm.ClientRows.Add(new ClientRollupRow { ClientId = "C" + i, ClientName = $"Client {i:0000} Developments Ltd.", ProjectCount = 1, ActiveProjectCount = 1, LifetimeFee = 500_000 - i, LifetimeBilled = 385_000, LifetimeDirectLaborCost = 90_000,
+                Projects = { new ClientProjectRow { Wbs1 = "31001-01", Name = "Example tower", Phase = "4.CD", IsActive = true, Fee = 500_000, FeeBilled = 385_000, Outstanding = 40_000, Outstanding90Plus = 10_000 } } });
+        vm.ClientView.Refresh();
+        vm.SelectedClient = vm.ClientRows[1];
+        // The opened client's own read (no Deltek here) answers first, with its "could not be read" line; the made-up text goes in after it.
+        for (var i = 0; i < 500 && vm.SelectedClientFxSplit.Length == 0; i++) { DrainDispatcher(); System.Threading.Thread.Sleep(10); }
+        Assert.Contains("could not be read", vm.SelectedClientFxSplit, StringComparison.Ordinal);
+        var split = string.Join("\n", new[] { "US dollars in this total, by the year invoiced:" }
+            .Concat(Enumerable.Range(2021, 6).Select(y => $"{y}: USD 150,000.00 x 1.36 (provisional) = CAD 204,000.00"))
+            .Append("Sum of the years: USD 1,352,177.29 = CAD 1,838,961.11")
+            .Append("In the total shown: USD 1,352,177.29 x 1.36, the 2026 rate (provisional) = CAD 1,838,961.11"));
+        typeof(FinancialsViewModel).GetProperty(nameof(FinancialsViewModel.SelectedClientFxSplit))!.SetValue(vm, split);
+
+        var window = new FinancialsWindow(vm);
+        Render(window, Laptop, Path.Combine(Dir, "look2-item7-client-detail.png"));
+        var block = All<TextBlock>((FrameworkElement)window.Content).Single(t => System.Windows.Automation.AutomationProperties.GetName(t) == "US dollars by year");
+        var text = TextOf(block);
+        Assert.Contains("In the total shown", text, StringComparison.Ordinal);
+        var last = text.LastIndexOf("In the total shown", StringComparison.Ordinal);
+        Assert.True(CharBox(block, text.TrimEnd().Length - 1).Top > CharBox(block, last).Top + 5, "the long line did not wrap at this width, so this drawing proves nothing");
+
+        var amounts = System.Text.RegularExpressions.Regex.Matches(text, @"(USD|CAD)\s[0-9,]+\.[0-9]{2}");
+        Assert.Equal(16, amounts.Count);
+        foreach (System.Text.RegularExpressions.Match amount in amounts)
+            Assert.True(Math.Abs(CharBox(block, amount.Index).Top - CharBox(block, amount.Index + amount.Length - 1).Top) < 1,
+                $"\"{amount.Value.Replace('\u00A0', ' ')}\" at {amount.Index} is drawn on two lines");
+    });
 }

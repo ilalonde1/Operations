@@ -489,6 +489,8 @@ namespace Kor.Operations.Financials
             if (string.Equals(kind, "SectionTotal", StringComparison.OrdinalIgnoreCase))
             {
                 var section = Convert.ToString(row["Section"]) ?? "";
+                // Second look, new 5: the total of the lines named again read only "Total", under totals that already hold them.
+                if (line == "Total" && section == OwnDividendInTotalsSection) return OwnDividendTotalShown;
                 // A section named by a whole sentence (the dividend left out) is named above its lines already.
                 return line != "Total" || section.Length is 0 or > 40 ? line : section + " section total";
             }
@@ -1033,6 +1035,8 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
 
         /// <summary>The section of the dividend's named line under one org: its money is already in that org's totals.</summary>
         public const string OwnDividendInTotalsSection = "Named again, already in the totals above (account 4500)";
+        /// <summary>The name the total row of that section is shown under, on the screen and in the workbook (ShownLineItem).</summary>
+        public const string OwnDividendTotalShown = "Total of account 4500, named again";
 
         public const string NetWithOwnDividend = "Net Income with the dividend from KOR's own US company (account 4500)";
         public const string NetWithoutOwnDividend = "Net Income without the dividend from KOR's own US company (account 4500)";

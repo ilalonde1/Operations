@@ -277,7 +277,14 @@ namespace Kor.Operations.Financials
         public double LastYear { get; }
         public double CurrentYear { get; }
         public double Difference => CurrentYear - LastYear;
-        public string DifferenceText => $"{(Difference >= 0 ? "+" : "-")}{Math.Abs(Difference).ToString("C0", CultureInfo.CurrentCulture)}";
+        public string DifferenceText => ShownDifference(LastYear, CurrentYear);
+        /// <summary>Second look, fault 17: the difference of the two figures AS SHOWN (each rounded to the dollar as "C0" rounds it, then
+        /// subtracted), so a reader who subtracts the two gets this figure. It can sit 1 from the rounded unrounded difference.</summary>
+        internal static string ShownDifference(double lastYear, double currentYear)
+        {
+            var shown = Math.Round(currentYear, 0, MidpointRounding.AwayFromZero) - Math.Round(lastYear, 0, MidpointRounding.AwayFromZero);
+            return $"{(shown >= 0 ? "+" : "-")}{Math.Abs(shown).ToString("C0", CultureInfo.CurrentCulture)}";
+        }
         public string ChangePercentText { get; }
         public bool IsPositive => Difference >= 0;
         public bool IsNeutral => Math.Abs(LastYear) < AnalyticsThresholds.RoundingDollarFloor;
@@ -451,10 +458,7 @@ namespace Kor.Operations.Financials
         public static string NameNote => FinancialCaveats.PartnerShownByAnotherName;
         public double YoyLastYearTotal => YoyRows.Sum(r => r.LastYear);
         public double YoyCurrentYearTotal => YoyRows.Sum(r => r.CurrentYear);
-        // Internal helper only — the bound surface is YoyDifferenceTotalText. Kept private so
-        // UnusedViewModelPropertyTests doesn't read an unbound public property as dead code.
-        private double YoyDifferenceTotal => YoyCurrentYearTotal - YoyLastYearTotal;
-        public string YoyDifferenceTotalText => $"{(YoyDifferenceTotal >= 0 ? "+" : "-")}{Math.Abs(YoyDifferenceTotal).ToString("C0", CultureInfo.CurrentCulture)}";
+        public string YoyDifferenceTotalText => PartnerFinancialsYoyRow.ShownDifference(YoyLastYearTotal, YoyCurrentYearTotal);   // second look, fault 17: of the two totals as shown
 
         public async Task RefreshAsync(CancellationToken ct)
         {

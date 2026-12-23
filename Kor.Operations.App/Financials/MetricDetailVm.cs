@@ -162,13 +162,14 @@ public sealed class MetricDetailVm : ObservableObject
         get
         {
             if (_budgetBurnGrid.RowCount == 0) return string.Empty;
+            // Second look, 9b: with no budget among the listed jobs the burn is a share of nothing: a dash, as on the rows (it read 0.0%).
             var weightedBurn = _budgetBurnGrid.AllRows.Sum(r => r.EngBudget) <= 0.0
-                ? 0.0
-                : (_budgetBurnGrid.AllRows.Sum(r => r.EngHours) / _budgetBurnGrid.AllRows.Sum(r => r.EngBudget));
+                ? PercentText.None
+                : PercentText.Of(_budgetBurnGrid.AllRows.Sum(r => r.EngHours) / _budgetBurnGrid.AllRows.Sum(r => r.EngBudget), "P1");
             var overBudgetCount = _budgetBurnGrid.AllRows.Count(r => r.RemainingHours < 0.0);
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Burn of listed projects {0:P1} | Over budget projects {1:N0}",
+                "Burn of listed projects {0} | Over budget projects {1:N0}",
                 weightedBurn, overBudgetCount);
         }
     }
@@ -186,10 +187,10 @@ public sealed class MetricDetailVm : ObservableObject
             var billable = _utilizationGrid.AllRows.Sum(r => r.BillableHours);
             var nonBillable = _utilizationGrid.AllRows.Sum(r => r.NonBillableHours);
             var total = _utilizationGrid.AllRows.Sum(r => r.TotalHours);
-            var pct = total <= 0.0 ? 0.0 : (billable / total);
+            var pct = total <= 0.0 ? PercentText.None : PercentText.Of(billable / total, "P1");   // second look, 9b: no hours, no share: a dash
             return string.Format(
                 CultureInfo.CurrentCulture,
-                "Billable {0:N1} hrs | Non-billable {1:N1} hrs | Firmwide utilization {2:P1}",
+                "Billable {0:N1} hrs | Non-billable {1:N1} hrs | Firmwide utilization {2}",
                 billable, nonBillable, pct);
         }
     }

@@ -144,6 +144,30 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("Weaker on value of their work", under, StringComparison.Ordinal);
     }
 
+    /// <summary>Row 10707, the second look, fault 14: a value of work that rounds to the typical one read "−0% against the typical
+    /// drafter". COVERS the value sentence and its likely range in GradeReasoning.Write, a hair under and a hair over. NOT the job and
+    /// fee band sentences (named only 5% or more from typical) nor WriteActions.</summary>
+    [Theory]
+    [InlineData(99.6)]
+    [InlineData(100.4)]
+    public void Look2_Item2_AValueThatRoundsToTypical_IsTheSameAs_NeverMinusZero(double efficiencyScore)
+    {
+        var r = new EmployeeSummaryRow
+        {
+            EmployeeName = "Test Person", GradeRole = "Drafting", HasGrade = true, BillableRateScore = 100, EfficiencyScore = efficiencyScore,
+            Band = "Typical", ProductivityScore = 75, ValueExposure = 40, Working = Array.Empty<GradeWorkingLine>(),
+            ValueLow = 0.997, ValueHigh = 1.05,
+        };
+        var text = GradeReasoning.Write(r, 0.9, 1.0);
+        Assert.Contains("what jobs bill per hour: the same as the typical drafter, teammates accounted for", text, StringComparison.Ordinal);
+        Assert.Contains("(likely 0% to +5%;", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("−0%", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("+0%", text, StringComparison.Ordinal);
+        // A real difference keeps its sign and its words.
+        r.EfficiencyScore = 93;
+        Assert.Contains("per hour: −7% against the typical drafter", GradeReasoning.Write(r, 0.9, 1.0), StringComparison.Ordinal);
+    }
+
     // ── Item 5 ────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Theory]
     [InlineData("0", "Opening balance")]
