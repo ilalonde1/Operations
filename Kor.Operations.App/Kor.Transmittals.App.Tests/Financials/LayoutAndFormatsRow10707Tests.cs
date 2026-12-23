@@ -501,4 +501,29 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.True(listings.ActualHeight >= 0.4 * (listings.ActualHeight + scroll.ViewportHeight), $"the listings have {listings.ActualHeight:0} against the priorities' {scroll.ViewportHeight:0}");
         panel.Dispose();
     });
+
+    /// <summary>New 5: the total row of the dividend's "named again" section said only "Total". COVERS the name on the ledger grid and
+    /// in the workbook's rows, and that the row keeps its key. NOT another section named by a whole sentence (it keeps "Total").</summary>
+    [Fact]
+    public void Look2_Item6_TheTotalOfTheLinesNamedAgain_IsNamedByWhatItHolds_OnTheScreenAndInTheWorkbook() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var table = Statement();
+        var section = GlProfitLossService.OwnDividendInTotalsSection;
+        var like = table.Rows.Cast<DataRow>().Single(r => (string)r["Section"] == "Other Income" && (string)r["RowKind"] == "SectionTotal");
+        foreach (var (line, kind, lineSort) in new[] { ("Dividend from KOR's own US company (4500.00)", "Detail", 1), ("Total", "SectionTotal", 9) })
+        {
+            var row = table.Rows.Add(like.ItemArray);
+            (row["Section"], row["LineItem"], row["RowKind"], row["SectionSort"], row["LineSort"]) = (section, line, kind, 8, lineSort);
+        }
+        var grid = new DataGrid { AutoGenerateColumns = false, CanUserAddRows = false, IsReadOnly = true, FontSize = 12 };
+        PnlPresenterParts.BindGrid(grid, table, new[] { "Feb-26 (202602)" }, false, (text, _) => text);
+        Render(new Window { Content = grid }, new Size(1250, 480), Path.Combine(Dir, "look2-item6-gl-grid.png"));
+        var total = grid.Items.Cast<DataRowView>().Single(r => (string)r["Section"] == section && (string)r["RowKind"] == "SectionTotal");
+        Assert.Equal("Total of account 4500, named again", Cell(grid.Columns[0], total));
+        Assert.Equal("Total", total["LineItem"]);   // the key has not moved
+
+        var export = PnlPresenterParts.BuildExportSnapshot(table, new[] { "Feb-26 (202602)" }, false);
+        Assert.Equal(new[] { "Dividend from KOR's own US company (4500.00)", "Total of account 4500, named again" }, export.Rows.Where(r => r.Section == section).Select(r => r.LineItem).ToArray());
+        Assert.DoesNotContain(export.Rows, r => r.LineItem == "Total");
+    });
 }
