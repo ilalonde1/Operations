@@ -475,6 +475,32 @@ namespace Kor.Operations.Financials
             }
         }
 
+        /// <summary>
+        /// Row 10707, F7: the name a total is shown under. "Total Revenue" in the Summary adds every income section (Revenue and Other
+        /// Income, the dividend line with it under one org), and the Revenue section's own total stood under it as "Total", with another
+        /// figure. The Summary's total now names the sections it adds, and a section's total its section. LineItem stays the row's key: the
+        /// cards, the trends and the drills find their rows by it.
+        /// </summary>
+        public static string ShownLineItem(DataRow row)
+        {
+            var line = Convert.ToString(row["LineItem"]) ?? "";
+            var kind = Convert.ToString(row["RowKind"]);
+            if (row.Table is not { } table || !table.Columns.Contains(TotalBucketColumn)) return line;   // the Billed P&L: its totals are named
+            if (string.Equals(kind, "SectionTotal", StringComparison.OrdinalIgnoreCase))
+            {
+                var section = Convert.ToString(row["Section"]) ?? "";
+                // A section named by a whole sentence (the dividend left out) is named above its lines already.
+                return line != "Total" || section.Length is 0 or > 40 ? line : section + " section total";
+            }
+            if (!string.Equals(kind, "GrandTotal", StringComparison.OrdinalIgnoreCase)) return line;
+            var bucket = line switch { "Total Revenue" => "Income", "Total Expenses" => "Expense", _ => "" };
+            if (bucket.Length == 0) return line;
+            var sections = table.Rows.Cast<DataRow>()
+                .Where(r => Convert.ToString(r["RowKind"]) == "Detail" && Convert.ToString(r[TotalBucketColumn]) == bucket)
+                .Select(r => Convert.ToString(r["Section"]) ?? "").Distinct().ToList();
+            return sections.Count > 1 ? $"{line} ({string.Join(" + ", sections)})" : line;
+        }
+
         /// <summary>D81: the column naming the grand total a detail line is counted in ("Income", "Expense" or blank).</summary>
         public const string TotalBucketColumn = "TotalBucket";
 

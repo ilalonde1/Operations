@@ -570,7 +570,7 @@ namespace Kor.Operations.Financials
                 if (contributors.Count == 0)
                     return;
 
-                var title = $"{lineItem} Breakdown";
+                var title = $"{GlProfitLossService.ShownLineItem(row)} Breakdown";
                 var ownRevenue = _postedDrillPresenter.CurrentResult is { } shown ? OtherNetsRevenueNote(shown, lineItem) : "";
                 var subtitle = $"{contributors.Count:N0} contributing line items{ownRevenue} | {_postedDrillPresenter.AppliedBasis}";
                 ShowDrilldownWindow(title, subtitle, contributors);

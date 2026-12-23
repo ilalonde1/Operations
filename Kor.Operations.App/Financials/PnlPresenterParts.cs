@@ -116,7 +116,7 @@ namespace Kor.Operations.Financials
             view.SortDescriptions.Add(new SortDescription("SectionSort", ListSortDirection.Ascending));
             view.SortDescriptions.Add(new SortDescription("LineSort", ListSortDirection.Ascending));
 
-            grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem")));
+            grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem"), table.Columns.Contains(GlProfitLossService.TotalBucketColumn)));
             foreach (var p in periodColumns)
                 grid.Columns.Add(MakeNumericTemplateColumn(header(p, "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: "Dec-26 (202612)" and the info icon
 
@@ -135,14 +135,15 @@ namespace Kor.Operations.Financials
         /// squeezed the names to 20 px and their own headers were cut (row 10464). The grid scrolls sideways instead.</summary>
         internal const double LineItemMinWidth = 320;
 
-        private static DataGridTemplateColumn MakeLineItemColumn(object header)
+        private static DataGridTemplateColumn MakeLineItemColumn(object header, bool namesTotals)
         {
             var text = new FrameworkElementFactory(typeof(TextBlock));
             // A name longer than the column wraps: "Net Income without the dividend from KOR's own US company (account 4500)" was cut.
             text.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
             text.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            text.SetBinding(TextBlock.TextProperty, new Binding("[LineItem]"));
-            text.SetBinding(FrameworkElement.ToolTipProperty, new Binding("[LineItem]"));
+            // Row 10707, F7: the GL P&L's totals are shown by what they hold (GlProfitLossService.ShownLineItem); the row keeps its key.
+            text.SetBinding(TextBlock.TextProperty, namesTotals ? new Binding { Converter = ShownLine } : new Binding("[LineItem]"));
+            text.SetBinding(FrameworkElement.ToolTipProperty, namesTotals ? new Binding { Converter = ShownLine } : new Binding("[LineItem]"));
             text.SetBinding(TextBlock.MarginProperty, new Binding("[RowKind]") { Converter = LineIndent });
 
             return new DataGridTemplateColumn
@@ -301,7 +302,7 @@ namespace Kor.Operations.Financials
                 rows.Add(new ExportRow
                 {
                     Section = Convert.ToString(r["Section"], CultureInfo.InvariantCulture) ?? "",
-                    LineItem = Convert.ToString(r["LineItem"], CultureInfo.InvariantCulture) ?? "",
+                    LineItem = GlProfitLossService.ShownLineItem(r),
                     RowKind = Convert.ToString(r["RowKind"], CultureInfo.InvariantCulture) ?? "",
                     PeriodValues = periodValues,
                     PeriodBlank = periodHeaders.Select(h => r[h] is not decimal).ToArray(),
@@ -482,6 +483,17 @@ namespace Kor.Operations.Financials
                     return Zero;
                 }
             }
+
+            public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+                => Binding.DoNothing;
+        }
+
+        private static readonly IValueConverter ShownLine = new ShownLineConverter();
+
+        private sealed class ShownLineConverter : IValueConverter
+        {
+            public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+                => value is DataRowView row ? GlProfitLossService.ShownLineItem(row.Row) : "";
 
             public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
                 => Binding.DoNothing;

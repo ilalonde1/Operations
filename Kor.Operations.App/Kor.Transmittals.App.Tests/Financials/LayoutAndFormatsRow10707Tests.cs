@@ -138,6 +138,56 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.True(needed <= grid.ActualWidth, $"the columns need {needed:0} px, the grid has {grid.ActualWidth:0}");
     });
 
+    // ── F7 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    private static DataTable Statement()
+    {
+        var dt = new DataTable();
+        foreach (var (name, type) in new[] { ("Section", typeof(string)), ("LineItem", typeof(string)), ("RowKind", typeof(string)), ("SectionSort", typeof(int)), ("LineSort", typeof(int)), ("IsAllZero", typeof(bool)), (GlProfitLossService.TotalBucketColumn, typeof(string)), ("LineGroupCode", typeof(short)) })
+            dt.Columns.Add(name, type);
+        foreach (var name in new[] { "Feb-26 (202602)", "Current", "Prior", "MoM", "MoMPct", "YTD", "TTM", "PctOfRevenue" }) dt.Columns.Add(name, typeof(decimal));
+        void Add(string section, string line, string kind, int sort, int lineSort, string bucket, decimal amount, decimal? pct = null)
+            => dt.Rows.Add(section, line, kind, sort, lineSort, false, bucket, DBNull.Value, amount, amount, DBNull.Value, DBNull.Value, (object?)pct ?? DBNull.Value, DBNull.Value, DBNull.Value, (object?)pct ?? DBNull.Value);
+        Add("Summary", "Total Revenue", "GrandTotal", -1, 1, "", 541_000m, 1m);
+        Add("Summary", "Total Expenses", "GrandTotal", -1, 2, "", -272_000m);
+        Add("Summary", "Net Income", "GrandTotal", -1, 3, "", 269_000m, -0.0002m);
+        Add("Revenue", "Revenue", "Detail", 1, 1, "Income", 439_000m);
+        Add("Revenue", "Total", "SectionTotal", 1, 9, "", 439_000m);
+        Add("Other Income", "Dividend Income", "Detail", 2, 1, "Income", 102_000m);
+        Add("Other Income", "Total", "SectionTotal", 2, 9, "", 102_000m);
+        Add("Expenses", "Rent", "Detail", 3, 1, "Expense", -272_000m);
+        Add("Expenses", "Total", "SectionTotal", 3, 9, "", -272_000m);
+        return dt;
+    }
+
+    [Fact]
+    public void F7_EachTotalOfTheLedgerGrid_IsNamedByWhatItHolds_AndKeepsItsKey() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var table = Statement();
+        var grid = new DataGrid { AutoGenerateColumns = false, CanUserAddRows = false, IsReadOnly = true, FontSize = 12 };
+        PnlPresenterParts.BindGrid(grid, table, new[] { "Feb-26 (202602)" }, false, (text, _) => text);
+        Render(new Window { Content = grid }, new Size(1250, 420), Path.Combine(Dir, "f7-gl-grid.png"));
+        var shown = grid.Items.Cast<DataRowView>().ToDictionary(r => $"{r["Section"]}/{r["LineItem"]}", r => Cell(grid.Columns[0], r));
+        Assert.Equal("Total Revenue (Revenue + Other Income)", shown["Summary/Total Revenue"]);
+        Assert.Equal("Total Expenses", shown["Summary/Total Expenses"]);   // one section, and its name says it
+        Assert.Equal("Net Income", shown["Summary/Net Income"]);
+        Assert.Equal("Revenue section total", shown["Revenue/Total"]);
+        Assert.Equal("Other Income section total", shown["Other Income/Total"]);
+        Assert.Equal("Dividend Income", shown["Other Income/Dividend Income"]);
+
+        // The key the cards, the trends and the drills find the rows by has not moved, and the drill still adds up to its total.
+        Assert.Equal(541_000m, table.Rows.Cast<DataRow>().Single(r => (string)r["LineItem"] == "Total Revenue")["Current"]);
+        var drill = FourthReviewFixesTests.TotalDrill(table, "GrandTotal", "Total Revenue");
+        Assert.Equal(541_000m, drill.Sum(r => (decimal)r.GetType().GetProperty("CurrentRaw")!.GetValue(r)!));
+
+        // The workbook reads as the screen.
+        var export = PnlPresenterParts.BuildExportSnapshot(table, new[] { "Feb-26 (202602)" }, false);
+        Assert.Contains(export.Rows, r => r.LineItem == "Total Revenue (Revenue + Other Income)");
+
+        // F14 on this grid: a share that rounds to nothing.
+        Assert.Equal(0m.ToString("P1"), Cell(Column(grid, "% Rev"), grid.Items.Cast<DataRowView>().Single(r => (string)r["LineItem"] == "Net Income")));
+        Assert.Equal("", Cell(Column(grid, "% Rev"), grid.Items.Cast<DataRowView>().Single(r => (string)r["LineItem"] == "Rent")));
+    });
+
     // ── F13 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void F13_TheClientsPage_ShowsNoIds_NoGaps_AndTheReceivablesColumns() => FinancialsWindowRenderTests.WithTheApp(() =>
