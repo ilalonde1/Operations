@@ -114,3 +114,8 @@ Red, the 7 tests on the code of 893b589d: row10572-rules-red.txt (7 of 7 fail). 
 Round 2, after review 6656 approved the first commit with 7 minor findings, all 7 taken: the tests as they now stand, on
 the code of f2c4ee5e: row10572-rules-red-round2.txt (3 of 7 fail, the three with new checks). Green, with the neighbouring
 test classes: row10572-rules-green-round2.txt (261 of 261).
+Round 3, after review 6657 approved the second commit with 5 minor findings, all 5 taken: Client Net Margin carries the
+supplier cost sentence beside the overhead one, as the other three definitions do; the Ask AI text is checked on the text
+itself and its status mix now counts "New hire" (it did not add up to the headcount); a wrong test comment is corrected;
+and the run now holds SecondReviewFixesTests, which opens the Analytics window with the new Margin tooltip (40 of its
+tests pass). Green: row10572-rules-green-round3.txt (301 of 301).

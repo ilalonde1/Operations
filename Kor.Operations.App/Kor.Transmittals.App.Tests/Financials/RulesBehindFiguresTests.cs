@@ -71,8 +71,11 @@ public sealed class RulesBehindFiguresTests
         Assert.DoesNotContain("1.65", Caveat("AssumeOverheadRateShort"));
         Assert.DoesNotContain("third", Caveat("AssumeOverheadRateShort"));
 
-        foreach (var key in new[] { "ProjectProfit", "ProjectMargin", "Client_Profit", "Client_Margin" })   // the fourth is the first three's share of billing
+        foreach (var key in new[] { "ProjectProfit", "ProjectMargin", "Client_Profit", "Client_Margin" })   // Client_Margin is Client_Profit's share of the client's billing
+        {
             Assert.Contains(a, Def(key));
+            Assert.Contains(FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + a, Def(key));   // each rests on supplier costs too, and says both
+        }
         // The Analytics Margin column: its tooltip is the words it had, plus the short mark.
         Assert.Equal("Every invoice to date less labour, supplier costs and overhead: the Overview's Profit, by the same rule. CAD. Negative margins display in red. " + Caveat("AssumeOverheadRateShort"),
             (string)typeof(HistoricalAnalyticsViewModel).GetField("MarginColumnTip", Any)?.GetValue(null)!);
@@ -172,10 +175,13 @@ public sealed class RulesBehindFiguresTests
         Assert.Contains("<DataGridTextColumn Binding=\"{Binding PeriodAvgText}\" SortMemberPath=\"PeriodAvg\" Width=\"100\">", xaml);
         Assert.Contains("A dash: Deltek's hire date is after these hours", Def("StaffUtil_TwelveWkAvg"));
         // The Ask AI text is given the average as the grid shows it (it sent "avg 0.0 hrs/wk" for such a person).
-        var ai = Src("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.AiContext.cs");
-        Assert.Contains("r.PeriodAvgText, Pct(r.UtilizationPct), r.Status,", ai);
-        Assert.Contains(" avg {1} hrs/wk | Hours vs target {2} ({3})", ai);
-        Assert.DoesNotContain("r.PeriodAvg,", ai);
+        // Checked on the text itself: that person's line, and a person with weeks beside them. The status mix counts the new hire.
+        var text = StaffUtilizationWindow.BuildContextText(new[] { row, Staff(StaffUtilizationPeriod.Weeks12, asOf, 450, null) }, loadedCount: 2);
+        Assert.Equal("New hire", row.Status);
+        Assert.Contains("Example | 12-Wk avg — hrs/wk | Hours vs target n/a (New hire)", text);
+        Assert.Contains("Example | 12-Wk avg 37.5 hrs/wk | Hours vs target ", text);
+        Assert.DoesNotContain("avg 0.0 hrs/wk", text);
+        Assert.Contains("Status mix: 1 High / 0 Normal / 0 Low / 0 On leave / 1 New hire / 0 No time.", text);
     }
 
     // ── 9: the Clients tiles are for all clients, and the count line says so while the list is searched ──

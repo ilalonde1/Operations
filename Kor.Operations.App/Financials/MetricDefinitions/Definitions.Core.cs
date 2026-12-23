@@ -296,7 +296,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "The client's net profit as a share of what was billed, over every project of the client (active and closed).\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Client Net Profit divided by the client's billing (its jobs' invoices, including any not yet posted).\n\n" + FinancialCaveats.AssumeOverheadRate,
+                "Client Net Profit divided by the client's billing (its jobs' invoices, including any not yet posted).\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,
             Formula = "Client Net Profit / SUM(FeeBilled + UnpostedFeeBilled)"
         };
         d["Client_Profit"] = new FinancialMetricDefinition

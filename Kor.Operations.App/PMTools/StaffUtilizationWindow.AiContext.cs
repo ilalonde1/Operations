@@ -61,13 +61,14 @@ namespace Kor.Operations.PMTools
             var normalCount = rows.Count(r => r.Status == "Normal");
             var noTime = rows.Count(r => r.Status == "No time");
             var onLeave = rows.Count(r => r.Status == "On leave");
+            var newHire = rows.Count(r => r.Status == "New hire");   // row 10572 (review 6657): it was left out, so the mix did not add up to the headcount
 
             sb.AppendFormat(ic,
                 "Window: " + rows[0].PeriodSpan + " (tkDetail). Headcount in view: {0} (of {1} loaded). " +
-                "Avg hours vs target {2} (hours worked / the 37.5 h week, leave out; NOT utilization, which is the billable share), avg billable {3}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {8} No time. " +
+                "Avg hours vs target {2} (hours worked / the 37.5 h week, leave out; NOT utilization, which is the billable share), avg billable {3}. Status mix: {4} High / {5} Normal / {6} Low / {7} On leave / {10} New hire / {8} No time. " +
                 "Total OT hours across the team: {9:N1}.",
                 headcount, loadedCount, avgUtil, avgBillable,
-                highCount, normalCount, lowCount, onLeave, noTime, totalOt).AppendLine();
+                highCount, normalCount, lowCount, onLeave, noTime, totalOt, newHire).AppendLine();
             sb.AppendLine();
 
             // ── Per-employee detail ─────────────────────────────────────
