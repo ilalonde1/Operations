@@ -269,6 +269,13 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.True(joined.Count == 0, "headings that are code names: " + string.Join(", ", joined));
         foreach (var heading in new[] { "Date", "Document", "Type", "Entries", "Period", "Amount", "Posted" }) Assert.Contains(heading, shown);
         Assert.Contains("if (property.IsBrowsable) e.Column.Header = property.DisplayName;", Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml.cs"), StringComparison.Ordinal);
+
+        // The class (review 6658): every row type the P&L drill windows show through that grid, the Billed ledger's among them.
+        var rowTypes = typeof(GlProfitLossView).GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic).Where(t => t.Name.EndsWith("Row", StringComparison.Ordinal)).ToList();
+        Assert.Equal(new[] { "BilledLedgerDisplayRow", "BilledPeriodRow", "PnLContributorRow", "PnLPeriodAmountRow" }, rowTypes.Select(t => t.Name).OrderBy(n => n, StringComparer.Ordinal));
+        var codeNames = rowTypes.SelectMany(t => TypeDescriptor.GetProperties(t).Cast<PropertyDescriptor>().Where(p => p.IsBrowsable).Select(p => $"{t.Name}.{p.DisplayName}"))
+            .Where(h => Regex.IsMatch(h[(h.IndexOf('.') + 1)..], "[a-z][A-Z]")).ToList();
+        Assert.True(codeNames.Count == 0, "headings that are code names: " + string.Join(", ", codeNames));
     }
 
     // ── Item 13 ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -324,8 +331,15 @@ public sealed class WordsAndLabelsRow10571Tests
         var none = Result(DBNull.Value, DBNull.Value, DBNull.Value);
         Assert.Null(Revenue(none, GlProfitLossService.NetWithOwnDividend));
         Assert.Null(Revenue(none, "Net Income"));   // every other row: null, as before
+        // The words under the drill's title, from the method the window calls (found by name: it did not exist before the fix).
+        var noteOf = typeof(GlProfitLossView).GetMethod("OtherNetsRevenueNote", Any);
+        Assert.NotNull(noteOf);
+        string Note(GlProfitLossService.BuildResult r, string line) => (string)noteOf!.Invoke(null, new object[] { r, line })!;
+        Assert.Equal(" | % Rev is not shown: no month in the range is complete", Note(none, GlProfitLossService.NetWithOwnDividend));
+        Assert.Equal($" | % Rev is of {1_100m:C0}, the revenue on this row's basis", Note(Result(1_000m, 400m, 300m), GlProfitLossService.NetWithOwnDividend));
+        Assert.Equal("", Note(none, "Net Income"));
         var view = Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml.cs");
-        Assert.Contains("% Rev is not shown: no month in the range is complete", view, StringComparison.Ordinal);
+        Assert.Contains("_postedDrillPresenter.CurrentResult is { } shown ? OtherNetsRevenueNote(shown, lineItem) : \"\"", view, StringComparison.Ordinal);
         Assert.DoesNotContain(".Select(r => ReadDecimal(r, \"Current\")).FirstOrDefault();", view, StringComparison.Ordinal);
     }
 

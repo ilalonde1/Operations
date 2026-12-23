@@ -1295,7 +1295,7 @@ namespace Kor.Operations.Financials
                 sb.Append($"Fee: ${r.TotalFeeCad:N0} CAD | {rowBilled} | ");
                 sb.Append($"Eng: {r.EngHrs:N0}/{r.EngBudget:N0} ({r.EngPercent:P0}) | ");
                 sb.Append($"Draft: {r.DraftHrs:N0}/{r.DraftBudget:N0} ({r.DraftPercent:P0})");
-                if (r.IsOnHotlist) sb.Append(" [HOTLIST]");
+                if (r.IsOnHotlist) sb.Append(" [HOT LIST]");
                 sb.AppendLine();
             }
 

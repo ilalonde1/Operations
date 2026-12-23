@@ -70,6 +70,14 @@ public sealed class WordingLeftovers22DecTests
         Assert.Contains("while the Overview is on its default budget (Target Rate)", tool, StringComparison.Ordinal);
         Assert.DoesNotContain("are the Overview's two counts on All active. ", tool, StringComparison.Ordinal);
         Assert.DoesNotContain("watchlist questions", tool, StringComparison.Ordinal);
+        // The /ask text that sends a question to the tool says the same of it (review 6658).
+        var ask = Source("Kor.Operations.Mcp", "Ai", "AskService.cs").Split('\n').Single(l => l.StartsWith("- At-Risk Projects: USE THE `get_at_risk_projects` TOOL", StringComparison.Ordinal));
+        Assert.Contains("for at-risk / critical / hot list questions", ask, StringComparison.Ordinal);
+        Assert.Contains("on the Overview's default hours budget (the fee formula, Target Rate; the answer's budgetBasis says so", ask, StringComparison.Ordinal);
+        // The job list the app hands the assistant names the list as its scope line does.
+        var context = Source("Kor.Operations.App", "Financials", "FinancialsViewModel.cs");
+        Assert.Contains("sb.Append(\" [HOT LIST]\");", context, StringComparison.Ordinal);
+        Assert.DoesNotContain("[HOTLIST]", context, StringComparison.Ordinal);
         // What the code computes: this server gives the project service no similar-jobs estimator, so its budgets are the formula.
         var program = string.Join(" ", Source("Kor.Operations.Mcp", "Program.cs").Split('\n').Select(l => l.Trim()));
         Assert.Contains("new Kor.Operations.PMTools.ProjectAnalyticsService( sp.GetRequiredService<Kor.Operations.App.Options.DeltekOdbcOptions>(), sp.GetRequiredService<Kor.Operations.App.Options.FinancialsOptions>()));", program, StringComparison.Ordinal);

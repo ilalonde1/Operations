@@ -524,6 +524,7 @@ namespace Kor.Operations.Financials
         {
             public string Source { get; }
             public string Date { get; }
+            [DisplayName("Document")]   // row 10571, item 12: the heading was the property's name
             public string DocumentNo { get; }
             public string Counterparty { get; }
             public string Account { get; }

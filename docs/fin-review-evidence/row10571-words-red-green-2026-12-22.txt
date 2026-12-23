@@ -107,3 +107,11 @@ The 2 that failed held the old words or the old text of a call, and are put righ
 Rerun by name with the classes around them (22:36-22:37); the app filter was not run a second time:
 Passed!  - Failed:     0, Passed:   126, Skipped:     0, Total:   126, Duration: 6 s - Kor.Operations.App.Tests.dll (net8.0)
 EXIT 0 22:37:06 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~FailedReadScreenClassTests|FullyQualifiedName~RateRuleLastPlacesTests|FullyQualifiedName~WordsAndLabelsRow10571Tests|FullyQualifiedName~SecondReviewFixesTests|FullyQualifiedName~PmToolsExportTests|FullyQualifiedName~WordingLeftovers22DecTests|FullyQualifiedName~PnlPresenterDi
+
+REVIEW 1 (22:38-22:40) of 893b589d..87a2f637: 2 of 2 commits approved (oversight.Review rows 6658, 6659), 6 minor findings,
+all six taken in the next commit: the Billed ledger drill's "DocumentNo" heading (the class is now checked over every row
+type the P&L drill windows show); the /ask line for get_at_risk_projects (hot list, and which budget); "[HOT LIST]" in the
+job list handed to the assistant; two comments; the item 15 test calls the method that writes the drill's words.
+After those fixes (22:42-22:45), app tests by class and Kor.Operations.Mcp.Tests:
+Passed!  - Failed:     0, Passed:   186, Skipped:     0, Total:   186, Duration: 3 m - Kor.Operations.App.Tests.dll (net8.0)
+Passed!  - Failed:     0, Passed:   164, Skipped:     0, Total:   164, Duration: 1 s - Kor.Operations.Mcp.Tests.dll (net8.0)

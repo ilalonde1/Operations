@@ -163,7 +163,8 @@ public static class GradeReasoning
 
     /// <summary>A part this far from typical (100), in either direction, is named as more or less in the synopsis; closer is
     /// "about". <see cref="Write"/> sorts by sign alone and gives the points, so a part at 101 can read "about" in the bold
-    /// line and "did well on ... (+0 pts)" below it: the line rounds, the text is exact.</summary>
+    /// line and "did well on" with a fraction of a point below it: the line rounds, the text is exact. A part that shows
+    /// as 0.0 points reads "About typical on" there (row 10571, item 3; it read "did well on ... (+0 pts)").</summary>
     public const double SynopsisMargin = 3;
     /// <summary>A "Typical" score at least this far from 75 is called above or below "on the estimate"; the same 5 points at
     /// which <see cref="Write"/> already says "the range crosses typical".</summary>
