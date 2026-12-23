@@ -84,7 +84,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Top-line view that matches what the From/To pickers show in the grid.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Sums the Total Revenue Summary row across all displayed period columns.",
+                "Sums the Total Revenue Summary row across all displayed period columns.\n\n" + FinancialCaveats.AssumeLabourCostingUnderRevenue,
             Formula = ""
         };
         d["GlPnL_ExpensesPeriod"] = new FinancialMetricDefinition
@@ -99,7 +99,7 @@ internal static partial class FinancialMetricDefinitions
                 "HOW IT IS CALCULATED:\n" +
                 "Sums the Total Expenses Summary row across all displayed period columns. On Posted (GL) that row carries the " +
                 "opposite sign to revenue, so the card shows it with its sign turned: Revenue - Expenses = Net Income on the cards. " +
-                "On Billed the row is already the amount spent and is shown as it is.",
+                "On Billed the row is already the amount spent and is shown as it is.\n\n" + FinancialCaveats.AssumeLabourCostingUnderRevenue,
             Formula = ""
         };
         d["GlPnL_NetIncomePeriod"] = new FinancialMetricDefinition
@@ -120,7 +120,8 @@ internal static partial class FinancialMetricDefinitions
                 "So the three Net Incomes (this card on Billed, this card on Posted GL, and the Executive Summary tile) are different figures. " +
                 "For Posted GL the sign depends on Flip Sign; the default sign convention " +
                 "is configured so revenue is positive and expenses are negative, giving a " +
-                "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote,
+                "signed Net Income directly.\n\n" + FinancialCaveats.BadDebtNote + "\n\n" +
+                FinancialCaveats.AssumeOtherIncomeCreditIsIncome + "\n\n" + FinancialCaveats.AssumeDividendAccountWhollyLeftOut + "\n\n" + FinancialCaveats.AssumeBeforeAccountantsAdjustments,
             Formula = ""
         };
         d["GlPnL_NetMarginPeriod"] = new FinancialMetricDefinition

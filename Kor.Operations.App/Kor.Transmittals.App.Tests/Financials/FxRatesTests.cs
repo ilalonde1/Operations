@@ -66,8 +66,9 @@ public sealed class FxRatesTests
         Assert.Equal(FxRateBasis.FinalEntered, r.Basis);
         Assert.Equal(249, r.Days);
         Assert.Equal(new DateOnly(2025, 12, 31), r.LastDate);
-        Assert.Equal("The accountants' final rate for 2025.", r.Reason);
-        Assert.Equal("1.3985 CAD per USD (final). The accountants' final rate for 2025.", r.Describe());
+        // Row 10652: 1.3985 for 2025 is entered as final but was worked out from the 2025 figures; the words say so (AssumptionsNotConfirmedTests).
+        Assert.Equal("Entered as the final rate for 2025. " + FinancialCaveats.UsRateAwaitingNote, r.Reason);
+        Assert.Equal("1.3985 CAD per USD (final). Entered as the final rate for 2025. " + FinancialCaveats.UsRateAwaitingNote, r.Describe());
     }
 
     [Fact]

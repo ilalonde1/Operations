@@ -108,6 +108,8 @@ public sealed class CashTool
             },
             usdToCadRate = result.UsdToCadRate,
             usdToCadRateNote = result.FxNote,
+            // Row 10652: what the cash figure assumes that accounting has not confirmed.
+            assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeCashIncludes1120 },
             perAccount = result.PerAccount
                 .OrderByDescending(a => Math.Abs(a.Balance))
                 .Select(a => new

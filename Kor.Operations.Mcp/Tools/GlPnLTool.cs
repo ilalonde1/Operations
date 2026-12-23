@@ -175,6 +175,8 @@ public sealed class GlPnLTool
                 glTable = new { tableNo = resolvedTable, tableName },
                 totals = new { revenue, expenses, net, margin },
                 badDebtNote = FinancialCaveats.BadDebtNote,   // P10
+                // Row 10652: what these figures assume that accounting has not confirmed; say it with a figure it touches.
+                assumptionsNotConfirmed = FinancialCaveats.PostedPnlAssumptions,
                 ownDividend,
                 topExpenseAccounts = TopDetails(IsExpenseSection, n, spend: true),
                 topRevenueAccounts = TopDetails(IsRevenueSection, n),

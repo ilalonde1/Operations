@@ -344,7 +344,7 @@ namespace Kor.Operations.Financials
     return new ExecutiveKpi(
         "Cash Position",
         deltek.CashCombinedCadEquivalent.ToString("C0"),
-        overlayText + CashUnmatchedText(deltek) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent, each month at the US dollar rate of its own year; the newest month may be unfinished.",
+        overlayText + CashUnmatchedText(deltek) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent, each month at the US dollar rate of its own year; the newest month may be unfinished. " + FinancialCaveats.AssumeCashIncludes1120,
         "",
         null,
         deltek.CashHistory
@@ -475,7 +475,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR Outstanding",
                     deltek.ArFirmwideOutstanding.ToString("C0"),
-                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) on every job, the staff, partner and intercompany numbers included; the Clients tab counts client jobs only. The balances include the GST on the invoices; billings do not. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail,
+                    "Sum of open invoice balances (AR.InvBalanceSourceCurrency) on every job, the staff, partner and intercompany numbers included; the Clients tab counts client jobs only. The balances include the GST on the invoices; billings do not. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so it is in this total but in no age bucket.") + collectionsDetail + " " + FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed,
                     "",
                     null,
                     null,
@@ -719,7 +719,7 @@ namespace Kor.Operations.Financials
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
                     deltek.GlExpenses12Mo,
-                    OwnDividendText(deltek) + " " + FinancialCaveats.BadDebtNote);   // P10
+                    OwnDividendText(deltek) + " " + FinancialCaveats.BadDebtNote + " " + FinancialCaveats.PnlAssumptionsNote(posted: true));   // P10; row 10652: the assumptions not yet confirmed
 
                 return new ExecutiveKpi(
                     "Net Income (T12mo)",

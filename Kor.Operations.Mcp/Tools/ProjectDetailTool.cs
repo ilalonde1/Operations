@@ -2,6 +2,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using Kor.Operations.Financials;
 using Kor.Operations.Mcp.Audit;
 using Kor.Operations.PMTools;
 using ModelContextProtocol.Server;
@@ -125,6 +126,8 @@ public sealed class ProjectDetailTool
                         billed = p.Billed,
                     }),
                 },
+                // Row 10652: what subCost, totalCost and margin assume that accounting has not confirmed.
+                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs },
                 methodology =
                     "Canonical KOR Historical Analytics row for one WBS1 from ProjectAnalyticsService. Includes " +
                     "Pm/DraftingManager, Fee and billing (currency-normalized via OrgFx, USA->CAD applied): feeBilled + " +

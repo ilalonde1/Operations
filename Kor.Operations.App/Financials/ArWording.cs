@@ -8,7 +8,7 @@ public static class ArWording
     private const string FromInvoiceDate = " Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).";
 
     public static string HeadlineLabel => HeadlineLabelWhen(PausedFeatures.Collections);
-    public static string HeadlineTip => HeadlineTipWhen(PausedFeatures.Collections) + Gst;
+    public static string HeadlineTip => HeadlineTipWhen(PausedFeatures.Collections) + " " + FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed + Gst;   // row 10652
     public static string ColumnHeader => ColumnHeaderWhen(PausedFeatures.Collections);
     public static string ClientColumnTip => ClientColumnTipWhen(PausedFeatures.Collections) + Gst;
     public static string ClientLabel => ClientLabelWhen(PausedFeatures.Collections);

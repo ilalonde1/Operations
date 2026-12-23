@@ -225,8 +225,12 @@ public sealed class FxRates
         if (_finals.TryGetValue(year, out var final))
         {
             _years.TryGetValue(year, out var finalDays);
+            // Row 10652: 1.3985 for 2025 was worked out from Daler's figures, not given by the accountants. The words say so
+            // while that is the rate entered; the rate, and that it is final, are unchanged.
             return new FxYearRate(year, final.UsdToCad, false, FxRateBasis.FinalEntered, finalDays?.Count ?? 0, finalDays?.Last,
-                $"The accountants' final rate for {year}.");
+                AwaitsConfirmation(year, final.UsdToCad)
+                    ? $"Entered as the final rate for {year}. {FinancialCaveats.UsRateAwaitingNote}"
+                    : $"The accountants' final rate for {year}.");
         }
 
         // e. a year that has not started
@@ -425,11 +429,15 @@ public sealed class FxRates
         if (r.Basis == FxRateBasis.Configured)
             return $"{text} (the configured rate, provisional: {FirstSentence(r.Reason)})";
         if (!r.IsProvisional)
-            return text;
+            return r.Basis == FxRateBasis.FinalEntered && AwaitsConfirmation(r.Year, r.Rate) ? $"{text} ({FinancialCaveats.UsRateAwaitingShort})" : text;
         return r.Days > 0 && r.LastDate is { } last
             ? $"{text} (provisional: {r.Days} daily rates to {Day(last)})"
             : $"{text} (provisional)";
     }
+
+    /// <summary>Row 10652: the entered final rate that accounting has not confirmed (2025 at 1.3985). Words only.</summary>
+    private static bool AwaitsConfirmation(int year, decimal rate)
+        => year == FinancialCaveats.UsRateAwaitingYear && rate == FinancialCaveats.UsRateAwaiting;
 
     private static string FirstSentence(string s)
     {

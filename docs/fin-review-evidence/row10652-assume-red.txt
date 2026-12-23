@@ -1,0 +1,16 @@
+waiting 20:18:41
+start 20:18:41 slot  head eab5c2d3
+Test run for C:\VIsual Studio Projects\Operations-fin-assume\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:05.61]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.Q1_LabourCostingUnderRevenue_IsOnTheGlTotals_TheBannerTooltip_AndTheGlTool [FAIL]
+[xUnit.net 00:00:05.62]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.Q4_The2025Rate_CarriesItsMark_WhereverTheRateIsNamed_AndIsStillFinalAt13985 [FAIL]
+[xUnit.net 00:00:05.63]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.Q3_Q5_Q9_AreOnNetIncome_TheDictionary_TheTile_AndTheTools [FAIL]
+[xUnit.net 00:00:06.40]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.ThePnlWorkbook_CarriesItsAssumptions_UnderTheBadDebtNote_OnARowHighEnough(basis: "Billed", posted: False) [FAIL]
+[xUnit.net 00:00:06.42]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.ThePnlWorkbook_CarriesItsAssumptions_UnderTheBadDebtNote_OnARowHighEnough(basis: "GL", posted: True) [FAIL]
+[xUnit.net 00:00:06.43]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.EachOfTheEight_SaysItIsAnAssumption_NotYetConfirmedByAccounting [FAIL]
+[xUnit.net 00:00:06.43]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.Q2_SupplierCostOnOverheadAccounts_IsOnProfitMarginAndSupplierCost_AndTheProjectTool [FAIL]
+[xUnit.net 00:00:06.43]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.Q8_CashIncludes1120_IsOnCashPosition_TheTile_AndTheCashTool [FAIL]
+[xUnit.net 00:00:06.43]     Kor.Operations.App.Tests.Financials.AssumptionsNotConfirmedTests.Q7_LedgerOnlyInvoices_IsOnArOutstanding_TheTile_TheClientsHeadline_AndTheArTool [FAIL]
+
+Failed!  - Failed:     9, Passed:     1, Skipped:     0, Total:    10, Duration: 818 ms - Kor.Operations.App.Tests.dll (net8.0)
+EXIT 1 20:19:17 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~AssumptionsNotConfirmedTests

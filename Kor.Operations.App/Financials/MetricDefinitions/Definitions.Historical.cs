@@ -209,7 +209,7 @@ internal static partial class FinancialMetricDefinitions
         {
             Key = "Hist_SubCost", Category = "Analytics & Insights",
             DisplayName = "Supplier Costs",
-            Description = "What suppliers have cost this project, in CAD: the project's expense lines (accounts 5000 to 8999) in Deltek's ledgers. Supplier invoices and staff expense claims: legal, travel, consultants, printing and others.\n\nLeft out: sales tax, refunds to clients, bad debt, KOR's own plotting, and the second copy Deltek keeps of a cost on a USA job.",
+            Description = "What suppliers have cost this project, in CAD: the project's expense lines (accounts 5000 to 8999) in Deltek's ledgers. Supplier invoices and staff expense claims: legal, travel, consultants, printing and others.\n\nLeft out: sales tax, refunds to clients, bad debt, KOR's own plotting, and the second copy Deltek keeps of a cost on a USA job.\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs,
             Formula = "SUM(LedgerAP + LedgerEX + LedgerMisc Amount) on accounts 5000-8999 except 5070, 5080, 6070, 6930; lines posted to the GL, and the history loaded at Deltek's start (HE); no unit charges (UN); USA jobs x USD to CAD rate"
         };
         d["Hist_SubPctOfFee"] = new FinancialMetricDefinition

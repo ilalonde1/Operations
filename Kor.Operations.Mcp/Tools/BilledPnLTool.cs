@@ -110,6 +110,8 @@ public sealed class BilledPnLTool
                 currency = PnLToolRules.Currency(orgFilter),
                 totals = new { revenue, expenses, otherIncome, net, margin },
                 badDebtNote = FinancialCaveats.BadDebtNote,   // P10
+                // Row 10652: what these figures assume that accounting has not confirmed; say it with a figure it touches.
+                assumptionsNotConfirmed = FinancialCaveats.BilledPnlAssumptions,
                 // Q6 (round 3): the dividend from KOR's own US company (GL account 4500) over the same months and org; not in net.
                 ownDividendLeftOut = result.Reconciliation.OwnDividend,
                 topExpenseAccounts = TopN("Expenses", n),

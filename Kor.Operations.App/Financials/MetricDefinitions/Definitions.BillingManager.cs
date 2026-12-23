@@ -173,7 +173,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Matches the deck's consolidated firmwide view while preserving source-currency auditability in the separate tabs.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "CAD rows are unconverted. USA rows are multiplied by the average USD/CAD rate of the year they were invoiced in: the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's daily rates for that year; the current year uses the average of its daily rates so far and is provisional until it closes. A prior-year row in the year-over-year uses the prior year's rate, on both pages.",
+                "CAD rows are unconverted. USA rows are multiplied by the average USD/CAD rate of the year they were invoiced in: the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's daily rates for that year; the current year uses the average of its daily rates so far and is provisional until it closes. A prior-year row in the year-over-year uses the prior year's rate, on both pages.\n\n" + FinancialCaveats.UsRateAwaitingNote,
             Formula = "CAD + SUM over years (USA of the year * that year's average USD/CAD rate)"
         };
         d["BM_CadGrid"] = new FinancialMetricDefinition
@@ -225,7 +225,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "A provisional CAD-equivalent total should not be read as reconciled to Daler's final deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Shown when the rule (FxRates.ForYear) marks the selected year's rate provisional.",
+                "Shown when the rule (FxRates.ForYear) marks the selected year's rate provisional. A year whose rate is entered as final shows no badge; for 2025 read this with it:\n\n" + FinancialCaveats.UsRateAwaitingNote,
             Formula = "IsProvisional == true"
         };
     }

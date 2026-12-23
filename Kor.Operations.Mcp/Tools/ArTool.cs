@@ -99,6 +99,8 @@ public sealed class ArTool
             firmwideOutstandingUsa = result.FirmwideOutstandingUsa,
             usdToCadRate = result.UsdToCadRate,
             usdToCadRateNote = result.FxNote,
+            // Row 10652: what the receivables assume that accounting has not confirmed.
+            assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed },
             topProjects = result.ProjectRows.Take(25).Select(r => new
             {
                 wbs1 = r.Wbs1,

@@ -342,7 +342,12 @@ namespace Kor.Operations.Financials
             ws.Cell(row, 1).Value = FinancialCaveats.BadDebtNote;
             ws.Cell(row, 1).Style.Font.Italic = true;
             var noteRow = row;
-            row += 2;
+            // Row 10652: under it, the assumptions not yet confirmed by accounting that this P&L's totals rest on.
+            var assumptions = FinancialCaveats.PnlAssumptionsNote(posted: !string.Equals(basis, "Billed", StringComparison.OrdinalIgnoreCase));
+            var assumptionsRow = row + 1;
+            ws.Cell(assumptionsRow, 1).Value = assumptions;
+            ws.Cell(assumptionsRow, 1).Style.Font.Italic = true;
+            row += 3;
 
             var headers = new List<string> { "Section", "Line Item" };
             headers.AddRange(snap.PeriodHeaders);
@@ -433,6 +438,10 @@ namespace Kor.Operations.Financials
             note.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
             var noteWidth = Enumerable.Range(1, headers.Count).Sum(c => ws.Column(c).Width);
             ws.Row(noteRow).Height = 15 * (Math.Ceiling(FinancialCaveats.BadDebtNote.Length / noteWidth) + 1);
+            var assumptionsNote = ws.Range(assumptionsRow, 1, assumptionsRow, headers.Count).Merge();
+            assumptionsNote.Style.Alignment.WrapText = true;
+            assumptionsNote.Style.Alignment.Vertical = XLAlignmentVerticalValues.Top;
+            ws.Row(assumptionsRow).Height = 15 * (Math.Ceiling(assumptions.Length / noteWidth) + 1);
 
             wb.SaveAs(path);
         }

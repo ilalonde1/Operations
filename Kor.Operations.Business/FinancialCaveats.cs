@@ -1,4 +1,5 @@
 #nullable enable
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Kor.Operations.Financials;
@@ -38,6 +39,74 @@ public static class FinancialCaveats
         "Bad debt: KOR books its allowance for doubtful accounts once a year, in a December journal entry (account {0}, Bad Debt Expense, against account {4}), so the months of a year in progress carry none and their Net Income is before it. " +
         "The last entry, December {1}: ${2:N0} plus US${3:N0}. Account {5}, also named Bad Debt Expense, holds smaller entries in other months.",
         BadDebtAccount, BadDebtLastPeriod / 100, BadDebtLastCad, BadDebtLastUsd, BadDebtAllowanceAccount, BadDebtOtherAccount);
+
+    // ── Assumptions not yet confirmed by accounting (row 10652, 22 Dec 2026) ──
+    // Ian, 22 Dec: "make the educated assumption and build the app. Mark the assumptions as such and provide the questions."
+    // Eight of the nine open questions for Daler touch a figure on a screen. Each is said here once, in the words every
+    // surface of that figure uses: its definition, its tile caption or tooltip, the P&L workbook and the MCP tool. The
+    // amounts are those read from Deltek on 21 December 2026 and are said as of that date. WORDS ONLY: no figure reads
+    // these. When accounting answers one, change or remove its sentence here and the surfaces follow.
+    // (The ninth, the receivables account 1200.00 against the open invoices, is on no screen and has no sentence.)
+
+    /// <summary>The words every mark carries, so a reader can tell an assumption from a settled rule.</summary>
+    public const string NotConfirmed = "not yet confirmed by accounting";
+
+    /// <summary>Question 1: Deltek's statement table puts the labour costing accounts under Revenue, and the GL P&amp;L follows it.</summary>
+    public const string AssumeLabourCostingUnderRevenue =
+        "Assumption, " + NotConfirmed + ": the GL P&L follows Deltek's statement layout, which puts 11 labour costing accounts under Total Revenue (the Job Cost Variance line). " +
+        "If they belong under expenses, Total Revenue and Total Expenses each move by about 158,593 (the amount on those accounts as read on 21 December 2026); Net Income does not move.";
+
+    /// <summary>Question 2: supplier cost booked to a job on an overhead account counts on the job, and the job also carries overhead at the firm's rate.</summary>
+    public const string AssumeSupplierCostOnJobs =
+        "Assumption, " + NotConfirmed + ": a job's supplier cost includes what is booked to the job on overhead accounts (mostly 7620, legal), and the job also carries overhead at the firm's rate (1.65 times its labour cost unless set otherwise), which may count that cost a second time. " +
+        "As read on 21 December 2026 that was 76,625 on active jobs: their Profit and Margin move by up to that amount in all if it should not be counted on the jobs.";
+
+    /// <summary>Question 3: Ian's ruling of 21 Dec 2026 (#157838), which itself says to check with accounting.</summary>
+    public const string AssumeOtherIncomeCreditIsIncome =
+        "Assumption, KOR's treatment and " + NotConfirmed + ": a credit on the Other Income accounts counts as income, so a gain raises Net Income and a loss lowers it. " +
+        "Other Income for January to November 2026 was 4,203.25 as read on 21 December 2026; Other Income and Net Income on both P&Ls change if accounting reads it the other way.";
+
+    /// <summary>Question 4: the year and the rate the mark is about. It is shown only while this rate is the one entered as final for
+    /// this year (FxRates.ForYear case a): before the rate tables are set up the configured rate is in use and is marked provisional.</summary>
+    public const int UsRateAwaitingYear = 2025;
+    public const decimal UsRateAwaiting = 1.3985m;
+    /// <summary>Question 4, beside the rate wherever it is named (FxRates.YearNote).</summary>
+    public const string UsRateAwaitingShort = "worked out from Daler's 2025 figures, " + NotConfirmed;
+    /// <summary>Question 4, in full: in the rate's reason and in the definitions that call a closed year's rate final.</summary>
+    public const string UsRateAwaitingNote =
+        "Assumption, " + NotConfirmed + ": the 2025 US dollar rate of 1.3985 (the rate entered as final for 2025; where the rate tables are not set up yet the configured rate is used instead and is marked provisional) was worked out from Daler's 2025 Financial Performance figures; the accountants have not given a rate. " +
+        "If their final rate is the Bank of Canada's average for 2025 instead, 2025 US billing shown in Canadian dollars moves by about 550.";
+
+    /// <summary>Question 5: the whole of account 4500 is left out over all orgs, the two entries on it that are not dividends included.</summary>
+    public const string AssumeDividendAccountWhollyLeftOut =
+        "Assumption, " + NotConfirmed + ": over all orgs the whole of account 4500 is left out of Net Income as the dividend from KOR's own US company, although it also holds two entries that are not dividends (19,014 withholding tax and 3,938 accounting fees, as read on 21 December 2026). " +
+        "Net Income over all orgs is 22,952 lower if those two are counted as expenses.";
+
+    /// <summary>Question 7: receivables are the open invoices; invoices open in the ledger only are not counted.</summary>
+    public const string AssumeLedgerOnlyInvoicesNotOwed =
+        "Assumption, " + NotConfirmed + ": receivables are read from Deltek's open invoices, so old invoices that are open in the ledger only are not counted as owed. " +
+        "As read on 21 December 2026 there were 66 of them, net 86,499: if they are owed, AR Outstanding is short by about that amount.";
+
+    /// <summary>Question 8: App.config credits the accounting team (14 May 2026) with putting account 1120 in; the May deck leaves it out.</summary>
+    public const string AssumeCashIncludes1120 =
+        "Assumption, on a note of 14 May 2026 and " + NotConfirmed + ": operating cash is accounts 1110, 1120 and 1170. Daler's May 2026 deck counts 1110 and 1170 only. " +
+        "If account 1120 does not belong, Cash is lower by the balance of account 1120.";
+
+    /// <summary>Question 9: the P&amp;Ls show Deltek, before what the accountants adjust outside it.</summary>
+    public const string AssumeBeforeAccountantsAdjustments =
+        "Assumption, " + NotConfirmed + ": expenses and Net Income are what Deltek holds, before the adjustments made outside Deltek (the monthly Other Expense in Daler's deck, 119,052 a month, is a manual number; amortisation is booked once at year end), so they do not match Daler's deck. " +
+        "No figure here moves on this; when the adjustments are given each month they can be shown.";
+
+    /// <summary>The assumptions behind the GL P&amp;L's totals and Net Income, and behind the Net Income tile: questions 1, 3, 5 and 9.</summary>
+    public static IReadOnlyList<string> PostedPnlAssumptions { get; } = new[]
+        { AssumeLabourCostingUnderRevenue, AssumeOtherIncomeCreditIsIncome, AssumeDividendAccountWhollyLeftOut, AssumeBeforeAccountantsAdjustments };
+
+    /// <summary>The assumptions behind the Billed P&amp;L's Net Income: questions 3 and 9 (it holds neither the labour costing accounts nor account 4500).</summary>
+    public static IReadOnlyList<string> BilledPnlAssumptions { get; } = new[]
+        { AssumeOtherIncomeCreditIsIncome, AssumeBeforeAccountantsAdjustments };
+
+    /// <summary>One block of text for a P&amp;L's export: the Posted (GL) set, or the Billed set.</summary>
+    public static string PnlAssumptionsNote(bool posted) => string.Join(" ", posted ? PostedPnlAssumptions : BilledPnlAssumptions);
 
     /// <summary>P8: the two grades a partner or manager has, named apart wherever either is shown.</summary>
     public const string OwnWorkGrade = "Own work grade";
