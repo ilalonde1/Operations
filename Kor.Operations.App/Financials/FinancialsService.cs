@@ -495,8 +495,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             var feeBilledByWbs1    = t2.Result;
             var hourlyRevByWbs1    = t2b.Result;
             var feeSplitByWbs1     = t2d.Result;
-            var hrsByWbs1AndLabor  = t3.Result;
-            var costByWbs1AndLabor = t3b.Result;
+            var hrsByWbs1AndLabor  = t3.Result.ByCode;
+            var costByWbs1AndLabor = t3b.Result.ByCode;
             var earlierLabor       = t3c.Result;
             var apByWbs1           = t5.Result;
             var inspectionsByWbs1  = t6.Result.Counts;
@@ -667,6 +667,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 RevenueHistoryNote = revenueHistoryNote,
                 MaxPostedPeriod = maxPostedPeriod,
                 CollectionsSplitUnknownReason = inCollectionsSplit.UnknownReason,
+                LaborCodeNote = LaborCodeNote(t3.Result, t3b.Result),
                 UsdToCadRate = fxRate,
                 Fx = LoadFx,
             };
@@ -901,10 +902,10 @@ GROUP BY WBS1;";
             return result;
         }
 
-        private static Dictionary<(string Wbs1, int LaborCode), double> LoadHoursByLaborSync(
+        private static LaborByCode LoadHoursByLaborSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
-            var result = new Dictionary<(string, int), double>();
+            var result = new LaborByCode();
             using var cn = factory.Create();
             try { cn.Open(); }
             catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (hours by labor).", ex); }
@@ -925,19 +926,17 @@ GROUP BY WBS1, LaborCode;";
                 {
                     ct.ThrowIfCancellationRequested();
                     var wbs1 = GetTrimmed(r, 0);
-                    var laborObj = r.IsDBNull(1) ? null : r.GetValue(1);
-                    if (string.IsNullOrWhiteSpace(wbs1) || laborObj == null) continue;
-                    if (TryParseLaborCode(laborObj, out var laborCode))
-                        result[(wbs1, laborCode)] = GetDouble(r, 2);
+                    if (string.IsNullOrWhiteSpace(wbs1)) continue;   // cannot happen: the WHERE names the jobs
+                    result.Add(wbs1, r.IsDBNull(1) ? null : r.GetValue(1), GetDouble(r, 2));
                 }
             }
             return result;
         }
 
-        private static Dictionary<(string Wbs1, int LaborCode), double> LoadCostByLaborSync(
+        private static LaborByCode LoadCostByLaborSync(
             VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
-            var result = new Dictionary<(string, int), double>();
+            var result = new LaborByCode();
             using var cn = factory.Create();
             try { cn.Open(); }
             catch (OdbcException ex) { throw new InvalidOperationException("ODBC connection failed (cost by labor).", ex); }
@@ -960,10 +959,8 @@ GROUP BY WBS1, LaborCode;";
                 {
                     ct.ThrowIfCancellationRequested();
                     var wbs1 = GetTrimmed(r, 0);
-                    var laborObj = r.IsDBNull(1) ? null : r.GetValue(1);
-                    if (string.IsNullOrWhiteSpace(wbs1) || laborObj == null) continue;
-                    if (TryParseLaborCode(laborObj, out var laborCode))
-                        result[(wbs1, laborCode)] = GetDouble(r, 2);
+                    if (string.IsNullOrWhiteSpace(wbs1)) continue;   // cannot happen: the WHERE names the jobs
+                    result.Add(wbs1, r.IsDBNull(1) ? null : r.GetValue(1), GetDouble(r, 2));
                 }
             }
             return result;
@@ -1849,6 +1846,71 @@ LEFT JOIN [{catalog}].dbo.PR pr
         }
 
 
+        /// <summary>
+        /// D06 (Codex 20 Dec, row 10464): one read of tkDetail by job and stored labour code. A row is ADDED to its job and
+        /// code, so two stored spellings of one code ("10" and "010") sum. A row whose code is none of the eight the
+        /// Overview has a column for (a ninth code, no code, a code that is not a number) is kept in
+        /// <see cref="Unplaced"/> and reported by <see cref="LaborCodeNote"/>. Decided on purpose: such hours and cost do
+        /// NOT join a column, the job's cost or the hours under Billed/Hr; they are left out and the screen says so.
+        /// </summary>
+        internal sealed class LaborByCode
+        {
+            /// <summary>The eight codes the row builder reads (LaborCodes.cs).</summary>
+            internal static readonly IReadOnlySet<int> ColumnCodes = new HashSet<int>
+            {
+                LaborCodes.Engineering, LaborCodes.Drafting, LaborCodes.Checking, LaborCodes.Inspection,
+                LaborCodes.DocPrep, LaborCodes.General, LaborCodes.Admin, LaborCodes.NonBillable,
+            };
+
+            internal const string NoCode = "no code";
+
+            internal Dictionary<(string Wbs1, int LaborCode), double> ByCode { get; } = new();
+
+            /// <summary>What no column holds, by code as stored (a number is written as the number): the jobs and the sum.</summary>
+            internal Dictionary<string, (HashSet<string> Jobs, double Amount)> Unplaced { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+            internal void Add(string wbs1, object? storedCode, double amount)
+            {
+                var hasCode = storedCode is not null and not DBNull;
+                if (hasCode && TryParseLaborCode(storedCode!, out var code) && ColumnCodes.Contains(code))
+                {
+                    ByCode[(wbs1, code)] = (ByCode.TryGetValue((wbs1, code), out var had) ? had : 0.0) + amount;
+                    return;
+                }
+                var text = hasCode ? (Convert.ToString(storedCode, CultureInfo.InvariantCulture) ?? "").Trim() : "";
+                var key = text.Length == 0 ? NoCode
+                    : int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number.ToString(CultureInfo.InvariantCulture)
+                    : text;
+                var entry = Unplaced.TryGetValue(key, out var e) ? e : (Jobs: new HashSet<string>(StringComparer.OrdinalIgnoreCase), Amount: 0.0);
+                entry.Jobs.Add(wbs1);
+                Unplaced[key] = (entry.Jobs, entry.Amount + amount);
+            }
+        }
+
+        /// <summary>D06: what the two labour reads could not put in a column, for the Overview; null when nothing.</summary>
+        internal static string? LaborCodeNote(LaborByCode hours, LaborByCode cost)
+        {
+            var codes = hours.Unplaced.Keys.Concat(cost.Unplaced.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList();
+            if (codes.Count == 0) return null;
+            var jobs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var parts = new List<string>();
+            foreach (var c in codes)
+            {
+                var codeJobs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var hrs = 0.0; var amt = 0.0;
+                if (hours.Unplaced.TryGetValue(c, out var h)) { codeJobs.UnionWith(h.Jobs); hrs = h.Amount; }
+                if (cost.Unplaced.TryGetValue(c, out var k)) { codeJobs.UnionWith(k.Jobs); amt = k.Amount; }
+                jobs.UnionWith(codeJobs);
+                var name = string.Equals(c, LaborByCode.NoCode, StringComparison.OrdinalIgnoreCase) ? LaborByCode.NoCode : $"code {c}";
+                parts.Add($"{name} ({hrs.ToString("N1", CultureInfo.CurrentCulture)} hours, {amt.ToString("N0", CultureInfo.CurrentCulture)} of labour cost as Deltek stores it, not converted, {codeJobs.Count} job(s))");
+            }
+            // "timesheet lines", not "hours or cost": a code is named even when its lines sum to zero, because the sum is over
+            // every job and a zero can hide a plus on one job and a minus on another.
+            return $"Labour codes: {jobs.Count} job(s) have timesheet lines on a labour code this screen has no column for. "
+                + "They are left out of the hour and cost columns and of every figure built from them: " + string.Join("; ", parts) + ".";
+        }
+
         private static bool TryParseLaborCode(object v, out int code)
         {
             code = 0;
@@ -1998,6 +2060,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public FxRates Fx { get; set; } = FxRates.Unloaded;
         // D12 (Codex 20 Dec): null when the In Collections split is known; otherwise why it is not (lookup failed / not configured).
         public string? CollectionsSplitUnknownReason { get; set; }
+        // D06 (Codex 20 Dec): hours or cost on a labour code no column holds (a ninth code, no code, not a number); null when none.
+        public string? LaborCodeNote { get; set; }
     }
 
     /// <summary>

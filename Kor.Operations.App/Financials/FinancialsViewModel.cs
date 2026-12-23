@@ -644,6 +644,10 @@ namespace Kor.Operations.Financials
         public string? FxRateNote => LastSnapshot?.Fx is { } fx ? FxRateNoteFor(fx) : null;
         public Visibility FxRateNoteVisibility => string.IsNullOrEmpty(FxRateNote) ? Visibility.Collapsed : Visibility.Visible;
 
+        /// <summary>D06 (Codex 20 Dec): hours or labour cost the load found on a labour code no column holds; null when none.</summary>
+        public string? LaborCodeNote => LastSnapshot?.LaborCodeNote;
+        public Visibility LaborCodeNoteVisibility => string.IsNullOrEmpty(LaborCodeNote) ? Visibility.Collapsed : Visibility.Visible;
+
         internal static string FxRateNoteFor(FxRates fx)
             => fx.PositionNote() + " Job totals, receivables and backlog are positions as of today and use this rate; billing by month uses the rate of each month's own year. " + FxYearSplit.InTheDetail
                + (fx.Position().IsProvisional ? " " + fx.Position().Reason : "");
@@ -875,6 +879,8 @@ namespace Kor.Operations.Financials
                 LastSnapshot = snap;
                 OnPropertyChanged(nameof(FxRateNote));
                 OnPropertyChanged(nameof(FxRateNoteVisibility));
+                OnPropertyChanged(nameof(LaborCodeNote));
+                OnPropertyChanged(nameof(LaborCodeNoteVisibility));
                 _appliedTargetRateBudget = _odbcOptions?.UseTargetRateBudget ?? _useTargetRateBudget;
                 if (_odbcOptions is not null) _appliedRates = (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate);
                 OnPropertyChanged(nameof(IsAppliedTargetRateBudget));

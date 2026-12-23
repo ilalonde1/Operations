@@ -505,6 +505,12 @@
                             <TextBlock Text="{Binding FxRateNote}" FontSize="12" TextWrapping="Wrap" Foreground="#6B7280"
                                        AutomationProperties.Name="US dollar rate note"/>
                         </Border>
+                        <!-- D06 (Codex 20 Dec): hours or labour cost on a labour code no column holds are named here, not dropped in silence. -->
+                        <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
+                                Visibility="{Binding LaborCodeNoteVisibility}">
+                            <TextBlock Text="{Binding LaborCodeNote}" FontSize="12" TextWrapping="Wrap" Foreground="#B45309"
+                                       AutomationProperties.Name="Labour code note"/>
+                        </Border>
                         <Border Style="{StaticResource Card}" Padding="10" Margin="0,0,0,8"
                                 Visibility="{Binding TotalsVisibility}"
                                 ToolTipService.InitialShowDelay="250"

@@ -1,0 +1,104 @@
+waiting 18:15:17
+start 18:15:17 slot  head 6afff7e7
+Test run for C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\bin\Debug\net8.0-windows10.0.19041.0\Kor.Operations.App.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 8.0.34)
+[xUnit.net 00:00:02.19]   Discovering: Kor.Operations.App.Tests
+[xUnit.net 00:00:02.82]   Discovered:  Kor.Operations.App.Tests
+[xUnit.net 00:00:02.84]   Starting:    Kor.Operations.App.Tests
+[xUnit.net 00:00:02.94]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D52_TypingAnotherNameAfterAPick_DropsThePick [FAIL]
+[xUnit.net 00:00:02.94]       Assert.Null() Failure: Value is not null
+[xUnit.net 00:00:02.94]       Expected: null
+[xUnit.net 00:00:02.94]       Actual:   DeltekClientCandidate { ClientId = CL001, Name = Acme Developments, Type = , SimilarityScore = 1 }
+[xUnit.net 00:00:02.94]       Stack Trace:
+[xUnit.net 00:00:02.94]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(179,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D52_TypingAnotherNameAfterAPick_DropsThePick()
+[xUnit.net 00:00:02.94]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:02.94]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:02.95]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D51_AFilterTickedDuringALoad_IsNotDropped_AndTheHeaderIsTheFilterThatWasRead [FAIL]
+[xUnit.net 00:00:02.95]       Assert.DoesNotMatch() Failure: Match found
+[xUnit.net 00:00:02.95]                                           ↓ (pos 80)
+[xUnit.net 00:00:02.95]       String: ···"lt)\r\n    {\r\n        if (IsBusy)\r\n        "···
+[xUnit.net 00:00:02.95]       RegEx:  "if \\(IsBusy\\)\\s*\\{?\\s*return;"
+[xUnit.net 00:00:02.95]       Stack Trace:
+[xUnit.net 00:00:02.95]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(165,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D51_AFilterTickedDuringALoad_IsNotDropped_AndTheHeaderIsTheFilterThatWasRead()
+[xUnit.net 00:00:02.95]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:02.95]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:02.95]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_CancelIsOff_WhileASaveIsRunning [FAIL]
+[xUnit.net 00:00:02.95]       Assert.False() Failure
+[xUnit.net 00:00:02.95]       Expected: False
+[xUnit.net 00:00:02.95]       Actual:   True
+[xUnit.net 00:00:02.95]       Stack Trace:
+[xUnit.net 00:00:02.95]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(203,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_CancelIsOff_WhileASaveIsRunning()
+[xUnit.net 00:00:02.95]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:02.95]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:02.95]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_TheWindowRefusesToCloseDuringASave_AndABadAmountBlocksIt [FAIL]
+[xUnit.net 00:00:02.95]       Assert.Contains() Failure: Sub-string not found
+[xUnit.net 00:00:02.95]       String:    "#nullable enable\r\nusing System.Windows;\r\n"···
+[xUnit.net 00:00:02.95]       Not found: "Closing += (_, e) => { if (_vm.IsBusy) e."···
+[xUnit.net 00:00:02.95]       Stack Trace:
+[xUnit.net 00:00:02.95]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(210,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_TheWindowRefusesToCloseDuringASave_AndABadAmountBlocksIt()
+[xUnit.net 00:00:02.95]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:02.95]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:02.96]     Kor.Operations.App.Tests.Financials.LedgerClosingTests.D53_TheStatusOnScreenChangesOnlyAfterTheServerHasIt [FAIL]
+[xUnit.net 00:00:02.96]       Assert.DoesNotContain() Failure: Sub-string found
+[xUnit.net 00:00:02.96]                                         ↓ (pos 676)
+[xUnit.net 00:00:02.96]       String: ···"     {\r\n            Status = targetStatus"···
+[xUnit.net 00:00:02.96]       Found:  "Status = targetStatus;"
+[xUnit.net 00:00:02.96]       Stack Trace:
+[xUnit.net 00:00:02.96]         C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs(187,0): at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D53_TheStatusOnScreenChangesOnlyAfterTheServerHasIt()
+[xUnit.net 00:00:02.96]            at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+[xUnit.net 00:00:02.96]            at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+[xUnit.net 00:00:02.96]   Finished:    Kor.Operations.App.Tests
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D52_TypingAnotherNameAfterAPick_DropsThePick [16 ms]
+  Error Message:
+   Assert.Null() Failure: Value is not null
+Expected: null
+Actual:   DeltekClientCandidate { ClientId = CL001, Name = Acme Developments, Type = , SimilarityScore = 1 }
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D52_TypingAnotherNameAfterAPick_DropsThePick() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 179
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D51_AFilterTickedDuringALoad_IsNotDropped_AndTheHeaderIsTheFilterThatWasRead [4 ms]
+  Error Message:
+   Assert.DoesNotMatch() Failure: Match found
+                                    ↓ (pos 80)
+String: ···"lt)\r\n    {\r\n        if (IsBusy)\r\n        "···
+RegEx:  "if \\(IsBusy\\)\\s*\\{?\\s*return;"
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D51_AFilterTickedDuringALoad_IsNotDropped_AndTheHeaderIsTheFilterThatWasRead() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 165
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_CancelIsOff_WhileASaveIsRunning [1 ms]
+  Error Message:
+   Assert.False() Failure
+Expected: False
+Actual:   True
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_CancelIsOff_WhileASaveIsRunning() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 203
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_TheWindowRefusesToCloseDuringASave_AndABadAmountBlocksIt [2 ms]
+  Error Message:
+   Assert.Contains() Failure: Sub-string not found
+String:    "#nullable enable\r\nusing System.Windows;\r\n"···
+Not found: "Closing += (_, e) => { if (_vm.IsBusy) e."···
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D54_TheWindowRefusesToCloseDuringASave_AndABadAmountBlocksIt() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 210
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Failed Kor.Operations.App.Tests.Financials.LedgerClosingTests.D53_TheStatusOnScreenChangesOnlyAfterTheServerHasIt [2 ms]
+  Error Message:
+   Assert.DoesNotContain() Failure: Sub-string found
+                                  ↓ (pos 676)
+String: ···"     {\r\n            Status = targetStatus"···
+Found:  "Status = targetStatus;"
+  Stack Trace:
+     at Kor.Operations.App.Tests.Financials.LedgerClosingTests.D53_TheStatusOnScreenChangesOnlyAfterTheServerHasIt() in C:\VIsual Studio Projects\Operations-fin-close-red\Kor.Operations.App\Kor.Transmittals.App.Tests\Financials\LedgerClosingTests.cs:line 187
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Test Run Failed.
+Total tests: 5
+     Failed: 5
+ Total time: 4.1978 Seconds
+EXIT 1 18:16:10 :: test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --nologo -v q --filter FullyQualifiedName~LedgerClosingTests.D51_|FullyQualifiedName~LedgerClosingTests.D52_|FullyQualifiedName~LedgerClosingTests.D53_|FullyQualifiedName~LedgerClosingTests.D54_ --logger console;verbosity=normal
