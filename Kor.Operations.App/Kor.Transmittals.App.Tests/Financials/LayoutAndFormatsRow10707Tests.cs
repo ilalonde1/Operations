@@ -579,4 +579,60 @@ public sealed class LayoutAndFormatsRow10707Tests
             Assert.True(Math.Abs(CharBox(block, amount.Index).Top - CharBox(block, amount.Index + amount.Length - 1).Top) < 1,
                 $"\"{amount.Value.Replace('\u00A0', ' ')}\" at {amount.Index} is drawn on two lines");
     });
+
+    /// <summary>The last look, fault 2: the client's detail (the Clients section) at laptop size showed half a row of its job table, cut
+    /// by the window's bottom edge. The job table holds four whole rows or more, and it is either whole inside the detail card or the
+    /// detail scrolls as one to bring it there; at 1900 x 1032 nothing scrolls and the table still fills the card. Drawn with the split's
+    /// real lines (FxYearSplit.Lines, the 2025 line among them) on a made-up client of six jobs. COVERS: 1554 x 978 and 1900 x 1032,
+    /// a US client with six years of billing. NOT: a split of more years, another width, the other sections, or what a wheel over the
+    /// job table scrolls. A same-class fault it would NOT catch: a table cut at a height between or below these two.</summary>
+    [Theory]
+    [InlineData(1554, 978)]
+    [InlineData(1900, 1032)]
+    public void Look3_Item2_TheClientsJobTable_ShowsFourRowsWhole_OrTheDetailScrollsAsOne(int width, int height) => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var vm = FinancialsR3OverviewTests.NewVm(out _);
+        FinancialsWindowRenderTests.Fill(vm);
+        vm.SectionIndex = 4;
+        vm.ClientRows.Clear();
+        for (var i = 0; i < 12; i++)
+        {
+            var client = new ClientRollupRow { ClientId = "C" + i, ClientName = $"Client {i:0000} Developments Ltd.", ProjectCount = 6, ActiveProjectCount = 2, LifetimeFee = 3_000_000 - i, LifetimeBilled = 2_310_000, LifetimeDirectLaborCost = 540_000 };
+            for (var j = 0; j < 6; j++)
+                client.Projects.Add(new ClientProjectRow { Wbs1 = $"3100{j}-01", Name = "Example tower " + (j + 1), Phase = "4.CD", IsActive = j < 2, Fee = 500_000, FeeBilled = 385_000, Outstanding = 40_000, Outstanding90Plus = 10_000 });
+            vm.ClientRows.Add(client);
+        }
+        vm.ClientView.Refresh();
+        vm.SelectedClient = vm.ClientRows[1];
+        for (var i = 0; i < 500 && vm.SelectedClientFxSplit.Length == 0; i++) { DrainDispatcher(); System.Threading.Thread.Sleep(10); }
+        // The split's own lines, from the builder the window uses: made-up US dollars, 2025 at the entered final rate.
+        var rates = FxRates.Build(new[] { new FxDailyRate(new DateOnly(2026, 12, 21), 1.393639m) }, new[] { new FxYearFinalRate(2025, 1.3985m, "made up") },
+            FxConfiguredRates.From(new Kor.Operations.App.Options.FinancialsOptions { BilledUsdToCadRate = "1.36", UsdToCadRateByYear = "2021:1.253526,2022:1.301267,2023:1.349669,2024:1.369795" }), new DateOnly(2026, 12, 22));
+        var split = FxYearSplit.Build(rates, Enumerable.Range(2021, 6).Select(y => (y, 150_000m + y)), FxConfiguredUse.ByYear)!.ToText();
+        typeof(FinancialsViewModel).GetProperty(nameof(FinancialsViewModel.SelectedClientFxSplit))!.SetValue(vm, split);
+        // The Total Clients tile's note of the clients not listed, as the live page carries it: it takes height from the detail.
+        typeof(FinancialsViewModel).GetProperty(nameof(FinancialsViewModel.ClientsLeftOut))!.SetValue(vm, new ClientsLeftOut(340, 5_867, 180));
+
+        var window = new FinancialsWindow(vm);
+        Render(window, new Size(width, height), Path.Combine(Dir, $"look3-item2-client-detail-{width}.png"));
+        var root = (FrameworkElement)window.Content;
+        var grid = GridWith(root, "Project #", "Opened");
+        var card = All<Border>(root).Last(b => b.IsAncestorOf(grid) && !grid.IsAncestorOf(b) && b.Padding == new Thickness(0) && b.ActualHeight > grid.ActualHeight + 100);
+        var rowsArea = All<ScrollContentPresenter>(grid).First();
+        var rows = All<DataGridRow>(grid).ToList();
+        var whole = rows.Count(r => BoxOf(r, rowsArea).Top >= -0.5 && BoxOf(r, rowsArea).Bottom <= rowsArea.ActualHeight + 0.5);
+        Assert.True(whole >= 4, $"the job table shows {whole} of its 6 rows whole (it is {grid.ActualHeight:N0} high) at {width} x {height}");
+
+        // Whole inside the card as drawn, or the detail scrolls as one and its scroll reaches the table's foot.
+        var scroll = All<ScrollViewer>(card).FirstOrDefault(s => s.IsAncestorOf(grid));
+        var below = BoxOf(grid, root).Bottom - BoxOf(card, root).Bottom;
+        if (width >= 1900)
+        {
+            Assert.True(scroll is null || scroll.ScrollableHeight < 0.5, $"at {width} x {height} the detail scrolls by {scroll?.ScrollableHeight:N0}: it fitted whole before");
+            Assert.InRange(-below, 0, 14);   // the table still fills the card to its foot
+        }
+        else
+            Assert.True(below <= 0.5 || (scroll is not null && scroll.ScrollableHeight >= below), $"the job table runs {below:N0} past the card's foot and the detail scrolls by {scroll?.ScrollableHeight:N0} at {width} x {height}");
+        Assert.True(BoxOf(card, root).Bottom <= root.ActualHeight + 0.5, "the detail card runs past the window's foot");
+    });
 }
