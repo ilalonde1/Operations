@@ -6,32 +6,34 @@ Your area: the Financials Overview, Clients, Revenue Forecast, the project page,
 
 Your tasks: 0 (your share of the 81 left over: 27: the 23 you called PARTLY and D06 to D09 in your second review's part 2; D46 to D49 and D51 to D53 are Collections, so PAUSED may apply as the brief says), 1, 2 and 4 for your area. Task 3 (the proof's claims) is yours alone.
 
-## What this part asks you to read (measured at the first pin, with git ls-tree -r -l)
-80 of the 289 changed files in scope are yours: 1767978 bytes (0 of the 80 were deleted and have no bytes: read their removal in the diff).
-You also read two files on part 1's list: docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-LEDGER.md (50,498 bytes; only the rows of your findings) and Kor.Operations.Business/FinancialCaveats.cs (15,316 bytes; for task 4).
-Total asked: 1833792 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
+## What this part asks you to read (measured at the pin, with git ls-tree -r -l)
+81 of the 303 changed files in scope are yours: 1788989 bytes (0 of the 81 were deleted and have no bytes: read their removal in the diff).
+1 of the 81 changed first after 2fbbc96a (board row 10707): Kor.Operations.App/Financials/FinancialMetricDictionaryWindow.xaml (the KPI Dictionary window, with the closed "Technical detail" part).
+You also read two files on part 1's list: docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-LEDGER.md (50,498 bytes; only the rows of your findings) and Kor.Operations.Business/FinancialCaveats.cs (15,777 bytes; for task 4).
+Total asked: 1855264 bytes. The second review's smallest measured part was 1,882,296 bytes (the brief says how that was measured). Not counted: the brief and this file, and docs/codex/CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-RESPONSE.md, which did not change (read only the findings of your share in it). Anything else you open is extra: name it in your response.
 
 Bytes, then path:
 
-- 7156 Kor.Operations.App/Financials/DeliveryConfidenceCalculator.cs
+- 7221 Kor.Operations.App/Financials/DeliveryConfidenceCalculator.cs
 - 9237 Kor.Operations.App/Financials/DeltekSchemaValidator.cs
-- 4415 Kor.Operations.App/Financials/DraftUtilizationRow.cs
-- 14869 Kor.Operations.App/Financials/FinancialMetricDefinitions.cs
-- 12248 Kor.Operations.App/Financials/FinancialsHeadlineCalculator.cs
-- 144573 Kor.Operations.App/Financials/FinancialsService.cs
-- 78394 Kor.Operations.App/Financials/FinancialsViewModel.cs
-- 223302 Kor.Operations.App/Financials/FinancialsWindow.xaml
-- 24410 Kor.Operations.App/Financials/FinancialsWindow.xaml.cs
+- 4600 Kor.Operations.App/Financials/DraftUtilizationRow.cs
+- 15018 Kor.Operations.App/Financials/FinancialMetricDefinitions.cs
+- 8732 Kor.Operations.App/Financials/FinancialMetricDictionaryWindow.xaml
+- 12438 Kor.Operations.App/Financials/FinancialsHeadlineCalculator.cs
+- 145100 Kor.Operations.App/Financials/FinancialsService.cs
+- 78739 Kor.Operations.App/Financials/FinancialsViewModel.cs
+- 223988 Kor.Operations.App/Financials/FinancialsWindow.xaml
+- 24609 Kor.Operations.App/Financials/FinancialsWindow.xaml.cs
 - 6231 Kor.Operations.App/Financials/HotlistToggle.cs
 - 5208 Kor.Operations.App/Financials/JobActivity.cs
-- 15017 Kor.Operations.App/Financials/MetricDefinitions/Definitions.BillingManager.cs
-- 26915 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Core.cs
-- 10676 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Portfolio.cs
-- 67040 Kor.Operations.App/Financials/ProjectFinancialDetailWindow.xaml
-- 59046 Kor.Operations.App/Financials/ProjectFinancialDetailWindow.xaml.cs
-- 9049 Kor.Operations.App/Financials/UtilizationRow.cs
+- 15238 Kor.Operations.App/Financials/MetricDefinitions/Definitions.BillingManager.cs
+- 26758 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Core.cs
+- 10689 Kor.Operations.App/Financials/MetricDefinitions/Definitions.Portfolio.cs
+- 67405 Kor.Operations.App/Financials/ProjectFinancialDetailWindow.xaml
+- 59876 Kor.Operations.App/Financials/ProjectFinancialDetailWindow.xaml.cs
+- 9230 Kor.Operations.App/Financials/UtilizationRow.cs
 - 6459 Kor.Operations.App/Financials/WatchlistSyncClient.cs
-- 4996 Kor.Operations.App/GridHeadingTooltip.cs
+- 6509 Kor.Operations.App/GridHeadingTooltip.cs
 - 6390 Kor.Operations.App/Kor.Transmittals.App.Tests/DeliveryConfidenceCalculatorTests.cs
 - 11382 Kor.Operations.App/Kor.Transmittals.App.Tests/FinancialCalculationTests.cs
 - 6988 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/ClientJobsAndGlTableTests.cs
@@ -81,14 +83,14 @@ Bytes, then path:
 - 6183 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/MetricDefinitions/MetricDefinitionsAiContextTests.cs
 - 3579 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/MetricDefinitions/PmToolsMethodologyKeysTests.cs
 - 8299 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/MetricDefinitions/ToolDefinitionDriftTests.cs
-- 13210 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/OverviewBarAndAnalyticsNameTests.cs
+- 13428 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/OverviewBarAndAnalyticsNameTests.cs
 - 5165 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/ProjectDetailAuditFixesTests.cs
 - 10085 Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/ProjectFinancialDetailWindowRenderTests.cs
 - 12070 Kor.Operations.App/Services/FirmContextProvider.cs
 - 346 Kor.Operations.Business/DeliveryConfidenceLevel.cs
 - 6671 Kor.Operations.Business/JobCostSql.cs
 - 7607 Kor.Operations.Business/SharedOptions.cs
-- 106418 docs/KOR-Financials-Deltek-Proof-2026-12-21.md
+- 113167 docs/KOR-Financials-Deltek-Proof-2026-12-21.md
 - 121041 docs/KOR-Financials-Secondary-Figures-One-By-One-2026-12-22.md
 - 10437 docs/codex/CODEX-FINANCIALS-R3-J.md
 - 13561 docs/codex/CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21-LEDGER-2.md

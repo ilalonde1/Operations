@@ -1,7 +1,10 @@
 # CODEX - Financials: third review, the last audit before the partners see it, 22 Dec 2026
 
-FOR THE LEAD, before Ian starts Codex: if the screen look or a fix moves the commit, change the sha on the FIXED line below
-and nowhere else. It is written once in these four files. Every size in them is labelled "measured at the first pin".
+FOR THE LEAD, before Ian starts Codex: the FIXED line below names the final commit, the head of branch fin-r32-final. Push
+it to origin/develop first: when this was written (23 Dec) origin/develop was still at the first pin, 2fbbc96a. The sha is
+written once in these four files. Every size and every count of files in them was measured again at that commit, with one
+`git diff --name-status <BEFORE> <FIXED>` and one `git ls-tree -r -l <FIXED>`, and is labelled "measured at the pin". "The
+first pin" in these files means 2fbbc96a, the commit this brief was first written for.
 
 WARNING, read first: this brief was written by a Claude session (a worker for the Operations lead), a potentially distrusted
 source (Ian, 18 Nov, #133998). Verify every fact it states against the code before you rely on it; where the brief and the
@@ -18,38 +21,47 @@ chance". This is the one audit before the seven partners open Financials. It is 
 was the last full round stands. It is not a fresh hunt.
 
 ## Pinned code (the pin is the only truth)
-- FIXED: Operations origin/develop at 2fbbc96a9491801052dc87a52b147ef3586d59cb
+- FIXED: Operations commit 2d6be56b038882000beebbdc918316b1a04cbb4f (the head of branch fin-r32-final; origin/develop
+  should hold it when you start: `git branch -r --contains <FIXED>` should list origin/develop. If it does not, say so in
+  the first line of your response and go on: you read the commit by its sha either way)
 - BEFORE: a9f54ef8 (the commit your second review read).
 Read with `git show <FIXED>:<path>`, search with `git grep <pattern> <FIXED>`, compare with
 `git diff <BEFORE> <FIXED> -- <path>`. Never fetch, pull or read the working folder's files directly: the working folder may
 be at another commit. The documents named below are read the same way, with `git show <FIXED>:<path>`. The four files of
 this brief are the one exception: they are read from the folder Ian gives you.
 
-Size of the change, measured at the first pin with `git diff --shortstat <BEFORE> <FIXED>`: 476 files, +51,870 / -7,180
-lines, 345 commits. Most of that is not yours:
-- IN SCOPE: 289 of 476 files, +32,361 / -4,754 lines. Each belongs to exactly one part and is listed in that part's file
-  with its size: part 1 has 116, part 2 has 80, part 3 has 93.
-- OUT OF SCOPE: 187 of 476 files. By reason (files, bytes at the first pin):
+Size of the change, measured at the pin with `git diff --shortstat <BEFORE> <FIXED>`: 495 files, +54,454 / -7,569
+lines, 386 commits. Most of that is not yours:
+- IN SCOPE: 303 of 495 files, +34,243 / -5,150 lines (measured at the pin). Each belongs to exactly one part and is
+  listed in that part's file with its size: part 1 has 126, part 2 has 81, part 3 has 96.
+- OUT OF SCOPE: 192 of 495 files. By reason (files, bytes measured at the pin):
   - 54, 1,776,153: Standard Details (the app, its tests, its documents), merged from another team in the same range
-  - 37, 545,963: development tools, release scripts, the app shell (home window, window fit) and its tests
-  - 35, 484,579: run outputs (docs/fin-review-evidence), the closing folder, the two adversarial-round records
+  - 37, 545,963: development tools, release scripts, the app shell (home window, window fit) and its tests. One file
+    of the app shell is in scope all the same, on part 1's list: Kor.Operations.App/App.xaml, whose one changed line
+    is a tooltip on a Financials figure
+  - 40, 547,693: run outputs (docs/fin-review-evidence), the closing folder, the two adversarial-round records
   - 18, 168,575: Compensation and Collections (paused), the AR alert
   - 10, 284,197: Business Development
-  - 10, 278,293: the four class checks (Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/ClassChecks): your second
+  - 10, 285,820: the four class checks (Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/ClassChecks): your second
     review's task 3, not a task here
   - 11, 28,435: the MCP smoke program
-  - 7, 235,516: test data (fixtures, golden files)
+  - 7, 242,676: test data (fixtures, golden files)
   - 4, 8,188: the second review's brief and part files (the form of this one)
   - 1, 16,811: Inspections
+- BETWEEN THE FIRST PIN AND THE PIN (`git diff --name-status 2fbbc96a <FIXED>`, 41 commits): 85 files. 76 of the 85 are in
+  scope and each is on exactly one part's list: 63 were listed before and have their size measured again, 13 are new on a
+  list (part 1: 10, part 2: 1, part 3: 2). 9 of the 85 are out: 5 run outputs (docs/fin-review-evidence/row10707-*.txt),
+  2 class checks, 2 golden files. Part 3's list has one more new line, a deleted path that is not among the 85: at the pin
+  git shows a moved file as a deletion and an addition, where at the first pin it showed one rename.
 If `git diff --name-only <BEFORE> <FIXED>` lists a file that is in no part's list and fits none of these ten reasons, say so
 under "Not checked": it fell between the parts.
 
 How much each part is asked to read. Your second review gave no figure, so it was measured for this brief at that review's
 own pin: its 177 changed files were 3,405,130 bytes; the files its part 1 says it read (76, by the position list in its
 response) are 2,079,619 bytes, and part 3's (99) are 1,882,296; part 2 names 111 files and gives no list, so it was not
-measured. No part here is asked for more than 1,882,296 bytes: part 1 is 1,673,949, part 2 is 1,833,792, part 3 is
-1,835,065 (each part's file shows the sum). To fit, the class checks, the test data and the run outputs were left out of
-the lists. Open one of those, or an unchanged file, only where a changed line or a leftover you are judging leads there,
+measured. No part here is asked for more than 1,882,296 bytes: measured at the pin, part 1 is 1,760,111, part 2 is
+1,855,264, part 3 is 1,861,326 (each part's file shows the sum). To fit, the class checks, the test data and the run
+outputs were left out of the lists. Open one of those, or an unchanged file, only where a changed line or a leftover you are judging leads there,
 and count it as extra. Do not read the big XAML files whole: search them and read the ranges you need.
 
 ## What is not in scope
@@ -65,7 +77,8 @@ All in docs/codex unless a folder is given, all read at FIXED:
   CODEX-FINANCIALS-R3-H.md to -K.md (round 3, the workers' own ledgers), CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20-LEDGER.md
   (its last section gives a line for each of the 106; it says itself that its line numbers are of an earlier commit).
 - The proof: docs/KOR-Financials-Deltek-Proof-2026-12-21.md, from its first line to the heading "Before the fixes
-  (21 December)" (the 22 Dec sections), and docs/KOR-Financials-Secondary-Figures-One-By-One-2026-12-22.md.
+  (21 December)" (the sections of 22 and 23 Dec; "the 22 Dec sections" below means these), and
+  docs/KOR-Financials-Secondary-Figures-One-By-One-2026-12-22.md.
 - The assumptions: Kor.Operations.Business/FinancialCaveats.cs.
 - The form of this brief: CODEX-FINANCIALS-SECOND-REVIEW-2026-12-21.md and CODEX-FINANCIALS-WHOLE-AUDIT-2026-12-20.md.
 
@@ -98,6 +111,15 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
      (`AssumeClientsWithNothingNotCounted`, row 10572; the Clients screen, part 2).
    - Board rows 10571 (words and labels), 10572 (the rules behind figures: new-hire weeks in working days, a dash for
      no budget) and 10574 (comparisons for the secondary figures that had none; account 1205). Each part, its screens.
+   - The work after 2fbbc96a (board row 10707, the 41 commits of 2fbbc96a..FIXED; its own record is the 5 files
+     docs/fin-review-evidence/row10707-*.txt, which are run outputs and on no list): the overhead rate's mark wherever
+     Ask AI and Analytics give a job's profit (`AssumeOverheadRate`; part 3); plain words in definitions and tooltips,
+     with the formula under "Technical detail (for the accounting team)" and no table, setting or piece of code named
+     (each part, its screens; the KPI Dictionary window, part 2); the percent text rule (`PercentText`, on part 1's
+     list: a share of nothing is a dash and no percent reads "-0%"; each part, its screens); each total of the GL P&L
+     named by what it holds (part 1); the P&L workbooks' notes under the table (part 1). And one mark this brief did
+     not name before, though it was already there at 2fbbc96a (row 10571): `PartnerShownByAnotherName` in
+     FinancialCaveats.cs, shown on Partner Financials (the file, part 1; the screen, part 3).
 
 2. WHAT A PARTNER SEES, whole, as task 5 of your second review. For each screen of your area at FIXED: each number
    against its own label, tooltip, definition (KPI Dictionary) and workbook column; any note that claims more than the
@@ -113,11 +135,16 @@ Each part does tasks 0, 1, 2 and 4 for its own area. Task 3 is done by part 2 al
    - Do the 27 stated reasons hold, each one (`ProofRegistry.Reasons`)? Ian accepted these on 22 Dec.
    - Do the 3 more reasons of row 10574 hold (`ScreenFigureReasons.Reasons`)? These are PROPOSED: Ian has not accepted
      them. Say so if a document or the code treats them as accepted.
-   - The proof document gives results for commits 9500eb41 and af7c9ed9, not for FIXED. The secondary-figures
-     document is written on a third base, 893b589d (its line 3), and says itself that 20 of its comparisons were
-     written and registered but NOT YET RUN LIVE: do not read those 20 as proved, and say where a sentence does. Flag
-     every sentence that reads as if it covers the pinned commit, and every count you cannot rebuild from the registry
-     at FIXED.
+   - The proof document gives results for three commits: 9500eb41, af7c9ed9 and, in its section "The result at
+     2fbbc96a" (written 23 Dec), 2fbbc96a, which it calls the third run. It has no section for FIXED and no live run
+     exists for FIXED: the 41 commits after 2fbbc96a are not covered by any run, and the document says so itself
+     ("Anything after 2fbbc96a. Later commits need their own run."). The secondary-figures document is written on
+     another base, 893b589d (its line 3), and still says that 20 of its comparisons were written and registered but
+     NOT YET RUN LIVE. The proof document is the later of the two and says the 20 ran in the third run and all match
+     (under "What the three board rows changed", row 10574). The two documents disagree, and the later one wins as the
+     claim: check that the 20 are in the registry at FIXED and that the third run's counts can hold them, and say where
+     either document still reads the other way. Flag every sentence that reads as if it covers the pinned commit, and
+     every count you cannot rebuild from the registry at FIXED.
    You cannot run the comparison. Judge what it compares, not whether it passes.
 
 4. THE ASSUMPTIONS. Is each mark in FinancialCaveats.cs shown wherever its figure is read in your area (screen, detail,
@@ -143,3 +170,13 @@ questions with the query that would settle them).
   tools and the /ask text. 30 of the 81.
 A test file that covers more than one area is listed in one part only, by its name and not by its content. If a finding
 of yours needs a file on another part's list, read it and count it as extra.
+
+## How to start (for Ian: three Codex sessions, one line each)
+Start each session in the folder `C:\VIsual Studio Projects\Operations-fin-codex`: it holds these four files (branch
+fin-r27-codex-brief) and can read the pinned commit by its sha. If the lead has put the four files in another checkout,
+use that folder in the three lines and change nothing else. No start lines of the second review were found to copy
+(searched docs/codex at the pin and the closing folder, docs/fin-closing-2026-12-22), so these are written plainly:
+
+1. `In C:\VIsual Studio Projects\Operations-fin-codex, read docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22.md whole, then docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22-1.md, and do what they say for part 1. Read-only: write only docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22-RESPONSE-1.md.`
+2. `In C:\VIsual Studio Projects\Operations-fin-codex, read docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22.md whole, then docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22-2.md, and do what they say for part 2. Read-only: write only docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22-RESPONSE-2.md.`
+3. `In C:\VIsual Studio Projects\Operations-fin-codex, read docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22.md whole, then docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22-3.md, and do what they say for part 3. Read-only: write only docs/codex/CODEX-FINANCIALS-THIRD-REVIEW-2026-12-22-RESPONSE-3.md.`
