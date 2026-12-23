@@ -437,39 +437,133 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.True(number.Top >= (20 * PtPerMm) - 1, "the number is above its detail's box");
         }
 
-        /// <summary>Ledger row 16 (reviews 6428-6432 minor 11): in a short box the strips give way and the marker's title is printed up
-        /// from the box's foot, so a two-line title reached the KOR number and "Project changes: see instructions" printed down from its
-        /// top. Now a title keeps to ONE line (ending in "…"; the instruction pages carry it whole) where two would reach them.
-        /// COMPARES: every word of the marker's title against the KOR number and every word of the note, by rectangle; that the title
-        /// still has two lines in a box with room, and at least its first word in every box.
-        /// DOES NOT: judge the look (custompdf_shortbox_*.pdf are rendered and looked at); the marker's circle (not text).
-        /// Same-class fault it would miss: the title printed over the drawing's own linework, which a short box does by design (review 6421).
-        /// NOT FIXED, and so not in the table: a box under about 20 mm high whose detail has typed changes. There even ONE title line
-        /// touches the note and the circle crosses it (looked at, at 18 mm, 22 Dec) - the three texts need more height than the box has.
-        /// The words' rectangles still clear by a hair at 18 mm, so this check would pass where the page looks wrong.</summary>
+        /// <summary>Ledger row 16 (reviews 6428-6432 minor 11; the lead's second piece, 22 Dec): in a short box the strips give way and
+        /// the marker is printed up from the box's foot while the KOR number and "Project changes: see instructions" are printed down
+        /// from its top. Two rules keep them apart:
+        /// - a title keeps to ONE line (ending in "…"; the instruction pages carry it whole) where two would reach the number or the note;
+        /// - where even the marker's circle or one title line would reach the note under the number, the note moves UP onto the number's
+        ///   line, after it. By the geometry that is a box under 54.5 pt = 19.2 mm high (the circle's top, 29.35 pt over the box's foot,
+        ///   against the note's foot, 25.2 pt under its top): the table has both sides of it, 19 and 19.5 mm, and 18 mm.
+        /// COMPARES: every word of the title against the KOR number and every word of the note, by rectangle; the circle's top (worked
+        /// out here from the box's foot) against the foot of every word of the note and of the number; where the note is (on the
+        /// number's line and right of it, or under it at its left); the number of title lines; all of it inside the box's width.
+        /// DOES NOT: judge the look (custompdf_shortbox_*.pdf are rendered and looked at); read the circle off the page (it is not text).
+        /// Same-class faults it would miss: the title printed over the drawing's own linework, which a short box does by design (review
+        /// 6421); a box narrower than the joined line (about 75 mm: this one is 80), where the note runs past the box's right edge;
+        /// a box under about 15 mm, where the circle reaches the KOR number itself.</summary>
         [Theory]
-        [InlineData(20, 1)]
-        [InlineData(22.5, 1)]
-        [InlineData(26, 2)]
-        [InlineData(40, 2)]
-        public void A_two_line_title_in_a_short_box_does_not_run_into_the_KOR_number_or_its_note(double heightMm, int titleLines)
+        [InlineData(18, 1, true)]
+        [InlineData(19, 1, true)]
+        [InlineData(19.5, 1, false)]
+        [InlineData(20, 1, false)]
+        [InlineData(22.5, 1, false)]
+        [InlineData(26, 2, false)]
+        [InlineData(40, 2, false)]
+        public void In_a_short_box_the_marker_does_not_run_into_the_KOR_number_or_its_note(double heightMm, int titleLines, bool noteOnTheNumbersLine)
         {
             var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Short", "Ian", Fixed, new[]
             {
-                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ART"), 20, 20, 60, heightMm,
-                    "TYPICAL FOOTING", "Bars to suit.", SheetDetailNumber: 1, JobTitle: "FOOTING ALONG GRIDLINE ALPHA BESIDE STAIRWELL"),
+                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ART"), 20, 20, 80, heightMm,
+                    "TYPICAL FOOTING", "Bars to suit.", SheetDetailNumber: 1, JobTitle: "FOOTING ALONG GRIDLINE ALPHA BESIDE STAIRWELL NEAR THE NORTH CORE WALL"),
             }, "31180-01");
             using var pdf = UglyToad.PdfPig.PdfDocument.Open(Dump(FormattableString.Invariant($"custompdf_shortbox_{heightMm}.pdf"), CustomPdfSheetComposer.Build(spec)));
             var sheet = pdf.GetPage(1);
             var over = new[] { "KOR-D-01004", "Project", "changes:", "see", "instructions" }.Select(w => (Text: w, Box: Down(Drawn(sheet, w).BoundingBox))).ToList();
-            var title = sheet.GetWords().Where(w => w.Text.TrimEnd('…') is "FOOTING" or "ALONG" or "GRIDLINE" or "ALPHA" or "BESIDE" or "STAIRWELL"
-                || (w.Text.EndsWith('…') && w.Text.Length > 1)).Select(w => (w.Text, Box: Down(w.BoundingBox))).ToList();
+            var titleWords = new[] { "FOOTING", "ALONG", "GRIDLINE", "ALPHA", "BESIDE", "STAIRWELL", "NEAR", "THE", "NORTH", "CORE", "WALL" };
+            var title = sheet.GetWords().Where(w => titleWords.Contains(w.Text.TrimEnd('…')) || (w.Text.EndsWith('…') && w.Text.Length > 1))
+                .Select(w => (w.Text, Box: Down(w.BoundingBox))).ToList();
             Assert.Contains(title, t => t.Text == "FOOTING");
             foreach (var t in title)
                 foreach (var o in over)
                     Assert.False(Overlap(t.Box, o.Box), $"{heightMm} mm box: the title's \"{t.Text}\" is printed into \"{o.Text}\"");
-            var lines = title.Select(t => Math.Round(t.Box.Bottom)).Distinct().Count();
-            Assert.Equal(titleLines, lines);
+            Assert.Equal(titleLines, title.Select(t => Math.Round(t.Box.Bottom)).Distinct().Count());
+
+            // The circle: 13 pt radius on a line 16 pt over the box's foot, drawn with a 0.7 pt pen.
+            var circleTop = ((20 + heightMm) * PtPerMm) - 16 - 13 - 0.35;
+            foreach (var o in over)
+                Assert.True(o.Box.Bottom <= circleTop, $"{heightMm} mm box: the marker's circle (top {circleTop:0.#}) reaches \"{o.Text}\" (foot {o.Box.Bottom:0.#})");
+
+            var number = over[0].Box;
+            var see = over[3].Box; // "see" has no letter under the line, as the number has none
+            if (noteOnTheNumbersLine)
+            {
+                Assert.True(Math.Abs(see.Bottom - number.Bottom) < 0.6, $"the note is not on the KOR number's line ({see.Bottom - number.Bottom:0.#} pt lower)");
+                Assert.True(over[1].Box.Left > number.Right + 2, "the note does not come after the KOR number");
+            }
+            else
+            {
+                Assert.True(over[1].Box.Top >= number.Bottom, "the note is not under the KOR number");
+                Assert.True(Math.Abs(over[1].Box.Left - number.Left) < 2, "the note does not start where the KOR number does");
+            }
+
+            Assert.True(number.Left >= (20 * PtPerMm) - 1 && over[4].Box.Right <= (100 * PtPerMm) + 1, $"the number and its note leave the box's width ({number.Left:0} to {over[4].Box.Right:0})");
+        }
+
+        /// <summary>The lead's second piece, 22 Dec: a detail with NO typed changes has no note, so nothing moves for it in a short box -
+        /// its KOR number is where it is in the same box with typed changes and room (the number's own place does not depend on a note).
+        /// DOES NOT: compare against a PDF made before the change (the composer's number code for this case is the same lines).</summary>
+        [Theory]
+        [InlineData(18)]
+        [InlineData(26)]
+        public void A_detail_with_no_typed_changes_has_no_note_in_any_box(double heightMm)
+        {
+            byte[] Sheet(string changes) => CustomPdfSheetComposer.Build(new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Short", "Ian", Fixed, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ART"), 20, 20, 80, heightMm,
+                    "TYPICAL FOOTING", changes, SheetDetailNumber: 1),
+            }, "31180-01"));
+            using var plain = UglyToad.PdfPig.PdfDocument.Open(Dump(FormattableString.Invariant($"custompdf_shortbox_nochanges_{heightMm}.pdf"), Sheet("")));
+            using var changed = UglyToad.PdfPig.PdfDocument.Open(Sheet("Bars to suit."));
+            var words = plain.GetPage(1).GetWords().Where(w => w.BoundingBox.Left < (SheetWidthMm - 185) * PtPerMm).Select(w => w.Text).ToList();
+            Assert.DoesNotContain("changes:", words);
+            Assert.DoesNotContain("see", words);
+            var number = Drawn(plain.GetPage(1), "KOR-D-01004").BoundingBox;
+            var withNote = Drawn(changed.GetPage(1), "KOR-D-01004").BoundingBox;
+            Assert.True(Math.Abs(number.Top - withNote.Top) < 0.01, "the KOR number's height on the page depends on a note");
+            Assert.True(Math.Abs(number.Top - ((SheetHeightMm - 20) * PtPerMm)) < 6, "the KOR number is not at the top of its short box");
+        }
+
+        /// <summary>Review 6603 minor 2 (the lead's second piece, 22 Dec): on a job's sheet a detail with no stored drawing gets a
+        /// placeholder with its KOR number and "art not captured" at its middle, and the KOR number and marker are printed over it; in a
+        /// short box the marker's title was printed over "art not captured". Now, where the two lines do not fit between the labels,
+        /// "art not captured" alone is printed between them (the KOR number is over the box anyway), and where not even that fits the
+        /// box has no words of its own (the instruction pages say DRAWING UNAVAILABLE).
+        /// COMPARES: the placeholder's own words against the KOR number over it, the marker's number and the title's words, by rectangle,
+        /// and against the circle's top (worked out here); which of its words are printed at each height.
+        /// DOES NOT: judge the look (custompdf_placeholder_*.pdf are rendered and looked at); an office print (the table test: unchanged).
+        /// Same-class fault it would miss: "art not captured" under a NEIGHBOURING detail's label on overlapping boxes.</summary>
+        [Theory]
+        [InlineData(12, 0)]    // no room between the labels: no words
+        [InlineData(20, 1)]    // "art not captured" alone
+        [InlineData(22.5, 1)]
+        [InlineData(60, 2)]    // both lines at the middle, as before
+        [InlineData(120, 2)]
+        public void A_short_placeholders_words_keep_clear_of_the_KOR_number_and_the_marker(double heightMm, int placeholderLines)
+        {
+            var result = CustomPdfSheetComposer.BuildWithReport(new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "No art", "Ian", Fixed, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", null, 20, 20, 60, heightMm, "TYPICAL FOOTING", SheetDetailNumber: 1),
+            }, "31180-01"));
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(Dump(FormattableString.Invariant($"custompdf_placeholder_{heightMm}.pdf"), result.Pdf));
+            var sheet = pdf.GetPage(1);
+            var boxed = sheet.GetWords().Where(w => w.BoundingBox.Left < (SheetWidthMm - 185) * PtPerMm).ToList();
+            var numbers = boxed.Where(w => w.Text == "KOR-D-01004").Select(w => Down(w.BoundingBox)).OrderBy(r => r.Top).ToList();
+            var own = boxed.Where(w => w.Text is "art" or "not" or "captured").Select(w => Down(w.BoundingBox)).ToList();
+            Assert.Equal(placeholderLines == 0 ? 0 : 3, own.Count);
+            Assert.Equal(placeholderLines == 2 ? 2 : 1, numbers.Count); // over the box always; in its middle only with room
+            if (numbers.Count == 2) own.Add(numbers[1]);
+
+            var labels = new[] { "TYPICAL", "FOOTING" }.Select(w => Down(Drawn(sheet, w).BoundingBox)).Append(numbers[0])
+                .Append(Down(Assert.Single(boxed, w => w.Text == "1").BoundingBox)).ToList();
+            var circleTop = ((20 + heightMm) * PtPerMm) - 16 - 13 - 0.35;
+            foreach (var word in own)
+            {
+                Assert.All(labels, label => Assert.False(Overlap(word, label), $"{heightMm} mm box: the placeholder's words ({word}) are under a label ({label})"));
+                Assert.True(word.Bottom <= circleTop, $"{heightMm} mm box: the placeholder's words (foot {word.Bottom:0.#}) are under the marker's circle (top {circleTop:0.#})");
+            }
+
+            Assert.Equal(new PdfArtIssue("KOR-D-01004", "No stored PDF"), Assert.Single(result.ArtIssues));
+            Assert.Contains("DRAWING UNAVAILABLE: No stored PDF", string.Join(" ", pdf.GetPage(2).GetWords().Select(w => w.Text)));
         }
 
         /// <summary>Ledger row 19 (review 6433, scorecard section 6): ONE table for the sheet page - an office standard sheet's own print or
@@ -517,7 +611,8 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.True(kept >= CustomPdfSheetComposer.LeastDrawingShare - 0.0001, $"the drawing is given {kept:0.##} of its box's height");
 
             var numbers = sheet.GetWords().Where(w => w.Text == "KOR-D-01004").Select(w => Down(w.BoundingBox)).OrderBy(r => r.Top).ToList();
-            Assert.Equal((job ? 1 : 0) + (stored ? 0 : 1), numbers.Count); // over the drawing on a job sheet; in a placeholder's middle
+            // Over the drawing on a job sheet; in a placeholder's middle too - but not in a job sheet's short box, where the labels leave it no room.
+            Assert.Equal((job ? 1 : 0) + (stored || (job && heightMm < 30) ? 0 : 1), numbers.Count);
             var words = sheet.GetWords().Select(w => w.Text).ToList();
             if (!job)
             {
