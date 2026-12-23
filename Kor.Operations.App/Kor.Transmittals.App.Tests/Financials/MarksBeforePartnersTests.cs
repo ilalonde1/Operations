@@ -22,8 +22,8 @@ namespace Kor.Operations.App.Tests.Financials;
 /// Row 10707, step 6 (22 Dec 2026): the last wording and layout faults of Financials before the partners see it.
 /// COMPARES: that the Ask AI text of a selected job and client says the overhead rate is an assumption; the Analytics Cost
 /// heading's tooltip; the Ask AI prompt's lines; the Workload Meeting's ratio tooltips, and every on-screen text of the
-/// Financials and PMTools folders (XAML attributes and C# strings) for the words that say a job makes or loses money, and
-/// every XAML attribute for a staff member named in a note; the P&amp;L workbook's frozen rows and the notes under its table
+/// Financials and PMTools folders (XAML attributes and C# strings) for the words that say a job makes or loses money and for a
+/// staff member named in a note; the P&amp;L workbook's frozen rows and the notes under its table
 /// (a real workbook, read back); how often the Net Income drill-in says each assumption, and that the Ask AI text of the
 /// Executive screen still says them.
 /// DOES NOT COMPARE: any figure (these are words and rows); what the assistant answers; how Excel or WPF draws any of it.
@@ -135,18 +135,19 @@ public sealed class MarksBeforePartnersTests
     [Fact]
     public void Item5_NoOnScreenText_SaysAJobMakesMoney_OrNamesAMemberOfStaff()
     {
-        var code = from f in new[] { "Financials", "PMTools" }.SelectMany(d => Directory.EnumerateFiles(Path.Combine(App, d), "*.cs", SearchOption.AllDirectories))
+        var code = (from f in new[] { "Financials", "PMTools" }.SelectMany(d => Directory.EnumerateFiles(Path.Combine(App, d), "*.cs", SearchOption.AllDirectories))
                    from line in File.ReadLines(f)
                    where !line.TrimStart().StartsWith("//", StringComparison.Ordinal)
                    from Match m in Regex.Matches(line, "\"(?:[^\"\\\\]|\\\\.)*\"")
-                   select (Where: Path.GetFileName(f), Text: m.Value);
+                   select (Where: Path.GetFileName(f), Text: m.Value)).ToList();
         var claims = XamlTexts().Concat(code).Where(t => ClaimsMoney.IsMatch(t.Text)).ToList();
         // The one left is the partners' own question about the whole firm's Billed P&L, which holds every expense; it says nothing of a job.
         var left = Assert.Single(claims);
         Assert.Equal("Definitions.BilledPnL.cs", left.Where);
         Assert.Contains("are we making money on the work we just invoiced?", left.Text, StringComparison.Ordinal);
 
-        var named = XamlTexts().Where(t => StaffNamed.IsMatch(t.Text)).Select(t => t.Where + ": " + t.Text).ToList();
+        // The one pair of names left is data: a partner's name in Deltek and the name he goes by (PartnerFinancialsViewModel.DisplayAliases).
+        var named = XamlTexts().Concat(code.Where(t => t.Text is not ("\"James DesRoches\"" or "\"Jim DesRoches\""))).Where(t => StaffNamed.IsMatch(t.Text)).Select(t => t.Where + ": " + t.Text).ToList();
         Assert.True(named.Count == 0, $"{named.Count} on-screen texts name a member of staff:\n" + string.Join("\n", named));
     }
 
