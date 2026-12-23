@@ -124,15 +124,3 @@ public sealed class FxRateStore : IFxRatesSource
         return FxRates.NotRead(_configured, today, Unread);
     }
 }
-
-/// <summary>A fixed <see cref="FxRates"/>: for tests, and for a caller that already holds the load's one read.</summary>
-public sealed class FixedFxRatesSource : IFxRatesSource
-{
-    private readonly FxRates _rates;
-
-    public FixedFxRatesSource(FxRates rates) => _rates = rates ?? throw new ArgumentNullException(nameof(rates));
-
-    public Task<FxRates> LoadAsync(CancellationToken ct) => Task.FromResult(_rates);
-
-    public FxRates Load() => _rates;
-}
