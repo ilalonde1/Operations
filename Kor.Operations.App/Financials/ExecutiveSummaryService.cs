@@ -873,11 +873,11 @@ namespace Kor.Operations.Financials
             string RealtimeSegment(string label)
             {
                 if (deltek == null) return string.Empty;
-                if (!deltek.RealtimeOverlayLoaded) return " | Real-time LedgerAR read failed (not included)";
+                if (!deltek.RealtimeOverlayLoaded) return " | The invoices since the last posted month could not be read (not included)";
                 return deltek.LedgerArInvoicedSincePeriod > 0
                     ? string.Format(
                         CultureInfo.CurrentCulture,
-                        " | {0} since {1}-{2:00}: {3:C0} (LedgerAR)",
+                        " | {0} since {1}-{2:00}: {3:C0} (invoices)",
                         label,
                         deltek.LedgerArInvoicedSincePeriod / 100,
                         deltek.LedgerArInvoicedSincePeriod % 100,

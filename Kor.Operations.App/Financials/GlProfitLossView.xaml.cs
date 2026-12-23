@@ -149,7 +149,7 @@ namespace Kor.Operations.Financials
             if (IsPostedMode)
             {
                 DataContext = _presenter.ViewModel;
-                BilledExpander.Header = "Posted GL P&L (GLSummary)";
+                BilledExpander.Header = "Posted GL P&L (from the general ledger)";
                 BilledExpander.IsExpanded = true;
                 BilledExpander.Visibility = Visibility.Visible;
                 PostedExpander.Visibility = Visibility.Collapsed;
@@ -170,10 +170,10 @@ namespace Kor.Operations.Financials
             // org, currency and "GL posted through" notice (its unposted months read $0).
             var posted = _sideBySidePostedPresenter.ViewModel;
             BilledExpander.Header = IsSideBySideMode
-                ? "Billed P&L (LedgerAR). The cards and charts above are Billed."
-                : "Billed P&L (LedgerAR)";
+                ? "Billed P&L (from invoices). The cards and charts above are Billed."
+                : "Billed P&L (from invoices)";
             PostedExpander.Header = string.Join(" ",
-                new[] { "Posted GL P&L (GLSummary).", posted.PostingLagBanner, posted.AsOfLabel }.Where(t => t.Length > 0));
+                new[] { "Posted GL P&L (from the general ledger).", posted.PostingLagBanner, posted.AsOfLabel }.Where(t => t.Length > 0));
             BilledExpander.Visibility = Visibility.Visible;
             // D79 (Codex 20 Dec): "Both" shows both grids open; it used to start with both collapsed.
             BilledExpander.IsExpanded = true;

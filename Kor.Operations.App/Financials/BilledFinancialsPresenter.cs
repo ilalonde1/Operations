@@ -555,7 +555,7 @@ namespace Kor.Operations.Financials
         public Visibility AsOfVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(AsOfLabel);
 
         public string ReconciliationTooltip =>
-            "Billed = invoices issued (LedgerAR), which matches the accounting team's invoice register. The second figure is the same five billing accounts (4001, 4003, 4210, 4220, 4240) in Deltek's posted GL summary (GLSummary). " +
+            "Billed = invoices issued, which matches the accounting team's invoice register. The second figure is the same five billing accounts (4001, 4003, 4210, 4220, 4240) in Deltek's posted general ledger. " +
             "It is NOT the GL P&L tab's Total Revenue, which is larger: that also holds the income accounts that are not billing (" + GlIncomeNotBilling + "). " + FinancialCaveats.AssumeLabourCostingUnderRevenue + " " +
             FinancialPostingPeriodLabels.PostedSummaryRunsBehind;
 

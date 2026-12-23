@@ -314,7 +314,7 @@
 
                     <Expander x:Name="BilledExpander"
                               Grid.Row="0"
-                              Header="Billed P&amp;L (LedgerAR)"
+                              Header="Billed P&amp;L (from invoices)"
                               IsExpanded="True"
                               Margin="0,0,0,8">
                     <DataGrid x:Name="PnLGrid"
@@ -407,7 +407,7 @@
                     </Expander>
                     <Expander x:Name="PostedExpander"
                               Grid.Row="1"
-                              Header="Posted GL P&amp;L (GLSummary)"
+                              Header="Posted GL P&amp;L (from the general ledger)"
                               IsExpanded="False"
                               Visibility="Collapsed">
                     <DataGrid x:Name="PostedPnLGrid"

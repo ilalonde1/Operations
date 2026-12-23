@@ -106,4 +106,18 @@ public sealed class PartnerPlainWordsRow10707Tests
         Assert.Contains("ToolTip=\"{Binding ExpensesTooltip}\"", xaml, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Item7_ThePnlTitles_AndTheBillingTrend_SayInvoicesAndGeneralLedger()
+    {
+        var view = Src("Financials", "GlProfitLossView.xaml") + Src("Financials", "GlProfitLossView.xaml.cs");
+        Assert.DoesNotContain("(LedgerAR)", view, StringComparison.Ordinal);
+        Assert.DoesNotContain("(GLSummary)", view, StringComparison.Ordinal);
+        Assert.Contains("Header=\"Billed P&amp;L (from invoices)\"", view, StringComparison.Ordinal);
+        Assert.Contains("Header=\"Posted GL P&amp;L (from the general ledger)\"", view, StringComparison.Ordinal);
+        var reconciliation = new BilledFinancialsViewModel(Options).ReconciliationTooltip;
+        Assert.DoesNotContain("LedgerAR", reconciliation, StringComparison.Ordinal);
+        Assert.DoesNotContain("GLSummary", reconciliation, StringComparison.Ordinal);
+        Assert.Contains("{0} since {1}-{2:00}: {3:C0} (invoices)", Src("Financials", "ExecutiveSummaryService.cs"), StringComparison.Ordinal);
+    }
+
 }
