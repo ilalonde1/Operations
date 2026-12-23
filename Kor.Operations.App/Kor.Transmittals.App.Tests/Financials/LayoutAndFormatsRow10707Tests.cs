@@ -188,6 +188,34 @@ public sealed class LayoutAndFormatsRow10707Tests
         Assert.Equal("", Cell(Column(grid, "% Rev"), grid.Items.Cast<DataRowView>().Single(r => (string)r["LineItem"] == "Rent")));
     });
 
+    // ── F12 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void F12_TheTrendWord_StandsBesideItsChart_AndNoChangeReadsMinusZero() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        Assert.Equal(0.0.ToString("P0"), new PartnerFinancialsYoyRow("Feb", 465_038, 464_743).ChangePercentText);
+        Assert.Equal((-0.32).ToString("P0"), new PartnerFinancialsYoyRow("May", 100, 68).ChangePercentText);
+        Assert.Equal("-", new PartnerFinancialsYoyRow("Jun", 0, 68).ChangePercentText);
+        // The difference is taken from the cents, then rounded: 100.4 to 99.5 reads $100, $100 and -$1. By rounding, not by fault.
+        var rounded = new PartnerFinancialsYoyRow("Jul", 100.4, 99.5);
+        Assert.Equal("-" + 1.ToString("C0"), rounded.DifferenceText);
+
+        var view = new PartnerFinancialsView();
+        var trends = All<DataGrid>(Laid(view, 1850, 900)).Concat(Logical<DataGrid>(view)).Distinct().Where(g => g.Columns.Any(c => c.Header is "TREND")).ToList();
+        Assert.Equal(3, trends.Count);
+        foreach (var column in trends.Select(g => g.Columns.Single(c => c.Header is "TREND")))
+        {
+            var cell = (Grid)((DataGridTemplateColumn)column).CellTemplate.LoadContent();
+            cell.DataContext = new { PlottedMonths = new double[] { 9, 5, 7, 2, 4, 1 }, SparklineColor = "#FFEF4444", TrendArrow = "Down" };
+            RenderSmall(new Window { Content = new Border { Child = cell, Width = column.Width.Value, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.White } },
+                new Size(1400, 60), Path.Combine(Dir, "f12-trend.png"), 0);
+            var word = cell.Children.OfType<TextBlock>().Single();
+            var line = cell.Children.OfType<System.Windows.Shapes.Polyline>().Single();
+            Assert.Equal(6, line.Points.Count);
+            Assert.True(word.TranslatePoint(new Point(), cell).X >= line.Points.Max(p => p.X) + 2, "the word is drawn over the end of the line");
+            Assert.True(cell.Width <= column.Width.Value, "the cell is wider than its column");
+        }
+    });
+
     // ── F13 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
     [Fact]
     public void F13_TheClientsPage_ShowsNoIds_NoGaps_AndTheReceivablesColumns() => FinancialsWindowRenderTests.WithTheApp(() =>
