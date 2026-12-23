@@ -58,9 +58,17 @@ internal sealed record ProjectPlacementRow(
 }
 
 /// <param name="JobTitlesStored">False when this database has no ProjectPlacement.JobTitle yet (before db 213): no job title was
-/// read, and a save does not keep one.</param>
+/// read, and a save does not keep one. Compose Sheet says so when it opens a job sheet (<see cref="JobTitlesNote"/>).</param>
 internal sealed record ProjectSetContent(IReadOnlyList<ProjectSheetRow> Sheets, IReadOnlyList<ProjectPlacementRow> Placements, bool JobTitlesStored = true)
 {
+    /// <summary>Cleanup row 36 (22 Dec): what Compose Sheet adds to its status line when a sheet of this set is opened and the database
+    /// read no job titles (<see cref="JobTitlesStored"/> false); null when they are held, and for an office set, whose sheets carry none.</summary>
+    internal string? JobTitlesNote(bool office) => JobTitlesStored || office ? null : JobTitlesNotHeld;
+
+    internal const string JobTitlesNotHeld = "This database does not hold job titles yet: none was read with this sheet, and a save will not "
+        + "keep one you type (Create PDF sheet still prints it). Tell the Standard Details gatekeeper.";
+
+
     internal IReadOnlyList<ProjectPlacementRow> PlacementsOf(int sheetId)
         => Placements.Where(p => p.ProjectSheetId == sheetId).OrderBy(p => p.PlacementOrder).ToList();
 }

@@ -125,7 +125,7 @@ FROM detail.vw_PaletteCatalog;";
     {
         const string sql = @"
 SELECT DetailNumber, GroupName, GroupSortOrder
-FROM detail.vw_DetailGroup
+FROM " + DetailGroupSource + @"
 ORDER BY GroupSortOrder, DetailNumber;";
 
         var rows = new List<DetailGroupMembership>();
@@ -138,7 +138,7 @@ ORDER BY GroupSortOrder, DetailNumber;";
             await using var r = await cmd.ExecuteReaderAsync();
             while (await r.ReadAsync()) rows.Add(new DetailGroupMembership(r.GetString(0), r.GetString(1), r.GetInt32(2)));
         }
-        catch (SqlException ex) when (ex.Number == 208) // no detail.vw_DetailGroup: migration 212 not applied here
+        catch (SqlException ex) when (ex.Number == InvalidObjectName) // no detail.vw_DetailGroup: migration 212 not applied here
         {
             return Array.Empty<DetailGroupMembership>();
         }
@@ -693,22 +693,53 @@ ORDER BY ProposedAtUtc DESC, Id DESC;";
     /// detail's, sheet's and part's decision as the lists read it (vw_PaletteCatalog, vw_SheetCatalog with its review, vw_QuickInsertCatalog):
     /// approvals are kept in detail.DetailHistory and detail.ComponentHistory, which the reader may not read. One line per detail, sheet
     /// or part and decision (DISTINCT: a view has a row per occurrence), in a fixed order, so equal rows never cancel out (review 6092:
-    /// a CHECKSUM_AGG did). Does not cover: a change that is in none of those (a placement count, a view name). Measured 21 Dec (before 18:35) on
-    /// the live catalogue: 0.35 s for the whole sqlcmd call, login included.</summary>
-    internal async Task<string> LoadCatalogueStampAsync()
+    /// a CHECKSUM_AGG did). Since 22 Dec (cleanup row 57) also every subject-group membership the list reads (db 212 detail.vw_DetailGroup:
+    /// the detail, its group's name and the group's order) - the groups change by migration, which writes no history line, so nothing else
+    /// here moved when a detail joined or left a group or a group was renamed or reordered. A database without 212 has no such view (208):
+    /// the mark is then read without the groups, as before. Does not cover: a change that is in none of those (a placement count, a view
+    /// name; a group with no live detail in it, which the list never shows). Measured 21 Dec (before 18:35) on the live catalogue, before
+    /// the groups were added: 0.35 s for the whole sqlcmd call, login included.</summary>
+    internal Task<string> LoadCatalogueStampAsync() => LoadCatalogueStampAsync(DetailGroupSource);
+
+    /// <summary>The mark with the memberships read from <paramref name="groupSource"/>. Internal so a test reads it against the live
+    /// catalogue with one membership left out, and with a source that does not exist (what a database before 212 answers).</summary>
+    internal async Task<string> LoadCatalogueStampAsync(string groupSource)
     {
-        const string sql = @"
-SELECT CONCAT((SELECT MAX(Id) FROM detail.GovernanceLog), N'|', CONVERT(varchar(64), HASHBYTES('SHA2_256',
-    (SELECT STRING_AGG(CONVERT(nvarchar(max), CONCAT(k, N'=', c, N'/', p)), N';') WITHIN GROUP (ORDER BY k, c, p)
-     FROM (SELECT DISTINCT N'd:' + DetailNumber AS k, Confidence AS c, CAST(IsPlaceable AS int) AS p FROM detail.vw_PaletteCatalog
-           UNION SELECT DISTINCT N's:' + DetailNumber, ISNULL(Confidence, N'') + N'/' + ISNULL(ReviewStatus, N''), 0 FROM detail.vw_SheetCatalog
-           UNION SELECT DISTINCT N'p:' + FamilyName + N'|' + TypeName, Confidence, CAST(IsPlaceable AS int) FROM detail.vw_QuickInsertCatalog) x)), 2));";
         await using var cn = new SqlConnection(_connectionString);
         await cn.OpenAsync();
+        try
+        {
+            return await ReadStampAsync(cn, CatalogueStampSql(groupSource));
+        }
+        catch (SqlException ex) when (ex.Number == InvalidObjectName)
+        {
+            return await ReadStampAsync(cn, CatalogueStampSql(null)); // any other missing object fails here again, and is the caller's
+        }
+    }
+
+    private static async Task<string> ReadStampAsync(SqlConnection cn, string sql)
+    {
         await using var cmd = new SqlCommand(sql, cn);
         cmd.CommandTimeout = SqlTimeouts.UiFacing;
         return (string)(await cmd.ExecuteScalarAsync() ?? "");
     }
+
+    /// <summary>Where the list's subject groups are read (db 212), by <see cref="LoadDetailGroupsAsync"/> and by the catalogue's mark.</summary>
+    internal const string DetailGroupSource = "detail.vw_DetailGroup";
+
+    /// <summary>SQL Server's "Invalid object name" (208).</summary>
+    internal const int InvalidObjectName = 208;
+
+    /// <summary>The mark's query; <paramref name="groupSource"/> null leaves the memberships out (a database before 212).</summary>
+    internal static string CatalogueStampSql(string? groupSource) => @"
+SELECT CONCAT((SELECT MAX(Id) FROM detail.GovernanceLog), N'|', CONVERT(varchar(64), HASHBYTES('SHA2_256',
+    (SELECT STRING_AGG(CONVERT(nvarchar(max), CONCAT(k, N'=', c, N'/', p)), N';') WITHIN GROUP (ORDER BY k, c, p)
+     FROM (SELECT DISTINCT N'd:' + DetailNumber AS k, Confidence AS c, CAST(IsPlaceable AS int) AS p FROM detail.vw_PaletteCatalog
+           UNION SELECT DISTINCT N's:' + DetailNumber, ISNULL(Confidence, N'') + N'/' + ISNULL(ReviewStatus, N''), 0 FROM detail.vw_SheetCatalog
+           UNION SELECT DISTINCT N'p:' + FamilyName + N'|' + TypeName, Confidence, CAST(IsPlaceable AS int) FROM detail.vw_QuickInsertCatalog"
+        + (groupSource is null ? "" : @"
+           UNION SELECT DISTINCT N'g:' + DetailNumber, GroupName, GroupSortOrder FROM " + groupSource + " AS grp")
+        + @") x)), 2));";
 
     // -------------------------------------------------------------------------- project detail sets (db 197/198)
 
@@ -757,7 +788,6 @@ ORDER BY sh.SortOrder, sh.Id;";
 
         var sheets = new List<ProjectSheetRow>();
         var placements = new List<ProjectPlacementRow>();
-        var jobTitles = true;
         await using var cn = new SqlConnection(_connectionString);
         await cn.OpenAsync();
         await using (var cmd = new SqlCommand(sheetsSql, cn))
@@ -772,7 +802,7 @@ ORDER BY sh.SortOrder, sh.Id;";
             }
         }
 
-        jobTitles = await WithJobTitlesElseWithoutAsync(with =>
+        var jobTitles = await WithJobTitlesElseWithoutAsync(with =>
         {
             placements.Clear();
             return ReadPlacementsAsync(cn, with ? placementsSql : placementsSqlBefore213, projectSetId, placements);
