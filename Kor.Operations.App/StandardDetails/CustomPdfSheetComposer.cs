@@ -148,12 +148,24 @@ internal static class CustomPdfSheetComposer
         using (var gfx = XGraphics.FromPdfPage(page))
         {
             DrawSheet(gfx, page.Width.Point, page.Height.Point);
+
+            // EVERY drawing first, then every KOR number and marker (ledger row 15, reviews 6428-6432): a job's copy of an office sheet
+            // keeps the master's overlapping boxes, and a detail painted whole in its turn put its drawing over an earlier detail's
+            // marker or KOR number. After the labels comes the project panel alone, as before.
+            var projectHandoff = spec.ProjectNumber is not null;
+            var drawn = new List<(CustomSheetPlacementSpec Placement, XRect Whole, XRect Art)>(spec.Placements.Count);
             foreach (var placement in spec.Placements)
             {
-                DrawPlacement(gfx, placement, issues, spec.SheetNumber, spec.ProjectNumber is not null);
+                var whole = new XRect(ToPoints(placement.LeftMm), ToPoints(placement.TopMm), ToPoints(placement.WidthMm), ToPoints(placement.HeightMm));
+                drawn.Add((placement, whole, DrawDrawing(gfx, placement, whole, issues, projectHandoff)));
             }
 
-            if (spec.ProjectNumber is not null)
+            foreach (var (placement, whole, art) in drawn)
+            {
+                DrawLabels(gfx, placement, whole, art, spec.SheetNumber, projectHandoff);
+            }
+
+            if (projectHandoff)
                 DrawProjectPanel(gfx, spec);
             else
                 DrawFooter(gfx, spec, page.Width.Point, page.Height.Point);
@@ -216,61 +228,64 @@ internal static class CustomPdfSheetComposer
     /// <summary>Whether a sheet is followed by instruction pages: a job's always, an office standard sheet's own print never.</summary>
     internal static bool PrintsInstructionPages(CustomSheetSpec spec) => spec.ProjectNumber is not null;
 
-    private static void DrawPlacement(XGraphics gfx, CustomSheetPlacementSpec placement, List<PdfArtIssue> issues, string? sheetNumber, bool projectHandoff)
+    /// <summary>Paints one placement's drawing - or, where it has none that can be drawn, its placeholder (nearly opaque) - and returns
+    /// the rectangle it filled: the drawing as fitted, or the placeholder's box. Its KOR number and marker are NOT painted here:
+    /// <see cref="DrawLabels"/> paints them once every drawing of the sheet is down.</summary>
+    private static XRect DrawDrawing(XGraphics gfx, CustomSheetPlacementSpec placement, XRect whole, List<PdfArtIssue> issues, bool projectHandoff)
     {
-        var whole = new XRect(
-            ToPoints(placement.LeftMm),
-            ToPoints(placement.TopMm),
-            ToPoints(placement.WidthMm),
-            ToPoints(placement.HeightMm));
-
         // The KOR number: on a job's sheet. An office standard sheet printed by itself (no Project #) keeps its viewports whole, as
         // before (cold look 22 Dec).
-        var referenced = projectHandoff;
-        var box = ArtBox(whole, placement.SheetDetailNumber is not null, referenced);
-
-        // The KOR number and the marker go on AFTER the drawing (or its placeholder, which is nearly opaque): in a short box they print
-        // over its edges, and nothing may paint over them (review 6424).
-        void Labels(XRect art)
-        {
-            if (referenced)
-            {
-                gfx.DrawString(placement.DetailNumber, new XFont("Arial", 12, XFontStyleEx.Bold), XBrushes.Black,
-                    new XRect(whole.X, whole.Y, whole.Width, 18), XStringFormats.TopLeft);
-                if (!string.IsNullOrWhiteSpace(placement.Instructions))
-                    gfx.DrawString("Project changes: see instructions", new XFont("Arial", 8), XBrushes.Black,
-                        new XRect(whole.X, whole.Y + 16, whole.Width, 12), XStringFormats.TopLeft);
-            }
-
-            if (placement.SheetDetailNumber is { } number) DrawDetailMarker(gfx, whole, art, number, placement.ShownTitle, sheetNumber);
-        }
+        var box = ArtBox(whole, placement.SheetDetailNumber is not null, referenced: projectHandoff);
 
         if (placement.DetailPdf is { Length: > 0 })
         {
-            XRect? drawn = null;
             try
             {
                 using var stream = new MemoryStream(CapturedDetailPdf.Normalize(placement.DetailPdf));
                 using var form = XPdfForm.FromStream(stream);
                 var target = FitToBox(form, box);
                 gfx.DrawImage(form, target);
-                drawn = target;
+                return target;
             }
             catch (Exception ex)
             {
                 issues.Add(new PdfArtIssue(placement.DetailNumber, ex.Message));
             }
-
-            if (drawn is { } art)
-            {
-                Labels(art);
-                return;
-            }
         }
         else issues.Add(new PdfArtIssue(placement.DetailNumber, "No stored PDF"));
 
         DrawPlaceholder(gfx, placement.DetailNumber, box);
-        Labels(box);
+        return box;
+    }
+
+    /// <summary>
+    /// A placement's KOR number, its pointer to the instruction pages and its marker, painted AFTER every drawing and placeholder of the
+    /// sheet: in a short box they print over the drawing's edges, and no drawing - this detail's or a later one's - may paint over them
+    /// (review 6424; ledger row 15).
+    /// The KOR number sits over the drawing AS FITTED, at its left edge, as the marker sits under it (ledger row 17): a wide drawing in
+    /// a tall box has its number just over it, not at the box's top; a tall drawing in a wide box has it at the drawing's left, not the
+    /// box's. Never above the box, and never past its right edge: where the number or the pointer is wider than the room right of the
+    /// drawing's left edge, both start further left.
+    /// </summary>
+    private static void DrawLabels(XGraphics gfx, CustomSheetPlacementSpec placement, XRect whole, XRect art, string? sheetNumber, bool projectHandoff)
+    {
+        const string pointer = "Project changes: see instructions";
+        double? referenceFoot = null;
+        if (projectHandoff)
+        {
+            var numberFont = new XFont("Arial", 12, XFontStyleEx.Bold);
+            var pointerFont = new XFont("Arial", 8);
+            var pointed = !string.IsNullOrWhiteSpace(placement.Instructions);
+            var widest = Math.Max(gfx.MeasureString(placement.DetailNumber, numberFont).Width, pointed ? gfx.MeasureString(pointer, pointerFont).Width : 0);
+            var x = Math.Max(whole.X, Math.Min(art.X, whole.Right - widest));
+            var y = Math.Max(whole.Y, art.Y - ReferenceStripPt);
+            var width = Math.Max(1, whole.Right - x);
+            gfx.DrawString(placement.DetailNumber, numberFont, XBrushes.Black, new XRect(x, y, width, 18), XStringFormats.TopLeft);
+            if (pointed) gfx.DrawString(pointer, pointerFont, XBrushes.Black, new XRect(x, y + 16, width, 12), XStringFormats.TopLeft);
+            referenceFoot = pointed ? y + 16 + pointerFont.GetHeight() : y + numberFont.GetHeight();
+        }
+
+        if (placement.SheetDetailNumber is { } number) DrawDetailMarker(gfx, whole, art, number, placement.ShownTitle, sheetNumber, referenceFoot);
     }
 
     /// <summary>
@@ -279,9 +294,11 @@ internal static class CustomPdfSheetComposer
     /// number in the bottom half; the title on the line). Here: this sheet's detail number, the job's sheet number when it has one
     /// (a composed sheet usually has none yet: the half stays empty), and the job's title or the master's. In black, and without the
     /// scale the master prints under the line: this PDF is fitted artwork, not to scale. A title too long for two lines ends in "…";
-    /// the instruction pages carry it whole.
+    /// the instruction pages carry it whole. In a short box the title is printed up from the box's foot while the KOR number and its
+    /// pointer are printed down from its top: where a second title line would reach them (<paramref name="referenceFoot"/>, the foot of
+    /// that text; null when there is none), the title keeps to ONE line (ledger row 16, reviews 6428-6432).
     /// </summary>
-    private static void DrawDetailMarker(XGraphics gfx, XRect whole, XRect art, int number, string title, string? sheetNumber)
+    private static void DrawDetailMarker(XGraphics gfx, XRect whole, XRect art, int number, string title, string? sheetNumber, double? referenceFoot = null)
     {
         const double radius = 13;
         var pen = new XPen(XColors.Black, 0.7);
@@ -302,11 +319,14 @@ internal static class CustomPdfSheetComposer
         var textX = centre.X + radius + 6;
         var textWidth = Math.Max(1, whole.Right - textX);
         var lines = WrapText(gfx, (title ?? string.Empty).Trim(), titleFont, textWidth).Where(l => l.Length > 0).ToList();
-        if (lines.Count > 2)
+        // The lines are printed upward from the marker's line, 12 pt apart: the second one's letters reach this high.
+        var ascent = titleFont.Size * titleFont.FontFamily.GetCellAscent(titleFont.Style) / titleFont.FontFamily.GetEmHeight(titleFont.Style);
+        var most = referenceFoot is { } foot && lineY - 4 - 12 - ascent < foot ? 1 : 2;
+        if (lines.Count > most)
         {
-            var last = lines[1];
+            var last = lines[most - 1];
             while (last.Length > 1 && gfx.MeasureString(last + "…", titleFont).Width > textWidth) last = last[..^1];
-            lines = new List<string> { lines[0], last.TrimEnd() + "…" };
+            lines = lines.Take(most - 1).Append(last.TrimEnd() + "…").ToList();
         }
 
         var longest = lines.Count == 0 ? 0 : lines.Max(l => gfx.MeasureString(l, titleFont).Width);

@@ -23,6 +23,11 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
     /// DOES NOT COVER (by construction — no rasteriser here): that the stamped vector content lands at
     /// the correct pixels or that letterboxing is centred. That is verified by rendering the emitted
     /// PDF (written to %TEMP%\custompdf_verify.pdf) and LOOKING — a code test cannot see position.
+    ///
+    /// A JOB sheet's page (22 Dec, the tests from "row 10472" down): the KOR number over each drawing and the marker under it, by the
+    /// rectangles of their words and the order the page's letters are painted in; one table test runs office print / job sheet x tall /
+    /// short box x stored drawing / none. Each of those tests names what it compares and what it does not. None of them reads pixels:
+    /// the PDFs they write (%TEMP%\custompdf_*.pdf) are rendered (pdftoppm) and looked at when the page's look changes.
     /// </summary>
     public class CustomPdfSheetComposerTests
     {
@@ -187,7 +192,7 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             => Assert.Single(page.GetWords(), w => w.Text == text);
 
         /// <summary>COMPARES, on the sheet page of a job PDF: under each drawing its sheet detail number and the title printed for the job (the
-        /// job's own, else the master's), over it the KOR number at the top left; on the instruction pages number, KOR number and title per
+        /// job's own, else the master's), over it the KOR number at the fitted drawing's left edge (ledger row 17; until then the box's); on the instruction pages number, KOR number and title per
         /// detail, with the master title named where the job has its own; the right-side panel's words as before.
         /// DOES NOT: judge the marker's look (the render is looked at) or the panel's layout.
         /// Same-class fault it would miss: a number printed for the wrong detail when two details share one box.</summary>
@@ -203,7 +208,9 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
                 var title = Word(sheet, titleWord).BoundingBox;
                 var marker = sheet.GetWords().Where(w => w.Text == number && w.BoundingBox.Top < drawing.Bottom && Math.Abs(w.BoundingBox.Left - reference.Left) < 40).ToList();
                 Assert.True(reference.Bottom > drawing.Top, $"{kor} is not over its drawing");           // PDF y grows upward
-                Assert.True(Math.Abs(reference.Left - (leftMm * PtPerMm)) < 3, $"{kor} is not at its box's left ({reference.Left:0} pt)");
+                var fitted = Fitted(leftMm, 20, 200, 120, 400, 200, numbered: true); // 17 pt in from the box's left: the box is wider than the drawing
+                Assert.True(Math.Abs(reference.Left - fitted.Left) < 3, $"{kor} is not at its fitted drawing's left ({reference.Left:0} pt, the drawing {fitted.Left:0} pt)");
+                Assert.True(fitted.Left - (leftMm * PtPerMm) > 10, "the case is wrong: the drawing fills its box's width, so it cannot tell the drawing's edge from the box's");
                 Assert.True(title.Top < drawing.Bottom, $"the title of {kor} is not under its drawing");
                 Assert.True(marker.Count == 1, $"detail {number}: {marker.Count} marker numbers under its drawing");
                 Assert.True(marker[0].BoundingBox.Right < title.Left, $"detail {number}: the number is not left of its title");
@@ -266,10 +273,12 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             var whole = new XRect(0, 0, 300, 200);
             Assert.Equal(whole, CustomPdfSheetComposer.ArtBox(whole, numbered: false, referenced: false));
 
+            // A numbered detail is on a JOB's sheet, so this one names its job (ledger row 19: it had no Project #, a sheet the window
+            // can no longer make - and one that would print the marker with no KOR number over the drawing).
             var small = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Small", "Ian", DateTime.UtcNow, new[]
             {
                 new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ARTONE"), 20, 20, 60, 20, "TYPICAL FOOTING", SheetDetailNumber: 1),
-            });
+            }, "31180-01");
             using var pdf = UglyToad.PdfPig.PdfDocument.Open(CustomPdfSheetComposer.Build(small));
             var title = Word(pdf.GetPage(1), "FOOTING").BoundingBox;
             var boxBottom = (SheetHeightMm - 40) * PtPerMm; // PDF y grows upward: the box is 20 mm down and 20 mm high
@@ -304,6 +313,239 @@ namespace Kor.Operations.EngineeringTools.Tests.StandardDetails
             Assert.True(drawn.IndexOf("MARKERTITLE", StringComparison.Ordinal) > placeholder, "the marker's title is drawn before the placeholder that covers it");
             Assert.True(drawn.LastIndexOf("KOR-D-01004", StringComparison.Ordinal) > placeholder, "the KOR number is drawn before the placeholder that covers it");
             Assert.True(drawn.IndexOf("7MARKERTITLE", StringComparison.Ordinal) > placeholder, "the marker's number is drawn before the placeholder that covers it");
+        }
+
+        // ---------------------------------------------------------------- cleanup before V42 (ledger rows 15, 16, 17, 19)
+
+        private static readonly DateTime Fixed = new(2026, 12, 22, 20, 0, 0, DateTimeKind.Utc);
+
+        private static byte[] Dump(string name, byte[] pdf)
+        {
+            File.WriteAllBytes(Path.Combine(Path.GetTempPath(), name), pdf); // rendered and looked at: a test cannot judge a page's look
+            return pdf;
+        }
+
+        private static string DrawnOrder(UglyToad.PdfPig.Content.Page page) => string.Concat(page.Letters.Select(l => l.Value));
+
+        /// <summary>The one word with this text in the sheet's drawing area - left of a job sheet's 185 mm panel, whose own words
+        /// ("Project", "instructions") would otherwise be counted with a detail's.</summary>
+        private static UglyToad.PdfPig.Content.Word Drawn(UglyToad.PdfPig.Content.Page page, string text)
+            => Assert.Single(page.GetWords(), w => w.Text == text && w.BoundingBox.Left < (SheetWidthMm - 185) * PtPerMm);
+
+        /// <summary>Where the composer fits a drawing of the given size in a placement's box: page points, y DOWN from the top as the
+        /// composer lays out. Worked out here, not asked of the composer, so a wrong fit there is not copied. Not for a drawing within 2 %
+        /// of its box's shape (the composer stretches that one to the box).</summary>
+        private static XRect Fitted(double leftMm, double topMm, double widthMm, double heightMm, double artWidth, double artHeight, bool numbered, bool referenced = true)
+        {
+            var box = CustomPdfSheetComposer.ArtBox(new XRect(leftMm * PtPerMm, topMm * PtPerMm, widthMm * PtPerMm, heightMm * PtPerMm), numbered, referenced);
+            var scale = Math.Min(box.Width / artWidth, box.Height / artHeight);
+            return new XRect(box.X + ((box.Width - (artWidth * scale)) / 2), box.Y + ((box.Height - (artHeight * scale)) / 2), artWidth * scale, artHeight * scale);
+        }
+
+        /// <summary>A word's rectangle with y DOWN from the top of the sheet page (PdfPig's y grows upward).</summary>
+        private static XRect Down(UglyToad.PdfPig.Core.PdfRectangle r)
+            => new(r.Left, (SheetHeightMm * PtPerMm) - r.Top, r.Width, r.Height);
+
+        private static bool Overlap(XRect a, XRect b)
+            => a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom;
+
+        /// <summary>Ledger row 15 (reviews 6428-6432): a job's copy of an office sheet keeps the master's boxes, and they may overlap. Each
+        /// detail was painted whole in turn, so a LATER detail's drawing (or its nearly opaque placeholder) went over an EARLIER detail's
+        /// marker or KOR number. Now every drawing is painted first, then every number and marker.
+        /// COMPARES: that the case is a real cover (detail 1's marker title lies inside detail 2's drawing, detail 2's inside detail 3's
+        /// placeholder - by rectangle), and the order the page's letters are painted in: the last letter of any drawing or placeholder
+        /// comes before the first letter of any KOR number, marker number or marker title. Covered text is still extracted, so its
+        /// presence alone proves nothing.
+        /// DOES NOT: read the order of the marker's circle and line (not letters; they are painted with the marker's letters, in one
+        /// routine), look at the page (custompdf_overlap.pdf is rendered and looked at), or cover an office sheet's own print (no numbers).
+        /// Same-class fault it would miss: one detail's KOR number or marker printed over ANOTHER detail's number or marker (both are
+        /// labels, painted in list order), and a label under the white project panel.</summary>
+        [Fact]
+        public void Every_drawing_on_a_sheet_is_painted_before_any_KOR_number_or_marker()
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Overlap", "Ian", Fixed, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ARTONE"), 20, 20, 200, 120,
+                    "TYPICAL FOOTING", KeptAsSaved: true, SheetDetailNumber: 1, JobTitle: "TITLEONE"),
+                new CustomSheetPlacementSpec("KOR-D-01009", SyntheticDetailPdf(400, 200, XColors.Gray, "ARTTWO"), 20, 105, 200, 120,
+                    "TYPICAL SLAB EDGE", KeptAsSaved: true, SheetDetailNumber: 2, JobTitle: "TITLETWO"),
+                new CustomSheetPlacementSpec("KOR-D-01012", null, 20, 200, 200, 120,
+                    "TYPICAL WALL", KeptAsSaved: true, SheetDetailNumber: 3, JobTitle: "TITLETHREE"),
+            }, "31180-01");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(Dump("custompdf_overlap.pdf", CustomPdfSheetComposer.Build(spec)));
+            var sheet = pdf.GetPage(1);
+
+            // The case covers: an earlier detail's marker lies inside a later detail's drawing.
+            var second = Fitted(20, 105, 200, 120, 400, 200, numbered: true);
+            var third = CustomPdfSheetComposer.ArtBox(new XRect(20 * PtPerMm, 200 * PtPerMm, 200 * PtPerMm, 120 * PtPerMm), numbered: true);
+            Assert.True(Overlap(Down(Word(sheet, "TITLEONE").BoundingBox), second), "the case is wrong: detail 2's drawing does not lie over detail 1's marker");
+            Assert.True(Overlap(Down(Word(sheet, "TITLETWO").BoundingBox), third), "the case is wrong: detail 3's placeholder does not lie over detail 2's marker");
+
+            var drawn = DrawnOrder(sheet);
+            var lastDrawing = new[] { "ARTONE", "ARTTWO", "captured" }.Max(art => drawn.LastIndexOf(art, StringComparison.Ordinal));
+            Assert.All(new[] { "ARTONE", "ARTTWO", "captured" }, art => Assert.True(drawn.Contains(art, StringComparison.Ordinal), $"{art} is not on the page"));
+            foreach (var label in new[] { "KOR-D-01004", "KOR-D-01009", "1TITLEONE", "2TITLETWO", "3TITLETHREE" })
+            {
+                var at = drawn.IndexOf(label, StringComparison.Ordinal);
+                Assert.True(at >= 0, $"{label} is not on the page");
+                Assert.True(at > lastDrawing, $"{label} is painted before a drawing that can cover it (letter {at}, the last drawing ends at {lastDrawing})");
+            }
+
+            // The third detail's KOR number is printed twice: in its placeholder, and over it as every detail's is.
+            Assert.True(drawn.LastIndexOf("KOR-D-01012", StringComparison.Ordinal) > lastDrawing, "KOR-D-01012 over its placeholder is painted before a drawing that can cover it");
+        }
+
+        /// <summary>Ledger row 17 (rulings minor 8, cold look B12): the KOR number printed at its BOX's top left corner, however the drawing
+        /// was fitted - 45 mm above a wide drawing in a tall box, far left of a tall drawing in a wide box - while the marker under the
+        /// drawing already followed the fitted drawing. Now the number sits over the drawing as fitted, at its left edge, as the marker
+        /// sits under it; in a box too narrow for that it stays inside the box.
+        /// COMPARES: the number's left edge against the fitted drawing's left (worked out here), how far its foot is above the drawing's
+        /// top, that "Project changes: see instructions" starts where the number does, and that both stay inside the box's width.
+        /// DOES NOT: judge the look (custompdf_fitted_*.pdf are rendered and looked at); a drawing within 2 % of its box's shape.
+        /// Same-class fault it would miss: a captured drawing with blank paper round its linework - the edge is the drawing's page, not its ink.</summary>
+        [Theory]
+        [InlineData("wide", 400, 100, 100, 120)]  // a wide drawing in a tall box: blank above and below it
+        [InlineData("tall", 100, 400, 200, 60)]   // a tall drawing in a wide box: blank left and right of it
+        [InlineData("narrow", 100, 400, 45, 60)]  // the same in the narrowest box: no room for the number right of the drawing's left edge
+        public void The_KOR_number_sits_over_the_fitted_drawing_at_its_left_edge(string name, double artWidth, double artHeight, double widthMm, double heightMm)
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Fitted", "Ian", Fixed, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(artWidth, artHeight, XColors.LightGray, "ART"), 20, 20, widthMm, heightMm,
+                    "TYPICAL FOOTING", "Bars to suit.", SheetDetailNumber: 1),
+            }, "31180-01");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(Dump($"custompdf_fitted_{name}.pdf", CustomPdfSheetComposer.Build(spec)));
+            var sheet = pdf.GetPage(1);
+            var art = Fitted(20, 20, widthMm, heightMm, artWidth, artHeight, numbered: true);
+            var number = Down(Drawn(sheet, "KOR-D-01004").BoundingBox);
+            var note = Down(Drawn(sheet, "Project").BoundingBox);
+            var noteEnd = Down(Drawn(sheet, "instructions").BoundingBox);
+            var boxLeft = 20 * PtPerMm;
+            var boxRight = (20 + widthMm) * PtPerMm;
+
+            Assert.True(number.Left >= boxLeft - 1 && noteEnd.Right <= boxRight + 1 && number.Right <= boxRight + 1,
+                $"the number or its note leaves the box's width: number {number.Left:0}-{number.Right:0}, note to {noteEnd.Right:0}, box {boxLeft:0}-{boxRight:0}");
+            Assert.True(Math.Abs(note.Left - number.Left) < 2, $"the note starts {note.Left - number.Left:0.#} pt from the number's left");
+            if (name != "narrow")
+                Assert.True(Math.Abs(number.Left - art.Left) < 3, $"the number is {number.Left - art.Left:0.#} pt from the fitted drawing's left edge");
+            else
+                Assert.True(number.Left < art.Left, "in the narrowest box the number should start left of the drawing to stay inside the box");
+
+            // Over the drawing, no further than the strip kept for it (in a short box the strip gives way and the number prints on the drawing's top).
+            var above = art.Top - number.Bottom;
+            Assert.True(above < CustomPdfSheetComposer.ReferenceStripPt, $"the number's foot is {above:0.#} pt above the fitted drawing: it is not at the drawing's edge");
+            Assert.True(number.Top >= (20 * PtPerMm) - 1, "the number is above its detail's box");
+        }
+
+        /// <summary>Ledger row 16 (reviews 6428-6432 minor 11): in a short box the strips give way and the marker's title is printed up
+        /// from the box's foot, so a two-line title reached the KOR number and "Project changes: see instructions" printed down from its
+        /// top. Now a title keeps to ONE line (ending in "…"; the instruction pages carry it whole) where two would reach them.
+        /// COMPARES: every word of the marker's title against the KOR number and every word of the note, by rectangle; that the title
+        /// still has two lines in a box with room, and at least its first word in every box.
+        /// DOES NOT: judge the look (custompdf_shortbox_*.pdf are rendered and looked at); the marker's circle (not text).
+        /// Same-class fault it would miss: the title printed over the drawing's own linework, which a short box does by design (review 6421).
+        /// NOT FIXED, and so not in the table: a box under about 20 mm high whose detail has typed changes. There even ONE title line
+        /// touches the note and the circle crosses it (looked at, at 18 mm, 22 Dec) - the three texts need more height than the box has.
+        /// The words' rectangles still clear by a hair at 18 mm, so this check would pass where the page looks wrong.</summary>
+        [Theory]
+        [InlineData(20, 1)]
+        [InlineData(22.5, 1)]
+        [InlineData(26, 2)]
+        [InlineData(40, 2)]
+        public void A_two_line_title_in_a_short_box_does_not_run_into_the_KOR_number_or_its_note(double heightMm, int titleLines)
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Short", "Ian", Fixed, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", SyntheticDetailPdf(400, 200, XColors.LightGray, "ART"), 20, 20, 60, heightMm,
+                    "TYPICAL FOOTING", "Bars to suit.", SheetDetailNumber: 1, JobTitle: "FOOTING ALONG GRIDLINE ALPHA BESIDE STAIRWELL"),
+            }, "31180-01");
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(Dump(FormattableString.Invariant($"custompdf_shortbox_{heightMm}.pdf"), CustomPdfSheetComposer.Build(spec)));
+            var sheet = pdf.GetPage(1);
+            var over = new[] { "KOR-D-01004", "Project", "changes:", "see", "instructions" }.Select(w => (Text: w, Box: Down(Drawn(sheet, w).BoundingBox))).ToList();
+            var title = sheet.GetWords().Where(w => w.Text.TrimEnd('…') is "FOOTING" or "ALONG" or "GRIDLINE" or "ALPHA" or "BESIDE" or "STAIRWELL"
+                || (w.Text.EndsWith('…') && w.Text.Length > 1)).Select(w => (w.Text, Box: Down(w.BoundingBox))).ToList();
+            Assert.Contains(title, t => t.Text == "FOOTING");
+            foreach (var t in title)
+                foreach (var o in over)
+                    Assert.False(Overlap(t.Box, o.Box), $"{heightMm} mm box: the title's \"{t.Text}\" is printed into \"{o.Text}\"");
+            var lines = title.Select(t => Math.Round(t.Box.Bottom)).Distinct().Count();
+            Assert.Equal(titleLines, lines);
+        }
+
+        /// <summary>Ledger row 19 (review 6433, scorecard section 6): ONE table for the sheet page - an office standard sheet's own print or
+        /// a job's sheet x a tall box or a short one (20 mm: the strips give way, the labels print on the drawing) x a stored drawing or none.
+        /// COMPARES, per case: the page count and the art report; the drawing (or its placeholder) inside its detail's box and not
+        /// vanished; on a JOB sheet the KOR number over the drawing and the marker's number and title under it - each inside the box,
+        /// painted after the drawing, the title clear of the number - and the detail's line on the instruction pages, with
+        /// "DRAWING UNAVAILABLE" only where there is no drawing; on an OFFICE print no KOR number over the drawing, no marker, one page, the footer.
+        /// DOES NOT: a detail with typed changes or a job title, two details, a drawing that is not 2:1, a corrupt stored PDF (the
+        /// tests above), or a job's copy of an office sheet (CheckLayout off: ProjectSetTests). Looks at no page.
+        /// Same-class fault it would miss: a label that is inside its box and painted last but in the wrong place within it.</summary>
+        [Theory]
+        [InlineData(false, 120, true)]
+        [InlineData(false, 120, false)]
+        [InlineData(false, 20, true)]
+        [InlineData(false, 20, false)]
+        [InlineData(true, 120, true)]
+        [InlineData(true, 120, false)]
+        [InlineData(true, 20, true)]
+        [InlineData(true, 20, false)]
+        public void The_sheet_page_holds_for_an_office_print_and_a_job_sheet_in_a_tall_and_a_short_box_with_and_without_a_drawing(bool job, double heightMm, bool stored)
+        {
+            var spec = new CustomSheetSpec(SheetWidthMm, SheetHeightMm, "", "Table", "Ian", Fixed, new[]
+            {
+                new CustomSheetPlacementSpec("KOR-D-01004", stored ? SyntheticDetailPdf(400, 200, XColors.LightGray, "ARTONE") : null, 20, 20, 60, heightMm,
+                    "TYPICAL FOOTING", SheetDetailNumber: job ? 1 : null),
+            }, job ? "31180-01" : null);
+            var result = CustomPdfSheetComposer.BuildWithReport(spec);
+            using var pdf = UglyToad.PdfPig.PdfDocument.Open(Dump(FormattableString.Invariant($"custompdf_table_{(job ? "job" : "office")}_{heightMm}_{(stored ? "drawing" : "none")}.pdf"), result.Pdf));
+            var sheet = pdf.GetPage(1);
+            var box = new XRect(20 * PtPerMm, 20 * PtPerMm, 60 * PtPerMm, heightMm * PtPerMm);
+            bool Inside(XRect inner, XRect outer) => inner.Left >= outer.Left - 1 && inner.Right <= outer.Right + 1 && inner.Top >= outer.Top - 1 && inner.Bottom <= outer.Bottom + 1;
+
+            Assert.Equal(job ? 2 : 1, pdf.NumberOfPages);
+            if (stored) Assert.Empty(result.ArtIssues);
+            else Assert.Equal(new PdfArtIssue("KOR-D-01004", "No stored PDF"), Assert.Single(result.ArtIssues));
+
+            // The drawing, or its placeholder: inside the room the page gives it, and still there.
+            var room = stored ? Fitted(20, 20, 60, heightMm, 400, 200, numbered: job, referenced: job) : CustomPdfSheetComposer.ArtBox(box, numbered: job, referenced: job);
+            var drawing = Down(Drawn(sheet, stored ? "ARTONE" : "captured").BoundingBox);
+            Assert.True(Inside(room, box), "the drawing's room leaves its detail's box");
+            Assert.True(Inside(drawing, room), $"the drawing's own words are outside the room it was fitted in ({drawing} in {room})");
+            Assert.True(drawing.Height > 1.5, $"the drawing is {drawing.Height:0.##} pt high: it has vanished");
+            var kept = CustomPdfSheetComposer.ArtBox(box, numbered: job, referenced: job).Height / box.Height;
+            Assert.True(kept >= CustomPdfSheetComposer.LeastDrawingShare - 0.0001, $"the drawing is given {kept:0.##} of its box's height");
+
+            var numbers = sheet.GetWords().Where(w => w.Text == "KOR-D-01004").Select(w => Down(w.BoundingBox)).OrderBy(r => r.Top).ToList();
+            Assert.Equal((job ? 1 : 0) + (stored ? 0 : 1), numbers.Count); // over the drawing on a job sheet; in a placeholder's middle
+            var words = sheet.GetWords().Select(w => w.Text).ToList();
+            if (!job)
+            {
+                Assert.DoesNotContain("TYPICAL", words); // no marker: a title is printed only in one
+                Assert.Contains("UNCONTROLLED WORKING COPY", string.Join(" ", words));
+                return;
+            }
+
+            var order = DrawnOrder(sheet);
+            var lastDrawing = order.LastIndexOf(stored ? "ARTONE" : "captured", StringComparison.Ordinal);
+            Assert.True(order.LastIndexOf("KOR-D-01004", StringComparison.Ordinal) > lastDrawing, "the KOR number is painted before the drawing");
+            Assert.True(order.IndexOf("1TYPICAL", StringComparison.Ordinal) > lastDrawing, "the marker's number and title are painted before the drawing");
+            var number = numbers[0];
+            var title = new[] { "TYPICAL", "FOOTING" }.Select(w => Down(Drawn(sheet, w).BoundingBox)).ToList();
+            var marker = Assert.Single(sheet.GetWords(), w => w.Text == "1" && Inside(Down(w.BoundingBox), box));
+            Assert.True(Inside(number, box), $"the KOR number leaves its detail's box ({number} in {box})");
+            // At the box's top, or - where the box is taller than the fitted drawing needs - one strip over the drawing (ledger row 17).
+            var numberTop = Math.Max(box.Top, room.Top - CustomPdfSheetComposer.ReferenceStripPt);
+            Assert.True(Math.Abs(number.Top - numberTop) < 6, $"the KOR number is {number.Top - numberTop:0.#} pt from its place over the fitted drawing");
+            Assert.All(title, t => Assert.True(Inside(t, box), $"the marker's title leaves its detail's box ({t} in {box})"));
+            Assert.All(title, t => Assert.True(t.Top >= number.Bottom, $"the marker's title is printed into the KOR number ({t.Top:0.#} against {number.Bottom:0.#})"));
+            Assert.True(Down(marker.BoundingBox).Right < title[0].Left, "the marker's number is not left of its title");
+            Assert.True(title[^1].Bottom > room.Top + (room.Height / 2), "the marker's title does not end in the lower half of the drawing's room or under it"); // it may take two lines
+            Assert.True(number.Top < room.Top + (room.Height / 2), "the KOR number is not in the upper half of the drawing's room or over it");
+
+            var pages = string.Join(" ", Enumerable.Range(2, pdf.NumberOfPages - 1).SelectMany(n => pdf.GetPage(n).GetWords()).Select(w => w.Text));
+            Assert.Contains("1. KOR-D-01004 — TYPICAL FOOTING", pages);
+            Assert.Equal(!stored, pages.Contains("DRAWING UNAVAILABLE: No stored PDF", StringComparison.Ordinal));
         }
 
         /// <summary>The title rule the list, the save and the PDF share: empty or the master's own words = no job title.</summary>
