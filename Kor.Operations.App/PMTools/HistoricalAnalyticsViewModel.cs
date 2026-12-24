@@ -436,7 +436,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Internal Fee/Hr", row.HasRate ? row.InternalFeePerHr.ToString("$#,##0") : NoRateText, "Fee minus supplier costs ÷ production hours. " + UnratedNote(row) + " " + Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostShort),
                 new DetailMetric("Supplier Costs", row.TotalSubCost.ToString("$#,##0"), "Supplier invoices and staff expense claims on the jobs. " + Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostShort),
                 new DetailMetric("AR Outstanding", row.TotalArOutstanding.ToString("$#,##0"), ArTip),
-                new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "This manager's client jobs: open invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). " + Kor.Operations.Financials.FinancialCaveats.AssumeLedgerOnlyShort),
+                new DetailMetric("AR 90+ Days", row.TotalAr90Plus.ToString("$#,##0"), "This manager's client jobs: open invoices more than 90 days old. Days are counted from the invoice's due date, or from its invoice date when it has no due date. " + Kor.Operations.Financials.FinancialCaveats.AssumeLedgerOnlyShort),
             }.Concat(row.TotalArUndated == 0 ? Array.Empty<DetailMetric>() : new[]
             {
                 // 3-18 (third review, 23 Dec): it was in AR Outstanding and in no age, and nothing said so.
@@ -721,8 +721,8 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Total Fee", row.TotalFee.ToString("$#,##0"), "Sum of all project fees in this band"),
 
                 DetailMetric.Header("RATES", "#16A34A"),
-                new DetailMetric("Fee Per Hour", RateText(row.AvgFeePerHr), "Fee per production hour. " + row.RateNote),
-                new DetailMetric("Net Fee Per Hour", RateText(row.AvgNetFeePerHr, row.AvgFeePerHr), NetRateTip + row.RateNote + " " + Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostShort),
+                new DetailMetric("Fee Per Hour", RateText(row.AvgFeePerHr, row.RatedHours), "Fee per production hour. " + row.RateNote),
+                new DetailMetric("Net Fee Per Hour", RateText(row.AvgNetFeePerHr, row.RatedHours), NetRateTip + row.RateNote + " " + Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostShort),
                 new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr — less affected by outliers. " + MedianSampleNote + " " + row.RateNote),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Production time split"),
                 new DetailMetric("Supplier %", Kor.Operations.Financials.PercentText.Share(row.AvgSubPct, row.TotalFee), SupplierShareTip),
@@ -760,8 +760,8 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Total Fee", row.TotalFee.ToString("$#,##0"), "Sum of all project fees"),
 
                 DetailMetric.Header("RATES", "#16A34A"),
-                new DetailMetric("Fee Per Hour", RateText(row.AvgFeePerHr), "Fee per production hour — varies by construction type. " + row.RateNote),
-                new DetailMetric("Net Fee Per Hour", RateText(row.AvgNetFeePerHr, row.AvgFeePerHr), NetRateTip + row.RateNote + " " + Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostShort),
+                new DetailMetric("Fee Per Hour", RateText(row.AvgFeePerHr, row.RatedHours), "Fee per production hour — varies by construction type. " + row.RateNote),
+                new DetailMetric("Net Fee Per Hour", RateText(row.AvgNetFeePerHr, row.RatedHours), NetRateTip + row.RateNote + " " + Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostShort),
                 new DetailMetric("Median Fee Per Hour", MedianText(row.MedianFeePerHr), "Typical $/hr for this type. " + MedianSampleNote + " " + row.RateNote),
                 new DetailMetric("Eng / Draft Split", SplitText(row.WeightedEngPct, row.WeightedDraftPct), "Concrete vs wood frame can differ significantly"),
                 new DetailMetric("Supplier %", Kor.Operations.Financials.PercentText.Share(row.AvgSubPct, row.TotalFee), SupplierShareTip),
@@ -1215,6 +1215,7 @@ namespace Kor.Operations.PMTools
                     AvgFeePerHr = RatedJobs.From(rows).FeePerHr,
                     UnratedJobs = RatedJobs.From(rows).LeftOut,
                     AvgNetFeePerHr = RatedJobs.From(rows).NetFeePerHr,
+                    RatedHours = RatedJobs.From(rows).Hours,
                     WeightedEngPct = totalProd > 0 ? totalEng / totalProd : 0,
                     WeightedDraftPct = totalProd > 0 ? totalDraft / totalProd : 0,
                     WeightedBillablePct = totalAll > 0 ? rows.Sum(r => r.BillableHrs) / totalAll : 0,
@@ -1258,6 +1259,7 @@ namespace Kor.Operations.PMTools
                         AvgFeePerHr = RatedJobs.From(rows).FeePerHr,
                     UnratedJobs = RatedJobs.From(rows).LeftOut,
                         AvgNetFeePerHr = RatedJobs.From(rows).NetFeePerHr,
+                        RatedHours = RatedJobs.From(rows).Hours,
                         WeightedEngPct = totalProd > 0 ? totalEng / totalProd : 0,
                         WeightedDraftPct = totalProd > 0 ? totalDraft / totalProd : 0,
                         AvgSubPct = totalFee > 0 ? rows.Sum(r => r.SubCost) / totalFee : 0,

@@ -23,7 +23,7 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 /// OneDefinitionPerMetricTests against the panel), whether the base named in the XAML is the right one (the row tests of 3-14 and 3-22 do that for some), the other
 /// Financials windows, the three PM workbooks, get_project_detail and get_project_yoy_trend, or how WPF draws a cell.
 /// A same-class fault it would NOT catch: a ratio worked out in a style, a trigger or code, or bound under a name not matched here.
-/// OPEN IN OTHER PACKAGES of the same review, 15 rows, not checked here: package 1: D57c, 1-10c, 1-14b, 1-32a, 1-32b, 1-32c;
+/// IN OTHER PACKAGES of the same review, 15 rows, closed there with their own tests and not checked here: package 1: D57c, 1-10c, 1-14b, 1-32a, 1-32b, 1-32c;
 /// package 2: 3-34; package 3: D14, 2-8, 2-9, 2-16; package 5: 3-13b, 3-26, 3-30a, 3-30c.
 /// </summary>
 public sealed class NoBaseIsADashTests

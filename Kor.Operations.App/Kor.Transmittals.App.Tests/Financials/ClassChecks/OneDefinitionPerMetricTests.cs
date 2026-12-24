@@ -326,8 +326,7 @@ public sealed class OneDefinitionPerMetricTests
         Assert.DoesNotContain("posted", BoolToActualLabelConverter.Partial);
     }
 
-    /// <summary>Third review, class K10: sentences found untrue, by row. Those of package 5 are gone and may not come back; one is left in another
-    /// package's file and is listed with it.</summary>
+    /// <summary>Third review, class K10: sentences found untrue, by row. They are gone and may not come back; none is open.</summary>
     private static readonly (string Row, string Sentence, string? OpenIn)[] SentencesFoundUntrue =
     {
         ("1-47", "The last entry, December", null),                        // it did not say as of when
@@ -335,7 +334,11 @@ public sealed class OneDefinitionPerMetricTests
         ("3-30b", "what the job has cost KOR", null),
         ("3-33", "due in the next {weeks} weeks", null),
         ("3-39", "the estimate is a formula on the fee", null),            // it is not in peer mode
-        ("3-39", "the estimate, which is a formula on the fee", "Kor.Operations.Mcp/Ai/AskService.cs"),
+        ("3-39", "the estimate, which is a formula on the fee", null),
+        ("1-12d", "Firmwide across active projects", null), ("1-12d", "billing runway across active projects", null),   // client jobs only
+        ("2-13", "FromInvoiceDate = \" Days are counted from the invoice date: no open", null), ("2-13", "Days are counted from the invoice date: no open invoice", null),   // a reading of one day
+        ("2-13", "KOR has no due dates", null),
+        ("D73", "Shown when the selected year's rate is provisional", null),
     };
 
     /// <summary>COMPARES: the sentences above against the text of every .cs and .xaml file of the app, Business, the MCP server and the tools;
@@ -356,7 +359,11 @@ public sealed class OneDefinitionPerMetricTests
         var claims = shown.Count(t => claim.IsMatch(t));
         Assert.True(claims <= TextsWithAClaimNotYetProven, $"{claims} of {shown.Count} texts claim a lot, {TextsWithAClaimNotYetProven} did on 23 Dec: read the new one against its code, then change the count");
     }
-    private const int TextsWithAClaimNotYetProven = 103;
+    /// <summary>103 on 23 Dec. The five more of the six packages were each read against its code at the merge and hold: CashBalanceDateAssumed
+    /// (CashFinancialsService: one rate, the last month's, on the balance and the lines added), FuturePeriodInvoicesCounted (RevenueLoader: no
+    /// upper period), BacklogClientJobsOnly (BacklogService: IsClientJob), NotActiveCountsAsClosed (ProjectStatus.IsActive) and AssumeLedgerOnlyShort
+    /// (the short form of a sentence already counted). The rest are still a baseline, not proven.</summary>
+    private const int TextsWithAClaimNotYetProven = 108;
 
     [Fact]
     public void AHeadingsOwnTooltip_IsKept_AndAReusedHeadingFollowsItsColumn() => FinancialsWindowRenderTests.WithTheApp(() =>
@@ -487,20 +494,9 @@ public sealed class OneDefinitionPerMetricTests
 
     // ── class K8: one "has unposted billing" test ──────────────────────────────────────────────
 
-    /// <summary>The copies other packages of the third review own: the member, its file, its row and its package. One leaves
-    /// the code with its row, so an entry may be gone without failing (the packages are fixed side by side); the lead empties
-    /// the list at the merge.</summary>
+    /// <summary>The copies still open: none since the six packages of the third review were merged (23 Dec 2026).</summary>
     private static readonly (string Member, string File, string Row, int Package)[] KnownOpenK8 =
-    {
-        ("KpiBacklogRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/ExecutiveSummaryService.cs", "1-12b", 1),
-        ("KpiBillingsRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/ExecutiveSummaryService.cs", "1-12b", 1),
-        ("FinancialsHeadlineKpis.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsHeadlineCalculator.cs", "2-7", 3),
-        ("ClientProjectRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
-        ("ClientRollupRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
-        ("FinancialsProjectRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
-        ("HistoricalProjectRow.get_HasUnpostedBilling", "Kor.Operations.Business/Analytics/AnalyticsModels.cs", "3-16", 6),
-        ("PmPerformanceSummaryRow.get_HasUnpostedBilling", "Kor.Operations.Business/Analytics/PmPerformanceSummaryRow.cs", "no ledger row; the plan review names it", 6),
-    };
+    Array.Empty<(string, string, string, int)>();
 
     /// <summary>
     /// Third review, class K8 (23 Dec 2026): "has unposted billing" was tested in nine places, each for a positive amount, so a
@@ -541,7 +537,7 @@ public sealed class OneDefinitionPerMetricTests
             var hits = File.ReadAllLines(f).Select((line, i) => (line, i)).Where(x => !x.line.TrimStart().StartsWith("//", StringComparison.Ordinal) && compare.IsMatch(x.line)).ToList();
             if (hits.Count > allowed) faults.Add($"{Rel(f)} compares an unposted amount itself {hits.Count} times, {allowed} listed (lines {string.Join(", ", hits.Select(x => x.i + 1))})");
         }
-        Assert.True(faults.Count == 0, $"K8, {members.Count} members read, {open} open in packages 1, 3 and 6; use UnpostedBilling.Has: " + string.Join("; ", faults));
+        Assert.True(faults.Count == 0, $"K8, {members.Count} members read, {open} open; use UnpostedBilling.Has: " + string.Join("; ", faults));
     }
 
     // ── (b) one metric, two code paths ─────────────────────────────────────────────────────────

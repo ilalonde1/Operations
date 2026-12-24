@@ -433,7 +433,7 @@ WHERE a.TableNo = {table.TableNo}");
 /// DOES NOT COMPARE: whether the number asked for is enough, whether it is asked
 /// of the thing the test is about, or the offline tests (each of those needs the change that turns it red shown by hand; the review's
 /// evidence file has them for D30, D32, D98 and 3-1). A same-class fault it would NOT catch: a call on the clients read when it is
-/// their invoices that are compared, which is what D99 was. OPEN IN OTHER PACKAGES of the same review: D59 and D69 (package 1), D45
+/// their invoices that are compared, which is what D99 was. CLOSED IN OTHER PACKAGES of the same review: D59 and D69 (package 1), D45
 /// and D100 (package 5): offline tests, which this scan does not read.
 /// </summary>
 public sealed class LiveTestsRequireASampleTests

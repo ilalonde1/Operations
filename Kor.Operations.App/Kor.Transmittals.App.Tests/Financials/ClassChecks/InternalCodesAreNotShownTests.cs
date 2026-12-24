@@ -188,7 +188,7 @@ public sealed class InternalCodesAreNotShownTests
         Assert.Empty(caveats.SelectMany(c => Name.Matches(c.Text).Select(m => $"{c.Name}: {m.Value}")));
     }
 
-    /// <summary>Business Development definitions whose name or description names a field, a class or a setting on 23 Dec 2026: row 2-19a, package 3.</summary>
+    /// <summary>Business Development definitions whose name or description names a field, a class or a setting on 23 Dec 2026: row 2-19a (rule question 10 leaves the technical part as it is).</summary>
     private const int BdDefinitionsNamingOne = 17;
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed class InternalCodesAreNotShownTests
         ["FinancialsWindow.xaml.cs"] = (3, "after"), ["GlProfitLossPresenter.cs"] = (2, "after"), ["GlProfitLossView.xaml.cs"] = (2, "after"),
         ["HotlistToggle.cs"] = (3, "after"), ["MetricDetailWindow.xaml.cs"] = (2, "after"), ["PartnerFinancialsViewModel.cs"] = (2, "after"),
         ["PnlPresenterParts.cs"] = (1, "after"), ["ProjectFinancialDetailWindow.xaml.cs"] = (4, "after"),
-        ["CalendarHeatmapPanel.xaml.cs"] = (1, "after"), ["HistoricalAnalyticsViewModel.cs"] = (1, "after"), ["HistoricalAnalyticsWindow.xaml.cs"] = (2, "the message alone in the status line: open, row 3-44, package 6"),
+        ["CalendarHeatmapPanel.xaml.cs"] = (1, "after"), ["GradeReviewSheet.cs"] = (1, "after: HistoricalAnalyticsWindow.xaml.cs says first that the sheet was not written"), ["HistoricalAnalyticsViewModel.cs"] = (1, "after"), ["HistoricalAnalyticsWindow.xaml.cs"] = (2, "after"),
         ["InspectionsDataService.cs"] = (4, "after"), ["InspectionsPdfDocument.cs"] = (1, "after"), ["InspectionsWindow.xaml.cs"] = (1, "after"),
         ["MeetingJobNames.cs"] = (1, "after"), ["PmCapacityWindow.xaml.cs"] = (1, "after"), ["PmToolsChooserWindow.xaml.cs"] = (1, "after"),
         ["PmToolsViewModel.cs"] = (1, "the type and the message after the plain words: open, the same fault as row 3-44"), ["ProjectWeekDrillDownWindow.xaml.cs"] = (1, "after"),

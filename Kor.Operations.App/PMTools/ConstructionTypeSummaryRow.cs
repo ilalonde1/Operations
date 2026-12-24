@@ -8,6 +8,10 @@ namespace Kor.Operations.PMTools
         public double TotalFee { get; init; }
         public double AvgFeePerHr { get; init; }
         public double AvgNetFeePerHr { get; init; }
+        /// <summary>The production hours behind the two rates (3-14); as FeeBandSummaryRow.RatedHours.</summary>
+        public double RatedHours { get; init; }
+        public double? FeePerHrCell => RatedHours > 0 ? AvgFeePerHr : null;
+        public double? NetFeePerHrCell => RatedHours > 0 ? AvgNetFeePerHr : null;
         /// <summary>How many of these jobs the dollars per hour leaves out (HistoricalProjectRow.RateRule).</summary>
         public int UnratedJobs { get; init; }
         public string RateNote => HistoricalProjectRow.RateNote(UnratedJobs, ProjectCount);

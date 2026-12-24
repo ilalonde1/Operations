@@ -38,7 +38,7 @@ public sealed class CollectionExposureSmokeTests
     public void TheCollectionExposureCase_RequiresTheScope_TheToolSaysMustBeNamed()
     {
         var calibrator = Source("Kor.Operations.Mcp.Smoke", "Calibrators", "CollectionExposureCalibrator.cs");
-        Assert.Contains("RequiredWords = [\"firm-wide\"],", calibrator);
+        Assert.Contains("RequiredWords = ratio is null ? [\"firm-wide\", \"not\"] : [\"firm-wide\"],", calibrator);   // no ratio: the answer says why, never 0
         Assert.Contains("\"Collection exposure, firm-wide (closed jobs included)\"", calibrator);
         Assert.Contains("arTask.Result.FirmwideOutstandingCadEquiv / billedTask.Result.Billed90", calibrator);
         Assert.Contains("foreach (var words in expectation.WordsMissingFrom(call.Answer))", Source("Kor.Operations.Mcp.Smoke", "Program.cs"));

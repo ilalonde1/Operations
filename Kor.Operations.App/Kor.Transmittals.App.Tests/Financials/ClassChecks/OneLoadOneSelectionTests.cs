@@ -23,7 +23,7 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 /// or Drill is listed in <see cref="Entries"/>, with the statement in its own body that drops an overtaken answer, or with why it needs
 /// none; a new method fails until it is filed, and so does a listed statement that has gone. (2) For the Overview: load A, then load B with another
 /// selection, A held open until B has ended; what is on screen, kept for reuse and saved is B's.
-/// DOES NOT COMPARE: PMTools, the MCP server and the exports of other packages (<see cref="OpenElsewhere"/> names their rows);
+/// DOES NOT COMPARE: PMTools, the MCP server and the exports beside the two P&amp;L ones (their rows D56b, 3-32b, 3-32c, D37 and 3-9 are closed, each with its own test);
 /// that a listed statement stands before EVERY use of the answer (it is found as text); two different windows; anything timed.
 /// A same-class fault it would NOT catch: a method that checks its number and then awaits once more before it writes.
 /// </summary>
@@ -59,12 +59,6 @@ public sealed class OneLoadOneSelectionTests(ITestOutputHelper output)
         ["ProjectFinancialDetailWindow.xaml.cs::EmployeeEntry_DrillDown"] = "if (empRow.IsDetailLoading)",
     };
 
-    /// <summary>The class's rows that other packages of the third review hold. Not judged here; named so that a green run is not read as "none left".</summary>
-    private static readonly string[] OpenElsewhere =
-    {
-        "D56b (package 1)", "D78b, D79a, D79b, D80a, D80b, 1-17a, 1-17b, 1-17c (package 2)", "3-32b, 3-32c (package 5)", "D37, 3-9 (package 6)",
-    };
-
     private static readonly Regex Entry = new(@"\basync (?:Task|void)[^(=]* (?<name>\w*(?:Refresh|Load|Show|Export|Save|Recalc|Snapshot|Drill)\w*)\(", RegexOptions.CultureInvariant);
 
     private static string Src(params string[] parts) => File.ReadAllText(Path.Combine(new[] { XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Financials" }.Concat(parts).ToArray())).ReplaceLineEndings("\n");
@@ -97,7 +91,7 @@ public sealed class OneLoadOneSelectionTests(ITestOutputHelper output)
             }
         }
         faults.AddRange(Entries.Keys.Where(k => !seen.Contains(k)).Select(k => k + ": filed, and no longer there."));
-        output.WriteLine($"{seen.Count} loads read; {Entries.Values.Count(v => v.StartsWith("OPEN", StringComparison.Ordinal))} open here; open in other packages: {string.Join("; ", OpenElsewhere)}");
+        output.WriteLine($"{seen.Count} loads read; {Entries.Values.Count(v => v.StartsWith("OPEN", StringComparison.Ordinal))} open here");
         Assert.True(faults.Count == 0, string.Join("\n", faults));
     }
 

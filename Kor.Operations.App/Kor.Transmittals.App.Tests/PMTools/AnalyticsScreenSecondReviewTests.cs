@@ -217,7 +217,7 @@ public sealed class AnalyticsScreenSecondReviewTests
         Assert.Contains("SUM(tkDetail.OvtHrs + SpecialOvtHrs)", def, StringComparison.Ordinal);
         var drill = Source("Kor.Operations.App", "PMTools", "StaffHoursDetailWindow.xaml.cs");
         Assert.DoesNotContain("{projectRows.Count} projects", drill, StringComparison.Ordinal);
-        Assert.Contains("pick {period.Label} again to retry", Source("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.xaml.cs"), StringComparison.Ordinal);
+        Assert.Contains("pick {asked.Label} again to retry", Source("Kor.Operations.App", "PMTools", "StaffUtilizationWindow.xaml.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("if (Math.Abs(totalHours) < 0.005) continue;", Source("Kor.Operations.App", "PMTools", "CalendarHeatmapPanel.xaml.cs"), StringComparison.Ordinal);
     }
 }

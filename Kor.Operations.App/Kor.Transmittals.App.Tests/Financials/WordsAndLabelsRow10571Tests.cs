@@ -426,7 +426,7 @@ public sealed class WordsAndLabelsRow10571Tests
         // What Ask AI is given: this card's figure, for the scope on screen (the KPI headlines of the window's context text) ...
         Assert.Contains("sb.AppendLine(\"KPI headlines:\");", Src("Kor.Operations.App", "Financials", "ExecutiveSummaryViewModel.cs"), StringComparison.Ordinal);
         // ... and, from its own tool, a firm-wide one.
-        Assert.Contains("Firmwide across active projects (PR.Status='A')", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"), StringComparison.Ordinal);
+        Assert.Contains("Firmwide across active client jobs (PR.Status='A'; ", Src("Kor.Operations.Mcp", "Ai", "AskService.cs"), StringComparison.Ordinal);
         var text = Definition("Exec_Backlog");
         Assert.DoesNotContain("Ask AI's backlog figure is, over every active project", text, StringComparison.Ordinal);
         Assert.Contains("Ask AI is given this card's figure, for the scope shown, and can also work out a firm-wide one, over every active client job", text, StringComparison.Ordinal);

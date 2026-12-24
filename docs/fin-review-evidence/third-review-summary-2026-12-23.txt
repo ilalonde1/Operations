@@ -1,0 +1,158 @@
+Third Codex review of Financials (23 Dec 2026): what became of every finding, and every figure on a screen that changes.
+Written 23 Dec 2026 on branch fin-r39-final, after the six packages were merged and the last pass was done. The detail of each row, its test and how
+it was seen failing are in third-review-package-1 to -6 and six-on-screen of the same date. The Deltek proof has NOT been run on this branch.
+
+THE COUNT, of the 194 findings of the three ledgers (Codex's findings; a finding with sub-rows takes the worst state of its parts)
+  fixed                                   146 of 194
+  no change needed                        2 of 194
+  a rule for Ian: built or kept, and marked as an assumption on screen   13 of 194
+  a part is left (the rest of it is fixed) 13 of 194
+  left whole                              20 of 194, 7 of them the paused Collections feature
+As rows (the findings' own rows and sub-rows, 298; the 48 headings over sub-rows are not counted): 234 fixed, 14 no change, 14 assumption, 36 left.
+The states are the packages' own, from their evidence files; this summary did not test the 234 again one by one.
+"Not checked" below means the triage did not settle whether there is a fault. Nobody has checked it since.
+
+EVERY FINDING BY ID (194)
+  fixed:
+    D56, D57, D58, D59, D60, D61, D62, D66, D67, D69, D75, D78, D79, D80, D81, D84, 1-1, 1-2, 1-4, 1-6, 1-7, 1-8, 1-10, 1-13, 1-15, 1-16, 1-17, 
+    1-18, 1-19, 1-21, 1-22, 1-23, 1-25, 1-26, 1-27, 1-28, 1-29, 1-30, 1-31, 1-32, 1-33, 1-34, 1-36, 1-37, 1-38, 1-39, 1-40, 1-41, 1-42, 1-43, 1-47, 
+    D01, D03, D04, D10, D12, D14, D16, D86, D87, D89, D90, D91, D93, D96, 2-1, 2-2, 2-3, 2-4, 2-5, 2-6, 2-7, 2-8, 2-9, 2-12, 2-13, 2-14, 2-16, 2-17, 
+    2-18, 2-19, 2-21, 2-22, 2-23, 2-24, 2-25, 2-26, 2-27, 2-28, 2-29, 2-30, 2-34, P1, P2, P4, P6, P7, D18, D29, D30, D31, D32, D33, D35, D36, D37, 
+    D39, D44, D45, D73, D97, D98, D99, D100, 3-1, 3-2, 3-3, 3-5, 3-6, 3-7, 3-8, 3-9, 3-11, 3-13, 3-14, 3-15, 3-16, 3-18, 3-19, 3-20, 3-21, 3-22, 
+    3-23, 3-25, 3-26, 3-27, 3-29, 3-32, 3-33, 3-34, 3-35, 3-36, 3-37, 3-38, 3-39, 3-44
+  no change:
+    2-32, 3-43
+  assumption marked:
+    D77, 1-3, 1-9, 1-11, 1-12, 1-45, 2-35, 2-36, 2-37, 3-17, 3-24, 3-28, 3-42
+  part left:
+    D68, 1-5, 1-14, 1-20, 1-44, 1-46, 2-33, P3, 3-4, 3-10, 3-12, 3-30, 3-31
+  left:
+    1-24, 1-35, 1-48, D46, D47, D48, D49, D51, D52, D53, D101, 2-10, 2-11, 2-15, 2-20, 2-31, P5, D103, 3-40, 3-41
+
+ROWS THAT ARE NOT SIMPLY FIXED, each with why
+  no change
+    D56b   ledger: fix none, the cached result handed to a cancelled caller is a good one
+    D57b   FALSE: the tool returns no DSO (FirmHealthTool.cs:72)
+    D67b   FALSE: the message says in plain words the job is not active
+    D79b   FALSE during a load: the result is null from the start of each refresh
+    D84a   FALSE: it is true nothing was billed after that month
+    1-3b   the script's header already says that a second run puts the 2025 rate back
+    1-8d   FALSE: adding ledger lines after the summary's last month is the purpose
+    1-9b   TRUE and harmless; the ledger gives no fix
+    1-10b  ledger: leave; firm AR netting to zero is not a real case
+    1-11c  FALSE: written on purpose, it is money owed
+    1-20a  TRUE and already said on screen (GL posted through; the trends stop at the last complete month)
+    1-46c  no work of its own: it follows 1-8, 1-9c, 1-9f, 1-12a, 1-14a and 1-20
+    2-32   waits for accounting's trial balance of 1205; nothing to do in code
+    3-43   the closed technical part keeps Deltek's names (question 10)
+  assumption
+    D77    unfinished months are charted, and said
+    1-3a   a final rate is used only for a year that has ended
+    1-9f   cash at the rate of the last posted month's year
+    1-11d  invoices of a later period count now
+    1-12c  negative hourly billing is left out
+    1-45   an amount of no year at this year's rate
+    1-46a  8200 and 8300 on no line are expenses
+    2-35g  one partner's other name
+    2-36   the same as 1-45
+    2-37   posted means any posting; no activity date is cold
+    3-17   not Active counts as closed
+    3-24c  project health counts a job with no budget as healthy
+    3-28   recorded labour cost
+    3-42   which hours and jobs Analytics reads
+  left
+    D68b   not checked: Copy Summary's text was not read line by line
+    1-5    the ledger's own point is board row 10650 step 3; its sub-row 1-5b is fixed
+    1-14a  not checked: whether a job with no fee can hold an hours budget
+    1-14c  a drafted minor: the Ask text of Collection Exposure
+    1-20b  not checked: a claim about Deltek's posting, not about code
+    1-24   not checked: one dictionary entry and one style; its pending-credit part is fixed (1-12b)
+    1-35   not checked: the sentence was not found
+    1-44d  not checked: 7 of the 10 assumption sentences, figure by figure
+    1-46b  board row 10651
+    1-48   not checked: the three review lists were not at hand
+    D46    the paused Collections feature
+    D47    the paused Collections feature
+    D48    the paused Collections feature
+    D49    the paused Collections feature
+    D51    the paused Collections feature
+    D52    the paused Collections feature
+    D53    the paused Collections feature
+    D101   not checked: needs a live query for duplicates
+    2-10   not checked: the workbook's colour rule
+    2-11   not checked: wording across six places
+    2-15   three drafted minors (12, 15, 16)
+    2-20   the proof document does not describe the gate with stored rates (drafted row (c))
+    2-31   Ian: accept or refuse three reasons (board row 10574)
+    2-33   the proof document's half (drafted row (c)); both code halves, 2-33a and 2-33b, are fixed
+    P3.1   not checked: the live runner's reads
+    P5     the comparison of saved grades by rule waits for migration 018
+    D103   not checked: two test classes not read
+    3-4c   the app's list of people left out and the server's are still two settings (a deploy matter); the tool now says how many it holds
+    3-10a  part: the Overview's own pool of similar jobs (FinancialsService.LoadPeerProjectsSync) still keeps jobs with labour before 2019 and the fee before overage; it moves budgets in peer mode only, and is more than a few lines
+    3-10d  not checked: the Analytics help window
+    3-12b  up to 1 dollar of rounding between the group headers and the table; question 18 is not answered
+    3-30d  not checked: PM Tools definitions
+    3-31b  not checked: the workbook note's full words
+    3-31c  a drafted minor (17)
+    3-40   with Ian (board rows 10650, 10707); the sentence itself stands on the screens
+    3-41   not checked: five of six places not read for a rate note
+
+EVERY OTHER ROW, fixed (234)
+    D56a, D56c, D57a, D57c, D58, D59, D60, D61, D62a, D62b, D66a, D66b, D66c, D67a, D68a, D69, D75, D78a, D78b, D79a, D80a, D80b, D81, D84b, 1-1, 
+    1-2, 1-4a, 1-4b, 1-4c, 1-5b, 1-6, 1-7, 1-8a, 1-8b, 1-8c, 1-9a, 1-9c, 1-9d, 1-9e, 1-10a, 1-10c, 1-11a, 1-11b, 1-11e, 1-12a, 1-12b, 1-12d, 1-13a, 
+    1-13b, 1-13c, 1-13d, 1-13e, 1-14b, 1-15a, 1-15b, 1-15c, 1-16a, 1-16b, 1-16c, 1-16d, 1-17a, 1-17b, 1-17c, 1-18a, 1-18b, 1-18c, 1-19a, 1-19b, 
+    1-19c, 1-21a, 1-21b, 1-21c, 1-22a, 1-22b, 1-22c, 1-23a, 1-23b, 1-25, 1-26, 1-27, 1-28, 1-29, 1-30, 1-31a, 1-31b, 1-32a, 1-32b, 1-32c, 1-33a, 
+    1-33b, 1-34, 1-36, 1-37, 1-38, 1-39, 1-40, 1-41, 1-42, 1-43, 1-44a, 1-44b, 1-44c, 1-47, D01, D03, D04, D10, D12, D14, D16, D86, D87, D89, D90, 
+    D91, D93, D96, 2-1, 2-2, 2-3, 2-4, 2-5, 2-6, 2-7, 2-8, 2-9, 2-12, 2-13, 2-14, 2-16, 2-17, 2-18, 2-19a, 2-19b, 2-21a, 2-21b, 2-21c, 2-21d, 2-22, 
+    2-23, 2-24, 2-25, 2-26, 2-27, 2-27a, 2-28, 2-29, 2-30, 2-33a, 2-33b, 2-34, P1, P2a, P2b, P3.2, P3.3, P3.4, P4, P6, P6a, P7, 2-35a, 2-35b, 2-35c, 
+    2-35d, 2-35e, 2-35f, D18, D29, D30, D31, D32, D33, D35, D36, D37, D39, D44, D45, D73, D97, D98, D99, D100, 3-1, 3-2, 3-3, 3-4a, 3-4b, 3-5, 3-6a, 
+    3-6b, 3-7, 3-8, 3-9, 3-10b, 3-10c, 3-11a, 3-11b, 3-12a, 3-13a, 3-13b, 3-14, 3-15, 3-16, 3-18, 3-19, 3-20, 3-21, 3-22, 3-23, 3-24a, 3-24b, 3-25, 
+    3-26, 3-27, 3-29, 3-30a, 3-30b, 3-30c, 3-31a, 3-31d, 3-32a, 3-32b, 3-32c, 3-32d, 3-33, 3-34, 3-35, 3-36, 3-37, 3-38, 3-39, 3-44
+
+EVERY FIGURE ON A SCREEN THAT CHANGES ON TODAY'S DATA (before -> after). No grade, no manager score and no dollar total moves.
+  Clients: Total Clients 1,137 -> 1,153; "not listed" 340 -> 324 (invoiced and credited in full; none has a dollar).
+  Executive Summary: the weekly trend shows at most 12 weeks, as the Overview does (it could show 13).
+  Job page, a person's drill: 35 timesheet lines whose category starts with a space now list (the drill found none of them).
+  Staff Utilization, Projects: lower for 5 of 25 people over 4, 8 and 12 weeks and for 4 of 25 over 26 weeks, 52 weeks and the year (largest: 18 jobs).
+  Staff calendar: 91 of 6,399 person-days of the last year read above 100% (highest 200%); each read 100%.
+  Analytics, "% Billed Within 6 Months": 2 of 17 PMs and 1 of 16 DMs move as the screen rounds (largest 39.42% -> 41.71%); 0% -> a dash on 2 PM and 2 DM lines.
+  Analytics, manager lines: dollars per hour $0 -> a dash on 1 PM line.
+  Analytics, projects: Net $/Hr a dash -> $0 on 7 jobs; estimated hours and their differences 0 -> a dash on 1,060 of the 2,243 shown. With every job shown:
+    % Billed and Supp% 0% -> a dash on 7,282 jobs with no fee, Eng% on 7,578 with no hours.
+  Analytics, the red and amber marks: also on every second row, where the grid's stripe hid them.
+  Analytics, the trust text: value of work, two halves 0.58 -> 0.61; prediction 0.39 on 77 jobs -> 0.34 on 78; location 0.82 vs 0.82 -> 0.84 vs 0.83.
+  Not measured: how many months of Partner Financials end in exactly 50 cents (such a cell now rounds up, $100 -> $101); how many fee bands or
+    construction types have hours and no fee ($/Hr a dash -> $0); Compensation, below.
+  Tools only, no screen: get_backlog 844 -> 784 jobs, its amount unchanged; get_firm_utilization_by_year, 2026: 48,844.50 h -> 48,709.50 h, 74.1% -> 74.3%.
+THE GRADES A PARTNER SEES SAVED BY QUARTER (Analytics, a person's details; row D35)
+  Read in KorTransmittals on 23 Dec: 947 saved rows, 57 Deltek IDs, 28 quarters. 2 rows of 947 fit today's rule, of 2 IDs; 0 IDs have the two quarters the
+  screen needs. So NOBODY sees a saved trend today, and nobody loses one: it reads "Collecting data" before and after. Before migration 018 is
+  run nothing breaks (the column is asked for by each read and each save; without it the save is the old one, read in the code and held by
+  D35_TheMigration_..., not run against a server). After it, a trend comes once two quarters are saved under the rule's number.
+
+THE LAST PASS (after the merge of packages 5, 1, 2, 3, 4 and 6)
+  January: from 1 to 27 January the page offers five staff periods, not six. The proof's own side works them out for the day, and the live run and the gate
+    expect that many: exact on each side of 28 January. Tests: TheStaffPeriods_AreTheOnesThePageOffersThatDay, InJanuary_TheStaffPeriodsAreTheOnes...
+  January, found by the merge: with no month compared, the page's YoY total is a dash (package 2) and the proof still said 0. Blank on both now.
+  D62a: both sides of the proof run to the end for a scope with no closed month (the app's side stopped too). A live run would still refuse
+    such a scope, with "not reached" for its two trends and the list behind them: there is nothing to compare.
+  The US dollar split by year: a period that is no month (202513) is of no year; it was priced at the rate of the year it begins with. 0 such rows live.
+  The Clients detail at 1900 x 1032: the split's lines had grown by one reason written on every configured year. It stands once, under the years, and
+    nothing scrolls. The drawing was looked at before the fix; after it, the test measures it.
+  D10: a hot-list change that was queued is remembered when its wait fails or its window closes. The client's own callback is read, not run.
+  Compensation (CompensationService, the ratio of revenue to charge-out of a fixed-fee task): time dated after today is not counted. Before and after:
+    NOT MEASURED. The revenue side has no such cut, on purpose: an invoice entered for a later month has been issued and counts everywhere (question 5).
+  PM workbooks: a group's "2 at risk" is filled in the At Risk orange; it was the green of a healthy job.
+  Rows of package 6 left in other files: 3-9 (the Smoke calibrator), 3-14 (fee bands and construction types) and 3-20 (get_project_yoy_trend) are done.
+    3-4c and part of 3-10a are left (above). Also left, no row of the ledgers: EmployeeAnalyticsService's weekly read counts a missing status as active (no
+    such person today); the manager tools send an estimate error of 0 for a manager with no estimated job (review 6818).
+  The class checks' open lists are empty: K7, K8 and the loads. Four texts with an exception's own words stay listed as open, as before.
+  103 -> 108 texts that claim a lot: the five new ones were read against their code (named in the test).
+  SEEN FAILING: the old behaviour of 17 points was put back at once: 19 App cases, 3 gate cases and 1 tool case fail, each point by its own test.
+    The YoY total was seen failing in the merge itself. NOT SEEN FAILING, or no test: the words changed in the dictionary, Ask and the tools; the
+    two rethrown cancels; the Smoke calibrators; activeFeePct null; the grid columns of the fee bands (their rows are tested).
+  TESTS (23 Dec, 21:40 to 21:44; the full suite and the live proof were not run):
+    App.Tests, the filter Financials, PMTools, MorningBrief, Compensation: 1,849 of 1,849 run passed, 55 skipped (live or needing a kept read).
+      LedgerClosingTests D67 and D79, OneLoadOneSelectionTests and Look3_Item2 at both sizes are among them.
+    Mcp.Tests, all: 171 of 171. Framework.Tests, ReleaseGateTests: 35 of 35.

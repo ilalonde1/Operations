@@ -160,24 +160,15 @@ public sealed class EveryConversionGoesThroughTheRuleTests(ITestOutputHelper out
     // 21 Dec, one stored day a year, a year with holes, not read): none throws; a number and the same period as text
     // take the same rate; a period that is not a real one takes this year's rate AND is counted and named on the read
     // (FxRates.PeriodsNotRead); a year with one stored day or with holes is provisional.
-    // DOES NOT COMPARE: the members filed as open (KnownOpenK7: their rows carry their own tests until the merge); the
+    // DOES NOT COMPARE: the members filed as open (KnownOpenK7: none now); the
     // proof's own side (DeltekProof/Independent*.cs, package 4); private methods; a period read inside SQL; whether a
     // caller hands the rule the RIGHT year or period; whether a screen SHOWS PeriodsNotRead.
     // A same-class fault it would NOT catch: a valid period of the wrong year (a 2025 invoice priced at 2026's rate
     // through PositionRate), or a method that takes its period under another parameter name ("p", "ym").
 
-    /// <summary>The rows of class K7 that live in other packages: open until the merge. Row, file, package.</summary>
+    /// <summary>The rows of class K7 still open: none since the six packages were merged (23 Dec 2026). Row, file, package.</summary>
     internal static readonly (string Row, string File, int Package)[] KnownOpenK7 =
-    {
-        ("1-11c", "Kor.Operations.App/Financials/Loaders/RevenueLoader.cs", 1),
-        ("D90", "Kor.Operations.Business/OrgFx.cs", 3),
-        ("D93", "Kor.Operations.Business/ImpactHistory.cs", 3),
-        ("2-3", "Kor.Operations.App/Financials/FinancialsService.cs", 3),
-        ("2-27", "Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove1.cs", 4),
-        ("2-33b", "Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Fx.cs", 4),
-        ("2-34", "Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove1.cs", 4),
-        ("P7", "Kor.Operations.App/Kor.Transmittals.App.Tests/Financials/DeltekProof/Independent.Prove2.cs", 4),
-    };
+    Array.Empty<(string, string, int)>();
 
     private static readonly string[] K7ParameterNames = { "period", "periodText", "yyyymm", "year", "fromYear", "toYear" };
 
@@ -214,7 +205,7 @@ public sealed class EveryConversionGoesThroughTheRuleTests(ITestOutputHelper out
         ("PrSummaryPeriod.TryParse", NoRate, "a month's first day, or false; it tests the year and the month and prices nothing"),
         ("PeriodRevenue.IsOpeningPeriod", NoRate, "true for zeros only; the row's rate and its note come from FxRates.ForPeriod, driven above"),
         ("YearTrendService.MonthsCovered", NoRate, "how many months of an opening year Deltek holds: a comparison of whole numbers"),
-        ("ImpactHistory.PeriodMonthsBefore", Open, "row D93 (package 3): a period with no real month throws in the date"),
+        ("ImpactHistory.PeriodMonthsBefore", NoRate, "month arithmetic on a real month: Build hands it only periods IsMonth passed, or the month before a date (row D93, PeriodZero_IsNotOneOfTheTwelveMonths)"),
         ("BilledPeriodRow.ctor", NoRate, "a drill row holding the month it is given"),
         ("PnLPeriodAmountRow.ctor", NoRate, "a drill row holding the month it is given"),
         ("CashHistoryRowVm.ctor", NoRate, "a grid row holding the month it is given"),
@@ -243,7 +234,7 @@ public sealed class EveryConversionGoesThroughTheRuleTests(ITestOutputHelper out
         var filed = K7Members.Select(m => m.Member).ToHashSet(StringComparer.Ordinal);
         var unfiled = found.Where(n => !filed.Contains(n)).ToList();
         var gone = filed.Where(n => !found.Contains(n)).OrderBy(n => n, StringComparer.Ordinal).ToList();
-        output.WriteLine($"K7: {found.Count} members take a period or a year; {K7Members.Count(m => m.State == Driven)} driven, {K7Members.Count(m => m.State == Open)} open, {K7Members.Count(m => m.State == NoRate)} hold no rate; {KnownOpenK7.Length} rows open in other packages.");
+        output.WriteLine($"K7: {found.Count} members take a period or a year; {K7Members.Count(m => m.State == Driven)} driven, {K7Members.Count(m => m.State == Open)} open, {K7Members.Count(m => m.State == NoRate)} hold no rate; {KnownOpenK7.Length} rows open.");
         foreach (var n in unfiled) output.WriteLine("NOT FILED: " + n);
         Assert.True(unfiled.Count == 0, $"{unfiled.Count} member(s) take a period or a year and are not filed in K7Members (drive it over the hard table, or say why not):\n" + string.Join("\n", unfiled));
         Assert.True(gone.Count == 0, "Filed in K7Members and no longer there (remove them): " + string.Join("; ", gone));

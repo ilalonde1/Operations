@@ -402,8 +402,8 @@ public sealed class Round3WordsTests
         Assert.DoesNotContain("ToolTip=\"AR more than 90 days old.", clients);
         Assert.DoesNotContain("Value=\"Open AR more than 90 days old", clients);
         var analytics = Src("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
-        foreach (var tip in new[] { "Money clients owe us that hasn't been collected yet.", "on this PM's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
-                     "on this drafting manager's client jobs. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
+        foreach (var tip in new[] { "Money clients owe us that hasn't been collected yet.", "on this PM's client jobs. Days are counted from the invoice's due date, or from its invoice date when it has no due date.",
+                     "on this drafting manager's client jobs. Days are counted from the invoice's due date, or from its invoice date when it has no due date.",
                      "Total outstanding unpaid invoices.", "Total unpaid invoice balances for this project." })
             Assert.Contains(tip + " " + gst, analytics);
         Assert.Contains("Header=\"AR Outstanding\" Binding=\"{Binding ArOutstandingText}\" Width=\"120\" ToolTipService.ToolTip=\"{x:Static finb:FinancialCaveats.ArIncludesGstShort}\"", Src("Kor.Operations.App", "Financials", "MetricDetailWindow.xaml"));

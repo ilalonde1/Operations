@@ -53,7 +53,9 @@ rate job's. New code with nothing old to fail: UnpostedBilling's own test.
 
 WHAT CHANGES ON A SCREEN (input: before -> after)
  Staff hours detail, +8 h and -8 h on two jobs: % of Total 800% and -800% -> a dash each. A period whose hours net below zero: a dash too.
- Staff Utilization, Projects: a job whose hours net to zero is counted -> not counted. Whether anybody has one: not checked.
+ Staff Utilization, Projects: a job whose hours net to zero is counted -> not counted. THIS CHANGES A SCREEN TODAY: the column is lower for 5 of 25
+  people over 4, 8 and 12 weeks, and for 4 of 25 over 26 weeks, 52 weeks and the year to date; the largest drop is 18 jobs, over 4 weeks. (Counted
+  by package 4 on the kept read of 23 Dec 20:02, on the proof's own side; this file first said "not checked".)
  Staff Utilization, Status: hired on Wednesday, read on Friday, 1 h of leave: On leave -> New hire.
  Staff Utilization left open over 1 January with Year to date picked: a period of a few days -> 12 weeks, and the choice returns on 28 January.
  Workload Meeting, nothing billed on a job with hours: Billed/Cost and Billed/Timesheet "-" -> 0.00.

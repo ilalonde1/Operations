@@ -16,8 +16,9 @@ internal sealed class RevenueTimelineCalibrator : CalibratorBase
         var byWbs = await Task.Run(() => svc.LoadRevenueTimelineSync(ct), ct).ConfigureAwait(false);
 
         // As the tool: client jobs, USA jobs in CAD.
-        var rows = await Task.Run(() => svc.LoadProjectRowsSync(ct), ct).ConfigureAwait(false);
-        svc.AttachRevenueTimelines(rows, byWbs);
+        var read = await Task.Run(() => svc.LoadProjectRowsAndRatesSync(ct), ct).ConfigureAwait(false);
+        var rows = read.Rows;
+        svc.AttachRevenueTimelines(rows, byWbs, read.Rates);   // 3-9: the months at the rates of their own rows
         var firmwide = ProjectAnalyticsService.ClientBillingByPeriod(rows);
 
         var mostRecent = firmwide.FirstOrDefault();

@@ -186,6 +186,19 @@ public sealed class FinancialsR3OverviewTests
         Assert.False(vm.ProjectRows[0].IsEngOverBudget);
     }
 
+    /// <summary>Third review, class K8: a credit not yet posted, in the text PM Tools gives Ask, read "+$-20 unposted".</summary>
+    [Theory]
+    [InlineData(-20, "(-$20 unposted)")]
+    [InlineData(20, "(+$20 unposted)")]
+    public void PmTools_AskText_WritesAPendingCreditWithOneSign(double pending, string said)
+    {
+        var vm = new PmToolsViewModel(new FinancialsService(new DeltekOdbcOptions { Dsn = "kor-test-no-such-dsn" }, new FinancialsOptions()));
+        vm.ProjectRows.Add(PmProjectRow.FromProject(new FinancialsProjectRow { Wbs1 = "1", Org = "CAD", Fee = 100, FeeBilled = 50, UnpostedFeeBilled = pending }, 1.36));
+        var text = ((IAiContextProvider)vm).BuildContext();
+        Assert.Contains(said, text, StringComparison.Ordinal);
+        Assert.DoesNotContain("$-", text, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Target Rate", "Fee ÷ target rate")]
     [InlineData("Peers (4)", "Similar past jobs")]

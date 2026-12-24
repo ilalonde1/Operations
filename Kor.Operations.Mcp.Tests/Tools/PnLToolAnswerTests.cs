@@ -123,7 +123,7 @@ public sealed class PnLToolAnswerTests
     public async Task TheBilledAnswer_GivesTheRateNote()
     {
         var note = (await Ask(Billed, null, 1000m, 400m)).Answer.GetProperty("usdToCadRateNote").GetString();
-        Assert.Contains("2026 1.39 (provisional: 1 daily rate to 2 Jun 2026)", note, StringComparison.Ordinal);
+        Assert.Equal("US dollars at the 2026 average rate: 1.39 (provisional: 1 daily rate to 2 Jun 2026).", note);
         Assert.Equal(JsonValueKind.Null, (await Ask(Billed, "CAD", 1000m, 400m)).Answer.GetProperty("usdToCadRateNote").ValueKind);
     }
 

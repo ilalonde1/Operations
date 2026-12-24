@@ -610,9 +610,16 @@ public sealed class ThirdReviewPackage6Tests
         Assert.Equal("—", Metric(vm, "Supplier %").Value);
         vm.SetConstructionTypeDetail(new ConstructionTypeSummaryRow { ConstructionType = "x", ProjectCount = 1 });
         Assert.Equal("—", Metric(vm, "Supplier %").Value);
-        vm.SetFeeBandDetail(new FeeBandSummaryRow { Band = "x", ProjectCount = 1, TotalFee = 100, AvgFeePerHr = 10 });
+        vm.SetFeeBandDetail(new FeeBandSummaryRow { Band = "x", ProjectCount = 1, TotalFee = 100, AvgFeePerHr = 10, RatedHours = 10 });
         Assert.StartsWith("0", Metric(vm, "Supplier %").Value, StringComparison.Ordinal);
         Assert.Equal("$0", Metric(vm, "Net Fee Per Hour").Value);   // suppliers took the whole fee: a rate of zero, not no rate
+        // 3-14's last part: hours and no fee is a rate of $0; no hours is no rate. In the grids too (FeePerHrCell).
+        vm.SetFeeBandDetail(new FeeBandSummaryRow { Band = "x", ProjectCount = 1, RatedHours = 10 });
+        Assert.Equal(("$0", "$0"), (Metric(vm, "Fee Per Hour").Value, Metric(vm, "Net Fee Per Hour").Value));
+        vm.SetConstructionTypeDetail(new ConstructionTypeSummaryRow { ConstructionType = "x", ProjectCount = 1 });
+        Assert.Equal(("—", "—"), (Metric(vm, "Fee Per Hour").Value, Metric(vm, "Net Fee Per Hour").Value));
+        Assert.Equal((0.0, null, 0.0, null), (new FeeBandSummaryRow { RatedHours = 10 }.FeePerHrCell, new FeeBandSummaryRow().FeePerHrCell,
+            new ConstructionTypeSummaryRow { RatedHours = 10 }.NetFeePerHrCell, new ConstructionTypeSummaryRow().NetFeePerHrCell));
         Assert.Contains("a job with no production hours has no rate either and is not counted here", Window(), StringComparison.OrdinalIgnoreCase);
     }
 

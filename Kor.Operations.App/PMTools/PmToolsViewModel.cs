@@ -983,7 +983,7 @@ namespace Kor.Operations.PMTools
             {
                 sb.Append($"  {p.Wbs1} {p.Name} | PM: {p.Pm} | DM: {p.DraftingManager} | ");
                 var pBilled = p.HasUnpostedBilling
-                    ? $"Billed: {p.PercentBilledText} posted, {p.PercentBilledWithUnpostedText} all-in (+${p.UnpostedFeeBilled:N0} unposted)"
+                    ? $"Billed: {p.PercentBilledText} posted, {p.PercentBilledWithUnpostedText} all-in ({p.UnpostedFeeBilled.ToString("+$#,##0;-$#,##0")} unposted)"
                     : $"Billed: {p.PercentBilledText}";
                 sb.Append($"Fee: ${p.Fee:N0} | {pBilled} | ");
                 sb.Append($"Eng: {p.EngHrs:N1}/{p.EngBudget:N1} ({p.EngPercentText}) | ");

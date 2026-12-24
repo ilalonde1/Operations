@@ -69,7 +69,7 @@ public sealed class ProjectYoYTrendTool
                     avgSubPct = r.AvgSubPct,
                     weightedOverheadRatio = r.WeightedOverheadRatio,
                     totalArOutstanding = r.TotalArOutstanding,
-                    activeFeePct = r.ActiveFeePct,
+                    activeFeePct = r.TotalFee > 0 ? r.ActiveFeePct : (double?)null,   // 3-20: a share of no fee is null, a dash on the screen
                     inProgress = r.IsInProgress,
                 }),
                 // Row 10652: what the supplier cost and receivables figures assume that accounting has not confirmed.
@@ -81,7 +81,7 @@ public sealed class ProjectYoYTrendTool
                     "TotalFee = sum over jobs of Fee + HourlyRevenue, or billed to date when higher, per year. AvgFeePerHr = TotalFee / (EngHrs + DraftHrs) over the year's rated jobs: " + HistoricalProjectRow.RateRule + " unratedJobs counts them per year; null = every job of the year is left out. " +
                     "AvgNetFeePerHr deducts SubCost before dividing. WeightedEngPct, WeightedBillablePct, " +
                     "AvgSubPct, and WeightedOverheadRatio are hours- or fee-weighted not row-averaged. " +
-                    "ActiveFeePct = share of the year's fee on jobs still active (status A); inProgress = ActiveFeePct > 0.5: " +
+                    "ActiveFeePct = share of the year's fee on jobs still active (status A), null for a year with no fee; inProgress = ActiveFeePct > 0.5: " +
                     "that year's AvgFeePerHr is fee over hours logged SO FAR and will fall as its jobs' hours land - do not " +
                     "compare it with settled years as a rate. Same definitions as the WPF YoY Trend tab.",
                 durationMs = (int)sw.ElapsedMilliseconds,

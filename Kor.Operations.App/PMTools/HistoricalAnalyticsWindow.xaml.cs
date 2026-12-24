@@ -150,8 +150,8 @@ namespace Kor.Operations.PMTools
             }
             catch (Exception ex)
             {
-                _vm.ErrorMessage = ex.Message;
-                StatusText.Text = $"Error: {ex.Message}";
+                _vm.ErrorMessage = "Analytics could not be read. Close this window and open it again to retry. " + ex.Message;   // 3-44's fault: the exception's words stood alone
+                StatusText.Text = "Analytics could not be read. " + ex.Message;
                 await _vm.SetQuarterlyHoursFailed();   // D36: the load is over, so the trend does not say "loading"
             }
             finally

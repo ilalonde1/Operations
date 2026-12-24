@@ -364,6 +364,17 @@ public sealed class KeptRowsOf23DecTests
         task.GetAwaiter().GetResult();
     }
 
+    /// <summary>Review 6799: in Both, the posted grid's notes of the load before stood beside "Loading the figures".</summary>
+    [Fact]
+    public void ANewLoad_TakesThePostedNotesOfTheLoadBeforeAway()
+    {
+        var vm = new BilledFinancialsViewModel(new FinancialsOptions());
+        vm.SetPostedSideNotes("a note of the load before");
+        Assert.Contains("a note of the load before", vm.ResultNotes, StringComparison.Ordinal);
+        vm.ClearSummary();
+        Assert.Equal("", vm.ResultNotes);
+    }
+
     // ── The Overview, Clients and Forecast pages ──
     [Fact]
     public void AnInvoiceLineWithNoPeriod_IsInTheSplitAndInTheHistoryNote()   // 1-5b, D16
