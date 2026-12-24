@@ -171,8 +171,8 @@ namespace Kor.Operations.PMTools
         /// <summary>% of this person's hours on projects that are on-track (not over budget). 0-100. Shown, NOT in the
         /// grade: it is the PM's estimate and the project's outcome (row 10365; it was 30% of the grade before).</summary>
         public double ProjectHealthScore { get; set; }
-        /// <summary>75 + 0.40 × (BillableRateScore − 100) + 0.60 × (EfficiencyScore − 100), within 0..100:
-        /// typical for the role = 75 (B); each 1% better or worse than typical moves it about 1 point.</summary>
+        /// <summary>75 + 0.80 × (BillableRateScore − 100) + 1.20 × (EfficiencyScore − 100), within 0..100:
+        /// typical for the role = 75 (B); each 1% better or worse than typical moves it about 2 points.</summary>
         public double ProductivityScore { get; set; }
 
         /// <summary>The score as shown: blank when there is no grade (never a 0 that reads as a score).</summary>

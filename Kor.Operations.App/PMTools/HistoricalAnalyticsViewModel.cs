@@ -182,8 +182,8 @@ namespace Kor.Operations.PMTools
             $"utilization (billable % of available hours, leave taken out, BD and marketing hours counted at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour; the A&E industry's standard productivity measure, as in Deltek's Clarity A&E study) " +
             "and fee earned per hour against jobs of the same fee size, with each person's own share separated from their teammates' by ridge regression " +
             "(\"adjusted plus-minus\", an established statistical method for crediting individuals on shared work). " +
-            $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0} × (% above or below typical on utilization) + " +
-            $"{PerformanceScoring.EfficiencyWeight:0.0} × (% above or below typical on fee per hour). {EmployeePerformanceService.PeriodRule}";
+            $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight * PerformanceScoring.Spread:0.0} × (% above or below typical on utilization) + " +
+            $"{PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread:0.0} × (% above or below typical on fee per hour). {EmployeePerformanceService.PeriodRule}";
         // Ian 20 Dec: "make this idiot proof". The grades use every job, so on Performance Summary the project filters,
         // quick picks and project totals are hidden (they changed nothing there), and three plain lines say how to read it;
         // the method above (GradeLegendTypical / GradeLegendMeasures) moves to the Help window.
@@ -209,8 +209,8 @@ namespace Kor.Operations.PMTools
             var nearHalf = Math.Abs(raw - Math.Floor(raw) - 0.5) <= 0.05;
             string Part(double v) => nearHalf ? v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : Inv(v);
             var result = nearHalf ? raw.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : Inv(raw);
-            return $"{PerformanceScoring.TypicalScore:0} + {Inv(PerformanceScoring.BillableWeight)}×({Part(billablePart)}−100) + " +
-               $"{Inv(PerformanceScoring.EfficiencyWeight)}×({Part(valuePart)}−100) = {result}" +
+            return $"{PerformanceScoring.TypicalScore:0} + {Inv(PerformanceScoring.BillableWeight * PerformanceScoring.Spread)}×({Part(billablePart)}−100) + " +
+               $"{Inv(PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread)}×({Part(valuePart)}−100) = {result}" +
                $" → {PerformanceScoring.ScoreFromParts(billablePart, valuePart):0}";
         }
         public string EmptyDetailText => IsPerformanceSummaryView
@@ -650,7 +650,7 @@ namespace Kor.Operations.PMTools
                 // D39 (Codex 20 Dec): the parts to one decimal and the unrounded result, so the sum can be checked (the
                 // parts used to be rounded first: 100.49 and 100.51 showed as 100 and 101), and the real weights.
                 new DetailMetric("How the Score Is Made", row.HasGrade ? ScoreEquation(row.BillableRateScore, row.EfficiencyScore) : "—",
-                    $"Typical for the role on both = {PerformanceScoring.TypicalScore:0}. One point on billable vs typical moves the score {Inv(PerformanceScoring.BillableWeight)} point; one point on value vs typical moves it {Inv(PerformanceScoring.EfficiencyWeight)} point. The result is rounded and held within 0–100."),
+                    $"Typical for the role on both = {PerformanceScoring.TypicalScore:0}. One point on billable vs typical moves the score {Inv(PerformanceScoring.BillableWeight * PerformanceScoring.Spread)} point; one point on value vs typical moves it {Inv(PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread)} points. The result is rounded and held within 0–100."),
 
                 DetailMetric.Header("PEER COMPARISON", "#7C3AED"),
                 new DetailMetric("Primary Type", string.IsNullOrWhiteSpace(row.PrimaryConstructionType) ? "—" : row.PrimaryConstructionType, "Construction type where this person spent the most hours in the period"),
@@ -707,7 +707,7 @@ namespace Kor.Operations.PMTools
                 $"2. Billable % = hours on real project numbers, plus BD / marketing hours (99999-10, 99999-01) at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} weight, ÷ available hours (leave taken out). BD helps, but less than directly billable work.\n" +
                 "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant. It comes with an 80% range.\n" +
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the middle figure (median) on each measure among the graded engineers (or drafters). No ranking.\n" +
-                $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
+                $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight * PerformanceScoring.Spread:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
                 "6. Methods: utilization (billable %) is the A&E industry's standard productivity measure (Deltek Clarity A&E study); each person's share of what jobs earn is separated from their teammates' by ridge regression (\"adjusted plus-minus\"), an established statistical method.\n" +
                 "This is the own work grade, and on it partners are graded by the same rule as everyone. Project health is not shown or graded here: it belongs to the PM's grade. " + Kor.Operations.Financials.FinancialCaveats.TwoGrades + "\n\n" +
                 "The grade is evidence for a review conversation and for the partners' calibration, not the verdict.",

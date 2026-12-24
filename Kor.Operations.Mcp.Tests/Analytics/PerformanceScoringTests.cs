@@ -53,7 +53,7 @@ public sealed class PerformanceScoringTests
     public void ScoreWithinRole_ComparesEachPartWithTheTypicalPersonInTheRole()
     {
         // Row 10365: no ranking. Typical = the median graded person of the same role; 100 = typical;
-        // score = 75 + 0.4 x (billable - 100) + 0.6 x (value - 100).
+        // score = 75 + 0.8 x (billable - 100) + 1.2 x (value - 100).
         var rows = new List<EmployeeSummaryRow>
         {
             Employee("E1", feePerHour: 100, constructionType: "Tower", value: 0.9),
@@ -67,9 +67,9 @@ public sealed class PerformanceScoringTests
         Assert.Equal(100.0, rows[1].EfficiencyScore, 6);
         Assert.Equal(110.0, rows[2].EfficiencyScore, 6);
         Assert.Equal(110.0, rows[2].BillableRateScore, 6);   // 88% against a typical 80%
-        Assert.Equal(69.0, rows[0].ProductivityScore, 6);     // 75 + 0.6 x -10
+        Assert.Equal(63.0, rows[0].ProductivityScore, 6);     // 75 + 1.2 x -10
         Assert.Equal(75.0, rows[1].ProductivityScore, 6);     // exactly typical = B
-        Assert.Equal(85.0, rows[2].ProductivityScore, 6);     // 75 + 0.4 x 10 + 0.6 x 10
+        Assert.Equal(95.0, rows[2].ProductivityScore, 6);     // 75 + 0.8 x 10 + 1.2 x 10
         Assert.Equal(3, rows[0].RoleGroupSize);
         // D104 (Codex 20 Dec): alone in a role there is nobody to compare with, so no grade (it used to be its own
         // typical person and score exactly 75 whatever the work).
@@ -103,6 +103,26 @@ public sealed class PerformanceScoringTests
         Assert.Equal(75.0, PerformanceScoring.ScoreFromParts(100, 100), 6);
         Assert.Equal(100.0, PerformanceScoring.ScoreFromParts(150, 200), 6);
         Assert.Equal(0.0, PerformanceScoring.ScoreFromParts(0, 0), 6);
+    }
+
+    /// <summary>Ian, 24 Dec 2026: "make the grade spreads larger". Every score moves twice as far from typical; the parts keep their 40 and
+    /// 60 shares of it, and the likely range widens by the same two times.</summary>
+    [Fact]
+    public void ScoreFromParts_MovesTwiceAsFarFromTypical()
+    {
+        Assert.Equal(95.0, PerformanceScoring.ScoreFromParts(110, 110), 6);   // 10 points above on both parts; it was 85
+        Assert.Equal(83.0, PerformanceScoring.ScoreFromParts(110, 100), 6);   // 40% of the 20
+        Assert.Equal(87.0, PerformanceScoring.ScoreFromParts(100, 110), 6);   // 60% of the 20
+        Assert.Equal(55.0, PerformanceScoring.ScoreFromParts(90, 90), 6);
+
+        var rows = new List<EmployeeSummaryRow>
+        {
+            Employee("E1", feePerHour: 100, constructionType: "Tower", value: 1.0),
+            Employee("E2", feePerHour: 100, constructionType: "Tower", value: 1.0),
+        };
+        rows[0].ValueLow = 0.9; rows[0].ValueHigh = 1.05;
+        PerformanceScoring.ScoreEmployeesSecondPass(rows);
+        Assert.Equal((63.0, 81.0), (rows[0].ScoreLow, rows[0].ScoreHigh));   // 75 - 12 to 75 + 6; it was 69 to 78
     }
 
     [Fact]

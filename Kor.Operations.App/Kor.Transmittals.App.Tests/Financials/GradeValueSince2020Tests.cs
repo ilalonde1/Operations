@@ -123,9 +123,9 @@ public sealed class GradeValueSince2020Tests
     [Fact]
     public void TheRuleHasItsOwnNumber_SoASavedGradeOfTheOldOneIsNoQuarterOfIt()
     {
-        Assert.Equal(2, EmployeePerformanceService.GradeRuleVersion);
-        Assert.Equal(new DateTime(2026, 12, 23), EmployeePerformanceService.GradeRuleDate);
-        foreach (int? old in new int?[] { null, 1 })
+        Assert.Equal(3, EmployeePerformanceService.GradeRuleVersion);
+        Assert.Equal(new DateTime(2026, 12, 24), EmployeePerformanceService.GradeRuleDate);
+        foreach (int? old in new int?[] { null, 1, 2 })
         {
             EmployeeScoreSnapshot Row(int month) => new() { SnapshotDate = new DateTime(2026, month, 1), ProductivityScore = 75, ProductivityGrade = "B", BillableRateScore = 100, EfficiencyScore = 100, RuleVersion = old };
             Assert.Equal(HistoricalAnalyticsViewModel.CollectingData, Assert.Single(HistoricalAnalyticsViewModel.SavedQuarterMetrics(new[] { Row(7), Row(10) })).Value);

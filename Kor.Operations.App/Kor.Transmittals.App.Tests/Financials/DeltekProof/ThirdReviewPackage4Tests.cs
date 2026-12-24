@@ -507,9 +507,9 @@ public sealed class ThirdReviewPackage4Tests
         Assert.Equal(new[] { "Sam Same (100)", "Sam Same (200)", "Ann Same", "" }, new[] { "100", "200", "300", "" }.Select(name));
         Assert.Equal("Sam Same", own.ManagerNames(new[] { "100", "300" })("100"));
 
-        Assert.True(Independent.OfTodaysRule(new[] { "100", "", "", "", "", "", "2" }));
-        foreach (var row in new[] { new[] { "100", "", "", "", "", "" }, new[] { "100", "", "", "", "", "", "" }, new[] { "100", "", "", "", "", "", "1" } }) Assert.False(Independent.OfTodaysRule(row));
-        Assert.Equal(2, Kor.Operations.PMTools.EmployeePerformanceService.GradeRuleVersion);   // the number this side states on its own
+        Assert.True(Independent.OfTodaysRule(new[] { "100", "", "", "", "", "", "3" }));
+        foreach (var row in new[] { new[] { "100", "", "", "", "", "" }, new[] { "100", "", "", "", "", "", "" }, new[] { "100", "", "", "", "", "", "1" }, new[] { "100", "", "", "", "", "", "2" } }) Assert.False(Independent.OfTodaysRule(row));
+        Assert.Equal(3, Kor.Operations.PMTools.EmployeePerformanceService.GradeRuleVersion);   // the number this side states on its own
     }
 
     /// <summary>D62a on the proof's own sides: jobs whose first entries are in the running month have no closed month. Both sides run to the

@@ -25,7 +25,7 @@ namespace Kor.Operations.PMTools;
 ///     jobs is kept as RawValueIndex for comparison only.
 ///  4. Each part is compared with the TYPICAL (median) graded person in the same role (Engineering or Drafting, by
 ///     their production hours): 100 = typical. No ranking, no curve: 2% below typical is 2% below.
-///  5. Score = 75 + 0.40 × (billable part − 100) + 0.60 × (value part − 100), held within 0..100. Typical = 75 (B).
+///  5. Score = 75 + 0.80 × (billable part − 100) + 1.20 × (value part − 100), held within 0..100. Typical = 75 (B).
 ///  6. Partners are graded by the same rule as everyone, in Engineering or Drafting by their hours (Ian 19 Dec:
 ///     "I WANT partners included in the grading", "Why are we grading them differently?"; record #157036). No grade
 ///     ("n/a", with the reason) only for anyone under <see cref="MinGradeProductionHours"/> production hours.
@@ -36,14 +36,16 @@ public static class EmployeePerformanceService
     public const int ReviewWindowMonths = 24;
     /// <summary>D35 (third review, 23 Dec): the number of the grading rule a saved quarterly grade was made by, written with each
     /// saved grade (EmployeeScoreSnapshots.RuleVersion, migration 018) and read back, so a grade saved under another rule is
-    /// never shown as a quarter of this one. RAISE IT whenever the rule changes what a score means: the period, the weights,
+    /// never shown as a quarter of this one. RAISE IT whenever the rule changes what a score means: the period, the weights, the spread,
     /// which jobs are rated, who is in a team. 1 = the rule of 22 Dec 2026 (last 24 months, each job at its whole-life rate,
     /// jobs with labour before 2019 not rated); 2 = the rule of 23 Dec 2026 (the value of work on every job
-    /// since 2020, a job's weight halving for every 24 months of its age; the rest as 1). A row with no number was saved before versions existed.</summary>
-    public const int GradeRuleVersion = 2;
-    /// <summary>3-5: the day the rule numbered <see cref="GradeRuleVersion"/> last changed (Ian's "switch", 23 Dec 2026, #160720).
-    /// GradeTrust may not quote, as measured on the current grade, a test run before this day.</summary>
-    public static readonly DateTime GradeRuleDate = new(2026, 12, 23);
+    /// since 2020, a job's weight halving for every 24 months of its age; the rest as 1); 3 = the rule of 24 Dec 2026
+    /// (every score twice as far from typical, PerformanceScoring.Spread; the rest as 2). A row with no number was saved before versions existed.</summary>
+    public const int GradeRuleVersion = 3;
+    /// <summary>3-5: the day the rule numbered <see cref="GradeRuleVersion"/> last changed (Ian's "make the grade spreads larger", 24 Dec 2026, #161018).
+    /// GradeTrust may not quote, as measured on the current grade, a test run before this day, unless it says
+    /// what changed since and why the test still holds (the spread moves no one past anyone).</summary>
+    public static readonly DateTime GradeRuleDate = new(2026, 12, 24);
     /// <summary>The one text that says which period each part of a grade covers (Ian 23 Dec, #160720; the whole-life rate, 21 Dec,
     /// #157883); shown wherever a grade is explained. It names <see cref="ReviewWindowMonths"/> and <see cref="ContributionModel.HalfLifeMonths"/> in words.</summary>
     public const string PeriodRule = "A person's billable time, their role and the 500 hours a grade needs are from the last 24 months. The value of their work is from every job they worked on since 2020, and older jobs count less: a job's weight halves for every 24 months of its age. What each job bills per hour of engineering and drafting is taken over the job's whole life. " + HistoricalProjectRow.HoursIncompleteRule;

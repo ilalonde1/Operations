@@ -268,15 +268,15 @@ public sealed class ThirdReviewPackage6Tests
 
     // ── D35, 3-2: which rule and which load made a saved grade ──
 
-    private static EmployeeScoreSnapshot Saved(int quarterMonth, int? rule, double score = 68) => new()
+    private static EmployeeScoreSnapshot Saved(int quarterMonth, int? rule, double score = 61) => new()
     {
-        SnapshotDate = new DateTime(2026, quarterMonth, 1), ProductivityScore = score, ProductivityGrade = "C+", BillableRateScore = 90, EfficiencyScore = 95, RuleVersion = rule,
+        SnapshotDate = new DateTime(2026, quarterMonth, 1), ProductivityScore = score, ProductivityGrade = "C-", BillableRateScore = 90, EfficiencyScore = 95, RuleVersion = rule,
     };
 
     [Fact]
     public void D35_OldScoreThatFits_IsNotATrend()
     {
-        Assert.Equal(68, PerformanceScoring.ScoreFromParts(90, 95));   // the old score fits today's formula by chance
+        Assert.Equal(61, PerformanceScoring.ScoreFromParts(90, 95));   // the old score fits today's formula by chance
         var one = HistoricalAnalyticsViewModel.SavedQuarterMetrics(new[] { Saved(7, null), Saved(10, EmployeePerformanceService.GradeRuleVersion) });
         Assert.Contains(one, m => m.Value == HistoricalAnalyticsViewModel.CollectingData);
         Assert.DoesNotContain(one, m => m.Label == "Trajectory");
@@ -288,7 +288,7 @@ public sealed class ThirdReviewPackage6Tests
     public void D35_AliasRow_NotMaskedByANonFittingCurrentRow()
     {
         var shown = EmployeeScoreSnapshotStore.ChooseTrend(new[] { ("NEW", Saved(7, null, 40)), ("OLD", Saved(7, EmployeePerformanceService.GradeRuleVersion)) }, "NEW");
-        Assert.Equal(68, Assert.Single(shown).ProductivityScore);
+        Assert.Equal(61, Assert.Single(shown).ProductivityScore);
         // Both of this rule: the current ID's row wins, as before.
         var both = EmployeeScoreSnapshotStore.ChooseTrend(new[] { ("OLD", Saved(7, EmployeePerformanceService.GradeRuleVersion, 50)), ("NEW", Saved(7, EmployeePerformanceService.GradeRuleVersion, 60)) }, "NEW");
         Assert.Equal(60, Assert.Single(both).ProductivityScore);
@@ -442,12 +442,12 @@ public sealed class ThirdReviewPackage6Tests
     [Fact]
     public void D39_ScoreEquation_AtAHalf_ShowsWhyItRounds()
     {
-        var up = HistoricalAnalyticsViewModel.ScoreEquation(100.49, 100.51);
-        var down = HistoricalAnalyticsViewModel.ScoreEquation(100.51, 100.49);
-        Assert.EndsWith("= 75.502 → 76", up, StringComparison.Ordinal);
-        Assert.EndsWith("= 75.498 → 75", down, StringComparison.Ordinal);
-        Assert.Contains("100.49", up, StringComparison.Ordinal);
-        Assert.EndsWith("= 79.0 → 79", HistoricalAnalyticsViewModel.ScoreEquation(110, 100), StringComparison.Ordinal);   // away from a half: as before
+        var up = HistoricalAnalyticsViewModel.ScoreEquation(100.24, 100.26);
+        var down = HistoricalAnalyticsViewModel.ScoreEquation(100.26, 100.24);
+        Assert.EndsWith("= 75.504 → 76", up, StringComparison.Ordinal);
+        Assert.EndsWith("= 75.496 → 75", down, StringComparison.Ordinal);
+        Assert.Contains("100.24", up, StringComparison.Ordinal);
+        Assert.EndsWith("= 83.0 → 83", HistoricalAnalyticsViewModel.ScoreEquation(110, 100), StringComparison.Ordinal);   // away from a half: as before
     }
 
     // ── 3-5: the trust text and the rule's date ──
@@ -455,8 +455,12 @@ public sealed class ThirdReviewPackage6Tests
     [Fact]
     public void Row3_5_GradeTrust_DateIsNotOlderThanTheRule()
     {
-        var measured = DateTime.ParseExact(Regex.Match(GradeTrust.MeasuredOn, @"\d{1,2} [A-Z][a-z]{2} \d{4}").Value, "d MMM yyyy", CultureInfo.InvariantCulture);
-        Assert.True(measured >= EmployeePerformanceService.GradeRuleDate, $"the trust figures are of {measured:d MMM yyyy}, and the grading rule changed on {EmployeePerformanceService.GradeRuleDate:d MMM yyyy}: run the live tests again");
+        // Two dates: the day the tests ran, and the day the spread was doubled, which moves no one past anyone, so the tests still hold. A
+        // later change of the rule fails here until the words are looked at again.
+        var dates = Regex.Matches(GradeTrust.MeasuredOn, @"\d{1,2} [A-Z][a-z]{2} \d{4}").Select(m => DateTime.ParseExact(m.Value, "d MMM yyyy", CultureInfo.InvariantCulture)).ToList();
+        Assert.Equal(new[] { new DateTime(2026, 12, 23), new DateTime(2026, 12, 24) }, dates);
+        Assert.True(dates[1] >= EmployeePerformanceService.GradeRuleDate, $"the trust text speaks of the rule up to {dates[1]:d MMM yyyy}, and the grading rule changed on {EmployeePerformanceService.GradeRuleDate:d MMM yyyy}: run the live tests again");
+        Assert.EndsWith("The spread was doubled on 24 Dec 2026; before the 0 to 100 limit that leaves the order of people unchanged.", GradeTrust.MeasuredOn, StringComparison.Ordinal);
         // The details' own words quote no figure of the older rule beside it.
         Assert.DoesNotContain("tested 21 Dec 2026", Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs"), StringComparison.Ordinal);
     }

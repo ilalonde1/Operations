@@ -131,12 +131,12 @@ namespace Kor.Operations.PMTools
         internal static string ScoreLine(EmployeeSummaryRow r)
         {
             var score = Math.Round(r.ProductivityScore);
-            var billablePts = Math.Round(PerformanceScoring.BillableWeight * (r.BillableRateScore - 100)) + 0.0;   // + 0.0: never "-0" (review 5816)
+            var billablePts = Math.Round(PerformanceScoring.BillableWeight * PerformanceScoring.Spread * (r.BillableRateScore - 100)) + 0.0;   // + 0.0: never "-0" (review 5816)
             var raw = PerformanceScoring.UnclampedFromParts(r.BillableRateScore, r.EfficiencyScore);   // the one formula (review 5817)
             var clamped = Math.Abs(raw - r.ProductivityScore) > 0.5;
             // Unclamped: value of work takes what is left after rounding, so the line adds up. Clamped: both parts as
             // worked out, and the line says the score is held within 0-100 (review 5816).
-            var valuePts = clamped ? Math.Round(PerformanceScoring.EfficiencyWeight * (r.EfficiencyScore - 100)) + 0.0
+            var valuePts = clamped ? Math.Round(PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread * (r.EfficiencyScore - 100)) + 0.0
                                    : score - PerformanceScoring.TypicalScore - billablePts + 0.0;
             static string Signed(double v) => v < 0 ? $"− {-v:0}" : $"+ {v:0}";
             static string Num(double v) => v < 0 ? $"−{-v:0}" : $"{v:0}";

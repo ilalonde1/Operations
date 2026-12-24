@@ -325,7 +325,7 @@ internal sealed partial class Independent
             foreach (var r in role)
                 result.Add(!r.Graded || role.Count() < 2 ? r.P : r.P with
                 {
-                    Score = Math.Round(Math.Clamp(75 + 0.4 * (r.P.Billable / r.P.Available / typicalBillable * 100 - 100) + 0.6 * (r.P.Value / typicalValue * 100 - 100), 0, 100), 0),
+                    Score = Math.Round(Math.Clamp(75 + 0.8 * (r.P.Billable / r.P.Available / typicalBillable * 100 - 100) + 1.2 * (r.P.Value / typicalValue * 100 - 100), 0, 100), 0),
                 });
         }
         return result;

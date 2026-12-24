@@ -20,9 +20,9 @@ public sealed class GradeReviewSheetTests
         EmployeeId = "E0099", EmployeeName = "Kevin <Test> & Co", GradeRole = "Engineering", RoleGroupSize = 13,
         TotalEngHrs = 2500, TotalDraftHrs = 64, TotalAllHrs = 3852, LeaveHrs = 488, ProjectCount = 75, AttributedFee = 398154,
         TotalBillableHrs = 2619,
-        BillableRateScore = 75, EfficiencyScore = 92, ProductivityScore = 60.2, ScoreLow = 51, ScoreHigh = 71,
-        Synopsis = "Below typical (60): less time on projects than the typical engineer.",
-        Reasoning = "• Score 60 (C-), below typical for an engineer.\n• Weaker on billable time: 68% of available hours.",
+        BillableRateScore = 75, EfficiencyScore = 92, ProductivityScore = 45.4, ScoreLow = 27, ScoreHigh = 67,
+        Synopsis = "Below typical (45): less time on projects than the typical engineer.",
+        Reasoning = "• Score 45 (F), below typical for an engineer.\n• Weaker on billable time: 68% of available hours.",
         Actions = "• Billable time: about 35 more project hours a month would bring it to the typical 90%.",
         BillableTrend = EmployeeTrend.Improving, BillableEarlierVsTypical = 71, BillableRecentVsTypical = 83, TrendBand = 3.1,
         Working = working ?? Enumerable.Range(1, 10).Select(i => new GradeWorkingLine($"3000{i}-01", $"Job {i}", "A", 100 - i, 150, 15000, "$25K - $50K", 160, 0.9)).ToList(),
@@ -35,8 +35,8 @@ public sealed class GradeReviewSheetTests
 
         Assert.Contains("Kevin &lt;Test&gt; &amp; Co", html);            // escaped, never raw markup
         Assert.DoesNotContain("Kevin <Test>", html);
-        Assert.Contains("C- (60)", html);
-        Assert.Contains("51 to 71", html);
+        Assert.Contains("F (45)", html);
+        Assert.Contains("27 to 67", html);
         Assert.Contains("Typical engineer (13 graded)", html);
         Assert.Contains("Weaker on billable time: 68% of available hours.", html);
         Assert.DoesNotContain("• Weaker", html);                          // bullets come from the list, not the text
@@ -69,20 +69,20 @@ public sealed class GradeReviewSheetTests
     public void TheScoreLineAddsUpToTheScoreShown()
     {
         var r = Kevin();
-        var expected = PerformanceScoring.TypicalScore + PerformanceScoring.BillableWeight * (r.BillableRateScore - 100)
-                       + PerformanceScoring.EfficiencyWeight * (r.EfficiencyScore - 100);
-        Assert.Equal(Math.Round(r.ProductivityScore), Math.Round(expected));   // the fixture is consistent: 75 - 10 - 4.8 = 60.2
+        var expected = PerformanceScoring.TypicalScore + 0.8 * (r.BillableRateScore - 100)
+                       + 1.2 * (r.EfficiencyScore - 100);
+        Assert.Equal(Math.Round(r.ProductivityScore), Math.Round(expected));   // the fixture is consistent: 75 - 20 - 9.6 = 45.4
 
         var html = GradeReviewSheet.Html(r, new DateTime(2026, 12, 20));
 
-        Assert.Contains(System.Net.WebUtility.HtmlEncode("Score = 75 − 10 for billable time − 5 for value of work = 60."), html);
+        Assert.Contains(System.Net.WebUtility.HtmlEncode("Score = 75 − 20 for billable time − 10 for value of work = 45."), html);
     }
 
     [Theory]
-    [InlineData(74.6, 91.6, 59.8, "Score = 75 − 10 for billable time − 5 for value of work = 60.")]   // parts round on their own (−10.16, −5.04)
-    [InlineData(150, 150, 100, "Score = 75 + 20 for billable time + 30 for value of work = 125, held within 0 to 100 at 100.")]   // held at 100
+    [InlineData(74.6, 91.6, 44.6, "Score = 75 − 20 for billable time − 10 for value of work = 45.")]   // parts round on their own (−20.32, −10.08)
+    [InlineData(150, 150, 100, "Score = 75 + 40 for billable time + 60 for value of work = 175, held within 0 to 100 at 100.")]   // held at 100
     [InlineData(99.9, 100, 75, "Score = 75 + 0 for billable time + 0 for value of work = 75.")]   // never "-0"
-    [InlineData(0, 0, 0, "Score = 75 − 40 for billable time − 60 for value of work = −25, held within 0 to 100 at 0.")]   // held at 0
+    [InlineData(0, 0, 0, "Score = 75 − 80 for billable time − 120 for value of work = −125, held within 0 to 100 at 0.")]   // held at 0
     [InlineData(100, 100, 75, "Score = 75 + 0 for billable time + 0 for value of work = 75.")]
     public void TheScorePointsAlwaysAddUpToTheScorePrinted(double billable, double value, double score, string expected)
     {

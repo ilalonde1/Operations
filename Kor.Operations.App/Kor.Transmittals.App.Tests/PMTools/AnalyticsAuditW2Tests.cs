@@ -435,12 +435,17 @@ public sealed class AnalyticsAuditW2Tests
         });
 
         var how = vm.DetailMetrics.Single(m => m.Label == "How the Score Is Made");
-        var raw = PerformanceScoring.UnclampedFromParts(100.49, 100.51);                  // 75.502
+        var raw = PerformanceScoring.UnclampedFromParts(100.49, 100.51);                  // 76.004
         Assert.Contains(raw.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), how.Value);
         Assert.Contains("100.5", how.Value);                                              // 100.49 and 100.51 are not shown as 100 and 101
         Assert.DoesNotContain("about 1 point", how.Tooltip);
-        Assert.Contains("0.4 point", how.Tooltip);
-        Assert.Contains("0.6 point", how.Tooltip);
+        Assert.Contains("0.8 point", how.Tooltip);
+        Assert.Contains("1.2 points", how.Tooltip);
+        // The points, not the 40 and 60 shares, in the equation and the legend too (the spread, 24 Dec).
+        Assert.StartsWith("75 + 0.8×(", how.Value, StringComparison.Ordinal);
+        Assert.Contains("+ 1.2×(", how.Value, StringComparison.Ordinal);
+        Assert.Contains($"75 + {0.8:0.0} × (% above", vm.GradeLegendMeasures, StringComparison.Ordinal);
+        Assert.Contains($"{1.2:0.0} × (% above", vm.GradeLegendMeasures, StringComparison.Ordinal);
     }
 
     [Fact]

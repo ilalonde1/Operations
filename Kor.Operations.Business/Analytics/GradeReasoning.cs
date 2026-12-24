@@ -29,8 +29,8 @@ public static class GradeReasoning
         var role = r.GradeRole.Equals("Engineering", StringComparison.OrdinalIgnoreCase) ? "engineer"
                  : r.GradeRole.Equals("Drafting", StringComparison.OrdinalIgnoreCase) ? "drafter" : r.GradeRole.ToLowerInvariant();
         var aRole = (role.Length > 0 && "aeiou".Contains(role[0]) ? "an " : "a ") + role;
-        var billPts = PerformanceScoring.BillableWeight * (r.BillableRateScore - 100);
-        var valuePts = PerformanceScoring.EfficiencyWeight * (r.EfficiencyScore - 100);
+        var billPts = PerformanceScoring.BillableWeight * PerformanceScoring.Spread * (r.BillableRateScore - 100);
+        var valuePts = PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread * (r.EfficiencyScore - 100);
 
         var good = new List<(double Pts, string Text)>();
         var weak = new List<(double Pts, string Text)>();
@@ -123,7 +123,7 @@ public static class GradeReasoning
         if (typicalBillable > 0 && r.BillablePct < typicalBillable - 0.005 && r.TotalAllHrs > 0)
         {
             var perMonth = (typicalBillable - r.BillablePct) * r.TotalAllHrs / months;
-            var pts = PerformanceScoring.BillableWeight * (100 - r.BillableRateScore);
+            var pts = PerformanceScoring.BillableWeight * PerformanceScoring.Spread * (100 - r.BillableRateScore);
             var where = r.TopNonBillable.Count == 0 ? ""
                 : " Most non-billable time went to " + string.Join(" and ", r.TopNonBillable.Select(o =>
                     $"{o.Code} (about {(o.Hours / months).ToString("N0", Ic)} h a month)")) + ".";
@@ -137,7 +137,7 @@ public static class GradeReasoning
 
         if (r.EfficiencyScore < 100 - SynopsisMargin)
         {
-            var pts = PerformanceScoring.EfficiencyWeight * (100 - r.EfficiencyScore);
+            var pts = PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread * (100 - r.EfficiencyScore);
             var weakBand = byBand.Count >= 2 && byBand[^1].Index <= 0.95 ? byBand[^1] : default;
             var lead = weakBand.Band is null
                 ? "Value of work: this person's estimated effect on what their jobs bill per hour is below typical"

@@ -25,9 +25,10 @@ public static class GradeTrust
     /// D28: every figure is from the current grade (billable time the last 24 months; value every job since 2020, older ones counting less,
     /// Ian #160720; each job at its whole-life rate, #157883). Re-run LiveTrustOnTheCurrentGrade and LiveRegionEffect, and replace the numbers and this date, if the method changes.
     /// 3-5 (third review, 23 Dec): the words said "current" of figures of 21 Dec, and the rule changed on 22 Dec (jobs with labour before
-    /// 2019 are not rated, #159174). A test holds this date against EmployeePerformanceService.GradeRuleDate.
+    /// 2019 are not rated, #159174). The spread was doubled on 24 Dec (#161018): the tests are of the
+    /// order of people, which that leaves alone, so they were not run again. A test holds both dates against EmployeePerformanceService.GradeRuleDate.
     /// </summary>
-    public const string MeasuredOn = "Tested on KOR's own Deltek data on 23 Dec 2026, on the current own work grade (billable time: the last 24 months; value of work: jobs since 2020, older ones counting less), 20 people.";
+    public const string MeasuredOn = "Tested on KOR's own Deltek data on 23 Dec 2026, on the current own work grade (billable time: the last 24 months; value of work: jobs since 2020, older ones counting less), 20 people. The spread was doubled on 24 Dec 2026; before the 0 to 100 limit that leaves the order of people unchanged.";
 
     public static readonly IReadOnlyList<string> Points = new[]
     {

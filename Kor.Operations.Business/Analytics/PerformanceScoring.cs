@@ -86,21 +86,25 @@ public static class PerformanceScoring
     }
 
 
-    /// <summary>Weight of the billable part (the person's own time) in the grade (row 10365; tune with Jim).</summary>
+    /// <summary>The billable part's share of the score (the person's own time; row 10365, tune with Jim). A share, not the points a part moves
+    /// the score by: that is the share times <see cref="Spread"/>.</summary>
     public const double BillableWeight = 0.40;
-    /// <summary>Weight of the value-per-hour part.</summary>
+    /// <summary>The value-per-hour part's share of the score.</summary>
     public const double EfficiencyWeight = 0.60;
+    /// <summary>How far a score moves from typical for each point its parts are from it: 2, twice the 1 it was (Ian, 24 Dec 2026: "make the
+    /// grade spreads larger"). The shares, the typical score and the 0 to 100 limits are as they were; the likely range widens with it.</summary>
+    public const double Spread = 2.0;
     /// <summary>The score of a person exactly typical for their role on both parts (a B).</summary>
     public const double TypicalScore = 75;
 
-    /// <summary>The score from its two parts (each 100 = typical for the role): TypicalScore + 0.40 × (billable − 100)
-    /// + 0.60 × (value − 100), within 0..100. Also the check that a stored snapshot was scored by this rule.</summary>
+    /// <summary>The score from its two parts (each 100 = typical for the role): TypicalScore + 0.80 × (billable − 100)
+    /// + 1.20 × (value − 100), within 0..100. Also the check that a stored snapshot was scored by this rule.</summary>
     public static double ScoreFromParts(double billablePart, double valuePart)
         => Math.Round(Math.Clamp(UnclampedFromParts(billablePart, valuePart), 0, 100), 0);
 
     /// <summary>The score before it is held within 0-100 and rounded (the review sheet says when it was held).</summary>
     public static double UnclampedFromParts(double billablePart, double valuePart)
-        => TypicalScore + BillableWeight * (billablePart - 100) + EfficiencyWeight * (valuePart - 100);
+        => TypicalScore + BillableWeight * Spread * (billablePart - 100) + EfficiencyWeight * Spread * (valuePart - 100);
 
     /// <summary>
     /// The one grading rule (row 10365), used by the live summary (the quarterly backfill was removed in d667904b). Within each

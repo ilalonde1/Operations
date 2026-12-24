@@ -434,7 +434,7 @@ internal sealed partial class Independent
             var usualTime = Median(group.Select(o => o.P.Billable / o.P.Available));
             var usualValue = Median(group.Select(o => o.P.Value));
             var billPart = usualTime > 0 ? billable / usualTime * 100 : 0;
-            double ScoreAt(double value) => Math.Round(Math.Clamp(75 + 0.4 * (billPart - 100) + 0.6 * (value / usualValue * 100 - 100), 0, 100), 0);
+            double ScoreAt(double value) => Math.Round(Math.Clamp(75 + 0.8 * (billPart - 100) + 1.2 * (value / usualValue * 100 - 100), 0, 100), 0);
             var measured = at.TryGetValue(k, out var i);
             double low = 1, high = 1;
             if (measured) { var se = Error(i); low = Math.Exp(effect[i] - 1.2816 * se); high = Math.Exp(effect[i] + 1.2816 * se); }
@@ -521,9 +521,9 @@ internal sealed partial class Independent
         _notes.Add($"P1 possible earlier IDs, raw: {_raw.Rows("EM").Count()} EM rows, {given.Count} IDs; {shared.Count} names are held by more than one ID ({string.Join("; ", shared.Select(g => string.Join("+", g.Select(x => x.Key + (Current(x.Key) ? "" : " left")))))}); of their {former.Count} IDs that have left, {former.Count(ApprovedLinks.ContainsKey)} are approved links; possible earlier IDs shown: {(_f.Groups.TryGetValue(e + "Possible earlier ID [n]", out var poss) ? poss.Count : 0)}");
     }
 
-    /// <summary>D35: a saved row is of today's rule when it carries that rule's number (2, the rule of 23 Dec 2026), and only then. A row saved
+    /// <summary>D35: a saved row is of today's rule when it carries that rule's number (3, the rule of 24 Dec 2026), and only then. A row saved
     /// before migration 018 has none, and so has every row of a read kept before this side asked for it.</summary>
-    internal static bool OfTodaysRule(string[] savedRow) => savedRow.Length > 6 && savedRow[6].Trim() == "2";
+    internal static bool OfTodaysRule(string[] savedRow) => savedRow.Length > 6 && savedRow[6].Trim() == "3";
 
     /// <summary>The saved quarterly grades of a person, from KOR's own rows: those made by today's rule, one a quarter, the
     /// current ID's first.</summary>

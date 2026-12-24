@@ -154,7 +154,7 @@ public sealed class AnalyticsSecondReviewTests
         var actual = string.Join(" | ", rows.Select(r => FormattableString.Invariant($"{r.EmployeeId} {r.ProductivityScore:0} {r.BillableRateScore:0.0000} {r.EfficiencyScore:0.0000}")));
         // Finding 8 (row 10464): job 1 is billed 300,000 on a fee of 200,000, so its fee band is now the one of 300,000 (A was
         // 100.0000, B 65 / 90.7375, C 76 / 101.7662).
-        Assert.True(actual == "A 75 100.0000 100.7698 | B 66 90.0000 91.9392 | C 75 100.0000 100.0000", actual);
+        Assert.True(actual == "A 76 100.0000 100.7698 | B 57 90.0000 91.9392 | C 75 100.0000 100.0000", actual);
     }
 
     /// <summary>Ian 23 Dec (#160720): the legend, the review sheet and the server's text say the periods in one set of words.</summary>
