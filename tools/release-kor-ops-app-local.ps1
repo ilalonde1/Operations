@@ -40,6 +40,7 @@ $exe    = 'Kor.Operations.App.exe'
 # --- The release gate, before anything is written (row 10473; Ian, 21 Dec: "unimpeachable data") ---
 # kor release-gate, run from THIS worktree's source (never the installed kor.exe), runs the live Deltek proof for this commit
 # and decides. This script holds no rule: it calls the verb and stops on any exit code but 0. There is no switch to skip it.
+# With -SkipPublish the verb passes on the staged publish's own record when that is under a day old: the proof runs once, not twice.
 $korCli   = Join-Path $repo 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
 $gateArgs = @('release-gate', '--repo', $repo, '--package', $stage)
 if ($SkipPublish) { $gateArgs += '--skip-publish' }

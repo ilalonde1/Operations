@@ -71,7 +71,8 @@ internal static class ReleaseGate
     /// "not reached", which is a comparison that never ran and always refuses.
     /// </summary>
     internal const string NoneOnEitherSide = "none on either side";
-    /// <summary>How old a package's record may be and still stand for the proof. Older: Deltek is read again.</summary>
+    /// <summary>How old a package's record may be and still stand for the proof. Older: Deltek is read again. Counted from the stamp, which may
+    /// follow the proof by up to two hours.</summary>
     internal static readonly TimeSpan RecordStands = TimeSpan.FromHours(24);
     internal const string AppDll = "Kor.Operations.App.dll", AppExe = "Kor.Operations.App.exe";
     internal const string ProofProject = @"Kor.Operations.App\Kor.Transmittals.App.Tests\Kor.Operations.App.Tests.csproj";
@@ -408,7 +409,8 @@ internal static class ReleaseGate
 
     /// <summary>
     /// The gate: gathers the facts, judges them, prints. On a refusal it writes nothing outside TestResults. On a pass it removes the
-    /// package's old record (a new publish follows) and leaves the pass that <see cref="Stamp"/> needs.
+    /// package's old record (a new publish follows) and leaves the pass that <see cref="Stamp"/> needs. A package passed on its own record
+    /// leaves no pass, keeps its record, and needs no live variable: nothing is read from Deltek.
     /// </summary>
     internal static Verdict Gate(Request request, Func<string, string?> env, Func<Request, Func<string, string?>, ProofOutcome> runProof, TextWriter output)
     {
