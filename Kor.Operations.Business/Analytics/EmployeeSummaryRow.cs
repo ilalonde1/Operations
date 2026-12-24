@@ -40,6 +40,8 @@ namespace Kor.Operations.PMTools
         public double AttributedFee { get; init; }
         /// <summary>A3: the period's production hours on jobs with labour before 2019, which have no rate.</summary>
         public double UnratedProductionHrs { get; init; }
+        /// <summary>3-23: the period's production hours on the jobs that have a rate: what <see cref="FeePerHr"/> is over.</summary>
+        public double RatedProductionHrs => TotalEngHrs + TotalDraftHrs - UnratedProductionHrs;
         /// <summary>Attributed fee ÷ production hours (eng + draft) on the jobs that have a rate (A3).</summary>
         public double FeePerHr => (TotalEngHrs + TotalDraftHrs - UnratedProductionHrs) > 0
             ? AttributedFee / (TotalEngHrs + TotalDraftHrs - UnratedProductionHrs) : 0;
@@ -64,13 +66,21 @@ namespace Kor.Operations.PMTools
         public string BillableTrendDisplay => BillableRecentVsTypical is double now && BillableEarlierVsTypical is double before
             ? $"{BillableTrend}: {before:0} → {now:0}"
             : "—";
+        /// <summary>3-25 (third review, 23 Dec): the quarters the two figures cover, "Q1 2026 to Q4 2026, the last one so far" (EmployeeTrend).
+        /// The words said "this one so far" also in a new quarter with no time in it yet, when the figures end at the quarter before.</summary>
+        public string TrendRecentSpan { get; set; } = "";
+        public string TrendEarlierSpan { get; set; } = "";
+        /// <summary>3-25: why there is no trend, for the review sheet, which showed a bare dash whatever the reason.</summary>
+        public string NoTrendReason { get; set; } = NotReadYet;
+        public const string NotReadYet = "the quarterly hours had not been read when this was written";
         public string BillableTrendExplained => BillableRecentVsTypical is double now && BillableEarlierVsTypical is double before && TrendBand is double band
-            ? $"Billable time against the typical {(GradeRole == "Drafting" ? "drafter" : "engineer")} (100 = typical): {before:0} in the 4 quarters before, {now:0} in the last 4 quarters (this one so far). " +
+            ? $"Billable time against the typical {(GradeRole == "Drafting" ? "drafter" : "engineer")} (100 = typical): {before:0} in the 4 quarters before{Span(TrendEarlierSpan)}, {now:0} in the last 4 quarters{Span(TrendRecentSpan)}. " +
               (BillableTrend == "Steady"
                   ? $"A change of {System.Math.Abs(now - before):0.0} points is within the normal wobble (±{band:0.0}), so it is Steady."
                   : $"A change of {now - before:+0.0;-0.0} points is bigger than the normal wobble (±{band:0.0}), so it is {BillableTrend}.") +
               " Shown for reviews; it does not change the score."
             : "Not enough hours in one of the two years to compare.";
+        private static string Span(string quarters) => quarters.Length > 0 ? $" ({quarters})" : "";
 
         // ── Peer Comparison ──
         /// <summary>Median Fee/Hr of employees in the same primary construction type.</summary>
@@ -135,7 +145,11 @@ namespace Kor.Operations.PMTools
 
         public double CareerProductionHrs { get; init; }
         public double CareerFeePerHr { get; init; }
+        /// <summary>3-23: the hours <see cref="CareerFeePerHr"/> is over; 0 = no job with a rate, so there is no figure.</summary>
+        public double CareerRatedHrs { get; init; }
         public double CareerBillablePct { get; init; }
+        /// <summary>What <see cref="CareerBillablePct"/> is a share of: every hour less leave.</summary>
+        public double CareerAvailableHrs { get; init; }
         public int CareerProjectCount { get; init; }
 
         /// <summary>The working behind the value figure, one line per project in the review period, most hours first.</summary>
@@ -216,5 +230,8 @@ namespace Kor.Operations.PMTools
         string FeeBand = "", double BandMedianPerHour = 0, double ProjectIndex = 1.0, bool HoursIncomplete = false,
         // P9 (round 2): true when the JOB itself passes the test of the jobs the typical rate is the median of
         // (EmployeePerformanceService.InTypicalPool). The reasons compare a job with typical only when it does.
-        bool InTypicalPool = true);
+        bool InTypicalPool = true,
+        // D33 (third review, 23 Dec): false when the job has no index (its fee band has no typical rate, or it is not rated).
+        // ProjectIndex then holds a placeholder 1.0 that must never be printed.
+        bool HasIndex = true);
 }

@@ -113,21 +113,23 @@ namespace Kor.Operations.PMTools
             {
                 // D29 (Codex 20 Dec; Ian #157824): earlier Deltek IDs are combined with a current one only through the
                 // list Ian approves; same-name pairs are shown on the person's details as suggestions, never applied.
+                _vm.BeginLoad();   // D36: the trend of the load before does not stand while this one runs, nor if it fails
                 var links = await LoadApprovedIdentityLinksAsync();
+                var readAt = DateTime.Now;   // D35: the quarter a grade is saved under is that of the read, not of the save
                 var (rows, utilization, employeeHours, weeklyHours, employeeRates) = await ReadDeltek(links.Links);
-                try { _vm.SetIdentityLinks(links.Links, links.Status, await _svc.SuggestIdentityLinksAsync(), links.ListUnread); }
-                catch (Exception sex) { Serilog.Log.Warning(sex, "Same-name ID suggestions did not load."); _vm.SetIdentityLinks(links.Links, links.Status, null, links.ListUnread); }
+                try { _vm.SetIdentityLinks(links.Links, links.Status, await _svc.SuggestIdentityLinksAsync(), links.ListUnread, links.ListAbsent); }
+                catch (Exception sex) { Serilog.Log.Warning(sex, "Same-name ID suggestions did not load."); _vm.SetIdentityLinks(links.Links, links.Status, null, links.ListUnread, links.ListAbsent); }
                 _vm.SetUtilization(utilization);
                 _vm.SetEmployeeHours(employeeHours);
                 _vm.SetEmployeeWeeklyHours(weeklyHours);
-                _vm.SetRows(rows);
+                _vm.SetRows(rows, readAt);
                 _rowsRates = rates;   // the rates read before the load: a change during it is read again below
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
-                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (reread ? " Read again at the new budget rates." : "") + (links.ListUnread ? " " + links.Status + " These grades are not saved." : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
+                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (reread ? " Read again at the new budget rates." : "") + (!links.WasRead ? " " + links.Status + " These grades are not saved." : "") + (_vm.UnknownStatusText.Length > 0 ? " " + _vm.UnknownStatusText : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
                 // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
-                // is up so it does not slow the first view; a failure leaves the trend at "loading", never a wrong figure.
+                // is up so it does not slow the first view; a failure takes the trend down and says so, never a wrong figure.
                 try
                 {
                     _vm.SetQuarterlyHours(await Task.Run(() => _svc.LoadQuarterlyEmployeeHoursSync(System.Threading.CancellationToken.None)));
@@ -150,6 +152,7 @@ namespace Kor.Operations.PMTools
             {
                 _vm.ErrorMessage = ex.Message;
                 StatusText.Text = $"Error: {ex.Message}";
+                await _vm.SetQuarterlyHoursFailed();   // D36: the load is over, so the trend does not say "loading"
             }
             finally
             {
@@ -213,7 +216,11 @@ namespace Kor.Operations.PMTools
             StatusText.Text = $"Writing {person.EmployeeName}'s review sheet...";
             string? error = null;
             var dataAsOf = _vm.LoadedAt;
-            var path = await System.Threading.Tasks.Task.Run(() => GradeReviewSheet.WritePdf(person, folder, out error, dataAsOf));
+            var warning = _vm.GradesMayBeSaved ? "" : _vm.IdentityLinkStatus;   // 3-3: the sheet says what the status line says
+            string? path;
+            ReviewSheetBtn.IsEnabled = false;   // D37: one sheet at a time
+            try { path = await System.Threading.Tasks.Task.Run(() => GradeReviewSheet.WritePdf(person, folder, out error, dataAsOf, warning)); }
+            finally { ReviewSheetBtn.IsEnabled = true; }
             if (path is null)
             {
                 StatusText.Text = "The review sheet was not written.";

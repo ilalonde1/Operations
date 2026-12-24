@@ -214,6 +214,44 @@ public sealed class OneRowPerKeyQueryRegistryTests
             $"\nFILED BUT NOT FOUND ({gone.Count}):\n  " + string.Join("\n  ", gone));
     }
 
+    /// <summary>
+    /// Class check K14 (third Codex review, 23 Dec 2026): A SAVED FIGURE SAYS WHICH RULE AND WHICH LOAD MADE IT. Every table the scanned
+    /// folders write to is filed here: a computed figure with its rule column, its time column and the reader that filters on the rule;
+    /// anything else with why it is not one. A new written table fails until it is filed.
+    /// COMPARES: the tables named after INSERT INTO, MERGE and UPDATE in the scanned folders, and for a computed figure that the save
+    /// writes both columns and the reader tests the rule. DOES NOT COMPARE: whether the version written is the right one, nor tables
+    /// written through a helper in another folder (the financial snapshots, package 3's rows D66a and D01). A same-class fault it would
+    /// NOT catch: an older build on a PC that updates a versioned row and leaves its number as it was (018's KNOWN LIMIT).
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> WrittenTables = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["dbo.EmployeeScoreSnapshots"] = "COMPUTED",
+        ["Mcp.Alert"] = "an alert raised, with its own rule name and time",
+        ["Mcp.CollectionsCase"] = "a case a person opens",
+        ["Mcp.CollectionsCaseInvoice"] = "a case's invoice links",
+    };
+
+    [Fact]
+    public void K14_EverySavedFigure_SaysItsRuleAndItsLoad()
+    {
+        var root = XamlStaticResourceOrderTests.GetRepoRoot();
+        var tables = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var folder in ScannedFolders)
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(root, folder.Replace('/', Path.DirectorySeparatorChar)), "*.cs", SearchOption.AllDirectories))
+                foreach (Match m in Regex.Matches(File.ReadAllText(file), @"(?:INSERT INTO|MERGE|UPDATE)\s+((?:dbo|Mcp)\.\w+)"))
+                    tables.Add(m.Groups[1].Value);
+        Assert.Equal(WrittenTables.Keys.OrderBy(k => k, StringComparer.Ordinal), tables.OrderBy(k => k, StringComparer.Ordinal));
+
+        var save = Kor.Operations.PMTools.EmployeeScoreSnapshotStore.SaveSql(versioned: true);
+        Assert.Contains("RuleVersion = s.RuleVersion", save, StringComparison.Ordinal);               // the update
+        Assert.Equal(2, Regex.Matches(save, @", s\.RuleVersion\)|, RuleVersion\)\s+VALUES").Count);    // the insert, both halves
+        // The load's time: the date saved is the quarter of the read. ThirdReviewPackage6Tests.D35_QuarterComesFromTheLoad_NotTheClock runs it; here, the source.
+        Assert.Contains("var quarterStart = QuarterStartOf(LoadedAt);", File.ReadAllText(Path.Combine(root, "Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs")), StringComparison.Ordinal);
+        var other = new Kor.Operations.PMTools.EmployeeScoreSnapshot { SnapshotDate = new DateTime(2026, 7, 1), RuleVersion = Kor.Operations.PMTools.EmployeePerformanceService.GradeRuleVersion + 1 };
+        var none = new Kor.Operations.PMTools.EmployeeScoreSnapshot { SnapshotDate = new DateTime(2026, 7, 1) };
+        Assert.Empty(Kor.Operations.PMTools.EmployeeScoreSnapshotStore.ChooseTrend(new[] { ("A", other), ("A", none) }, "A"));
+    }
+
     [Fact]
     public void EveryRegistryEntry_NamesACoverageKind()
     {

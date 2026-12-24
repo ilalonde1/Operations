@@ -63,8 +63,6 @@ public sealed class NoHolderKeepsARateReadTests(ITestOutputHelper output)
         ("PartnerFinancialsViewModel.cs", "_fxYear", "taken from _fx each time the year or the rows change", "_fxYear = (_fx ?? FxRates.Unloaded).ForYear(SelectedYear, FxConfiguredUse.ByYear);"),
         ("CompensationService.cs", "_fx", "re-read at the top of every load", "_fx = FxRates.Load(_fxOptions);"),
         ("CompensationService.cs", "Fx", "the accessor of _fx", "_fx = FxRates.Load(_fxOptions);"),
-        ("ProjectAnalyticsService.cs", "_fx", "re-read at the top of every load of the project rows", "_fx = FxRates.Load(_financialsOpts);"),
-        ("ProjectAnalyticsService.cs", "Fx", "the accessor of _fx", "_fx = FxRates.Load(_financialsOpts);"),
         ("BilledFinancialsService.cs", "Fx", "BilledFinancialsResult.Fx: the result of one load", "Fx = fx,"),
         ("GlProfitLossService.cs", "Fx", "BuildResult.Fx: the result of one load", "Fx = fx,"),
         ("BilledFinancialsPresenter.cs", "_resultFx", "the read of the result on screen, replaced by each result", "_resultFx = result.Fx;"),

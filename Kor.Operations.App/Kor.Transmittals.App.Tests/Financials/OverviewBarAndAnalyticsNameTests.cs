@@ -101,6 +101,28 @@ public sealed class OverviewBarAndAnalyticsNameTests
     {
         var financials = Read("Financials", "FinancialsWindow.xaml");
         Assert.Equal("", LiteralHide(financials, handler));
+        Assert.Equal("", HiddenAbove(financials, handler));   // D99 (third review, 23 Dec): a collapsed panel around it hides it as well
+    }
+
+    [Theory]
+    [InlineData("<Grid Visibility=\"Collapsed\"><StackPanel><Button Click=\"X_Click\"/></StackPanel></Grid>", "Grid Visibility=Collapsed")]
+    [InlineData("<Grid><StackPanel IsEnabled=\"False\"><Button Click=\"X_Click\"/></StackPanel></Grid>", "StackPanel IsEnabled=False")]
+    [InlineData("<Grid><StackPanel Visibility=\"Collapsed\"/><Button Click=\"X_Click\"/></Grid>", "")]
+    [InlineData("<Grid Visibility=\"{Binding Shown}\"><Button Click=\"X_Click\"/></Grid>", "")]
+    [InlineData("<Grid/>", "no launcher")]
+    public void D99_The_parent_check_sees_a_panel_hidden_around_the_launcher(string xaml, string expected)
+        => Assert.Equal(expected, HiddenAbove(xaml, "X_Click"));
+
+    /// <summary>The literal hide on any element around the tag that wires <paramref name="handler"/>, or "". It reads attributes only:
+    /// a panel hidden by its Style, by a binding or by code is NOT seen, nor one of zero size.</summary>
+    private static string HiddenAbove(string xaml, string handler)
+    {
+        var launcher = System.Xml.Linq.XDocument.Parse(xaml).Descendants().FirstOrDefault(e => (string?)e.Attribute("Click") == handler);
+        if (launcher is null) return "no launcher";
+        return launcher.Ancestors().SelectMany(e => e.Attributes()
+                .Where(a => (a.Name.LocalName == "Visibility" && a.Value is "Collapsed" or "Hidden") || (a.Name.LocalName == "IsEnabled" && a.Value == "False"))
+                .Select(a => $"{e.Name.LocalName} {a.Name.LocalName}={a.Value}"))
+            .FirstOrDefault() ?? "";
     }
 
     [Theory]

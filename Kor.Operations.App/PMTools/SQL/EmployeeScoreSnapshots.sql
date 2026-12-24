@@ -17,6 +17,7 @@ BEGIN
         FeePerHr            FLOAT NOT NULL DEFAULT 0,
         ProjectCount        INT NOT NULL DEFAULT 0,
         PrimaryConstructionType NVARCHAR(100) NOT NULL DEFAULT '',
+        RuleVersion     INT NULL,   -- the number of the grading rule that made the row; NULL = not recorded. A table made before it gets the column from db/KorTransmittals/018_EmployeeScoreRuleVersion.sql
         CreatedUtc      DATETIME2(7) NOT NULL DEFAULT SYSUTCDATETIME(),
         CONSTRAINT UQ_EmployeeScoreSnapshot UNIQUE (SnapshotDate, EmployeeId)
     );

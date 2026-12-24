@@ -14,12 +14,20 @@ public static class PmPerformanceService
     /// </summary>
     internal static List<PmPerformanceSummaryRow> BuildBy(IReadOnlyList<HistoricalProjectRow> visible, Func<HistoricalProjectRow, string?> manager, bool scoreOnDrafting)
     {
+        // 3-6a (third review, 23 Dec): the person, by their Deltek ID where the job gives one. By name alone two managers with one name were
+        // one line and one grade. A name two IDs share is shown with the ID.
+        string Id(HistoricalProjectRow r) => ((scoreOnDrafting ? r.DraftingManagerId : r.PmId) ?? "").Trim();
+        string Key(HistoricalProjectRow r) => string.IsNullOrWhiteSpace(manager(r)) ? "" : Id(r).Length > 0 ? "id " + Id(r) : "name " + manager(r)!.Trim();
+        var shared = visible.Where(r => Key(r).Length > 0).GroupBy(r => manager(r)!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Select(Key).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var groups = visible
             // Round 1, 24: a job with no manager was dropped without a word (the drafting managers' view held 432 of 2,239 jobs).
-            .GroupBy(r => string.IsNullOrWhiteSpace(manager(r)) ? "" : manager(r)!, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(Key, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
                 var rows = g.ToList();
+                var name = g.Key.Length > 0 ? manager(rows[0])!.Trim() : PmPerformanceSummaryRow.NoManager;
+                var id = g.Key.Length > 0 ? Id(rows[0]) : "";
                 // Ian 21 Dec (row 10464, finding 10): closed jobs only. A running job's unspent hours are not an estimating error.
                 // Round 3, C3 (waits for Ian's yes): a job with labour before 1 January 2019 has incomplete hours, so it is also out of
                 // delivery and estimation (208 of 900 closed jobs ranked for PM estimation were such jobs).
@@ -43,13 +51,14 @@ public static class PmPerformanceService
                 var clientGroups = rows.Where(r => !string.IsNullOrWhiteSpace(r.ClientId)).GroupBy(r => r.ClientId, StringComparer.OrdinalIgnoreCase).ToList();
                 var uniqueClients = clientGroups.Count;
                 var repeatClients = clientGroups.Count(cg => cg.Count() >= 2);
-                var (avgMonthsToFirst, pctIn6) = ComputeBillingVelocity(rows);
+                var (avgMonthsToFirst, pctIn6, datedFee) = ComputeBillingVelocity(rows);
                 // A3, C3: a job with labour before 2019 is in every total and in AR; no rate reads it, nor delivery, nor estimation.
                 var unrated = rows.Where(r => r.HoursIncomplete).ToList();
 
                 return new PmPerformanceSummaryRow
                 {
-                    Pm = g.Key.Length > 0 ? g.Key : PmPerformanceSummaryRow.NoManager,
+                    Pm = shared.Contains(name) && id.Length > 0 ? $"{name} ({id})" : name,
+                    PmId = id,
                     IsNamed = g.Key.Length > 0,
                     ProjectCount = rows.Count,
                     TotalFee = rows.Sum(r => r.TotalFee),
@@ -81,6 +90,10 @@ public static class PmPerformanceService
                     ScoredOnDrafting = scoreOnDrafting,
                     // No budgeted job: unmeasured, so the neutral 50 the other unmeasured parts start at (EstimationAccuracyScore).
                     DeliveryHealthScore = budgeted.Count > 0 ? (double)healthyCount / budgeted.Count * 100 : 50,
+                    DeliveryJobs = budgeted.Count,
+                    DeliveryJobsWithin = healthyCount,
+                    TotalArUndated = rows.Sum(r => r.ArUndated),
+                    OpenArUndated = rows.Sum(r => r.ArUndatedDebit),
                     ArManagementScore = openDebit > 0 ? Math.Clamp((1.0 - agedDebit / openDebit) * 100, 0, 100) : 100,
                     HasArExposure = openDebit > 0,
                     UniqueClients = uniqueClients,
@@ -88,6 +101,7 @@ public static class PmPerformanceService
                     AvgMonthsToFirstBill = avgMonthsToFirst,
                     UndatedJobs = rows.Count(r => !r.OpenDate.HasValue),
                     PctBilledWithin6Months = pctIn6,
+                    DatedFee = datedFee,
                 };
             })
             .OrderBy(r => !r.IsNamed)   // after the people, whatever its fee
@@ -106,7 +120,7 @@ public static class PmPerformanceService
         return estimated > 0 ? jobs.Sum(r => Math.Abs(delta(r))) / estimated : 0;
     }
 
-    internal static (double? AvgMonthsToFirst, double PctIn6) ComputeBillingVelocity(List<HistoricalProjectRow> rows)
+    internal static (double? AvgMonthsToFirst, double PctIn6, double DatedFee) ComputeBillingVelocity(List<HistoricalProjectRow> rows)
     {
         var monthsToFirst = new List<double>();
         var totalFee = 0.0;
@@ -153,6 +167,6 @@ public static class PmPerformanceService
         // D21: null = no job has billed yet (shown as a dash); 0 = billed in the opening month (it used to show a dash).
         double? avgMonths = monthsToFirst.Count > 0 ? monthsToFirst.Average() : null;
         var pctIn6 = Math.Abs(totalFee) > AnalyticsThresholds.RoundingDollarFloor ? billedIn6 / totalFee : 0;
-        return (avgMonths, pctIn6);
+        return (avgMonths, pctIn6, totalFee);
     }
 }

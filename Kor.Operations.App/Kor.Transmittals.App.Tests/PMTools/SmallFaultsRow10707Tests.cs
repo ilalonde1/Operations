@@ -30,7 +30,8 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// </summary>
 public sealed class SmallFaultsRow10707Tests
 {
-    private static IEnumerable<DependencyObject> Under(DependencyObject root)
+    /// <summary>What is drawn under <paramref name="root"/>, collapsed parts left out; ThirdReviewPackage6Tests reads it too.</summary>
+    internal static IEnumerable<DependencyObject> Under(DependencyObject root)
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
@@ -103,7 +104,7 @@ public sealed class SmallFaultsRow10707Tests
     {
         Draw(window, "analytics-projects");
         var counts = typeof(HistoricalAnalyticsWindow).GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
-            .Select(f => f.GetValue(window)).OfType<DataGrid>().SelectMany(g => g.Columns).OfType<DataGridTextColumn>().Select(c => (System.Windows.Data.Binding)c.Binding)
+            .Select(f => f.GetValue(window)).OfType<DataGrid>().SelectMany(g => g.Columns).OfType<DataGridTextColumn>().Select(c => c.Binding).OfType<System.Windows.Data.Binding>()   // a share or rate column binds its base too (3-14, third review)
             .Where(b => b.Path.Path is "ProjectCount" or "ClosedProjectCount").ToList();
         Assert.Equal(2, counts.Count(b => b.Path.Path == "ClosedProjectCount"));
         Assert.All(counts, b => Assert.Equal("{0:N0}", b.StringFormat));

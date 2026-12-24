@@ -531,7 +531,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         bool Mature(HistoricalProjectRow p) => !Active(p) || p.PercentBilledWithUnposted >= 0.80;
 
         var q = quarterly.Select(h => (Person: personOf.TryGetValue(h.EmployeeId, out var p) ? p : h.EmployeeId, H: h)).ToList();
-        LiveReport.RequireSample("engineers and drafters graded", staff.Count(), 2);   // D97
+        LiveReport.RequireSample("engineers and drafters graded", staff.Count(), 3);   // D97
         var train = q.Where(x => x.H.Year <= 2024).ToList();
         var test = q.Where(x => x.H.Year >= 2025).ToList();
         var trainProjects = train.Where(x => x.H.EngHrs + x.H.DraftHrs > 0).Select(x => x.H.Wbs1).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -575,6 +575,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
             return avail >= 500 ? mine.Sum(h => h.BillableHrs) / avail : null;
         }
         var pb = staff.Select(id => (A: Bill(train, id), B: Bill(test, id))).Where(p => p.A.HasValue && p.B.HasValue).ToList();
+        LiveReport.RequireVaried("billable %, 2020-24 against 2025-26", pb.Select(p => p.A!.Value), pb.Select(p => p.B!.Value));   // D97 (third review)
         _out.WriteLine($"  billable % (leave out): 2020-24 predicts 2025-26 rho {Spearman(pb.Select(p => p.A!.Value), pb.Select(p => p.B!.Value)),5:N2} (n {pb.Count})");
     }
 
@@ -629,6 +630,8 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         {
             var pairs = ids.Where(id => a.ContainsKey(id) && b.ContainsKey(id) && Prod(a[id]) >= minA && Prod(b[id]) >= minB)
                 .Select(id => (A: fa(a[id]), B: fb(b[id]))).Where(p => p.A.HasValue && p.B.HasValue).ToList();
+            // D97 (third review, 23 Dec): on two pairs, or on one value repeated, a rank agreement means nothing; the trust text quotes these.
+            LiveReport.RequireVaried("pairs compared", pairs.Select(p => p.A!.Value), pairs.Select(p => p.B!.Value));
             return (Spearman(pairs.Select(p => p.A!.Value), pairs.Select(p => p.B!.Value)), pairs.Count);
         }
         static double? Value(EmployeeSummaryRow r) => r.ValueProjects > 0 ? r.ValueIndex : null;
@@ -1003,4 +1006,12 @@ internal static class LiveReport
 {
     public static void RequireSample(string what, int count, int minimum)
         => Assert.True(count >= minimum, $"{what}: {count} in the sample, at least {minimum} needed for this readout to mean anything");
+
+    /// <summary>D97 (third review, 23 Dec): the pairs a rank agreement is taken over: 3 or more, and each side holds more than one value.</summary>
+    public static void RequireVaried(string what, IEnumerable<double> a, IEnumerable<double> b)
+    {
+        var (x, y) = (a.ToList(), b.ToList());
+        RequireSample(what, x.Count, 3);
+        Assert.True(x.Distinct().Count() > 1 && y.Distinct().Count() > 1, $"{what}: one side holds a single value on all {x.Count} pairs, so there is no order to agree on");
+    }
 }

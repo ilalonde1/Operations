@@ -1,0 +1,140 @@
+Third Codex review of Financials, package 6 (Analytics, the grades, the manager scores and their tools).
+Branch fin-r38-b6, cut from ec95812e, with package 5's K8 commit f03c39de. Written 23 Dec 2026. 46 rows were open; 1-7, 3-7, 3-29 were done before.
+Test names without a file are in Financials/ThirdReviewPackage6Tests.cs (App.Tests).
+
+HOW THE RED WAS SEEN. The saved work of the first attempt (fable-saved/fix6) and thin seams (a method that did what the old code did)
+were put in first, then 44 tests, then one run: 41 failed, 3 passed (D30, D32, D98: tests that were missing, not faults). The "red" lines
+are from that run; they are of the old behaviour behind the seam, not of an untouched checkout. D30, D32, D98 and 3-1 were then seen failing
+against a deliberate break of the code they are about (linked IDs ignored, everyone graded, leave dropped, unposted invoices dropped), which was
+taken out again. NOT seen failing: the manager-and-employee-tool test of NoBaseIsADashTests and K14_EverySavedFigure (both written after their fixes).
+
+ROWS (46 of 46 settled: 37 fixed in the code, 6 fixed in the tests only (D30, D32, D97, D98, D99, 3-1), 3 rules kept as they are and marked)
+  Four of them have a part left in a file that is not package 6's: 3-4a, 3-10a, 3-14 and 3-20 (NEEDS ANOTHER FILE, below). Do not close those parts.
+D29, 3-3  A list that is not there, or has no connection, no longer lets grades be saved; the status line and the review sheet say so. The test
+      reads what the store makes of error 208 (AbsentAt); its catch is not run with a real SqlException. In the red run it was, with a built one.
+      D29_ListAbsent_Error208_BlocksSaving, D29_TheWindow_PassesTheAbsentList_AndSaysTheGradesAreNotSaved, Row3_3_TheReviewSheet_CarriesTheLoadsWarning
+      red: D29_ListAbsent_Error208_BlocksSaving: Assert.False() Failure Expected: False Actual: True 
+      red: Row3_3_TheReviewSheet_CarriesTheLoadsWarning: Assert.Contains() Failure: Sub-string not found String: "<title>Review sheet - A</title>\n<style>\n:"··· Not found: "the list was not read" 
+3-4a  No status in Deltek is not graded, and is counted on the status line and in get_employee_performance, as an assumption.
+      Row3_4a_NoCompanyRow_IsNotGradedAsActive
+      red: Row3_4a_NoCompanyRow_IsNotGradedAsActive: Assert.DoesNotContain() Failure: Sub-string found ↓ (pos 2965) String: ···"MAX(CASE WHEN UPPER(COALESCE(Status, 'A')"··· Found: "COALESCE(Status, 'A')" 
+3-4b  A chain of approved IDs is followed to its end; a circle is refused and said. Row3_4b_ChainOfThree_EndsAtTheCurrentId
+      red: Row3_4b_ChainOfThree_EndsAtTheCurrentId: Assert.Equal() Failure: Values differ Expected: Tuple ("C", "C") Actual: Tuple ("B", "C") 
+3-4c  get_employee_performance says how many IDs its left-out list holds and how many people it took out. The app's list and the server's stay two
+      settings (App.config, the server's Mcp section): one source is a deploy matter, not this code's. Row3_4c_Tool_SaysHowManyAreLeftOut
+      red: Row3_4c_Tool_SaysHowManyAreLeftOut: Assert.Equal() Failure: Values differ Expected: 1 Actual: 0 
+D31   Corrections are netted over the two roles and over a person's IDs. D31_Corrections_NetAcrossRolesAndIds
+      red: D31_Corrections_NetAcrossRolesAndIds: Assert.Equal() Failure: Values are not within 6 decimal places Expected: 490 (rounded from 490) Actual: 510 (rounded from 510) 
+D33   A band with no typical rate is said, in the details and on the sheet. D33_WorkingLine_BandWithNoMedian_SaysSo
+      red: D33_WorkingLine_BandWithNoMedian_SaysSo: Assert.False() Failure Expected: False Actual: True 
+D35, 3-2  The rule's number is written and read when the column is there; without it no saved quarter is shown as a trend. The rule test comes before
+      the choice between IDs. The quarter is that of the read. Saves run one after another, and a reload no longer grades the new hours on the
+      earlier load's jobs. db/KorTransmittals/018_EmployeeScoreRuleVersion.sql is written and NOT run.
+      D35_OldScoreThatFits_IsNotATrend, D35_AliasRow_NotMaskedByANonFittingCurrentRow, D35_QuarterComesFromTheLoad_NotTheClock,
+      D35_AReload_SavesOnce_AfterTheSaveBeforeIt, D35_TheMigration_AddsTheColumn_AndTheStoreWorksWithoutIt; class check K14_EverySavedFigure_SaysItsRuleAndItsLoad
+      red: D35_AReload_SavesOnce_AfterTheSaveBeforeIt: Assert.Equal() Failure: Collections differ Expected: string[] [···, "end 1", "start 2", "end 2"] Actual: List<string> [···, "end 1", "start 2", "end 2", "start 3", "end 3"] ↑ (pos 4) 
+      red: D35_AliasRow_NotMaskedByANonFittingCurrentRow: Assert.Equal() Failure: Values differ Expected: 68 Actual: 40 
+      red: D35_OldScoreThatFits_IsNotATrend: Assert.Contains() Failure: Filter not matched in collection Collection: [DetailMetric { AccentColor = "", IsExplanation = False, IsHeader = False, Label = "Latest Quarter", Lead = "", ··· }, DetailMetric { AccentColor = "", IsE
+      red: D35_QuarterComesFromTheLoad_NotTheClock: Assert.Equal() Failure: Values differ Expected: 2025-10-01T00:00:00.0000000 Actual: 2026-10-01T00:00:00.0000000 
+      red: D35_TheMigration_AddsTheColumn_AndTheStoreWorksWithoutIt: System.IO.FileNotFoundException : Could not find file 'C:\VIsual Studio Projects\Operations-fin-b6\db\KorTransmittals\018_EmployeeScoreRuleVersion.sql'. 
+D36   Each load takes the earlier trend down; the last read decides. D36_QuarterlyRead_FailsAfterSuccess_ShowsFailed
+      red: D36_QuarterlyRead_FailsAfterSuccess_ShowsFailed: Assert.Null() Failure: Value of type 'Nullable<double>' has a value Expected: null Actual: 0.10656436487636256 
+D37   The sheet's file name is taken by creating the file; the button is off while one is written. D37_TwoSheetsAtOnce_TwoFiles
+      red: D37_TwoSheetsAtOnce_TwoFiles: Assert.Equal() Failure: Values differ Expected: 8 Actual: 1 
+D39   Near a half the working shows enough decimals. D39_ScoreEquation_AtAHalf_ShowsWhyItRounds
+      red: D39_ScoreEquation_AtAHalf_ShowsWhyItRounds: Assert.EndsWith() Failure: String end does not match String: ···"(100.5−100) + 0.6×(100.5−100) = 75.5 → 76" Expected end: "= 75.502 → 76" 
+D30, D32, D98  Missing tests, added; no app fault. D30_Loader_..., D32_Loader_..., D98_Namesakes_100_200_AndA120Alias_ExactOwners. The two company rows of
+      one ID are made one in SQL, so D30 holds that by the query's text, not by running it.
+D97   The live trust tests need 3 or more pairs that vary, and named managers (LiveReport.RequireVaried). Run live 23 Dec: pass.
+D99   The launcher test reads the panels around the button too; the live picker test asks for 10 invoices. It could not run at all (the picker's query
+      had gained a parameter); repaired and run live: 63 invoices.
+3-1   Renamed BillingVelocity_CountsAnUnpostedInvoice (AnalyticsScreenSecondReviewTests); a job with only an unposted invoice is counted.
+1-44a ProjectDetail and AtRisk (and the two manager tools) carry the open-invoices assumption. Row1_44a_TheJobTools_CarryTheArAssumption
+      red: Row1_44a_TheJobTools_CarryTheArAssumption: Assert.Contains() Failure: Item not found in collection Collection: ["Assumption, not yet confirmed by accounting: a job"···, "Assumption, not yet confirmed by accounting: a job"···] Not found: "Assumption, not yet confirmed
+3-5   The two live tests behind the trust text were run again on the rule of 22 Dec. Row3_5_GradeTrust_DateIsNotOlderThanTheRule
+      red: Row3_5_GradeTrust_DateIsNotOlderThanTheRule: Assert.DoesNotContain() Failure: Sub-string found ↓ (pos 55) String: ···"21 Dec 2026, on the current own work grad"··· Found: "current" 
+3-6a  Managers are grouped by Deltek ID; a shared name shows its ID. The PM filter still picks by name. Row3_6a_TwoManagers_OneName_TwoRows
+      red: Row3_6a_TwoManagers_OneName_TwoRows: Assert.Equal() Failure: Collections differ ↓ (pos 0) Expected: string[] ["Ann|300|1", "Sam Same (100)|100|2", "Sam Same (200)|200|1"] Actual: OrderedEnumerable<string, string> ["Ann||1", "Sam Same||3"] ↑ (pos 0) 
+3-6b  Both manager tools name their filter, budget method and job count; Ask says "the default view". Row3_6b_ManagerTools_NameTheirModeAndFilter
+      red: Row3_6b_ManagerTools_NameTheirModeAndFilter: System.Collections.Generic.KeyNotFoundException : The given key was not present in the dictionary. 
+3-9   The rates are handed on with the rows; the shared service holds none. Row3_9_TwoLoads_EachKeepsItsOwnRates
+      red: Row3_9_TwoLoads_EachKeepsItsOwnRates: Assert.Equal() Failure: Values differ Expected: Tuple (139, 140) Actual: Tuple (150, 150) 
+3-10a, 3-10b  One test and one fee for both pools of similar jobs; the job read holds the task level empty. Row3_10a_..., Row3_10b_...
+      red: Row3_10a_PeerPool_IsTheSimilarJobsList: Assert.Equal() Failure: Values differ Expected: 100000 Actual: 50000 
+      red: Row3_10b_TheJobsRead_HoldsTheTaskLevelEmptyToo: Assert.Contains() Failure: Sub-string not found String: "WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr."··· Not found: "(pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3))"··· 
+3-11a The low-rate mark works with a limit of zero or less. LOOKING AT THE WINDOW found more: the grid's stripe covered the red and amber marks on every
+      second row. The stripe is now under the marks. Row3_11a_LowNetMark_WithANegativeQuartile, TheWindow_DrawsTheDashes_AndTheUndatedLine
+      red: Row3_11a_LowNetMark_WithANegativeQuartile: Assert.Equal() Failure: Values differ Expected: True Actual: False 
+3-11b "First month with a net bill" is said. Row3_11b_MonthsToFirstBill_SaysNetBill
+      red: Row3_11b_MonthsToFirstBill_SaysNetBill: Assert.Contains() Failure: Sub-string not found String: "Average months from the month a project o"··· Not found: "the first month in which its invoices les"··· 
+3-14, 3-19, 3-22  A dash for nothing to divide by, 0 for a true zero: grids, side panels, /ask's text, the manager and employee tools.
+      Row3_14_..., Row3_19_..., Row3_22_...; class check K6, NoBaseIsADashTests (Analytics only; 15 rows of other packages named in its summary)
+      red: Row3_14_NoFeeJob_ShowsADash_TrueZeroNetRate_ShowsZero: Assert.Equal() Failure: Values differ Expected: — Actual: 0% 
+      red: Row3_19_ZeroFeeGroup_SupplierShareIsADash: Assert.Equal() Failure: Strings differ ↓ (pos 0) Expected: "—" Actual: "0%" ↑ (pos 0) 
+      red: Row3_22_NoDatedJobs_SixMonthShareIsADash: Assert.StartsWith() Failure: String start does not match String: "0%" Expected start: "—" 
+3-15  Net fee per hour is no longer called earned. Row3_15_NetFeePerHour_IsNotCalledEarned
+      red: Row3_15_NetFeePerHour_IsNotCalledEarned: Assert.DoesNotContain() Failure: Sub-string found ↓ (pos 40) String: ···"osts per hour — the real rate. A job with"··· Found: "real rate" 
+3-16  /ask's text gives the grid's all-in figure first; the mark uses UnpostedBilling.Has (K8). Row3_16_UnpostedCredit_AiTextMatchesTheGrid
+      red: Row3_16_UnpostedCredit_AiTextMatchesTheGrid: Assert.StartsWith() Failure: String start does not match String: "Billed: $100 (100%)\r" Expected start: "Billed: $80 (80%)" 
+3-17, 3-24c, 3-42  RULES, kept as they are and marked as assumptions (NotActiveCountsAsClosed, ProjectHealthRule, HoursScopeNote).
+      Row3_17_24c_42_TheRulesAreMarkedAsAssumptions
+      red: Row3_17_24c_42_TheRulesAreMarkedAsAssumptions: Assert.Contains() Failure: Sub-string not found String: "How often the actual total hours (eng+dra"··· Not found: "Closed here is every job that is not Acti"··· 
+3-18  An open invoice with no date is shown apart, in the panels and the tools. Row3_18_UndatedOpenInvoice_IsShownApart
+      red: Row3_18_UndatedOpenInvoice_IsShownApart: Assert.Contains() Failure: Sub-string not found String: "#nullable enable\r\nusing System.Data;\r\nusi"··· Not found: "CASE WHEN COALESCE(DueDate, InvoiceDate) "··· 
+3-20  "The first month with 5 or more dated jobs"; a dash for the active share of no fee. Row3_20_TheYearTable_SaysWhatItsStartIs
+      red: Row3_20_TheYearTable_SaysWhatItsStartIs: Assert.DoesNotContain() Failure: Sub-string found ↓ (pos 29) String: ···"lds an opening date only from February 20"··· Found: "only from" 
+3-21  "1 of the 2 jobs"; the due date first. Row3_21_DeliveryTip_OneOfTwo_SaysOneOfTwo
+      red: Row3_21_DeliveryTip_OneOfTwo_SaysOneOfTwo: Assert.Contains() Failure: Sub-string not found String: "% of the jobs with a eng estimate whose e"··· Not found: "1 of the 2 jobs with an estimate" 
+3-23  Billed fee per hour names its hours. Row3_23_BilledFeePerHour_NamesItsHours
+      red: Row3_23_BilledFeePerHour_NamesItsHours: Assert.Contains() Failure: Sub-string not found String: "Billed fee credited ÷ production hours, i"··· Not found: "the 100 production hours on jobs that hav"··· 
+3-24a, 3-24b  Top n by score, with the role given; no score without a grade. Row3_24a_..., Row3_24b_...
+      red: Row3_24a_TopOne_IsNotChosenByRoleName: Assert.Equal() Failure: Strings differ ↓ (pos 0) Expected: "E" Actual: "D" ↑ (pos 0) 
+      red: Row3_24b_Ungraded_ScoreIsNull: productivityScore 
+3-25  The trend names its quarters; the sheet says why there is none. Row3_25_Trend_NamesItsQuarters
+      red: Row3_25_Trend_NamesItsQuarters: Assert.Contains() Failure: Sub-string not found String: "Billable time against the typical enginee"··· Not found: "Q4 2025 to Q3 2026" 
+3-35, 3-37  The supplier and open-invoice marks on each label. Row3_35_37_SupplierAndArFigures_CarryTheirMarks
+      red: Row3_35_37_SupplierAndArFigures_CarryTheirMarks: Assert.Contains() Failure: Sub-string not found String: "Supplier costs as a share of the fee" Not found: "Supplier cost includes what is booked to "··· 
+3-38  Ask's margin uses every invoice. Row3_38_AskPrompt_MarginUsesEveryInvoice
+      red: Row3_38_AskPrompt_MarginUsesEveryInvoice: Assert.DoesNotContain() Failure: Sub-string found ↓ (pos 88632) String: ···" project margin % = (FeeBilled - TotalCos"··· Found: "(FeeBilled - TotalCost) / FeeBilled" 
+
+FIGURES THAT CHANGE ON KOR'S DATA (live, read-only, 23 Dec 21:06, Live_WhatTheRowsMove: 10,021 jobs, 2,243 shown by default)
+  Grades: none. 0 people with no status, 0 with a role below zero, 0 of 31 value estimates move, 0 of 1,720 working lines without a typical rate.
+  Manager scores: none; 0 shared names. "% Billed Within 6 Months" 0% -> a dash on 2 PM and 2 DM lines; the dollars per hour $0 -> a dash on 1 PM line.
+  Projects: Net $/Hr a dash -> $0 on 7 jobs. Estimated hours and their differences 0 -> a dash on 1,060 of 2,243. With the Everything filter
+      % Billed and Supp% 0% -> a dash on the 7,282 jobs with no fee, Eng% on the 7,578 with no hours.
+  Red and amber rows: also on every second row now, which showed none. The limit itself is 116.61 and does not move.
+  Trust text: value of work, two halves 0.58 -> 0.61; prediction 0.39 on 77 jobs -> 0.34 on 78; location 0.82 vs 0.82 -> 0.84 vs 0.83; billable 0.90 and 0.81 stay.
+  Saved quarterly grades: every person reads "Collecting data" until 018 is run and two quarters are saved under it.
+  Jobs with an undated open invoice: 0. Jobs with an unposted credit: 0.
+  get_employee_performance: the order of the rows (by score, not by role first).
+  Peer-mode budgets (not KOR's setting by default): jobs with labour before 2019 leave the pool and the fee is the Total Fee; not measured.
+
+FOR THE LEAD, FOUND IN THE LIVE RUN: on the current rule the plain job average predicts new jobs better (0.43) than the grade's value estimate (0.34), 20 people;
+  on 19 Dec, on all years since 2020, it was the other way (0.46 against 0.65). A line in the details that quoted the old comparison (0.39 against 0.36) is taken out. The rule is Ian's.
+
+MERGE STEP (a class-check file of another package; not edited)
+  NoHolderKeepsARateReadTests.EveryMemberThatHoldsARateRead_IsAResultOfOneLoad_OrReReadPerLoad fails: "Listed holders that are no longer there (remove them):
+  ProjectAnalyticsService.cs::_fx; ProjectAnalyticsService.cs::Fx". Remove those two entries: row 3-9 took both members out.
+
+NEEDS ANOTHER FILE (not done)
+  3-20  Business/Analytics/YearTrendRow.cs:53 and Mcp/Tools/ProjectYoYTrendTool.cs:72: activeFeePct is still sent as 0 for a year with no fee. The screen shows a dash.
+  3-14  App/PMTools/FeeBandSummaryRow.cs and ConstructionTypeSummaryRow.cs: they hold no rated hours, so a $/Hr that is truly $0 (hours, no fee) still reads as a dash.
+  3-10a App/Financials/FinancialsService.cs:1983 (LoadPeerProjectsSync): the Overview's own pool still keeps jobs with labour before 2019 and the fee before overage,
+        so in peer mode the two screens can differ.
+  3-4a  Business/Analytics/EmployeeAnalyticsService.cs, LoadEmployeeWeeklyUtilizationSync: still reads no status as active. In package 6's file, not in the row; no such person today.
+        And a person whose current ID has no status and no time of its own (their hours all under an earlier ID) is not graded and not in the count.
+  3-9   Mcp.Smoke/Calibrators/RevenueTimelineCalibrator.cs:20 attaches the months without the rates of its rows, so it reads the rates a second time.
+
+TESTS (23 Dec; 15 dotnet runs in all, 3 of them stopped at a compile error)
+  App.Tests, 30 name filters round these files, 21:10: 1,135 of 1,186 pass, 48 skipped (live), 3 fail (the merge step, and the two named below).
+  Mcp.Tests, Analytics, Tools and Ai, 21:10: 123 of 123. After the first code review: App.Tests, a narrower filter, 21:21: 559 of 576, 17 skipped, 0 fail;
+  Mcp.Tests was not run again (EmployeeIdentityLinkStore.AbsentAt and comments changed in what it reads).
+  Live, read-only: PerInvoice, PerWbs1, PerEmployee, LivePmAndDmScores, LivePredictiveValidity, LiveTrustOnTheCurrentGrade, LiveRegionEffect,
+  Live_WhatTheRowsMove: 8 of 8. The Deltek proof was not run. The Analytics window was drawn on made-up jobs and looked at; the Debug app was not started.
+
+EXISTING TESTS CHANGED WITH A ROW
+  EmployeeTrendTests (3-25), YearTrendServiceTests, Round3WordsTests and SecondReviewFixesTests (3-20), AnalyticsAuditW2Tests (3-21), GradeReviewSheetTests (3-5),
+  CodeReviewFiguresTests (3-22), Round2PartnerTests (D33), SmallFaultsRow10707Tests (3-14).
+
+FAILING BEFORE THIS BRANCH, not of it: LedgerClosingTests D67 and D79 look for text that ec95812e's MetricDetailWindow.xaml.cs and GlProfitLossView.xaml.cs do not hold
+  (0 matches at that commit).

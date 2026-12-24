@@ -9,6 +9,13 @@ using Microsoft.Data.SqlClient;
 
 namespace Kor.Operations.PMTools
 {
+    /// <summary>
+    /// The saved quarterly grades (KorTransmittals dbo.EmployeeScoreSnapshots): one row per person and quarter.
+    /// D35 (third review, 23 Dec): each saved grade carries the number of the rule that made it
+    /// (EmployeePerformanceService.GradeRuleVersion, column RuleVersion, migration 018) and the reader shows only rows of
+    /// the current number. Until the column is there nothing is written to it and every row reads as "no version", so no
+    /// saved-quarter trend is shown. It used to guess the rule from whether the score "fits" today's formula.
+    /// </summary>
     internal sealed class EmployeeScoreSnapshotStore
     {
         private readonly string _cs;
@@ -18,12 +25,20 @@ namespace Kor.Operations.PMTools
             _cs = connectionString ?? throw new ArgumentNullException(nameof(connectionString));
         }
 
+        /// <summary>1 when migration 018 has been run on this database, else 0. Asked by each read and each save, so the app works
+        /// before the script and picks the column up after it with no restart.</summary>
+        private const string HasRuleVersionSql = "SELECT CASE WHEN COL_LENGTH('dbo.EmployeeScoreSnapshots', 'RuleVersion') IS NULL THEN 0 ELSE 1 END;";
+
+        /// <param name="snapshotDate">The first day of the quarter the DATA was loaded in (HistoricalAnalyticsViewModel.QuarterStartOf
+        /// of the load time), never the clock at save time.</param>
         internal async Task SaveSnapshotsAsync(DateTime snapshotDate, IReadOnlyList<EmployeeSummaryRow> rows, CancellationToken ct = default)
         {
             if (rows.Count == 0) return;
 
             await using var cn = new SqlConnection(_cs);
             await cn.OpenAsync(ct).ConfigureAwait(false);
+            await using var column = new SqlCommand(HasRuleVersionSql, cn) { CommandTimeout = 15 };
+            var versioned = await column.ExecuteScalarAsync(ct).ConfigureAwait(false) is 1;
 
             foreach (var row in rows)
             {
@@ -41,22 +56,7 @@ namespace Kor.Operations.PMTools
                     continue;
                 }
 
-                const string sql = @"
-MERGE dbo.EmployeeScoreSnapshots AS t
-USING (VALUES(@Date, @EmpId, @EmpName, @Role, @Billable, @Efficiency, @Health, @Score, @Grade, @FeePerHr, @Projects, @ConstType))
-       AS s(SnapshotDate, EmployeeId, EmployeeName, PrimaryRole, BillableRateScore, EfficiencyScore, ProjectHealthScore, ProductivityScore, ProductivityGrade, FeePerHr, ProjectCount, PrimaryConstructionType)
-ON t.SnapshotDate = s.SnapshotDate AND t.EmployeeId = s.EmployeeId
-WHEN MATCHED THEN
-    UPDATE SET EmployeeName = s.EmployeeName, PrimaryRole = s.PrimaryRole,
-               BillableRateScore = s.BillableRateScore, EfficiencyScore = s.EfficiencyScore,
-               ProjectHealthScore = s.ProjectHealthScore, ProductivityScore = s.ProductivityScore,
-               ProductivityGrade = s.ProductivityGrade, FeePerHr = s.FeePerHr,
-               ProjectCount = s.ProjectCount, PrimaryConstructionType = s.PrimaryConstructionType
-WHEN NOT MATCHED THEN
-    INSERT (SnapshotDate, EmployeeId, EmployeeName, PrimaryRole, BillableRateScore, EfficiencyScore, ProjectHealthScore, ProductivityScore, ProductivityGrade, FeePerHr, ProjectCount, PrimaryConstructionType)
-    VALUES (s.SnapshotDate, s.EmployeeId, s.EmployeeName, s.PrimaryRole, s.BillableRateScore, s.EfficiencyScore, s.ProjectHealthScore, s.ProductivityScore, s.ProductivityGrade, s.FeePerHr, s.ProjectCount, s.PrimaryConstructionType);";
-
-                await using var cmd = new SqlCommand(sql, cn) { CommandTimeout = 30 };
+                await using var cmd = new SqlCommand(SaveSql(versioned), cn) { CommandTimeout = 30 };
                 cmd.Parameters.Add("@Date", SqlDbType.Date).Value = snapshotDate.Date;
                 cmd.Parameters.Add("@EmpId", SqlDbType.NVarChar, 50).Value = row.EmployeeId;
                 cmd.Parameters.Add("@EmpName", SqlDbType.NVarChar, 200).Value = row.EmployeeName;
@@ -69,16 +69,39 @@ WHEN NOT MATCHED THEN
                 cmd.Parameters.Add("@FeePerHr", SqlDbType.Float).Value = row.FeePerHr;
                 cmd.Parameters.Add("@Projects", SqlDbType.Int).Value = row.ProjectCount;
                 cmd.Parameters.Add("@ConstType", SqlDbType.NVarChar, 100).Value = row.PrimaryConstructionType;
+                if (versioned) cmd.Parameters.Add("@Rule", SqlDbType.Int).Value = EmployeePerformanceService.GradeRuleVersion;
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>The save's SQL: with the rule's number when the column is there (<paramref name="versioned"/>), and without it
+        /// on a database migration 018 has not reached, where the row then reads as "no version".</summary>
+        internal static string SaveSql(bool versioned)
+        {
+            var (col, val, set, src) = versioned
+                ? (", RuleVersion", ", s.RuleVersion", ", RuleVersion = s.RuleVersion", ", @Rule")
+                : ("", "", "", "");
+            return $@"
+MERGE dbo.EmployeeScoreSnapshots AS t
+USING (VALUES(@Date, @EmpId, @EmpName, @Role, @Billable, @Efficiency, @Health, @Score, @Grade, @FeePerHr, @Projects, @ConstType{src}))
+       AS s(SnapshotDate, EmployeeId, EmployeeName, PrimaryRole, BillableRateScore, EfficiencyScore, ProjectHealthScore, ProductivityScore, ProductivityGrade, FeePerHr, ProjectCount, PrimaryConstructionType{col})
+ON t.SnapshotDate = s.SnapshotDate AND t.EmployeeId = s.EmployeeId
+WHEN MATCHED THEN
+    UPDATE SET EmployeeName = s.EmployeeName, PrimaryRole = s.PrimaryRole,
+               BillableRateScore = s.BillableRateScore, EfficiencyScore = s.EfficiencyScore,
+               ProjectHealthScore = s.ProjectHealthScore, ProductivityScore = s.ProductivityScore,
+               ProductivityGrade = s.ProductivityGrade, FeePerHr = s.FeePerHr,
+               ProjectCount = s.ProjectCount, PrimaryConstructionType = s.PrimaryConstructionType{set}
+WHEN NOT MATCHED THEN
+    INSERT (SnapshotDate, EmployeeId, EmployeeName, PrimaryRole, BillableRateScore, EfficiencyScore, ProjectHealthScore, ProductivityScore, ProductivityGrade, FeePerHr, ProjectCount, PrimaryConstructionType{col})
+    VALUES (s.SnapshotDate, s.EmployeeId, s.EmployeeName, s.PrimaryRole, s.BillableRateScore, s.EfficiencyScore, s.ProjectHealthScore, s.ProductivityScore, s.ProductivityGrade, s.FeePerHr, s.ProjectCount, s.PrimaryConstructionType{val});";
         }
 
         internal Task<IReadOnlyList<EmployeeScoreSnapshot>> LoadTrendAsync(string employeeId, CancellationToken ct = default)
             => LoadTrendAsync(employeeId, new[] { employeeId }, ct);
 
-        /// <summary>The person's quarterly trend over every Deltek ID they have held (row 10364: a partner
-        /// re-hired as an employee has older snapshots under the old ID). Where two IDs have a snapshot on the
-        /// same date, the one under <paramref name="primaryId"/> (the active ID) is kept.</summary>
+        /// <summary>The person's saved quarterly grades of the CURRENT rule, over every Deltek ID they have held (row 10364: a
+        /// partner re-hired as an employee has older snapshots under the old ID). See <see cref="ChooseTrend"/>.</summary>
         internal async Task<IReadOnlyList<EmployeeScoreSnapshot>> LoadTrendAsync(string primaryId, IReadOnlyList<string> allIds, CancellationToken ct = default)
         {
             var ids = allIds.Where(i => !string.IsNullOrWhiteSpace(i)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -86,10 +109,13 @@ WHEN NOT MATCHED THEN
             var raw = new List<(string EmpId, EmployeeScoreSnapshot Snap)>();
             await using var cn = new SqlConnection(_cs);
             await cn.OpenAsync(ct).ConfigureAwait(false);
+            await using var column = new SqlCommand(HasRuleVersionSql, cn) { CommandTimeout = 15 };
+            var versioned = await column.ExecuteScalarAsync(ct).ConfigureAwait(false) is 1;
 
             var names = ids.Select((_, i) => "@Id" + i).ToList();
             var sql = $@"
-SELECT SnapshotDate, ProductivityScore, ProductivityGrade, BillableRateScore, EfficiencyScore, ProjectHealthScore, FeePerHr, ProjectCount, EmployeeId
+SELECT SnapshotDate, ProductivityScore, ProductivityGrade, BillableRateScore, EfficiencyScore, ProjectHealthScore, FeePerHr, ProjectCount, EmployeeId,
+       {(versioned ? "RuleVersion" : "CAST(NULL AS INT)")} AS RuleVersion
 FROM dbo.EmployeeScoreSnapshots
 WHERE EmployeeId IN ({string.Join(", ", names)})
 ORDER BY SnapshotDate ASC;";
@@ -111,14 +137,25 @@ ORDER BY SnapshotDate ASC;";
                     FeePerHr = r.GetDouble(6),
                     ProjectCount = r.GetInt32(7),
                 };
-                raw.Add((r.GetString(8), snap));
+                var id = r.GetString(8);
+                raw.Add((id, snap.WithRule(r.IsDBNull(9) ? null : r.GetInt32(9))));
             }
-            return raw
+            return ChooseTrend(raw, primaryId);
+        }
+
+        /// <summary>
+        /// The quarters to show from every row read for a person's IDs. FIRST only the rows of the current rule, THEN one row a
+        /// date, the one under <paramref name="primaryId"/> (the current ID) where two IDs hold one. D35 (third review): the
+        /// row for a date was chosen before the rule test, so a row of another rule under the current ID hid a row of this
+        /// rule under an earlier ID.
+        /// </summary>
+        internal static IReadOnlyList<EmployeeScoreSnapshot> ChooseTrend(IEnumerable<(string EmpId, EmployeeScoreSnapshot Snap)> raw, string primaryId)
+            => raw
+                .Where(x => x.Snap.IsCurrentRule)
                 .GroupBy(x => x.Snap.SnapshotDate.Date)
                 .Select(g => g.OrderBy(x => x.EmpId.Equals(primaryId, StringComparison.OrdinalIgnoreCase) ? 0 : 1).First().Snap)
                 .OrderBy(s => s.SnapshotDate)
                 .ToList();
-        }
     }
 
     internal sealed class EmployeeScoreSnapshot
@@ -131,5 +168,16 @@ ORDER BY SnapshotDate ASC;";
         public double ProjectHealthScore { get; init; }
         public double FeePerHr { get; init; }
         public int ProjectCount { get; init; }
+        /// <summary>The number of the grading rule that made this row; null = saved before versions existed (or the column is
+        /// not there yet). Only a row of EmployeePerformanceService.GradeRuleVersion is a quarter of today's rule.</summary>
+        public int? RuleVersion { get; init; }
+        public bool IsCurrentRule => RuleVersion == EmployeePerformanceService.GradeRuleVersion;
+
+        internal EmployeeScoreSnapshot WithRule(int? rule) => new()
+        {
+            SnapshotDate = SnapshotDate, ProductivityScore = ProductivityScore, ProductivityGrade = ProductivityGrade,
+            BillableRateScore = BillableRateScore, EfficiencyScore = EfficiencyScore, ProjectHealthScore = ProjectHealthScore,
+            FeePerHr = FeePerHr, ProjectCount = ProjectCount, RuleVersion = rule,
+        };
     }
 }

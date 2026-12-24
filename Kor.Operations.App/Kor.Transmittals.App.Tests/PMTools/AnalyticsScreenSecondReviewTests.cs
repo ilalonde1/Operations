@@ -129,12 +129,20 @@ public sealed class AnalyticsScreenSecondReviewTests
     }
 
     [Fact]
-    public void BillingVelocity_SaysItCountsPostedBillingOnly()
+    public void BillingVelocity_CountsAnUnpostedInvoice()
     {
+        // 3-1 (third review, 23 Dec): the test was named "posted only", the opposite of the rule since P5, and passed on the word "posted".
+        var unposted = new HistoricalProjectRow
+        {
+            Wbs1 = "9", Pm = "B", Status = "C", OpenDate = new DateTime(2025, 1, 1), Fee = 200, EngHrs = 10, FeeBilled = 0, UnpostedFeeBilled = 100,
+            RevenueTimeline = new List<PeriodRevenue> { new("202502", 100) },
+        };
+        var row = Assert.Single(PmPerformanceService.Build(new[] { unposted }));
+        Assert.Equal((1.0, 0.5), (row.AvgMonthsToFirstBill, row.PctBilledWithin6Months));
         var vm = new HistoricalAnalyticsViewModel();
         vm.SetPmSummaryDetail(new PmPerformanceSummaryRow { Pm = "A", ProjectCount = 1, TotalFee = 100 });
         Assert.All(new[] { "Avg Months to First Bill", "% Billed Within 6 Months" },
-            l => Assert.Contains("posted", Metric(vm, l).Tooltip, StringComparison.OrdinalIgnoreCase));
+            l => Assert.Matches(new Regex("Every (other )?invoice counts, whether or not Deltek has posted its month"), Metric(vm, l).Tooltip));
         // No job with an estimate: nothing to average, so not "0 hrs".
         Assert.StartsWith("—", Metric(vm, "Avg Eng Delta").Value, StringComparison.Ordinal);
         Assert.StartsWith("—", Metric(vm, "Avg Draft Delta").Value, StringComparison.Ordinal);

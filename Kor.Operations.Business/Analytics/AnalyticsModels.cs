@@ -79,6 +79,8 @@ public sealed class EmployeeProjectHours
     /// still count in each job's team, so a current person's share of a job is their real share; they get no grade.
     /// </summary>
     public bool IsGradable { get; init; } = true;
+    /// <summary>3-4a (third review, 23 Dec): the person's current ID has no employment status in Deltek, so they are not graded and the screen says how many there are.</summary>
+    public bool StatusUnknown { get; init; }
     /// <summary>The project's (or overhead code's) name in Deltek PR, top level; empty if not read. Used to name where
     /// non-billable time went in the improvement points (e.g. 99999-07), so no code list is typed into the app.</summary>
     public string Wbs1Name { get; init; } = "";
@@ -147,6 +149,9 @@ public sealed class HistoricalProjectRow
     public string Name { get; init; } = "";
     public string Pm { get; init; } = "";
     public string DraftingManager { get; init; } = "";
+    /// <summary>3-6a (third review, 23 Dec): the Deltek employee IDs behind the two names; two people can share a name.</summary>
+    public string PmId { get; init; } = "";
+    public string DraftingManagerId { get; init; } = "";
     public string Phase { get; init; } = "";
     public string Status { get; init; } = "";
     /// <summary>The status as a reader sees it, "Inactive" for I (row 10707, fault 19).</summary>
@@ -161,7 +166,7 @@ public sealed class HistoricalProjectRow
 
     public double Fee { get; init; }
     public double HourlyRevenue { get; init; }
-    /// <summary>The fixed fee plus the hourly work (JobFee): what the hours budgets and the grades' fee bands read.</summary>
+    /// <summary>The fixed fee plus the hourly work (JobFee): what the target-rate hours budget reads. The fee bands, on the screen and in the grades, are on <see cref="TotalFee"/>.</summary>
     public double FeeBeforeOverage => Fee + HourlyRevenue;
     public double TotalFee => JobFee.Total(FeeBeforeOverage, FeeBilledWithUnposted);
     public double FeeBilled { get; init; }
@@ -169,11 +174,14 @@ public sealed class HistoricalProjectRow
     public double FeeBilledWithUnposted => FeeBilled + UnpostedFeeBilled;
     public double PercentBilled => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilled / TotalFee : 0;
     public double PercentBilledWithUnposted => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / TotalFee : 0;
-    public bool HasUnpostedBilling => UnpostedFeeBilled > 0.004;
+    public bool HasUnpostedBilling => UnpostedBilling.Has(UnpostedFeeBilled);
 
     public double EngHrs { get; init; }
     public double DraftHrs { get; init; }
     public double TotalEngDraft => EngHrs + DraftHrs;
+    /// <summary>3-10a (third review, 23 Dec): a job another job's hours may be compared with: closed, 50+ production hours, all of its hours in
+    /// Deltek, and a fee. The one test of the "similar jobs" list and of the budget taken from similar jobs, which held two.</summary>
+    public bool IsSimilarJobCandidate => !ProjectStatus.IsActive(Status) && TotalEngDraft >= 50 && !HoursIncomplete && TotalFee > 0;
     /// <summary>The jobs Analytics shows by default (its Data filter "Has Hours + Fee"): production hours and a fee.</summary>
     public bool HasHoursAndFee => TotalEngDraft > 0 && TotalFee > 0;
     public double EngPct => Math.Abs(TotalEngDraft) > AnalyticsThresholds.RoundingDollarFloor ? EngHrs / TotalEngDraft : 0;
@@ -233,6 +241,11 @@ public sealed class HistoricalProjectRow
     public double ArOpenDebit { get; init; }
     /// <summary>D23: the part of <see cref="ArOpenDebit"/> on invoices more than 90 days past due.</summary>
     public double ArAgedDebit { get; init; }
+    /// <summary>3-18 (third review, 23 Dec): the part of <see cref="ArTotal"/> on open invoices with neither a due date nor an invoice
+    /// date. It is in no age bucket, so the buckets plus this add up to the total.</summary>
+    public double ArUndated { get; init; }
+    /// <summary>3-18: the part of <see cref="ArOpenDebit"/> on such invoices: owed, of unknown age, so never counted as aged.</summary>
+    public double ArUndatedDebit { get; init; }
 
     /// <summary>The words of the rule wherever a dollars-per-hour figure leaves such a job out (item 1, 21 Dec; waits for Ian's yes).</summary>
     public const string RateRule = "A job with labour before 1 January 2019 is left out of dollars per hour, because its hours from before that date are not in Deltek.";

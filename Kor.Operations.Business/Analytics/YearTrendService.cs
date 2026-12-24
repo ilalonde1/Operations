@@ -81,7 +81,8 @@ public static class YearTrendService
         if (begin is not { } b) return "";
         var months = 13 - b.Month;
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        return string.Create(inv, $"Deltek holds an opening date only from {b:MMMM yyyy}: it is empty on {undated:N0} of all {total:N0} client jobs, which are in no year row. ")
+        // 3-20 (third review, 23 Dec): it said Deltek holds a date "only from" that month, which is the first with 5, not the first.
+        return string.Create(inv, $"The year rows start at {b:MMMM yyyy}, the first month with {JobsOfAKeptMonth} or more dated jobs. The opening date is empty on {undated:N0} of all {total:N0} client jobs, which are in no year row. ")
             + (months < 12 ? string.Create(inv, $"So the {b.Year} row is {months} {(months == 1 ? "month" : "months")} of jobs, not a year: do not compare it with the years after it. ") : "")
             + (earlier > 0
                 ? string.Create(inv, $"A row before {b.Year} is not that year's jobs: {earlier:N0} {(earlier == 1 ? "job carries" : "jobs carry")} an earlier date.")

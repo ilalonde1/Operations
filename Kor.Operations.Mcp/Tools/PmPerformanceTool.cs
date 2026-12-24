@@ -44,81 +44,16 @@ public sealed class PmPerformanceTool
         var n = Math.Clamp(topN ?? 10, 1, 50);
         try
         {
-            var projectsTask = Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken);
+            var projectsTask = Task.Run(() => _projects.LoadProjectRowsAndRatesSync(cancellationToken), cancellationToken);
             var timelineTask = Task.Run(() => _projects.LoadRevenueTimelineSync(cancellationToken), cancellationToken);
             await Task.WhenAll(projectsTask, timelineTask).ConfigureAwait(false);
             // The jobs the screen ranks by default (hours and a fee), so the scores are the screen's.
-            var projectRows = projectsTask.Result.Where(r => r.HasHoursAndFee).ToList();
-            _projects.AttachRevenueTimelines(projectRows, timelineTask.Result);   // months to first bill, % billed within 6 months
-            var rows = PmPerformanceService.Build(projectRows);
+            var projectRows = projectsTask.Result.Rows.Where(r => r.HasHoursAndFee).ToList();
+            _projects.AttachRevenueTimelines(projectRows, timelineTask.Result, projectsTask.Result.Rates);   // months to first bill, % billed within 6 months
 
-            var payload = new
-            {
-                groupCount = rows.Count(r => r.IsNamed),
-                // Jobs with no PM in Deltek: in the totals, in no one's score or rank; null when every job has one.
-                noManagerNamed = rows.Where(r => !r.IsNamed).Select(r => new
-                {
-                    projectCount = r.ProjectCount,
-                    totalFee = r.TotalFee,
-                    totalFeeBilledWithUnposted = r.TotalFeeBilledWithUnposted,
-                    totalEngHrs = r.TotalEngHrs,
-                    totalDraftHrs = r.TotalDraftHrs,
-                }).FirstOrDefault(),
-                rows = rows
-                    .Where(r => r.IsNamed)
-                    .OrderByDescending(r => r.PerformanceScore)
-                    .Take(n)
-                    .Select(r => new
-                    {
-                        pm = r.Pm,
-                        projectCount = r.ProjectCount,
-                        totalFee = r.TotalFee,
-                        totalFeeBilled = r.TotalFeeBilled, // invoices in months Deltek has posted
-                        totalFeeBilledWithUnposted = r.TotalFeeBilledWithUnposted,
-                        totalEngHrs = r.TotalEngHrs,
-                        totalDraftHrs = r.TotalDraftHrs,
-                        totalSubCost = r.TotalSubCost,
-                        avgEngDelta = r.AvgEngDelta,
-                        avgDraftDelta = r.AvgDraftDelta,
-                        meanAbsEngError = r.MeanAbsEngError,
-                        engErrorPct = r.EngErrorPct,
-                        draftErrorPct = r.DraftErrorPct,
-                        billedPerHr = r.BilledPerHr,
-                        avgFeePerHr = r.AvgFeePerHr,
-                        unratedJobs = r.UnratedJobs,
-                        estimatedEngJobs = r.EstimatedEngJobs,
-                        meanAbsDraftError = r.MeanAbsDraftError,
-                        estimatedDraftJobs = r.EstimatedDraftJobs,
-                        deliveryHealthScore = r.DeliveryHealthScore,
-                        estimationAccuracyScore = r.EstimationAccuracyScore,
-                        revenueEfficiencyScore = r.RevenueEfficiencyScore,
-                        arManagementScore = r.ArManagementScore,
-                        performanceScore = r.PerformanceScore,
-                        performanceGrade = r.PerformanceGrade,
-                        uniqueClients = r.UniqueClients,
-                        repeatClients = r.RepeatClients,
-                        avgMonthsToFirstBill = r.AvgMonthsToFirstBill,
-                        pctBilledWithin6Months = r.PctBilledWithin6Months,
-                    }),
-                // Row 10652: what totalSubCost assumes that accounting has not confirmed.
-                assumptionsNotConfirmed = new[] { Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostOnJobs },
-                methodology =
-                    "Canonical KOR PM performance per PmPerformanceService. Groups by PM the projects the Analytics screen shows by default (production hours and a fee); " +
-                    "totalFeeBilledWithUnposted = every invoice of the jobs, LedgerAR (the screen's Billed column); totalFeeBilled = the part in months Deltek has posted; " +
-                    "avgMonthsToFirstBill null = no project has a first bill; noManagerNamed = the jobs with none in Deltek, not scored; " +
-                    "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
-                    "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. PMs are scored on " +
-                    "ENGINEERING hours: DeliveryHealthScore = % of projects with an engineering budget whose engineering hours are within " +
-                    $"it times the over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} " +
-                    "(no budgeted job = 50); EstimationAccuracyScore = inverted percentile of engErrorPct, the total absolute " +
-                    "engineering error |estimate - actual| divided by the total estimated engineering hours, over estimatedEngJobs CLOSED jobs (0 = best; no closed job with an estimate = not ranked, 50; meanAbsEngError, the same error in hours a job, is shown, not ranked); " +
-                    "avgEngDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
-                    "percentile of billedPerHr (invoices to date / production hours; avgFeePerHr is shown, not ranked; both leave out the unratedJobs, which had labour before 1 January 2019, because their hours from before that date are not in Deltek; those jobs are also left out of DeliveryHealthScore and EstimationAccuracyScore, for the same reason; they stay in every total and in ArManagementScore; a manager with nothing billed is not ranked and keeps 50); ArManagementScore = 100*(1 - debit over 90 days old, from the invoice date / open debit) over invoices, " +
-                    "each netted first and counted only when owed, so a credit never offsets a debt; 100 when nothing is owed.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
+
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(projectRows, n, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -146,4 +81,88 @@ public sealed class PmPerformanceTool
         }
     }
 
+    /// <summary>The answer for the jobs given, their invoice months attached (its own method so a test can read what is sent).</summary>
+    public static string Answer(IReadOnlyList<HistoricalProjectRow> projectRows, int n, int durationMs)
+    {
+        var rows = PmPerformanceService.Build(projectRows);
+        var payload = new
+        {
+            groupCount = rows.Count(r => r.IsNamed),
+            // 3-6b (third review, 23 Dec): the one view these scores are of. The screen can be on another filter or on budgets from similar jobs.
+            view = new
+            {
+                jobsFilter = "Has Hours + Fee, the screen's default: jobs with production hours and a fee; no other filter",
+                hoursBudget = AtRiskProjectsTool.BudgetBasis,
+                jobs = projectRows.Count,
+                closedJobs = projectRows.Count(r => !ProjectStatus.IsActive(r.Status)),
+            },
+            // Jobs with no PM in Deltek: in the totals, in no one's score or rank; null when every job has one.
+            noManagerNamed = rows.Where(r => !r.IsNamed).Select(r => new
+            {
+                projectCount = r.ProjectCount,
+                totalFee = r.TotalFee,
+                totalFeeBilledWithUnposted = r.TotalFeeBilledWithUnposted,
+                totalEngHrs = r.TotalEngHrs,
+                totalDraftHrs = r.TotalDraftHrs,
+            }).FirstOrDefault(),
+            rows = rows
+                .Where(r => r.IsNamed)
+                .OrderByDescending(r => r.PerformanceScore)
+                .Take(n)
+                .Select(r => new
+                {
+                    pm = r.Pm,
+                    pmId = r.PmId,   // 3-6a: the Deltek ID the line is grouped by; two people can share a name
+                    projectCount = r.ProjectCount,
+                    totalFee = r.TotalFee,
+                    totalFeeBilled = r.TotalFeeBilled, // invoices in months Deltek has posted
+                    totalFeeBilledWithUnposted = r.TotalFeeBilledWithUnposted,
+                    totalEngHrs = r.TotalEngHrs,
+                    totalDraftHrs = r.TotalDraftHrs,
+                    totalSubCost = r.TotalSubCost,
+                    avgEngDelta = r.AvgEngDelta,
+                    avgDraftDelta = r.AvgDraftDelta,
+                    meanAbsEngError = r.MeanAbsEngError,
+                    engErrorPct = r.EngErrorPct,
+                    draftErrorPct = r.DraftErrorPct,
+                    billedPerHr = r.HasRate ? r.BilledPerHr : (double?)null, // 3-22: null = no job with hours to divide by
+                    avgFeePerHr = r.HasRate ? r.AvgFeePerHr : (double?)null,
+                    unratedJobs = r.UnratedJobs,
+                    estimatedEngJobs = r.EstimatedEngJobs,
+                    meanAbsDraftError = r.MeanAbsDraftError,
+                    estimatedDraftJobs = r.EstimatedDraftJobs,
+                    deliveryHealthScore = r.DeliveryHealthScore,
+                    deliveryJobs = r.DeliveryJobs,
+                    deliveryJobsWithin = r.DeliveryJobsWithin,
+                    estimationAccuracyScore = r.EstimationAccuracyScore,
+                    revenueEfficiencyScore = r.RevenueEfficiencyScore,
+                    arManagementScore = r.ArManagementScore,
+                    arOpenUndated = r.OpenArUndated,
+                    performanceScore = r.PerformanceScore,
+                    performanceGrade = r.PerformanceGrade,
+                    uniqueClients = r.UniqueClients,
+                    repeatClients = r.RepeatClients,
+                    repeatRate = r.HasClients ? r.RepeatRate : (double?)null,
+                    avgMonthsToFirstBill = r.AvgMonthsToFirstBill,
+                    pctBilledWithin6Months = r.HasDatedFee ? r.PctBilledWithin6Months : (double?)null,
+                }),
+            // Row 10652: what totalSubCost assumes that accounting has not confirmed; 3-37 what arManagementScore does; 3-17 which jobs are closed.
+            assumptionsNotConfirmed = new[] { Kor.Operations.Financials.FinancialCaveats.AssumeSupplierCostOnJobs, Kor.Operations.Financials.FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed, Kor.Operations.Financials.FinancialCaveats.NotActiveCountsAsClosed },
+            methodology =
+                "Canonical KOR PM performance per PmPerformanceService. Groups by PM the projects the Analytics screen shows by default (production hours and a fee); " +
+                "totalFeeBilledWithUnposted = every invoice of the jobs, LedgerAR (the screen's Billed column); totalFeeBilled = the part in months Deltek has posted; " +
+                "avgMonthsToFirstBill = months to the first month whose invoices less its credits are above zero, null = no project has one; pctBilledWithin6Months, repeatRate and the per-hour figures are null when there is nothing to divide by; noManagerNamed = the jobs with none in Deltek, not scored; " +
+                "then scores with PerformanceScore = DeliveryHealthScore*0.30 + EstimationAccuracyScore*0.30 + " +
+                "RevenueEfficiencyScore*0.20 + ArManagementScore*0.20, each part held within 0-100. PMs are scored on " +
+                "ENGINEERING hours: DeliveryHealthScore = % of projects with an engineering budget whose engineering hours are within " +
+                $"it times the over-budget factor {Kor.Operations.Financials.AnalyticsThresholds.OverBudgetFactor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} " +
+                "(no budgeted job = 50; 50 can also be a measured half: deliveryJobsWithin of deliveryJobs says which; a job with no hours yet counts as within); EstimationAccuracyScore = inverted percentile of engErrorPct, the total absolute " +
+                "engineering error |estimate - actual| divided by the total estimated engineering hours, over estimatedEngJobs CLOSED jobs (0 = best; no closed job with an estimate = not ranked, 50; meanAbsEngError, the same error in hours a job, is shown, not ranked); " +
+                "avgEngDelta is the signed mean, shown, not ranked; RevenueEfficiencyScore = " +
+                "percentile of billedPerHr (invoices to date / production hours; avgFeePerHr is shown, not ranked; both leave out the unratedJobs, which had labour before 1 January 2019, because their hours from before that date are not in Deltek; those jobs are also left out of DeliveryHealthScore and EstimationAccuracyScore, for the same reason; they stay in every total and in ArManagementScore; a manager with nothing billed is not ranked and keeps 50); ArManagementScore = 100*(1 - debit over 90 days old, counted from the due date where there is one, else the invoice date / open debit; arOpenUndated is owed on invoices with neither date and never counts as old) over invoices, " +
+                "each netted first and counted only when owed, so a credit never offsets a debt; 100 when nothing is owed.",
+            durationMs = durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }

@@ -8,7 +8,8 @@ namespace Kor.Operations.PMTools;
 /// </summary>
 public static class ProjectStatus
 {
-    /// <summary>Active in Deltek: status A or ACTIVE, trimmed, any case. Everything else (I, D, blank) is not active.</summary>
+    /// <summary>Active in Deltek: status A or ACTIVE, trimmed, any case. Everything else (I, D, blank) is not active, and the estimating
+    /// and accuracy figures take it as closed: an assumption, said on screen (FinancialCaveats.NotActiveCountsAsClosed; 3-17).</summary>
     public static bool IsActive(string? status)
     {
         var s = (status ?? "").Trim();

@@ -17,7 +17,9 @@ namespace Kor.Operations.PMTools
     internal static class GradeReviewSheet
     {
         /// <summary>The page's HTML for one graded (or not graded) person.</summary>
-        public static string Html(EmployeeSummaryRow r, DateTime asOf)
+        /// <param name="warning">3-3: what the reader must be told about the load behind the grade (the approved-ID list was not read);
+        /// empty when there is nothing to say.</param>
+        public static string Html(EmployeeSummaryRow r, DateTime asOf, string warning = "")
         {
             var doc = new HtmlBriefPdfGenerator.HtmlDoc($"Review sheet - {r.EmployeeName}");
             var facts = new List<(string, string)>
@@ -26,9 +28,11 @@ namespace Kor.Operations.PMTools
                 ("Likely range", r.HasGrade ? $"{r.ScoreLow:0} to {r.ScoreHigh:0}" : "-"),
                 ("Compared with", r.HasGrade ? $"Typical {(r.GradeRole == "Drafting" ? "drafter" : "engineer")} ({r.RoleGroupSize} graded)" : r.NoGradeReason),
                 ("Period", $"Work done in the last {EmployeePerformanceService.ReviewWindowMonths} months to {asOf:d MMM yyyy}"),
-                ("Trend (not scored)", string.IsNullOrEmpty(r.BillableTrend) ? "-" : r.BillableTrendDisplay),
+                // 3-25 (third review, 23 Dec): why there is none; it was a bare dash for a read that failed, was not in, or found too little.
+                ("Trend (not scored)", string.IsNullOrEmpty(r.BillableTrend) ? $"None: {r.NoTrendReason}" : r.BillableTrendDisplay),
             };
             doc.Hero("KOR Structural · Performance review sheet", r.EmployeeName, r.Synopsis, facts);
+            if (warning.Length > 0) doc.ParagraphSection("Read this first", warning);
 
             if (!r.HasGrade)
             {
@@ -56,11 +60,13 @@ namespace Kor.Operations.PMTools
             {
                 $"{r.ProjectCount} projects with this person's engineering or drafting hours; {r.TotalEngHrs + r.TotalDraftHrs:N0} production hours.",
                 $"{available:N0} available hours ({available + leave:N0} in all, {leave:N0} of leave taken out).",
-                $"Billed fee credited to this person's hours: {r.AttributedFee.ToString("$#,##0", CultureInfo.InvariantCulture)}.",
+                $"Billed fee credited to this person's hours: {r.AttributedFee.ToString("$#,##0", CultureInfo.InvariantCulture)}, over {r.RatedProductionHrs:N0} h on jobs that have a rate"
+                    + (r.UnratedProductionHrs > 0 ? $" ({r.UnratedProductionHrs:N0} h are on jobs that have none)." : "."),
             };
             var worked = r.WorkedLines;
             evidence.AddRange(worked.Take(8).Select(w => w.HoursIncomplete
                 ? $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h, not rated."
+                : !w.HasIndex ? $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h; no typical rate to compare with (no eligible jobs in this band, {w.FeeBand})."
                 : $"{w.Wbs1} {w.ProjectName}: {w.Hours:N0} h; the job earns {w.ProjectIndex.ToString("0.00", CultureInfo.InvariantCulture)} × the typical rate for its size ({w.FeeBand})."));
             // The panel's rule, once, when a job listed is not rated (its placeholder index of 1.00 was printed as a rate).
             if (worked.Take(8).Any(w => w.HoursIncomplete)) evidence.Add("Not rated: " + HistoricalProjectRow.HoursIncompleteRule);
@@ -77,12 +83,37 @@ namespace Kor.Operations.PMTools
         /// <summary>Writes the person's sheet as a PDF; returns the path, or null with the reason.</summary>
         /// <param name="dataAsOf">When the row's data was read from Deltek: the sheet's period ends there, not today (a window
         /// can stay open for days). Not given: now. The file name always carries the time it was written.</param>
-        public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error, DateTime? dataAsOf = null)
+        /// <param name="warning">See <see cref="Html"/>.</param>
+        public static string? WritePdf(EmployeeSummaryRow r, string folder, out string? error, DateTime? dataAsOf = null, string warning = "")
         {
             var now = DateTime.Now;
-            var path = NewSheetPath(folder, r, now);
-            var result = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, dataAsOf ?? now), path, out error);
-            return result == HtmlBriefPdfGenerator.PdfRenderResult.Written ? path : null;
+            string path;
+            try { path = ReserveSheetPath(folder, r, now); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = ex.Message; return null; }
+            var written = false;
+            try
+            {
+                written = HtmlBriefPdfGenerator.RenderHtmlPdf(Html(r, dataAsOf ?? now, warning), path, out error) == HtmlBriefPdfGenerator.PdfRenderResult.Written;
+                return written ? path : null;
+            }
+            finally
+            {
+                // The empty file that held the name does not stay behind as a sheet.
+                if (!written) { try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Serilog.Log.Warning(ex, "An unwritten review sheet's empty file stays behind."); } }
+            }
+        }
+
+        /// <summary>D37 (third review, 23 Dec): a path no sheet has yet, taken by creating the empty file, which only one writer can do. Two
+        /// clicks in one minute both saw the name free, and the second sheet replaced the first.</summary>
+        internal static string ReserveSheetPath(string folder, EmployeeSummaryRow r, DateTime now)
+        {
+            Directory.CreateDirectory(folder);
+            while (true)
+            {
+                var path = NewSheetPath(folder, r, now);
+                try { using (new FileStream(path, FileMode.CreateNew)) { } return path; }
+                catch (IOException) when (File.Exists(path)) { /* another writer took it: the next free name */ }
+            }
         }
 
         /// <summary>A path no sheet has yet: a second sheet in the same minute gets " (2)", never the first one's file.</summary>

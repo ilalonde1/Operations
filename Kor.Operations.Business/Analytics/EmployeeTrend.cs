@@ -45,7 +45,12 @@ public static class EmployeeTrend
     /// null when there is too little data to set one. Rows without both halves get no trend.</summary>
     public static double? Apply(IReadOnlyList<EmployeeSummaryRow> rows, IReadOnlyList<QuarterlyEmployeeHours> quarterly, DateTime? today = null)
     {
-        foreach (var r in rows) { r.BillableEarlierVsTypical = null; r.BillableRecentVsTypical = null; r.BillableTrend = ""; r.TrendBand = null; }
+        foreach (var r in rows)
+        {
+            r.BillableEarlierVsTypical = null; r.BillableRecentVsTypical = null; r.BillableTrend = ""; r.TrendBand = null;
+            r.TrendRecentSpan = ""; r.TrendEarlierSpan = "";
+            r.NoTrendReason = quarterly.Count == 0 ? EmployeeSummaryRow.NotReadYet : !r.HasGrade ? "no grade, so no trend" : "no year of hours on each side to compare";
+        }
         var graded = rows.Where(r => r.HasGrade).ToList();
         if (graded.Count == 0 || quarterly.Count == 0) return null;
 
@@ -59,7 +64,11 @@ public static class EmployeeTrend
         static int Qi(QuarterlyEmployeeHours q) => q.Year * 4 + (q.Quarter - 1);
         // The newest quarter with time, never past today's (a future-dated entry must not move the window; review 5797).
         var asOf = today ?? DateTime.Today;
-        var last = Math.Min(quarterly.Max(Qi), asOf.Year * 4 + (asOf.Month - 1) / 3);
+        var thisQuarter = asOf.Year * 4 + (asOf.Month - 1) / 3;
+        var last = Math.Min(quarterly.Max(Qi), thisQuarter);
+        static string Name(int q) => $"Q{q % 4 + 1} {q / 4}";
+        var recentSpan = $"{Name(last - QuartersPerHalf + 1)} to {Name(last)}" + (last == thisQuarter ? ", the last one so far" : "");
+        var earlierSpan = $"{Name(last - 2 * QuartersPerHalf + 1)} to {Name(last - QuartersPerHalf)}";
 
         Dictionary<string, double?> VsTypical(Func<QuarterlyEmployeeHours, bool> slice)
         {
@@ -78,7 +87,11 @@ public static class EmployeeTrend
         var even = VsTypical(q => Qi(q) > last - 2 * QuartersPerHalf && Qi(q) <= last && Qi(q) % 2 == 0);
         var gaps = graded.Where(r => odd[r.EmployeeId].HasValue && even[r.EmployeeId].HasValue)
             .Select(r => Math.Abs(odd[r.EmployeeId]!.Value - even[r.EmployeeId]!.Value)).OrderBy(x => x).ToList();
-        if (gaps.Count < 5) return null;
+        if (gaps.Count < 5)
+        {
+            foreach (var r in graded) r.NoTrendReason = "too few people with two years of hours to tell a change from the normal wobble";
+            return null;
+        }
         var band = gaps[(int)Math.Floor(NoisePercentile * (gaps.Count - 1))];
 
         foreach (var r in graded)
@@ -87,6 +100,8 @@ public static class EmployeeTrend
             r.BillableRecentVsTypical = now;
             r.BillableEarlierVsTypical = before;
             r.TrendBand = band;
+            r.TrendRecentSpan = recentSpan;
+            r.TrendEarlierSpan = earlierSpan;
             var change = now - before;
             r.BillableTrend = Math.Abs(change) <= band ? Steady : change > 0 ? Improving : Slipping;
         }

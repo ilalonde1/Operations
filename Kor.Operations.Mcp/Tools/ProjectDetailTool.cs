@@ -49,9 +49,10 @@ public sealed class ProjectDetailTool
                 return ToolErrorEnvelope.Validation("get_project_detail", errorMessage, (int)sw.ElapsedMilliseconds);
             }
 
-            var rows = await Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            var read = await Task.Run(() => _projects.LoadProjectRowsAndRatesSync(cancellationToken), cancellationToken).ConfigureAwait(false);
+            var rows = read.Rows;
             var timeline = await Task.Run(() => _projects.LoadRevenueTimelineSync(cancellationToken), cancellationToken).ConfigureAwait(false);
-            _projects.AttachRevenueTimelines(rows, timeline);
+            _projects.AttachRevenueTimelines(rows, timeline, read.Rates);
 
             var target = wbs1.Trim();
             var row = rows.FirstOrDefault(r => string.Equals(r.Wbs1, target, StringComparison.OrdinalIgnoreCase));
@@ -138,6 +139,7 @@ public sealed class ProjectDetailTool
                 ar31To60 = row.Ar31To60,
                 ar61To90 = row.Ar61To90,
                 ar90Plus = row.Ar90Plus,
+                arUndated = row.ArUndated,   // 3-18: open invoices with no date, in arTotal and in no age bucket
                 feePerHr = row.HoursIncomplete ? (double?)null : row.FeePerHr,
                 noRateReason = row.RateReason,
                 netFee = row.NetFee,
@@ -160,7 +162,8 @@ public sealed class ProjectDetailTool
                 }),
             },
             // Row 10652: what subCost, totalCost and margin assume that accounting has not confirmed.
-            assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs, FinancialCaveats.AssumeOverheadRate },   // row 10572: margin rests on the overhead rate
+            // 1-44a (third review, 23 Dec): and what the AR figures assume.
+            assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs, FinancialCaveats.AssumeOverheadRate }.Append(FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed),   // row 10572: margin rests on the overhead rate
             methodology =
                 "Canonical KOR Historical Analytics row for one WBS1 from ProjectAnalyticsService. Includes " +
                 "Pm/DraftingManager, Fee and billing (currency-normalized via OrgFx, USA->CAD applied): feeBilled + " +

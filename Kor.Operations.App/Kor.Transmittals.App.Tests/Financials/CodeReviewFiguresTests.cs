@@ -124,7 +124,7 @@ public sealed class CodeReviewFiguresTests
     {
         var src = Source("Kor.Operations.Mcp", "Tools", tool);
         Assert.Contains("avgFeePerHr is shown", src, StringComparison.Ordinal);
-        Assert.Matches(@"\bavgFeePerHr = r\.AvgFeePerHr,", src);
+        Assert.Matches(@"\bavgFeePerHr = r\.HasRate \? r\.AvgFeePerHr : \(double\?\)null,", src);   // null with nothing to divide by (3-22, third review)
         Assert.Contains("nothing billed", src, StringComparison.Ordinal);
     }
 
