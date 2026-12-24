@@ -152,9 +152,15 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
         Assert.True(off.Count == 0, $"{off.Count} AR project rows do not equal their AR lines (a repeated line):\n  " + string.Join("\n  ", off.Take(20)));
 
         // The other per-job lists the Financials and Executive screens show (each claims one row per WBS1).
+        var util = await new UtilizationService(odbc, fin).LoadAsync(CancellationToken.None);
+        // The names join the hours (23 Dec): every job has its name, and the rows still hold the headline's hours.
+        var nameless = util.ProjectRows.Where(r => r.Wbs1 != UtilizationService.NoProjectWbs1 && r.ProjectName.Length == 0).Select(r => r.Wbs1).ToList();
+        _out.WriteLine($"LIVE utilization rows: {util.ProjectRows.Count}, with no name {nameless.Count}, with no PM {util.ProjectRows.Count(r => r.Pm.Length == 0)}; hours {util.ProjectRows.Sum(r => r.TotalHours):N2} of {util.TotalHours:N2}");
+        Assert.True(nameless.Count == 0, "utilization rows of a job with no name: " + string.Join(", ", nameless.Take(20)));
+        Assert.Equal(util.TotalHours, util.ProjectRows.Sum(r => r.TotalHours), 1);
         var lists = new List<(string Name, IReadOnlyList<string> Wbs1)>
         {
-            ("UtilizationService project rows", (await new UtilizationService(odbc, fin).LoadAsync(CancellationToken.None)).ProjectRows.Select(r => r.Wbs1).ToList()),
+            ("UtilizationService project rows", util.ProjectRows.Select(r => r.Wbs1).ToList()),
             ("BacklogService top projects", (await new BacklogService(odbc, fin).LoadAsync(CancellationToken.None)).TopProjects.Select(r => r.Wbs1).ToList()),
             ("ProjectAnalyticsService (Historical) project rows", new ProjectAnalyticsService(odbc, fin).LoadProjectRowsSync(CancellationToken.None).Select(r => r.Wbs1).ToList()),
         };

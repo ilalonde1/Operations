@@ -162,7 +162,10 @@ WHERE t.TransDate >= ?
                 // headline (LaborCode-based with overhead WBS exclusions) so summing the
                 // drilldown reproduces the headline ratio. Passing null/empty WBS1 runs
                 // firmwide with no WBS1 IN clause, matching the headline.
+                // The names join the summed rows, from one row per job, so they can neither drop nor repeat an hour.
                 cmd.CommandText = $@"
+SELECT h.WBS1, h.TotalHours, h.BillableHours, pr.Name, pr.ProjMgr, em.FirstName, em.LastName
+FROM (
 SELECT
     LTRIM(RTRIM(COALESCE(t.WBS1,''))) AS WBS1,
     SUM(COALESCE(t.RegHrs,0) + COALESCE(t.OvtHrs,0) + COALESCE(t.SpecialOvtHrs,0)) AS TotalHours,
@@ -178,7 +181,16 @@ WHERE t.TransDate >= ?
   AND LTRIM(RTRIM(t.Employee)) <> ''
   AND {ActiveEmployeeSql}
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
-GROUP BY LTRIM(RTRIM(COALESCE(t.WBS1,'')));";
+GROUP BY LTRIM(RTRIM(COALESCE(t.WBS1,'')))
+) h
+LEFT JOIN (
+    SELECT LTRIM(RTRIM(p.WBS1)) AS WBS1, MAX(p.Name) AS Name, MAX(p.ProjMgr) AS ProjMgr
+    FROM [{_catalog}].dbo.PR p
+    WHERE (p.WBS2 IS NULL OR LTRIM(RTRIM(p.WBS2)) = '')
+      AND (p.WBS3 IS NULL OR LTRIM(RTRIM(p.WBS3)) = '')
+    GROUP BY LTRIM(RTRIM(p.WBS1))
+) pr ON pr.WBS1 = h.WBS1
+LEFT JOIN [{_catalog}].dbo.EMMain em ON em.Employee = pr.ProjMgr;";
 
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = start });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endExclusive });
@@ -209,7 +221,9 @@ GROUP BY LTRIM(RTRIM(COALESCE(t.WBS1,'')));";
                         byWbs[w] = new UtilizationProjectRow(
                             Wbs1: w,
                             BillableHours: billable,
-                            TotalHours: total);
+                            TotalHours: total,
+                            ProjectName: GetTrimmed(r, 3),
+                            Pm: PmName(GetTrimmed(r, 4), GetTrimmed(r, 5), GetTrimmed(r, 6)));
                     }
                 }
             }
@@ -226,6 +240,10 @@ GROUP BY LTRIM(RTRIM(COALESCE(t.WBS1,'')));";
             var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User, _odbcOptions.Password, () => new Dictionary<string, string>());
             return factory.Create();
         }
+
+        /// <summary>As the scope rows of the same list show a PM: the name, or the ID when there is none.</summary>
+        private static string PmName(string id, string first, string last)
+            => $"{first} {last}".Trim() is { Length: > 0 } name ? name : id;
 
         private static string GetTrimmed(OdbcDataReader r, int ordinal)
             => r.IsDBNull(ordinal) ? string.Empty : (Convert.ToString(r.GetValue(ordinal), CultureInfo.InvariantCulture) ?? string.Empty).Trim();
@@ -254,7 +272,9 @@ GROUP BY LTRIM(RTRIM(COALESCE(t.WBS1,'')));";
     public sealed record UtilizationProjectRow(
         string Wbs1,
         double BillableHours,
-        double TotalHours)
+        double TotalHours,
+        string ProjectName = "",
+        string Pm = "")
     {
         /// <summary>Second review 21 Dec, E4: a net correction keeps its sign (5 billable of 3 charged is -2), as on the screen.</summary>
         public double NonBillableHours => TotalHours - BillableHours;

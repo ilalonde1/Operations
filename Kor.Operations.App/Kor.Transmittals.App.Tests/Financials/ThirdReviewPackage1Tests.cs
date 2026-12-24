@@ -272,6 +272,16 @@ public sealed class ThirdReviewPackage1Tests
         Assert.Equal(new[] { "ZERO", "CORR" }, new MetricDetailVm(MetricKind.Kpi, "Utilization", "", "", "", utilizationRows: rows.Reverse().ToList()).PagedUtilizationRows.Select(r => r.Wbs1));
     }
 
+    /// <summary>The look of 23 Dec at b974f4af: the drill is firm-wide, and a job outside the hot list stood there with no name and no PM.</summary>
+    [Fact]
+    public void Utilization_AJobOutsideTheScope_HasItsNameAndPm()
+    {
+        var rows = T.Kpi(T.Build(deltek: Data with { UtilizationProjectRows = new[] { new UtilizationProjectRow("OUTSIDE-01", 6, 8, "Outside Tower", "Lee, Pat") } }), "Utilization").UtilizationRows!;
+        var row = Assert.Single(rows);
+        Assert.Equal("Outside Tower", row.ProjectName);
+        Assert.Equal("Lee, Pat", row.Pm);
+    }
+
     [Fact]
     public void NegativeBilling_IsNotCalledZeroDollars_OnTheBanner()   // 1-15a
     {

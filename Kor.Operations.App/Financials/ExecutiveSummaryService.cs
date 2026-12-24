@@ -901,8 +901,9 @@ namespace Kor.Operations.Financials
             var nonBillable = u.TotalHours - u.BillableHours;
             return new KpiUtilizationRow(
                 Wbs1: u.Wbs1 ?? string.Empty,
-                ProjectName: proj?.Name ?? string.Empty,
-                Pm: proj?.Pm ?? string.Empty,
+                // The list is firm-wide: a job outside the scope has no row here, and takes the name and PM read with its hours.
+                ProjectName: !string.IsNullOrWhiteSpace(proj?.Name) ? proj.Name : u.ProjectName,
+                Pm: !string.IsNullOrWhiteSpace(proj?.Pm) ? proj.Pm : u.Pm,
                 BillableHours: u.BillableHours,
                 NonBillableHours: nonBillable,
                 TotalHours: u.TotalHours,
