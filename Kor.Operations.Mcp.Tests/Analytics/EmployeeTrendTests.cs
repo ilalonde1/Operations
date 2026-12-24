@@ -55,7 +55,7 @@ public sealed class EmployeeTrendTests
         Assert.Equal(0.99 / 0.80 * 100, e6.BillableRecentVsTypical!.Value, 6);
         Assert.All(rows.Where(r => r.EmployeeId != "E6"), r => Assert.Equal(EmployeeTrend.Steady, r.BillableTrend));
         Assert.Contains("bigger than the normal wobble", e6.BillableTrendExplained);
-        Assert.StartsWith("Billable time against the typical engineer (100 = typical): 115 in the 4 quarters before, 124 in the last 4 quarters (this one so far).", e6.BillableTrendExplained);
+        Assert.StartsWith("Billable time against the typical engineer (100 = typical): 115 in the 4 quarters before (Q1 2025 to Q4 2025), 124 in the last 4 quarters (Q1 2026 to Q4 2026, the last one so far).", e6.BillableTrendExplained);   // 3-25 (third review)
         Assert.StartsWith("Improving: 115", e6.BillableTrendDisplay);
     }
 

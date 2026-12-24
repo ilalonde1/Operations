@@ -73,13 +73,13 @@ SELECT
     SUM(CASE WHEN {recent} AND t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentLeaveHrs,
     MAX(pr.Name) AS Wbs1Name,
     SUM(CASE WHEN t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS LeaveHrs,
-    MAX(COALESCE(ec.IsActive, 1)) AS IsActive
+    MAX(COALESCE(ec.IsActive, -1)) AS IsActive -- 1 active, 0 not, -1 no status in Deltek (3-4a: it was read as active)
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 LEFT JOIN (
     SELECT Employee,
            MIN(HireDate) AS HireDate,
-           MAX(CASE WHEN UPPER(COALESCE(Status, 'A')) = 'A' THEN 1 ELSE 0 END) AS IsActive
+           MAX(CASE WHEN UPPER(COALESCE(Status, '')) = 'A' THEN 1 WHEN COALESCE(Status, '') = '' THEN -1 ELSE 0 END) AS IsActive
     FROM [{_catalog}].dbo.EMCompany
     GROUP BY Employee
 ) ec ON ec.Employee = t.Employee
@@ -91,7 +91,15 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
 
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
         using var r = cmd.ExecuteReader();
+        return ShapeHours(r, approvedLinks, activeIds, ct);
+    }
+
+    /// <summary>The hours rows from the query's result: each row under its person (approved links applied), each person marked
+    /// graded or not. Its own method so a test can feed it source rows (D30, D32, D98).</summary>
+    public static List<EmployeeProjectHours> ShapeHours(IDataReader r, IReadOnlyDictionary<string, string> approvedLinks, IEnumerable<string> activeIds, CancellationToken ct)
+    {
         var rows = new List<(EmployeeProjectHours Row, bool Active)>();
+        var noStatus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (r.Read())
         {
             ct.ThrowIfCancellationRequested();
@@ -99,6 +107,7 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
             if (string.IsNullOrWhiteSpace(empId)) continue;
             var linkedTo = approvedLinks.TryGetValue(empId, out var current) ? current : null;
             var isActive = GetDouble(r, 16) > 0;
+            if (GetDouble(r, 16) < 0) noStatus.Add(empId);
             rows.Add((new EmployeeProjectHours
             {
                 EmployeeId = linkedTo ?? empId,
@@ -120,8 +129,16 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
             }, isActive));
         }
 
-        return MarkGradable(rows, activeIds);
+        return MarkGradable(rows, activeIds, noStatus);
     }
+
+    /// <summary>3-4a (third review, 23 Dec): how many people with time in the review period have no employment status in Deltek.</summary>
+    public static int PeopleWithNoStatus(IEnumerable<EmployeeProjectHours> hours)
+        => hours.Where(h => h.StatusUnknown && h.RecentTotalHrs != 0).Select(h => h.EmployeeId).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    /// <summary>3-4a: that count in words, for the status line and get_employee_performance; empty when there are none.</summary>
+    public static string NoStatusNote(int people) => people == 0 ? ""
+        : $"{people} {(people == 1 ? "person" : "people")} with time in the last {EmployeePerformanceService.ReviewWindowMonths} months {(people == 1 ? "has" : "have")} no employment status in Deltek and {(people == 1 ? "is" : "are")} not graded: an assumption, {FinancialCaveats.NotConfirmedByPartners}.";
 
     /// <summary>
     /// D30: who is graded. A person is graded when their own (current) Deltek ID is active; an approved earlier ID takes
@@ -129,9 +146,11 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
     /// </summary>
     /// <param name="rows">Each hours row with whether the ID it was booked under is active.</param>
     /// <param name="activeIds">Every active Deltek ID, with time or not (LoadEmployeeIds): a new ID may have no time yet.</param>
+    /// <param name="noStatus">3-4a: the IDs with no status in Deltek (no company row, or none with a status).</param>
     public static List<EmployeeProjectHours> MarkGradable(
         IReadOnlyList<(EmployeeProjectHours Row, bool Active)> rows,
-        IEnumerable<string> activeIds)
+        IEnumerable<string> activeIds,
+        IReadOnlySet<string>? noStatus = null)
     {
         var result = new List<EmployeeProjectHours>();
         var currentIds = new HashSet<string>(rows.Where(x => x.Active).Select(x => x.Row.SourceEmployeeId).Concat(activeIds), StringComparer.OrdinalIgnoreCase);
@@ -146,7 +165,7 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
                 TotalHrs = row.TotalHrs, HireDate = row.HireDate, RecentEngHrs = row.RecentEngHrs,
                 RecentDraftHrs = row.RecentDraftHrs, RecentBillableHrs = row.RecentBillableHrs,
                 RecentTotalHrs = row.RecentTotalHrs, RecentLeaveHrs = row.RecentLeaveHrs, Wbs1Name = row.Wbs1Name,
-                LeaveHrs = row.LeaveHrs, IsGradable = false,
+                LeaveHrs = row.LeaveHrs, IsGradable = false, StatusUnknown = noStatus?.Contains(row.EmployeeId) == true,
             });
         }
 
@@ -164,8 +183,8 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
         return EmployeeIdentity.BuildAliasMap(LoadEmployeeIds(cn, ct));
     }
 
-    /// <summary>Every Deltek employee ID with its name and whether it is active (EMCompany.Status 'A', or no
-    /// EMCompany row - the same test the hours query uses). One row per ID per company row.</summary>
+    /// <summary>Every Deltek employee ID with its name and whether it is active (EMCompany.Status 'A'; no company row or no
+    /// status is not active, the same test the hours query uses). One row per ID per company row.</summary>
     private List<DeltekEmployeeId> LoadEmployeeIds(OdbcConnection cn, CancellationToken ct)
     {
         var ids = new List<DeltekEmployeeId>();
@@ -173,7 +192,7 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1;";
         cmd.CommandTimeout = SqlTimeouts.Batch;
         cmd.CommandText = $@"
 SELECT e.Employee, e.FirstName, e.LastName,
-       CASE WHEN UPPER(COALESCE(ec.Status, 'A')) = 'A' THEN 1 ELSE 0 END AS IsActive
+       CASE WHEN UPPER(COALESCE(ec.Status, '')) = 'A' THEN 1 ELSE 0 END AS IsActive
 FROM [{_catalog}].dbo.EMMain e
 LEFT JOIN [{_catalog}].dbo.EMCompany ec ON ec.Employee = e.Employee;";
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });

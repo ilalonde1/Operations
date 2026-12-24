@@ -34,9 +34,20 @@ namespace Kor.Operations.PMTools;
 public static class EmployeePerformanceService
 {
     public const int ReviewWindowMonths = 24;
+    /// <summary>D35 (third review, 23 Dec): the number of the grading rule a saved quarterly grade was made by, written with each
+    /// saved grade (EmployeeScoreSnapshots.RuleVersion, migration 018) and read back, so a grade saved under another rule is
+    /// never shown as a quarter of this one. RAISE IT whenever the rule changes what a score means: the period, the weights,
+    /// which jobs are rated, who is in a team. 1 = the rule of 22 Dec 2026 (last 24 months, each job at its whole-life rate,
+    /// jobs with labour before 2019 not rated). A row with no number was saved before versions existed.</summary>
+    public const int GradeRuleVersion = 1;
+    /// <summary>3-5: the day the rule numbered <see cref="GradeRuleVersion"/> last changed (Ian's yes to the pre-2019 rule, 22 Dec 2026).
+    /// GradeTrust may not quote, as measured on the current grade, a test run before this day.</summary>
+    public static readonly DateTime GradeRuleDate = new(2026, 12, 22);
     /// <summary>The one sentence that says which period each part of a grade covers (Ian 21 Dec, #157883: "keep the
     /// whole-job rate"); shown wherever a grade is explained. It names <see cref="ReviewWindowMonths"/> in words.</summary>
     public const string PeriodRule = "The jobs that count, the person's hours on them, their share of each team and their billable time are from the last 24 months; what each job bills per hour of engineering and drafting is taken over the job's whole life. " + HistoricalProjectRow.HoursIncompleteRule;
+    /// <summary>3-24c (third review, 23 Dec): what the project health figure counts, said wherever it is sent.</summary>
+    public const string ProjectHealthRule = "Project health counts the hours on a job with no engineering estimate as on track, reads engineering hours only (for a drafter too) and is 100 when there are no hours: assumptions, " + FinancialCaveats.NotConfirmedByPartners + ".";
     public const double MinGradeProductionHours = 500;
     /// <summary>A single project's value index never counts for more than this.</summary>
     public const double ProjectIndexCap = 3.0;
@@ -113,7 +124,16 @@ public static class EmployeePerformanceService
         IReadOnlyList<HistoricalProjectRow> allProjects,
         IReadOnlyList<EmployeeProjectHours> employeeProjectHours,
         IReadOnlyCollection<string> excludedEmployeeIds)
+        => Build(allProjects, employeeProjectHours, excludedEmployeeIds, out _);
+
+    /// <param name="leftOut">3-4c: how many people the left-out list took from the rows (they are in no typical figure).</param>
+    public static List<EmployeeSummaryRow> Build(
+        IReadOnlyList<HistoricalProjectRow> allProjects,
+        IReadOnlyList<EmployeeProjectHours> employeeProjectHours,
+        IReadOnlyCollection<string> excludedEmployeeIds,
+        out int leftOut)
     {
+
         var projectLookup = new Dictionary<string, HistoricalProjectRow>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in allProjects)
             projectLookup.TryAdd(r.Wbs1, r);
@@ -136,8 +156,12 @@ public static class EmployeePerformanceService
                 // 500-hour test, so a correction on one job is netted. The project lines (working, below) keep a job left
                 // net negative too, so the fee credited drops with the hours; it is not counted as a project worked on.
                 var recent = onProjects.Where(e => e.RecentEngHrs + e.RecentDraftHrs > 0).ToList();
-                var engHrs = Math.Max(0, onProjects.Sum(e => e.RecentEngHrs));
-                var draftHrs = Math.Max(0, onProjects.Sum(e => e.RecentDraftHrs));
+                var engHrs = onProjects.Sum(e => e.RecentEngHrs);
+                var draftHrs = onProjects.Sum(e => e.RecentDraftHrs);
+                // D31 (third review, 23 Dec): a role left below zero by its corrections is taken off the other role, so 510 engineering
+                // and -20 drafting is 490 production hours (it was 510, over the 500 a grade needs). Never below zero in all.
+                if (engHrs < 0) { draftHrs = Math.Max(0, draftHrs + engHrs); engHrs = 0; }
+                else if (draftHrs < 0) { engHrs = Math.Max(0, engHrs + draftHrs); draftHrs = 0; }
                 // BD and marketing time earns credit at BdCreditWeight of a project hour (Ian 19 Dec: "yes" to counting it,
                 // then "should biz dev be weighed but not with the same weight as project work that is directly billable").
                 // Deliberately ALL hours on those codes, whatever the labour code (project hours drop Admin / NonBillable
@@ -168,7 +192,8 @@ public static class EmployeePerformanceService
                         var perHour = BilledPerHour(p);
                         var band = FeeBandOf(p);
                         return new GradeWorkingLine(p.Wbs1, p.Name, p.Status, hrs, perHour, perHour * hrs,
-                            band, p.HoursIncomplete ? 0 : medians.GetValueOrDefault(band), ProjectIndex(p, medians) ?? 1.0, p.HoursIncomplete, InTypicalPool(p));
+                            band, p.HoursIncomplete ? 0 : medians.GetValueOrDefault(band), ProjectIndex(p, medians) ?? 1.0, p.HoursIncomplete, InTypicalPool(p),
+                            HasIndex: ProjectIndex(p, medians).HasValue);
                     })
                     .OrderByDescending(w => w.Hours)
                     .ToList();
@@ -255,17 +280,23 @@ public static class EmployeePerformanceService
                     Working = working,
                     CareerProductionHrs = careerProd,
                     CareerFeePerHr = careerRatedProd > 0 ? careerBilled / careerRatedProd : 0,
+                    CareerRatedHrs = careerRatedProd,
+                    CareerAvailableHrs = careerAll,
                     CareerBillablePct = careerAll > 0 ? careerOwnBillable / careerAll : 0,
                     CareerProjectCount = onProjects.Where(e => e.EngHrs + e.DraftHrs > 0).Select(e => e.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                     ProjectHealthScore = totalProjHrs > 0 ? (healthyHrs / totalProjHrs) * 100 : 100,
                 };
             })
             .Where(r => (r.TotalAllHrs > 0 && r.ProjectCount > 0) || r.CareerProductionHrs > 0)
+            .ToList();
+        var everyone = groups.Count;
+        groups = groups
             // Excluded when ANY of the person's Deltek IDs is on the list, folded or not (review 5701).
             .Where(r => !r.DeltekIds.Append(r.EmployeeId).Any(excludedEmployeeIds.Contains))
             .OrderByDescending(r => r.AttributedFee)
             .ToList();
 
+        leftOut = everyone - groups.Count;
         PerformanceScoring.ScoreEmployeesSecondPass(groups);
         return groups;
     }

@@ -18,11 +18,9 @@ public sealed class ProjectAnalyticsService
     // as the MCP server (a singleton there), so a read kept from the constructor would hold the start-up rate until a restart
     // and the old year after 1 January (code review 22 Dec, B1). A job's fee and totals to date are positions as of today and
     // convert at the rate of today's year; its billing by month converts each month at its own year's rate.
+    // 3-9 (third review, 23 Dec): the read is handed back with the rows and passed on to AttachRevenueTimelines. It was held in a field
+    // that every load replaced, so two requests at once could mix two reads in one answer. No field here may hold a rate.
     private readonly FinancialsOptions? _financialsOpts;
-    private FxRates? _fx;
-    private FxRates Fx => _fx ?? (_fx = FxRates.Load(_financialsOpts));
-
-    private double _usdToCadRate => Fx.PositionRate();
     private readonly double _overheadRate;
     private readonly HistoricalPeerBudgetEstimator? _peerBudgetEstimator;
 
@@ -38,9 +36,13 @@ public sealed class ProjectAnalyticsService
         _peerBudgetEstimator = peerBudgetEstimator;
     }
 
-    public List<HistoricalProjectRow> LoadProjectRowsSync(CancellationToken ct)
+    /// <summary>The project rows and the US dollar rates they were converted at.</summary>
+    public sealed record ProjectRowsRead(List<HistoricalProjectRow> Rows, FxRates Rates);
+
+    public List<HistoricalProjectRow> LoadProjectRowsSync(CancellationToken ct, out FxRates rates)
     {
-        _fx = FxRates.Load(_financialsOpts);   // one read for this load; never the read of an earlier one
+        rates = FxRates.Load(_financialsOpts);   // one read for this load; never the read of an earlier one
+        var usdToCadRate = rates.PositionRate();
         var u1 = _opts.EngRate;
         var u2 = _opts.DraftRate;
         var u3 = (u1 > 0 && u2 > 0) ? 1.0 / (1.0 / u1 + 1.0 / u2) : 0.0;
@@ -99,7 +101,9 @@ SELECT
     ISNULL(owed.AgedDebit, 0) AS ArAgedDebit,
     ISNULL(labor.LaborCost, 0) + ISNULL(earlier.LaborCost, 0) AS LaborCost,
     ISNULL(earlier.LaborRows, 0) AS LaborRowsBeforeTimesheets,
-    labor.FirstTime, labor.LastTime, invDates.FirstInv, invDates.LastInv
+    labor.FirstTime, labor.LastTime, invDates.FirstInv, invDates.LastInv,
+    ISNULL(ar.ArUndated, 0)       AS ArUndated,
+    ISNULL(owed.UndatedDebit, 0)  AS ArUndatedDebit
 FROM [{_catalog}].dbo.PR pr
 LEFT JOIN [{_catalog}].dbo.ProjectCustomTabFields pctf
     ON pctf.WBS1 = pr.WBS1
@@ -154,7 +158,10 @@ LEFT JOIN (
         SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), {JobCostSql.Today(DateTime.Today)}) BETWEEN 61 AND 90
                  THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS Ar61To90,
         SUM(CASE WHEN DATEDIFF(day, COALESCE(DueDate, InvoiceDate), {JobCostSql.Today(DateTime.Today)}) > 90
-                 THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS Ar90Plus
+                 THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS Ar90Plus,
+        -- 3-18 (third review, 23 Dec): with neither date an invoice is in no bucket above; it is shown apart.
+        SUM(CASE WHEN COALESCE(DueDate, InvoiceDate) IS NULL
+                 THEN COALESCE(InvBalanceSourceCurrency,0) ELSE 0 END) AS ArUndated
     FROM [{_catalog}].dbo.AR
     WHERE ABS(COALESCE(InvBalanceSourceCurrency, 0)) > 0.004
     GROUP BY WBS1
@@ -164,7 +171,8 @@ LEFT JOIN (
     -- credit counts as nothing, so it never offsets another invoice's debt. The balances above are net.
     SELECT inv.WBS1,
         SUM(CASE WHEN inv.Balance > 0.004 THEN inv.Balance ELSE 0 END) AS OpenDebit,
-        SUM(CASE WHEN inv.Balance > 0.004 AND inv.DaysPastDue > 90 THEN inv.Balance ELSE 0 END) AS AgedDebit
+        SUM(CASE WHEN inv.Balance > 0.004 AND inv.DaysPastDue > 90 THEN inv.Balance ELSE 0 END) AS AgedDebit,
+        SUM(CASE WHEN inv.Balance > 0.004 AND inv.DaysPastDue IS NULL THEN inv.Balance ELSE 0 END) AS UndatedDebit
     FROM (
         SELECT WBS1, Invoice,
             SUM(COALESCE(InvBalanceSourceCurrency, 0)) AS Balance,
@@ -188,6 +196,7 @@ LEFT JOIN (
     GROUP BY WBS1
 ) invDates ON invDates.WBS1 = pr.WBS1
 WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
+  AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '') -- 3-10b: the job's own row, as the Overview's reads hold it
   AND pr.WBS1 NOT LIKE '[A-Z]%'
   AND pr.WBS1 NOT LIKE '9[A-Z]%'
   AND pr.WBS1 NOT LIKE '99%'
@@ -202,21 +211,22 @@ ORDER BY pr.Fee DESC;";
             if (string.IsNullOrWhiteSpace(wbs1)) continue;
 
             var org = GetTrimmed(r, 37);
-            var fx = OrgFx.IsUsaOrg(org) ? _usdToCadRate : 1.0;
+            var fx = OrgFx.IsUsaOrg(org) ? usdToCadRate : 1.0;
             var fee = GetDouble(r, 9) * fx;
             var hourlyRev = GetDouble(r, 36) * fx;
 
             // D18 (Ian 21 Dec, #157839): the Overview's budget rule, one method for both screens (fee + hourly in the
             // job's currency, converted to CAD inside the rule before it is divided by the CAD target rate).
             var feeInJobCurrency = GetDouble(r, 9) + GetDouble(r, 36);
-            var estEng = AnalyticsThresholds.TargetRateBudgetHours(feeInJobCurrency, org, _usdToCadRate, _opts.TargetBillingRate, u3, u1);
-            var estDraft = AnalyticsThresholds.TargetRateBudgetHours(feeInJobCurrency, org, _usdToCadRate, _opts.TargetBillingRate, u3, u2);
+            var estEng = AnalyticsThresholds.TargetRateBudgetHours(feeInJobCurrency, org, usdToCadRate, _opts.TargetBillingRate, u3, u1);
+            var estDraft = AnalyticsThresholds.TargetRateBudgetHours(feeInJobCurrency, org, usdToCadRate, _opts.TargetBillingRate, u3, u2);
 
             rows.Add(new HistoricalProjectRow
             {
                 Wbs1 = wbs1,
                 Name = GetTrimmed(r, 1),
                 Pm = BuildPmDisplay(GetTrimmed(r, 4), GetTrimmed(r, 2), GetTrimmed(r, 3)),
+                PmId = GetTrimmed(r, 4),
                 Phase = GetTrimmed(r, 5),
                 Status = GetTrimmed(r, 6),
                 OpenDate = GetDate(r, 7),
@@ -246,11 +256,14 @@ ORDER BY pr.Fee DESC;";
                 Ar90Plus = GetDouble(r, 25) * fx,
                 ArOpenDebit = GetDouble(r, 38) * fx,
                 ArAgedDebit = GetDouble(r, 39) * fx,
+                ArUndated = GetDouble(r, 46) * fx,
+                ArUndatedDebit = GetDouble(r, 47) * fx,
                 UnpostedFeeBilled = GetDouble(r, 26) * fx,
                 ConstructionType = GetTrimmed(r, 27),
                 ProjectCategory = GetTrimmed(r, 28),
                 DraftingType = GetTrimmed(r, 29),
                 DraftingManager = BuildPmDisplay(GetTrimmed(r, 32), GetTrimmed(r, 30), GetTrimmed(r, 31)),
+                DraftingManagerId = GetTrimmed(r, 32),
                 TotalInspections = (int)GetDouble(r, 33),
                 LastMonthInspections = (int)GetDouble(r, 34),
                 ClientId = GetTrimmed(r, 35),
@@ -262,6 +275,16 @@ ORDER BY pr.Fee DESC;";
 
         ApplyPeerBudgetEstimates(rows);
         return rows;
+    }
+
+    /// <summary>The rows alone, for a caller that attaches no invoice months.</summary>
+    public List<HistoricalProjectRow> LoadProjectRowsSync(CancellationToken ct) => LoadProjectRowsSync(ct, out _);
+
+    /// <summary>The rows with the rates they were converted at, for AttachRevenueTimelines (3-9).</summary>
+    public ProjectRowsRead LoadProjectRowsAndRatesSync(CancellationToken ct)
+    {
+        var rows = LoadProjectRowsSync(ct, out var rates);
+        return new ProjectRowsRead(rows, rates);
     }
 
     public Dictionary<string, List<PeriodRevenue>> LoadRevenueTimelineSync(CancellationToken ct)
@@ -294,13 +317,17 @@ ORDER BY pr.Fee DESC;";
     }
 
     public void AttachRevenueTimelines(List<HistoricalProjectRow> rows, Dictionary<string, List<PeriodRevenue>> timeline)
+        => AttachRevenueTimelines(rows, timeline, FxRates.Load(_financialsOpts));
+
+    /// <param name="rates">The rates the rows were converted at (3-9).</param>
+    public void AttachRevenueTimelines(List<HistoricalProjectRow> rows, Dictionary<string, List<PeriodRevenue>> timeline, FxRates rates)
     {
         foreach (var row in rows)
         {
             if (!timeline.TryGetValue(row.Wbs1, out var periods)) continue;
             if (OrgFx.IsUsaOrg(row.Org))
             {
-                var fx = Fx;
+                var fx = rates;
                 var position = fx.PositionRate();
                 row.RevenueTimeline = periods
                     .Select(p =>
@@ -340,28 +367,11 @@ ORDER BY pr.Fee DESC;";
         if (_peerBudgetEstimator == null || _opts.UseTargetRateBudget)
             return;
 
-        var peerPool = new List<HistoricalPeerProject>();
-        foreach (var row in rows)
-        {
-            if (ProjectStatus.IsActive(row.Status))
-                continue;
-            if (row.TotalEngDraft < 50 || row.FeeBeforeOverage <= 0) continue;
-            peerPool.Add(new HistoricalPeerProject
-            {
-                Wbs1 = row.Wbs1,
-                Fee = row.FeeBeforeOverage,
-                Phase = (row.Phase ?? "").Trim(),
-                ConstructionType = (row.ConstructionType ?? "").Trim(),
-                ProjectCategory = (row.ProjectCategory ?? "").Trim(),
-                EngHrs = row.EngHrs,
-                DraftHrs = row.DraftHrs,
-            });
-        }
-
+        var peerPool = PeerPool(rows);
         foreach (var row in rows)
         {
             var (peerEng, peerDraft, pc) = _peerBudgetEstimator(
-                row.FeeBeforeOverage,
+                row.TotalFee,   // 3-10a: the fee the pool and the "similar jobs" list compare
                 row.Phase,
                 row.ConstructionType,
                 row.ProjectCategory,
@@ -374,6 +384,29 @@ ORDER BY pr.Fee DESC;";
                 row.BudgetPeerCount = pc;
             }
         }
+    }
+
+    /// <summary>The jobs a budget from similar jobs may be taken from: the ones the screen's "similar jobs" list is drawn from, by the
+    /// same test and on the same fee (3-10a, third review, 23 Dec). It kept jobs with labour before 2019, whose hours are not whole, and
+    /// compared the fee before overage. Used only when the Overview's budgets are set to similar jobs.</summary>
+    public static List<HistoricalPeerProject> PeerPool(IReadOnlyList<HistoricalProjectRow> rows)
+    {
+        var peerPool = new List<HistoricalPeerProject>();
+        foreach (var row in rows)
+        {
+            if (!row.IsSimilarJobCandidate) continue;
+            peerPool.Add(new HistoricalPeerProject
+            {
+                Wbs1 = row.Wbs1,
+                Fee = row.TotalFee,
+                Phase = (row.Phase ?? "").Trim(),
+                ConstructionType = (row.ConstructionType ?? "").Trim(),
+                ProjectCategory = (row.ProjectCategory ?? "").Trim(),
+                EngHrs = row.EngHrs,
+                DraftHrs = row.DraftHrs,
+            });
+        }
+        return peerPool;
     }
 
     private OdbcConnection CreateConnection()

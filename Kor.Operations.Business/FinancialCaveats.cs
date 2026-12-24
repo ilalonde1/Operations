@@ -191,4 +191,22 @@ public static class FinancialCaveats
     /// <summary>Question 3 (row D77): the Billed P&amp;L trend, when the range chosen has no finished month.</summary>
     public const string UnfinishedMonthsCharted =
         "Assumption, " + NotConfirmedByPartners + ": when the range chosen has no finished month, the trend charts its unfinished months; their figures will still move.";
+
+    // ── Package 6 of the third review (23 Dec 2026): Analytics, the grades and the manager scores ──
+
+    /// <summary>Rows 3-17: which jobs the estimating and accuracy figures of Analytics take as closed.</summary>
+    public const string NotActiveCountsAsClosed =
+        "Closed here is every job that is not Active in Deltek (inactive, dormant or with no status): an assumption, " + NotConfirmedByPartners + ".";
+
+    /// <summary>Row 3-42: which hours and which jobs the Analytics figures read.</summary>
+    public const string HoursScopeNote =
+        "Hours not yet approved count and rejected ones do not; a client job is a project number that does not begin with a letter, with 9 and a letter, or with 99: assumptions, " + NotConfirmedByPartners + ".";
+
+    /// <summary>Row 3-35: <see cref="AssumeSupplierCostOnJobs"/> in one line, for a tooltip beside a supplier share or a net rate.</summary>
+    public const string AssumeSupplierCostShort =
+        "Supplier cost includes what is booked to the job on overhead accounts: an assumption, " + NotConfirmed + ".";
+
+    /// <summary>Row 3-37: <see cref="AssumeLedgerOnlyInvoicesNotOwed"/> in one line, for a tooltip beside a receivables figure.</summary>
+    public const string AssumeLedgerOnlyShort =
+        "Invoices open in the ledger only are not counted as owed: an assumption, " + NotConfirmed + ".";
 }

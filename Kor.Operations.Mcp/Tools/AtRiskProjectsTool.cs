@@ -54,57 +54,9 @@ public sealed class AtRiskProjectsTool
         try
         {
             var rows = await Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken).ConfigureAwait(false);
-            var threshold = AnalyticsThresholds.OverBudgetFactor;
-            var active = rows.Where(r => ProjectStatus.IsActive(r.Status)).ToList();
-            var rated = DeliveryGapRule.AtRiskOrCritical(rows);
 
-            var payload = new
-            {
-                scope = "active jobs in Deltek, the Overview's All active",
-                budgetBasis = BudgetBasis,
-                activeProjects = active.Count,
-                criticalCount = rated.Count(x => x.Level == DeliveryGapRule.Critical),
-                atRiskCount = rated.Count(x => x.Level == DeliveryGapRule.AtRisk),
-                notRatedNoBudget = active.Count(r => r.EstEngBudget + r.EstDraftBudget <= 0),
-                criticalGapAbove = AnalyticsThresholds.DeliveryCriticalGapThreshold,
-                atRiskGapAbove = AnalyticsThresholds.DeliveryGapThreshold,
-                overBudgetCount = active.Count(r => r.EstEngBudget > 0 && r.EngHrs > r.EstEngBudget * threshold),
-                overBudgetFactor = threshold,
-                rows = rated.Take(n).Select(x => new
-                {
-                    wbs1 = x.Row.Wbs1,
-                    name = x.Row.Name,
-                    level = x.Level,
-                    gap = x.Gap,
-                    hoursUsedPct = x.HoursUsedPct,
-                    feeBilledPct = x.FeeBilledPct,
-                    pm = x.Row.Pm,
-                    draftingManager = x.Row.DraftingManager,
-                    clientId = x.Row.ClientId,
-                    phase = x.Row.Phase,
-                    status = x.Row.Status,
-                    totalFee = x.Row.TotalFee,
-                    feeBilled = x.Row.FeeBilledWithUnposted,
-                    engHrs = x.Row.EngHrs,
-                    draftHrs = x.Row.DraftHrs,
-                    estEngBudget = x.Row.EstEngBudget,
-                    estDraftBudget = x.Row.EstDraftBudget,
-                    ar90Plus = x.Row.Ar90Plus,
-                    marginPct = x.Row.MarginPct,
-                }),
-                // Row 10652: what marginPct assumes that accounting has not confirmed.
-                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs, FinancialCaveats.AssumeOverheadRate },   // row 10572: margin rests on the overhead rate
-                methodology =
-                    "The Financials Overview's rule on the Overview's jobs. Jobs: active in Deltek (closed jobs are left out). " +
-                    "Rule: gap = (engineering + drafting hours) / (engineering + drafting budget hours) minus invoices / total fee; " +
-                    "Critical when the gap is above 0.50, At Risk when above 0.15; a job with no hours budget is not rated " +
-                    "(notRatedNoBudget). criticalCount and atRiskCount are the Overview's two counts on All active while the Overview is on its default budget (Target Rate). " +
-                    "overBudgetCount is another measure (active jobs with engineering hours over 1.35 x the engineering budget, " +
-                    "the rule inside DeliveryHealthScore of get_pm_performance / get_dm_performance); it is not the at-risk count.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(rows, n, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -132,4 +84,58 @@ public sealed class AtRiskProjectsTool
         }
     }
 
+    /// <summary>The answer for the jobs given (its own method so a test can read what is sent).</summary>
+    public static string Answer(IReadOnlyList<HistoricalProjectRow> rows, int n, int durationMs)
+    {
+        var threshold = AnalyticsThresholds.OverBudgetFactor;
+        var active = rows.Where(r => ProjectStatus.IsActive(r.Status)).ToList();
+        var rated = DeliveryGapRule.AtRiskOrCritical(rows);
+        var payload = new
+        {
+            scope = "active jobs in Deltek, the Overview's All active",
+            budgetBasis = BudgetBasis,
+            activeProjects = active.Count,
+            criticalCount = rated.Count(x => x.Level == DeliveryGapRule.Critical),
+            atRiskCount = rated.Count(x => x.Level == DeliveryGapRule.AtRisk),
+            notRatedNoBudget = active.Count(r => r.EstEngBudget + r.EstDraftBudget <= 0),
+            criticalGapAbove = AnalyticsThresholds.DeliveryCriticalGapThreshold,
+            atRiskGapAbove = AnalyticsThresholds.DeliveryGapThreshold,
+            overBudgetCount = active.Count(r => r.EstEngBudget > 0 && r.EngHrs > r.EstEngBudget * threshold),
+            overBudgetFactor = threshold,
+            rows = rated.Take(n).Select(x => new
+            {
+                wbs1 = x.Row.Wbs1,
+                name = x.Row.Name,
+                level = x.Level,
+                gap = x.Gap,
+                hoursUsedPct = x.HoursUsedPct,
+                feeBilledPct = x.FeeBilledPct,
+                pm = x.Row.Pm,
+                draftingManager = x.Row.DraftingManager,
+                clientId = x.Row.ClientId,
+                phase = x.Row.Phase,
+                status = x.Row.Status,
+                totalFee = x.Row.TotalFee,
+                feeBilled = x.Row.FeeBilledWithUnposted,
+                engHrs = x.Row.EngHrs,
+                draftHrs = x.Row.DraftHrs,
+                estEngBudget = x.Row.EstEngBudget,
+                estDraftBudget = x.Row.EstDraftBudget,
+                ar90Plus = x.Row.Ar90Plus,
+                marginPct = x.Row.MarginPct,
+            }),
+            // Row 10652: what marginPct assumes that accounting has not confirmed.
+            // 1-44a (third review, 23 Dec): and what ar90Plus assumes.
+            assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeSupplierCostOnJobs, FinancialCaveats.AssumeOverheadRate }.Append(FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed),   // row 10572: margin rests on the overhead rate
+            methodology =
+                "The Financials Overview's rule on the Overview's jobs. Jobs: active in Deltek (closed jobs are left out). " +
+                "Rule: gap = (engineering + drafting hours) / (engineering + drafting budget hours) minus invoices / total fee; " +
+                "Critical when the gap is above 0.50, At Risk when above 0.15; a job with no hours budget is not rated " +
+                "(notRatedNoBudget). criticalCount and atRiskCount are the Overview's two counts on All active while the Overview is on its default budget (Target Rate). " +
+                "overBudgetCount is another measure (active jobs with engineering hours over 1.35 x the engineering budget, " +
+                "the rule inside DeliveryHealthScore of get_pm_performance / get_dm_performance); it is not the at-risk count.",
+            durationMs = durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }

@@ -31,7 +31,10 @@ public sealed class McpOptions
     /// <summary>Maximum rows returned to the LLM per query. Keeps the tool result inside the model's context budget.</summary>
     public int SqlQueryRowCap { get; init; } = 1000;
 
-    /// <summary>Optional employee IDs hidden from employee-performance AI output; empty is fine for normal deployments.</summary>
+    /// <summary>The Deltek IDs left out of get_employee_performance and of the typical figures behind each grade there. It must hold the
+    /// same IDs as the app's own list (App.config, EmployeeSummaryExcludedIds): left empty, the people the app leaves out are in this
+    /// server's typical figures, so its grades differ from the screen's (3-4c, third review, 23 Dec). The tool's answer says how many
+    /// IDs it was given and how many people they took out.</summary>
     public IReadOnlyCollection<string> EmployeeSummaryExcludedIds { get; init; } = Array.Empty<string>();
 
     public bool IsConfigured =>

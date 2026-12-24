@@ -11,6 +11,8 @@ namespace Kor.Operations.PMTools
     public sealed class PmPerformanceSummaryRow
     {
         public string Pm { get; init; } = "";
+        /// <summary>3-6a (third review, 23 Dec): the Deltek employee ID the group is keyed on; empty for the no-manager line or when Deltek gave none.</summary>
+        public string PmId { get; init; } = "";
         /// <summary>Round 1, 24: the line for jobs with no manager in Deltek. It is in the totals, so the lines add up to the
         /// jobs shown, and is not graded nor ranked, nor in any median or percentile the named managers are held against.</summary>
         public const string NoManager = "No manager named";
@@ -22,7 +24,7 @@ namespace Kor.Operations.PMTools
         public double TotalFeeBilledWithUnposted => TotalFeeBilled + TotalUnpostedFeeBilled;
         public double WeightedPctBilled => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? TotalFeeBilled / TotalFee : 0;
         public double WeightedPctBilledWithUnposted => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? TotalFeeBilledWithUnposted / TotalFee : 0;
-        public bool   HasUnpostedBilling => TotalUnpostedFeeBilled > 0.004;
+        public bool   HasUnpostedBilling => UnpostedBilling.Has(TotalUnpostedFeeBilled);
 
         public double TotalEngHrs { get; init; }
         public double TotalDraftHrs { get; init; }
@@ -44,7 +46,17 @@ namespace Kor.Operations.PMTools
         public double RatedFee => TotalFee - UnratedFee;
         public double RatedBilled => TotalFeeBilledWithUnposted - UnratedBilled;
         public double RatedSubCost => TotalSubCost - UnratedSubCost;
-        public double RatedHrs => TotalEngHrs + TotalDraftHrs - UnratedHrs;
+        public double TotalProductionHrs => TotalEngHrs + TotalDraftHrs;
+        // 3-22 (third review, 23 Dec): the grids' cells as shown: a dash when there is nothing to divide by, and a true zero as 0. They sort on the figure.
+        public string PctBilledText => Shown(WeightedPctBilledWithUnposted, TotalFee, "P0");
+        public string EngPctText => Shown(EngPct, TotalProductionHrs, "P0");
+        public string SubPctText => Shown(SubPctOfFee, TotalFee, "P0");
+        public string FeePerHrText => Shown(AvgFeePerHr, RatedHrs, "$#,##0;-$#,##0");
+        private static string Shown(double figure, double whole, string format)
+            => Math.Abs(whole) > AnalyticsThresholds.RoundingDollarFloor ? figure.ToString(format, System.Globalization.CultureInfo.CurrentCulture) : "—";
+        public double RatedHrs => TotalProductionHrs - UnratedHrs;
+        /// <summary>3-22 (third review, 23 Dec): false when no job has hours to divide by, so each dollars-per-hour figure is a dash, not $0.</summary>
+        public bool HasRate => RatedHrs > 0;
 
         /// <summary>Invoices to date ÷ production hours: what the revenue part ranks (Ian 21 Dec, finding 11). The fee per hour above
         /// credits fees never billed; it is shown, not ranked.</summary>
@@ -58,6 +70,11 @@ namespace Kor.Operations.PMTools
         /// <summary>D23 (Codex 20 Dec): false when the group has no open debit at all, so "100" is not read as good AR
         /// management (there was nothing to collect).</summary>
         public bool HasArExposure { get; init; }
+        /// <summary>3-18 (third review, 23 Dec): the part of <see cref="TotalArOutstanding"/> on open invoices with neither a due date nor an
+        /// invoice date: in no age bucket.</summary>
+        public double TotalArUndated { get; init; }
+        /// <summary>3-18: such invoices among the money owed the AR part reads: owed, of unknown age, never counted as old.</summary>
+        public double OpenArUndated { get; init; }
 
         public double AvgEngDelta { get; init; }
         public double AvgDraftDelta { get; init; }
@@ -95,6 +112,7 @@ namespace Kor.Operations.PMTools
         public int UniqueClients { get; init; }
         public int RepeatClients { get; init; }
         public double RepeatRate => UniqueClients > 0 ? (double)RepeatClients / UniqueClients : 0;
+        public bool HasClients => UniqueClients > 0;
 
         // ── Billing Velocity ──
         /// <summary>Average months from the opening month to the first invoice in or after it (one dated before it is not counted).</summary>
@@ -102,6 +120,9 @@ namespace Kor.Operations.PMTools
         public double? AvgMonthsToFirstBill { get; init; }
         /// <summary>% of total fee billed within first 6 months of project opening.</summary>
         public double PctBilledWithin6Months { get; init; }
+        /// <summary>3-22: the fee <see cref="PctBilledWithin6Months"/> is a share of: that of the jobs with a fee and an opening date.</summary>
+        public double DatedFee { get; init; }
+        public bool HasDatedFee => Math.Abs(DatedFee) > AnalyticsThresholds.RoundingDollarFloor;
         /// <summary>Row 10574, item 7: how many of these jobs have no opening date in Deltek, so neither billing speed figure reads them.</summary>
         public int UndatedJobs { get; init; }
 
@@ -114,6 +135,10 @@ namespace Kor.Operations.PMTools
         /// <summary>% of the jobs WITH a budget whose hours are within it × AnalyticsThresholds.OverBudgetFactor (1.35):
         /// engineering for PMs, drafting for drafting managers; 50 when no job is budgeted (D22). Weight: 30%.</summary>
         public double DeliveryHealthScore { get; set; }
+        /// <summary>3-21 (third review, 23 Dec): how many jobs the delivery part is over, and how many of them are within their estimate:
+        /// 50 is what no job with an estimate gives, and also what 1 of 2 gives.</summary>
+        public int DeliveryJobs { get; init; }
+        public int DeliveryJobsWithin { get; init; }
         /// <summary>Estimation accuracy percentile rank of the error as a percent of the estimate (EngErrorPct for PMs,
         /// DraftErrorPct for DMs; P7) — lower = higher score, 0 the best; 50 when not ranked. Weight: 30%.</summary>
         public double EstimationAccuracyScore { get; set; } = 50;

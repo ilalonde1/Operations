@@ -46,10 +46,11 @@ public sealed class RevenueTimelineTool
         try
         {
             // The project rows carry each job's org, so a USA job's months are in CAD like every other firmwide figure.
-            var rowsTask = Task.Run(() => _projects.LoadProjectRowsSync(cancellationToken), cancellationToken);
+            var rowsTask = Task.Run(() => _projects.LoadProjectRowsAndRatesSync(cancellationToken), cancellationToken);
             var timeline = await Task.Run(() => _projects.LoadRevenueTimelineSync(cancellationToken), cancellationToken).ConfigureAwait(false);
-            var projectRows = await rowsTask.ConfigureAwait(false);
-            _projects.AttachRevenueTimelines(projectRows, timeline);
+            var read = await rowsTask.ConfigureAwait(false);
+            var projectRows = read.Rows;
+            _projects.AttachRevenueTimelines(projectRows, timeline, read.Rates);
 
             sw.Stop();
             return Answer(projectRows, n, DateTime.Today, (int)sw.ElapsedMilliseconds);

@@ -22,6 +22,8 @@ public sealed record ContributionEstimate(double Effect, double Low, double High
 /// Evidence (HistoricalEmployeeSummaryLiveTests, live 19 Dec): estimated on 2020-24, it predicts each person's
 /// 2025-26 results on 76 NEW projects at rank correlation 0.65, against 0.46 for the plain hours-weighted average;
 /// split-half 0.74 on 558 projects. Lambda 8 predicted best of 4, 8 and 16.
+/// Run again on 23 Dec (LiveTrustOnTheCurrentGrade) on the rule in use, the last 24 months and jobs with labour before 2019 not rated: it
+/// predicts 0.34 on 78 new projects, the plain average 0.43 (20 people); fitted on all years since 2020, 0.55. The period is Ian's ruling.
 /// The 80% range uses the ridge posterior variance: residual variance × the diagonal of (XᵀWX + λI)⁻¹.
 /// </summary>
 public static class ContributionModel
@@ -44,8 +46,10 @@ public static class ContributionModel
         // share are the review period's (the last ReviewWindowMonths); it used to use all hours back to 2020. The job's
         // own result (ProjectIndex, below) stays its billed $/hr over its whole life.
         // D30: everyone who worked the job is in its team, current staff or not, so each share is the real share.
+        // D31 (third review, 23 Dec): every row, so a correction booked under a person's other ID is netted in the sum per person,
+        // and only then is a person kept (the > 0 below). The rows were filtered first, which dropped the correction.
         var teams = hours
-            .Where(h => h.RecentEngHrs + h.RecentDraftHrs > 0 && projects.ContainsKey(h.Wbs1))
+            .Where(h => h.RecentEngHrs + h.RecentDraftHrs != 0 && projects.ContainsKey(h.Wbs1))
             .GroupBy(h => h.Wbs1, StringComparer.OrdinalIgnoreCase)
             .Select(g => (P: projects[g.Key], Team: g.GroupBy(h => h.EmployeeId, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(x => x.Key, x => x.Sum(h => h.RecentEngHrs + h.RecentDraftHrs), StringComparer.OrdinalIgnoreCase)))
