@@ -142,9 +142,9 @@ public sealed class OverviewBarAndAnalyticsNameTests
 
         foreach (var binding in new[]
                  {
-                     "{Binding EngRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}",
-                     "{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}",
-                     "{Binding TargetBilling, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}",
+                     "{Binding EngRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}",
+                     "{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}",
+                     "{Binding TargetBilling, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}",
                      "{Binding CombinedRate, Mode=OneWay, StringFormat={}{0:0}}",
                      "IsChecked=\"{Binding IsPeerBudgetMode}\"",
                      "IsChecked=\"{Binding IsTargetRateBudgetMode}\"",

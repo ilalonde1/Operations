@@ -57,7 +57,7 @@ public sealed class FxReviewFindingsTests
 
         var caption = T.Kpi(T.Build(deltek: deltek), "Cash Position").SubText;
 
-        Assert.Contains("US dollars at the 2026 average rate: 1.39347.", caption, StringComparison.Ordinal);
+        Assert.Contains("US dollars at the 2026 average rate: 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", caption, StringComparison.Ordinal);
         Assert.DoesNotContain("2027", caption, StringComparison.Ordinal);
         Assert.DoesNotContain("1.5 ", caption, StringComparison.Ordinal);
     }
@@ -65,7 +65,7 @@ public sealed class FxReviewFindingsTests
     // ---- M4 ---------------------------------------------------------------------------------------------
 
     [Fact]
-    public void M4_A_closed_year_is_final_only_when_its_last_business_day_is_stored_or_a_later_day_is()
+    public void M4_A_closed_year_is_final_only_when_its_last_business_day_is_stored()
     {
         var jan2 = new DateOnly(2027, 1, 2);
         // 2026 ends on Thursday 31 December. Stored to Tuesday 29 December: two business days are missing.
@@ -80,9 +80,10 @@ public sealed class FxReviewFindingsTests
         Assert.False(to31.IsProvisional);
         Assert.Equal(FxRateBasis.YearAverage, to31.Basis);
 
-        // A later day stored: the year is whole whatever its own last day.
+        // Row 1-2 (third review): a later day stored proves nothing about this year's days; 22 to 31 December are missing here.
         var later = Rates(new DateOnly(2027, 1, 5), new FxDailyRate(new DateOnly(2027, 1, 4), 1.44m)).ForYear(2026);
-        Assert.False(later.IsProvisional);
+        Assert.True(later.IsProvisional);
+        Assert.Contains("they stop at 21 Dec 2026", later.Reason, StringComparison.Ordinal);
 
         // 2022 ended on a Saturday: Friday 30 December is its last business day (the real data stops there).
         var y2022 = FxRates.Build(Published.Value.Where(d => d.Date.Year <= 2022), Array.Empty<FxYearFinalRate>(), FxConfiguredRates.From(Configured), new DateOnly(2023, 1, 2)).ForYear(2022);

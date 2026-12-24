@@ -173,7 +173,10 @@ namespace Kor.Operations.Financials
                 ? "Billed P&L (from invoices). The cards and charts above are Billed."
                 : "Billed P&L (from invoices)";
             PostedExpander.Header = string.Join(" ",
-                new[] { "Posted GL P&L (from the general ledger).", posted.PostingLagBanner, posted.AsOfLabel }.Where(t => t.Length > 0));
+                // Third review D78a: the sign the posted grid was built with; its box is not on show in Both.
+                new[] { "Posted GL P&L (from the general ledger).", posted.PostingLagBanner, posted.AsOfLabel, _sideBySidePostedPresenter.SignNote }.Where(t => t.Length > 0));
+            // Third review D81: the posted grid's own notes stand above both grids, named as its.
+            _billedPresenter.ViewModel.SetPostedSideNotes(IsSideBySideMode ? posted.ResultNotes : "");
             BilledExpander.Visibility = Visibility.Visible;
             // D79 (Codex 20 Dec): "Both" shows both grids open; it used to start with both collapsed.
             BilledExpander.IsExpanded = true;
@@ -369,8 +372,12 @@ namespace Kor.Operations.Financials
                     return;
                 }
 
-                await _billedPresenter.ExportAsync(Window.GetWindow(this)).ConfigureAwait(true);
-                await _sideBySidePostedPresenter.ExportAsync(Window.GetWindow(this)).ConfigureAwait(true);
+                // Third review D79a: both workbooks are made ready before the first dialog. A refresh while the first was being saved used
+                // to empty the second, and the posted file was not written, in silence.
+                var billedExport = _billedPresenter.PrepareExport();
+                var postedExport = _sideBySidePostedPresenter.PrepareExport();
+                if (billedExport is not null) await _billedPresenter.SaveAsync(billedExport, Window.GetWindow(this)).ConfigureAwait(true);
+                if (postedExport is not null) await _sideBySidePostedPresenter.SaveAsync(postedExport, Window.GetWindow(this)).ConfigureAwait(true);
                 return;
             }
 
@@ -448,18 +455,12 @@ namespace Kor.Operations.Financials
             try
             {
                 Mouse.OverrideCursor = Cursors.Wait;
-                var service = AppServices.Get<BilledFinancialsService>();
-                // D78 (Codex 20 Dec): drill with the org the grid was built with, not an edited-but-not-refreshed picker.
-                if (_billedPresenter.AppliedFilters is not { } applied)
+                // D78 (Codex 20 Dec): drill with the org the grid was built with, not an edited-but-not-refreshed picker; D75 (third
+                // review): and at the grid's own rates.
+                if (_billedPresenter.AppliedFilters is null)
                     return;
-                var orgFilter = applied.Org;
-                var basis = _billedPresenter.AppliedBasis;
-                var detail = await service.LoadLedgerTransactionsAsync(
-                    periodRow.Account,
-                    periodRow.PeriodInt,
-                    orgFilter,
-                    section,
-                    CancellationToken.None).ConfigureAwait(true);
+                var basis = _billedPresenter.AppliedBasisFor(periodRow.PeriodInt);
+                var detail = await _billedPresenter.LoadDrillAsync(periodRow.Account, periodRow.PeriodInt, section, CancellationToken.None).ConfigureAwait(true);
 
                 if (detail == null || detail.Count == 0)
                 {
@@ -845,20 +846,14 @@ namespace Kor.Operations.Financials
         private async Task OpenPeriodDetailDrilldownAsync(PnLPeriodAmountRow row)
         {
             // D78 (Codex 20 Dec): drill with the table, org and sign the grid was built with, not the edited pickers.
-            if (row == null || row.LineGroupCode == null || row.Period <= 0 || _postedDrillPresenter.AppliedFilters is not { } applied)
+            if (row == null || row.LineGroupCode == null || row.Period <= 0 || _postedDrillPresenter.AppliedFilters is null)
                 return;
 
             try
             {
                 Mouse.OverrideCursor = Cursors.Wait;
-                var basis = _postedDrillPresenter.AppliedBasis;
-                var detail = await _postedDrillPresenter.LoadLineItemTransactionsAsync(
-                    tableNo: applied.TableNo,
-                    glGroup: row.LineGroupCode.Value,
-                    period: row.Period,
-                    orgFilter: applied.Org,
-                    flipSign: applied.FlipSign,
-                    cancelToken: CancellationToken.None).ConfigureAwait(true);
+                var basis = _postedDrillPresenter.AppliedBasisFor(row.Period);
+                var detail = await _postedDrillPresenter.LoadDrillAsync(row.LineGroupCode.Value, row.Period, CancellationToken.None).ConfigureAwait(true);
 
                 if (detail == null || detail.Count == 0)
                 {

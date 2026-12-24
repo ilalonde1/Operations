@@ -1,0 +1,72 @@
+The six faults of the third review that showed on the screens of 23 Dec 2026, and the package 5 rows they stand on.
+Written 23 Dec 2026. Live figures: SELECT only, on Deltek, 23 Dec about 19:26, through the services themselves with the saved
+Bank of Canada rates to 21 Dec (2026 = 1.39347) and 2025 = 1.3985. The Debug app was not started. The Deltek proof was not run.
+
+FIGURES THAT CHANGE (before -> after)
+ 2. "% Billed Within 6 Months" (Analytics, PM and DM Summary detail; get_pm_performance, get_dm_performance). The invoices are now at
+    the rate the fee is at. No score, grade or rank reads it: 0 of 33 scores change.
+      PM: 4 of 17 move, the largest from 39.42% to 41.71%. DM: 5 of 16 move, the largest from 19.26% to 19.85%.
+      As the screen rounds (whole percent): 2 of 17 PMs and 1 of 16 DMs.
+ 5. Hours dated after today are not counted (142.50 h, all overhead: 135.00 in 2026, 7.50 in 2027).
+      get_firm_utilization_by_year, 2026: 48,844.50 h -> 48,709.50 h; billable 36,209.00 h, 74.1% -> 74.3%. The 2027 row (7.50 h, 0%) is gone.
+      All years: 591,031.00 h -> 590,888.50 h; 78.72% -> 78.74%.
+      Analytics header "Firm billable (all years, leave included)" (HistoricalAnalyticsService reads the same call): 79% -> 79% as shown.
+      Analytics YoY Trend "Firm Bill%", 2026: 74% -> 74% as shown.
+      A year or a range with no hours: 0% -> none (a dash on screen, null in the tool). No such year today.
+ 6. Staff calendar percent: 91 of 6,399 person-days of the last 365 days (active staff) read above 100% (highest 200%); each read 100%.
+      Bar widths are unchanged, 0 to 100. Counted by SQL with the calendar's own billable test, not by drawing the calendar.
+
+FIGURES THAT STAY, AND WHAT IS NOW SAID
+ 1. Cash Position, Liquidity, get_cash_position: 362,432.98 CAD-equivalent, unchanged by the note. Live note: "Already posted in Deltek but
+    dated after today, so not in this figure: CAD 188,770 of payments, net." Lines dated ahead that the GL summary does not hold yet (runs
+    130 to 133, dated 31 Dec, net -171,978.93) are not in the note, as they are not posted. One more read of the ledgers per cash load, and
+    one of the GL summary when there are lines dated ahead: the whole cash load took 1.7 s.
+ 2. The words over INVOICES BY MONTH and get_project_detail's text: a US dollar job says its months do not add up to Billed. Live: the months
+    of the 66 US dollar jobs shown add to CAD 368,829 less than their Billed.
+ 3. Accounts on two P&L lines. THE LEDGER ROW IS CORRECTED: on table 1500, the one the app opens on, line 68 (Project Costing - Internal) is in a
+    section the statement does not show, so 0 accounts are on two shown lines, Net Income holds nothing twice, and no note shows.
+    livehit.md counted line 68 because its query joined GLParentDetail and not GLParentHeading. On tables 1010 (Revenue and Project Costing -
+    Internal, both under Revenue) and 11111 (Project Costing - Internal under Revenue, Salaries & Benefits under Expenses) 11 accounts are
+    on two lines and Net Income DOES hold them twice: December 2025 to November 2026 it is 415,833.37 there against 418,467.74 on 1500, so
+    2,634.37 lower. (Also -14,890.83 - 158,593.23 CAD and 10,771.37 USD x 1.3985 + 115,578.14 USD x 1.39347 by SQL = +2,634.) The app has no
+    table picker on show, so only get_gl_pnl with a table number reaches them. Nothing was changed: the note is there when it is needed.
+ 4. Invoices of no year (1 job, USD 7,419.91): the figure stays and the row says it. A period whose month is not 01 to 12 no longer passes as its
+    year (0 live rows): it takes this year's rate and is named.
+
+ROWS OF PACKAGE 5 IN THE SAME CODE (kept): 1-1, 1-2, 1-3a, 1-4a, 1-4b, 1-4c, 1-45, 2-36, and 1-9a's service half.
+ 1-3a changes a figure only when a final rate is entered for a year that is not over: it is then not used, and every rate note and split line of that
+ year says so as an assumption. Before: that final rate. After: the average so far. Today 1 final rate is entered, for 2025: no figure changes.
+ 1-2: a closed year is final only with its last business day stored and 240 days or more. 10 of 10 stored years pass: no figure or mark changes.
+
+RED, THEN GREEN
+ The old behaviour of each item put back in 9 files (the note not shown, the months' text and basis, the two-line test, the row note, the month test, the
+ hours bound, the zero percent, the clamp, Ask's sentence): 11 of 15 cases of SixOnScreenTests fail, every item among them. The 4 that pass are the "says nothing"
+ cases, the words for what cannot be told, and "2025xx". With the code: 15 of 15.
+ Then the wide filter over the App, Mcp and Framework test projects: 1,960 passed, 0 failed, 37 skipped.
+
+THE DELTEK PROOF. Its independent side held the old rule in 4 places and is changed there: calendar "day billable %" (it clamped), "Firm billable %" (Analytics
+ header) and YoY "Firm billable %" (every date), "% billed within 6 months" (each year's rate). The proof itself was not run.
+
+THE SECOND COMMIT: the other saved rows that were whole or finished in minutes (KeptRowsOf23DecTests names each).
+ Failed reads: 1-9a, 1-11a, 1-11b, D56a, D56c, D57a, D57c, 1-13, 1-13c, 1-14b, 1-15b, 1-25, 1-32c, D67a, D91.
+ The P&L pages: D75, D77 (words), D78a, D79a, D84b, 1-16a, 1-16b, 1-16c, 1-18b, 1-19b, 1-33b, 1-36, 1-37, 1-39, 1-41, 1-42.
+ Overview, Clients, Forecast: 1-5b, 2-4 (the rate boxes show cents), 2-5 (the note's two currencies), 2-8, 2-12, 2-16, 2-19a (the failed load),
+ 2-35b, 2-35c, 2-35e, D14, D16.
+ No figure on a Financials screen changes with today's data. What a screen shows in place of a figure changes when a read failed or there is nothing to
+ divide by: a dash or a reason, not 0.
+   Forecast: with no billing history its four tiles and the runway are a dash (were $0, 0.0); a pace below zero gives no runway (was negative).
+   Clients: a share of nothing is a dash (was 0%). get_backlog, get_utilization, get_collection_exposure, get_firm_health: null with a reason (was 0).
+ 1-16a, live on 23 Dec 19:46: on the statement the app opens on, December 2025 to November 2026, all orgs, 1 of 203 posted figures is not explained:
+   Job Cost Variance, November 2026, posted 192.02 and ledger rows 191.98. A gap under one dollar is not marked (SmallestMarkedGap), so nothing is
+   marked today on All orgs; the month's own list still says it. The net is unchanged, 418,467.74.
+   Its cost, one reading each: the whole load took 0.8 s without the check and 2.1 s with it. Not timed on a partner's PC.
+ The final filtered run over the App, Mcp and Framework test projects: 2,014 passed, 0 failed, 37 skipped.
+ NOT SEEN FAILING on the old code: the dotnet runs were used up. Most of these tests call what the old code did not have.
+
+TAKEN OUT (only begun, or a figure with no mark). The saved copies stay in the scratchpad's fable-saved.
+ Package 1: 1-12d (the backlog on client jobs only: a figure, unmarked), 1-23b (its words were wrong for an account with no row), D62a (words nobody showed).
+ Package 2: 1-46a (a figure: the Executive tile had no mark for it; no hit on the statement the app opens on), 1-17a (never called).
+ Package 3: 2-1, 2-2, 2-4 (Recalculate), 2-5b, 2-13, 2-35d, D01, D03, D04, D12, D87, D90, and the dash for a budget of no hours.
+ Package 4: P1, P2a, P2b, 2-33a (the tests were written; the gate's own checks were not).
+ Package 5: K8 (one test for unposted billing, used nowhere), 2-2 and 3-9's list in the rate holder check, and ten assumption sentences no screen shows.
+ Package 6: 3-4b, 3-5, 3-6a, 3-18, D29, D33, D35 (needs a migration), D36, and four tools split for tests that were not written.

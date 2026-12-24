@@ -112,7 +112,7 @@ public sealed class Round2BreakerFixTests
         // A line whose ledger rows add up to it says nothing more than before.
         var whole = Call(typeof(GlProfitLossService), "TieToPostedLine", rows, -2400m)!;
         Assert.Equal(0, (int)Get(whole, "NotYetPostedRows")!);
-        Assert.StartsWith("4 grouped entries | Total", (string)Get(whole, "Summary")!, StringComparison.Ordinal);
+        Assert.StartsWith("4 grouped entries add up to the posted GL line | Total", (string)Get(whole, "Summary")!, StringComparison.Ordinal);
 
         // No posting run splits the rows to the line: the difference is said, never hidden.
         var broken = Call(typeof(GlProfitLossService), "TieToPostedLine", rows, 5m)!;

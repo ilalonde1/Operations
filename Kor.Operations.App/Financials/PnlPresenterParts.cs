@@ -85,6 +85,31 @@ namespace Kor.Operations.Financials
         internal static string Basis(string? org, FxRates fx, int[]? periods = null)
             => "Org " + OrgName(org) + ", amounts in " + Currency(org, fx, periods);
 
+        /// <summary>Third review 1-41: the same for the drill of one month, naming the rate of that month's year. The drill captions
+        /// gave no months, so over all orgs they read "CAD (US dollars at each year's rate)" and named no rate.</summary>
+        internal static string DrillBasis(string? org, FxRates fx, int period)
+            => period > 0 ? Basis(org, fx, new[] { period }) : Basis(org, fx);
+
+        /// <summary>
+        /// Third review 1-37: the three trends as Ask is told them, in one sense whatever the sign setting: revenue positive, spend
+        /// positive (a month of net credit is negative), net as it is. The posted result's revenue and expense trends are sizes for
+        /// the bars, so a loss of revenue growing from -10 to -20 was sent as 10, 20, "direction: rising".
+        /// </summary>
+        internal static void AppendPostedTrends(StringBuilder sb, GlProfitLossService.BuildResult result)
+        {
+            var sign = result.FlipSign ? 1m : -1m;   // Deltek's own sign holds revenue negative and spend positive
+            AppendTrendBlock(sb, "Net trend" + (result.FlipSign ? "" : " (in Deltek's own sign: a profit is negative)"), result.NetIncomeTrendValues, result.TrendLabels);
+            // A result built before the signed series existed (a test) has only the sizes: they are named sizes, with no direction.
+            if (result.RevenueTrendSigned.Length == 0 && result.RevenueTrendValues.Length > 0)
+            {
+                AppendTrendBlock(sb, "Revenue trend, sizes only (no sign)", result.RevenueTrendValues, result.TrendLabels, sayDirection: false);
+                AppendTrendBlock(sb, "Expense trend, sizes only (no sign)", result.ExpenseTrendValues, result.TrendLabels, sayDirection: false);
+                return;
+            }
+            AppendTrendBlock(sb, "Revenue trend (revenue positive)", result.RevenueTrendSigned.Select(v => sign * v).ToArray(), result.TrendLabels);
+            AppendTrendBlock(sb, "Expense trend (spend positive; a negative month is a net credit)", result.ExpenseTrendSigned.Select(v => -sign * v).ToArray(), result.TrendLabels);
+        }
+
         /// <summary>The two Ask-AI lines naming the filters the numbers were built with (not the pickers, which may have
         /// been edited since).</summary>
         internal static void AppendFilters(StringBuilder sb, int[] periods, string? org, FxRates fx)
@@ -130,7 +155,17 @@ namespace Kor.Operations.Financials
 
             grid.Columns.Add(MakeLineItemColumn(header("Line Item", "GlPnL_LineItem"), table.Columns.Contains(GlProfitLossService.TotalBucketColumn)));
             foreach (var p in periodColumns)
-                grid.Columns.Add(MakeNumericTemplateColumn(header(MonthHeading(p), "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure));   // B9: a month with no figure is a dash; 128: a month's amount and the info icon
+            {
+                var column = MakeNumericTemplateColumn(header(MonthHeading(p), "GlPnL_PeriodColumn"), $"[{p}]", "{0:C0}", 128, NoFigure);   // B9: a month with no figure is a dash; 128: a month's amount and the info icon
+                // Third review 1-16a: a posted figure its ledger rows do not explain is underlined and says why when pointed at.
+                var tie = GlProfitLossService.TieColumn(p);
+                if (table.Columns.Contains(tie) && column.CellTemplate.VisualTree is { } cell)
+                {
+                    cell.SetBinding(FrameworkElement.ToolTipProperty, new Binding($"[{tie}]") { Converter = TieMarked });
+                    cell.SetBinding(TextBlock.TextDecorationsProperty, new Binding($"[{tie}]") { Converter = TieMarked });
+                }
+                grid.Columns.Add(column);
+            }
 
             // Row 10574: with no complete month in the range there is no Current; it is a dash, as a month not begun is.
             grid.Columns.Add(MakeNumericTemplateColumn(header("Current", "GlPnL_Current"), "[Current]", "{0:C0}", 120, NoFigure));
@@ -213,7 +248,7 @@ namespace Kor.Operations.Financials
         }
 
         /// <summary>One trend series for the Ask-AI context (Batch 67): the values the sparklines show, and its direction.</summary>
-        internal static void AppendTrendBlock(StringBuilder sb, string label, IReadOnlyList<decimal>? values, IReadOnlyList<string>? periodLabels)
+        internal static void AppendTrendBlock(StringBuilder sb, string label, IReadOnlyList<decimal>? values, IReadOnlyList<string>? periodLabels, bool sayDirection = true)
         {
             if (values == null || values.Count < 2) return;
             sb.Append(label);
@@ -231,7 +266,7 @@ namespace Kor.Operations.Financials
 
             var first = values[0];
             var last = values[values.Count - 1];
-            if (Math.Abs(first) > 1e-9m)
+            if (sayDirection && Math.Abs(first) > 1e-9m)
             {
                 var deltaPct = (double)((last - first) / Math.Abs(first)) * 100.0;
                 var direction = deltaPct > 2.0 ? "rising"
@@ -248,6 +283,56 @@ namespace Kor.Operations.Financials
         }
 
         // ── the Excel workbook ──────────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Third review D79a: a workbook made ready from the result on screen at the moment Export was clicked: its rows are already
+        /// read, so a refresh that starts while the file name is asked for, or while another file is written, cannot change or
+        /// empty it. In Both the two are made ready together, before the first dialog.
+        /// </summary>
+        internal sealed record PreparedExport(string DialogTitle, string FileName, Action<string> Write);
+
+        /// <summary>Asks where to save; null when the dialog is cancelled. The presenters call it through a property a test replaces.</summary>
+        internal static string? AskWhereToSave(PreparedExport export, Window? owner)
+        {
+            var sfd = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = export.DialogTitle,
+                Filter = "Excel Workbook|*.xlsx",
+                FileName = export.FileName,
+                AddExtension = true,
+                OverwritePrompt = true
+            };
+            return (owner != null ? sfd.ShowDialog(owner) : sfd.ShowDialog()) == true ? sfd.FileName : null;
+        }
+
+        /// <summary>The export's message box. The presenters call it through a property a test replaces.</summary>
+        internal static void ShowExportMessage(Window? owner, string text, MessageBoxImage image)
+        {
+            if (owner != null) MessageBox.Show(owner, text, "Financials — Export To Excel", MessageBoxButton.OK, image);
+            else MessageBox.Show(text, "Financials — Export To Excel", MessageBoxButton.OK, image);
+        }
+
+        /// <summary>Asks for the path and writes a prepared workbook, off the UI thread, saying how it ended.</summary>
+        internal static async System.Threading.Tasks.Task SaveAsync(PreparedExport export, Window? owner,
+            Func<PreparedExport, Window?, string?> pickPath, Action<Window?, string, MessageBoxImage> say, Action<bool> exporting)
+        {
+            var path = pickPath(export, owner);
+            if (path == null) return;
+            exporting(true);
+            try
+            {
+                await System.Threading.Tasks.Task.Run(() => export.Write(path)).ConfigureAwait(true);
+                say(owner, "Export completed.", MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                say(owner, $"Export failed:\n{ex.Message}", MessageBoxImage.Error);
+            }
+            finally
+            {
+                exporting(false);
+            }
+        }
 
         /// <summary>Makes a workbook range a table whose headings can be read: white on slate, both set on the cells. (22 Dec 2026: the
         /// table style writes its headings in white, and the P&amp;L's cells had a pale grey fill of their own, so nothing was to be seen.)
@@ -288,6 +373,8 @@ namespace Kor.Operations.Financials
             public decimal[] PeriodValues { get; init; } = Array.Empty<decimal>();
             /// <summary>B9: true where the month has no figure (it has not begun); the workbook shows a dash there.</summary>
             public bool[] PeriodBlank { get; init; } = Array.Empty<bool>();
+            /// <summary>Third review 1-16a: true where the month's posted figure is not explained by its ledger rows; the workbook underlines the cell.</summary>
+            public bool[] PeriodNotExplained { get; init; } = Array.Empty<bool>();
             /// <summary>Null when the range holds no complete month (row 10574); the workbook shows a dash there, as the grid does.</summary>
             public decimal? Current { get; init; } = 0m;
             public decimal? Prior { get; init; }
@@ -318,6 +405,7 @@ namespace Kor.Operations.Financials
                     RowKind = Convert.ToString(r["RowKind"], CultureInfo.InvariantCulture) ?? "",
                     PeriodValues = periodValues,
                     PeriodBlank = periodHeaders.Select(h => r[h] is not decimal).ToArray(),
+                    PeriodNotExplained = periodHeaders.Select(h => table.Columns.Contains(GlProfitLossService.TieColumn(h)) && r[GlProfitLossService.TieColumn(h)] is string { Length: > 0 }).ToArray(),
                     Current = r["Current"] is decimal cur ? cur : (decimal?)null,
                     Prior = r["Prior"] is decimal prior ? prior : (decimal?)null,
                     MoM = r["MoM"] is decimal mom ? mom : (decimal?)null,
@@ -336,7 +424,9 @@ namespace Kor.Operations.Financials
         /// was built with (label, value, label, value ...), then the table. Billed: From, To, Org, Currency; GL: Statement, From, To,
         /// Org, Signs, Currency.
         /// </summary>
-        internal static void ExportToExcel(string path, ExportSnapshot snap, string basis, IReadOnlyList<(string Label, string Value)> filters)
+        /// <param name="resultNotes">Third review D81, 1-36, 1-16a: the result's own notes (an account on two lines, an org outside the
+        /// three, the figures their ledger rows do not explain), written first under the table.</param>
+        internal static void ExportToExcel(string path, ExportSnapshot snap, string basis, IReadOnlyList<(string Label, string Value)> filters, IReadOnlyList<string>? resultNotes = null)
         {
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add($"P&L ({basis})");
@@ -360,6 +450,7 @@ namespace Kor.Operations.Financials
             var notes = new List<string> { FinancialCaveats.BadDebtNote, FinancialCaveats.PnlAssumptionsNote(posted: !string.Equals(basis, "Billed", StringComparison.OrdinalIgnoreCase)) };
             var ttmBlank = snap.Rows.Length > 0 && snap.Rows.All(r => r.TTM is null);
             if (ttmBlank) notes.Add(TtmBlankNote);
+            if (resultNotes is { Count: > 0 }) notes.InsertRange(0, resultNotes);
             ws.Cell(row, 1).Value = FinancialCaveats.PnlNotesPointer(ttmBlank);
             ws.Cell(row, 1).Style.Font.Italic = true;
             row++;
@@ -386,8 +477,11 @@ namespace Kor.Operations.Financials
 
                 var colIndex = 3;
                 for (var i = 0; i < r.PeriodValues.Length; i++)
+                {
+                    if (i < r.PeriodNotExplained.Length && r.PeriodNotExplained[i]) ws.Cell(row, colIndex).Style.Font.Underline = XLFontUnderlineValues.Single;
                     if (i < r.PeriodBlank.Length && r.PeriodBlank[i]) ws.Cell(row, colIndex++).Value = NoFigure;
                     else ws.Cell(row, colIndex++).Value = r.PeriodValues[i];
+                }
 
                 if (r.Current is { } current) ws.Cell(row, colIndex++).Value = current;
                 else ws.Cell(row, colIndex++).Value = NoFigure;
@@ -494,6 +588,22 @@ namespace Kor.Operations.Financials
                 {
                     return Zero;
                 }
+            }
+
+            public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+                => Binding.DoNothing;
+        }
+
+        /// <summary>1-16a: a cell with a tie mark (a non-empty text) is underlined; the weight stays the row's own, so a total keeps its bold.</summary>
+        internal static readonly IValueConverter TieMarked = new TieMarkedConverter();
+
+        private sealed class TieMarkedConverter : IValueConverter
+        {
+            public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
+            {
+                var marked = value is string { Length: > 0 };
+                if (targetType == typeof(TextDecorationCollection)) return marked ? TextDecorations.Underline : null;
+                return marked ? value : null;   // the tooltip: none on a cell with no mark (a DBNull would show an empty one)
             }
 
             public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

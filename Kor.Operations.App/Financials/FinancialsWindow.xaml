@@ -314,18 +314,18 @@
                                 <TextBlock Text="Fee per engineering hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
                                 <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
                                          x:Name="EngRateBox" AutomationProperties.Name="Fee per engineering hour"
-                                         Text="{Binding EngRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
+                                         Text="{Binding EngRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}"/>
                                 <TextBlock Text="Fee per drafting hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="12,0,3,0"/>
                                 <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
                                          x:Name="DraftRateBox" AutomationProperties.Name="Fee per drafting hour"
-                                         Text="{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
+                                         Text="{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0">
                                     <Run Text="= both together $"/><Run Text="{Binding CombinedRate, Mode=OneWay, StringFormat={}{0:0}}" FontWeight="SemiBold"/><Run Text=" per hour"/>
                                 </TextBlock>
                                 <TextBlock Text="Target fee per hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="16,0,3,0"/>
                                 <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
                                          x:Name="TargetRateBox" AutomationProperties.Name="Target fee per hour"
-                                         Text="{Binding TargetBilling, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0}}"/>
+                                         Text="{Binding TargetBilling, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}"/>
                             </StackPanel>
 
                             <Button Content="Recalculate" Height="26" MinWidth="85" Margin="0,0,0,4" FontSize="10.5"
@@ -390,7 +390,7 @@
                                     Click="ShowCommandCenter_Click" AutomationProperties.Name="Overview" Margin="0,0,6,4">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource OverviewCardName}" Text="Overview"/>
-                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Every project's fee, hours and billing"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="{Binding OverviewCardLine}"/>
                                 </StackPanel>
                             </Button>
                             <Button Style="{StaticResource OverviewCard}" Tag="{Binding IsExecutiveSummarySelected}"
@@ -1669,7 +1669,7 @@
                                 <TextBlock Text="TOTAL CLIENTS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
                                 <TextBlock Text="{Binding ClientsTotalCount, StringFormat={}{0:N0}}" FontSize="22" FontWeight="Bold" Foreground="#1E3A8A" Margin="0,2,0,0"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0" TextWrapping="Wrap">
-                                    <Run Text="{Binding ClientsRepeatCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" repeat ("/><Run Text="{Binding ClientsRepeatPercent, Mode=OneWay, Converter={x:Static fin:PercentText.Whole}}"/><Run Text=" of the "/><Run Text="{Binding ClientsWithValuedJobCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" with a fee or a billing)"/>
+                                    <Run Text="{Binding ClientsRepeatCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" repeat ("/><Run Text="{Binding ClientsRepeatPercentText, Mode=OneWay}"/><Run Text=" of the "/><Run Text="{Binding ClientsWithValuedJobCount, Mode=OneWay, StringFormat={}{0:N0}}"/><Run Text=" with a fee or a billing)"/>
                                 </TextBlock>
                                 <!-- Row 10574: the clients with a project that are not listed, with their count. -->
                                 <TextBlock Text="{Binding ClientsLeftOutNote, Mode=OneWay}" Visibility="{Binding ClientsLeftOutNoteVisibility}" ToolTip="{x:Static bus:FinancialCaveats.AssumeClientsWithNothingNotCounted}"
@@ -1766,7 +1766,7 @@
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
                                     <Run Text="{Binding TopClientFee, Mode=OneWay, StringFormat={}{0:C0}}" FontWeight="SemiBold"/>
                                     <Run Text="·"/>
-                                    <Run Text="{Binding TopClientPercentOfTotal, Mode=OneWay, Converter={x:Static fin:PercentText.Whole}}"/>
+                                    <Run Text="{Binding TopClientPercentOfTotalText, Mode=OneWay}"/>
                                     <Run Text="of total"/>
                                 </TextBlock>
                             </StackPanel>
@@ -2282,6 +2282,10 @@
                                 <TextBlock Text="{Binding ForecastHistoryNote}" TextWrapping="Wrap" MaxWidth="700"
                                            Foreground="#B45309" FontSize="11" Margin="0,2,0,0"
                                            Visibility="{Binding ForecastHistoryNoteVisible, Converter={StaticResource BoolToVis}}"/>
+                                <!-- Row 2-35c (third review): the US dollar rate of each year the months shown fall in, each with its mark. -->
+                                <TextBlock Text="{Binding ForecastFxNote}" TextWrapping="Wrap" MaxWidth="700"
+                                           Foreground="{StaticResource Text.Secondary}" FontSize="11" Margin="0,2,0,0"
+                                           Visibility="{Binding ForecastFxNoteVisibility}" AutomationProperties.Name="US dollar rates of the billing history"/>
                             </StackPanel>
                             <TextBlock Grid.Column="1" Foreground="{StaticResource Text.Secondary}" FontSize="11"
                                        VerticalAlignment="Center" Margin="0,0,12,0">
@@ -2378,7 +2382,7 @@
                             </Border.ToolTip>
                             <StackPanel>
                                 <TextBlock Text="TRAILING 12 MONTHS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Text="{Binding ForecastTrailing12, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#2563EB" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ForecastTrailing12Text}" FontSize="20" FontWeight="Bold" Foreground="#2563EB" Margin="0,2,0,0"/>
                                 <TextBlock Text="actual fee billed" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
@@ -2408,7 +2412,7 @@
                             </Border.ToolTip>
                             <StackPanel>
                                 <TextBlock Text="TRAILING 3 MONTHS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Text="{Binding ForecastTrailing3, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#16A34A" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ForecastTrailing3Text}" FontSize="20" FontWeight="Bold" Foreground="#16A34A" Margin="0,2,0,0"/>
                                 <TextBlock Text="recent pace" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
@@ -2501,7 +2505,7 @@
                             </Border.ToolTip>
                             <StackPanel>
                                 <TextBlock Text="FORECAST NEXT 3 MO" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Text="{Binding ForecastNext3, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#0891B2" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ForecastNext3Text}" FontSize="20" FontWeight="Bold" Foreground="#0891B2" Margin="0,2,0,0"/>
                                 <TextBlock Text="{Binding ForecastNext3Span, StringFormat='projected, {0}'}" TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>
@@ -2534,7 +2538,7 @@
                             </Border.ToolTip>
                             <StackPanel>
                                 <TextBlock Text="FORECAST NEXT 12 MO" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"/>
-                                <TextBlock Text="{Binding ForecastNext12, StringFormat={}{0:C0}}" FontSize="20" FontWeight="Bold" Foreground="#0891B2" Margin="0,2,0,0"/>
+                                <TextBlock Text="{Binding ForecastNext12Text}" FontSize="20" FontWeight="Bold" Foreground="#0891B2" Margin="0,2,0,0"/>
                                 <TextBlock Text="{Binding ForecastNext12Span, StringFormat='projected, {0}'}" TextWrapping="Wrap" Foreground="{StaticResource Text.Secondary}" FontSize="10"/>
                             </StackPanel>
                         </Border>

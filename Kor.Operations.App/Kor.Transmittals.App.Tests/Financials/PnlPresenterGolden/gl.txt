@@ -13,8 +13,8 @@ Revenue (range): $210; Expenses (range): $150; Net (range): $60; Margin: 28.6%.
 Max posted GL period: 202603.
 GL posted through Mar 2026 — months after that have no posted data yet.
 Net trend (oldest → newest): Jan=60, Feb=70, Mar=-60, Apr=-10 (Δ -116.7% start→end; direction: falling)
-Revenue trend (oldest → newest): Jan=100, Feb=120, Mar=0, Apr=-10 (Δ -110% start→end; direction: falling)
-Expense trend (oldest → newest): Jan=40, Feb=50, Mar=60, Apr=0 (Δ -100% start→end; direction: falling)
+Revenue trend, sizes only (no sign) (oldest → newest): Jan=100, Feb=120, Mar=0, Apr=-10
+Expense trend, sizes only (no sign) (oldest → newest): Jan=40, Feb=50, Mar=60, Apr=0
 
 grid: 12 columns
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_LineItem: text 'Line Item' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_LineItem child=TextBlock '' style=InfoIconText] width=1Star
@@ -156,8 +156,8 @@ Org filter: CAD. Amounts in CAD.
 Range: 2026-01-01 to 2026-01-31 (whole months).
 Revenue (range): $50; Expenses (range): $50; Net (range): $0; Margin: 0.0%.
 Net trend (oldest → newest): A=5, B=5, C=5 (Δ +0% start→end; direction: flat)
-Revenue trend (oldest → newest): A=0, B=0, C=0
-Expense trend (oldest → newest): A=0, B=0, C=0
+Revenue trend, sizes only (no sign) (oldest → newest): A=0, B=0, C=0
+Expense trend, sizes only (no sign) (oldest → newest): A=0, B=0, C=0
 
 grid: 9 columns
   column DataGridTemplateColumn header=[panel Horizontal tip=dictionary:GlPnL_LineItem: text 'Line Item' style=none; border margin=6,0,0,0 style=InfoIconBorder tip=dictionary:GlPnL_LineItem child=TextBlock '' style=InfoIconText] width=1Star

@@ -195,10 +195,10 @@ public sealed class FxEverywhereTests
     [Fact]
     public void The_words_beside_converted_figures_name_each_years_rate_and_what_a_provisional_one_rests_on()
     {
-        Assert.Equal("US dollars at each year's average rate: 2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", Fx.RatesNote(2025, 2026));
-        Assert.Equal("US dollars at the 2025 average rate: 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting).", Fx.RatesNote(2025, 2025));
+        Assert.Equal("US dollars at each year's rate: 2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", Fx.RatesNote(2025, 2026));
+        Assert.Equal("US dollars at the 2025 rate: 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting).", Fx.RatesNote(2025, 2025));
         Assert.Equal("US dollars at the 2026 average rate: 1.39347 (provisional: 243 daily rates to 21 Dec 2026).", Fx.PositionNote());
-        Assert.Equal("CAD (US dollars at each year's average rate: 2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026))",
+        Assert.Equal("CAD (US dollars at each year's rate: 2025 1.3985 (worked out from the accounting team's 2025 figures, not yet confirmed by accounting); 2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026))",
             PnlPresenterParts.Currency(null, Fx, new[] { 202511, 202512, 202601 }));
         Assert.Equal("USD", PnlPresenterParts.Currency("USA", Fx, new[] { 202601 }));
         Assert.Equal("CAD (US dollars at each year's rate)", PnlPresenterParts.Currency("", Fx));
@@ -245,7 +245,7 @@ public sealed class FxEverywhereTests
             var none = Fx.ForYear(year, FxConfiguredUse.ByYear);
             Assert.Equal(1.393470m, none.Rate);
             Assert.True(none.IsProvisional);
-            Assert.StartsWith("An opening balance belongs to no year: it is converted at this year's rate.", none.Reason, StringComparison.Ordinal);
+            Assert.StartsWith(FinancialCaveats.NoYearAtThisYearsRate, none.Reason, StringComparison.Ordinal);
         }
         Assert.Equal(1.39347, Fx.RateForPeriod(0), 9);
         Assert.Equal(1.39347, Fx.RateForPeriod(7), 9);          // a period below 100 is no month of any year
@@ -273,10 +273,10 @@ public sealed class FxEverywhereTests
         Assert.Equal(new[]
         {
             "US dollars in this total, by the year invoiced:",
-            "No year (opening balance): USD 10,000.00 x 1.39347 (provisional: an opening balance belongs to no year, so it is converted at this year's rate) = CAD 13,934.70",
+            "No year: USD 10,000.00 x 1.39347 (provisional: " + FinancialCaveats.NoYearAtThisYearsRateShort + ") = CAD 13,934.70",
             "Sum of the years: USD 10,000.00 = CAD 13,934.70",
             "Difference from converting the whole at this year's rate: CAD 0.00",
-            "In the total shown: USD 10,000.00 x 1.39347, the 2026 rate (provisional) = CAD 13,934.70",
+            "In the total shown: USD 10,000.00 x 1.39347, the 2026 rate (provisional: 243 daily rates to 21 Dec 2026) = CAD 13,934.70",
         }, split.Lines());
         // With a year beside it the years still add up and tie.
         var two = FxYearSplit.Build(Fx, new[] { (0, usd), (2025, 50_000m) })!;

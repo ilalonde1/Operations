@@ -110,7 +110,7 @@ public sealed class FinancialsLaborCodeAuditFixesTests
         var vm = File.ReadAllText(Path.Combine(root, "Kor.Operations.App", "Financials", "FinancialsViewModel.cs"));
         var xaml = File.ReadAllText(Path.Combine(root, "Kor.Operations.App", "Financials", "FinancialsWindow.xaml"));
 
-        Assert.Contains("LaborCodeNote = LaborCodeNote(t3.Result, t3b.Result),", service, StringComparison.Ordinal);
+        Assert.Contains("LaborCodeNote = LaborCodeNote(t3.Result, t3b.Result, usdJobs.Contains),", service, StringComparison.Ordinal);
         Assert.DoesNotContain("result[(wbs1, laborCode)] =", service, StringComparison.Ordinal);   // the assignment that overwrote
         Assert.Contains("public string? LaborCodeNote => LastSnapshot?.LaborCodeNote;", vm, StringComparison.Ordinal);
         Assert.Contains("OnPropertyChanged(nameof(LaborCodeNote));", vm, StringComparison.Ordinal);

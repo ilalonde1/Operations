@@ -472,7 +472,7 @@ internal sealed partial class Independent
                 var k = $"{id}/{day.Key:yyyyMMdd}";
                 var (hours, billable) = (jobs.Sum(j => j.Hours), jobs.Sum(j => j.Billable));
                 _f.Put(p + "day hours [h]", k, hours);
-                _f.Put(p + "day billable % [r]", k, hours > 0 ? Math.Clamp(billable / hours, 0, 1) : (double?)null);
+                _f.Put(p + "day billable % [r]", k, hours > 0 ? billable / hours : (double?)null);   // D44 (23 Dec): the share as it is, as on Staff Utilization; the old rule held it to 0-100%
                 _f.Put(p + "day billable hours [h]", k, billable);
                 _f.Put(p + "day jobs behind '+N more' [n]", k, (double)Math.Max(0, jobs.Count - 5));
                 foreach (var j in jobs) { _f.Put(p + "day hours by job [h]", k + "/" + j.Job, j.Hours); _f.Put(p + "day job is overhead [n]", k + "/" + j.Job, Math.Abs(j.Billable) < 0.005 ? 1.0 : 0.0); }

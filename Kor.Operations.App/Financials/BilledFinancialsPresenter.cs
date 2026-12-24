@@ -24,7 +24,8 @@ namespace Kor.Operations.Financials
 {
     internal sealed class BilledFinancialsPresenter
     {
-        private readonly BilledFinancialsService _service;
+        private readonly Func<DateTime, DateTime, string?, bool, CancellationToken, Task<BilledFinancialsResult>> _build;
+        private readonly Func<string, int, string?, string?, FxRates?, CancellationToken, Task<IReadOnlyList<BilledLedgerTransaction>>> _drill;
         private readonly FinancialsOptions _financialsOptions;
         // The US dollar rule as the result on screen was converted on it (FxRates; row 10572): the words beside the figures come
         // from the result's own read, replaced by each result; before the first result the words name no rate (code review 22 Dec, M2).
@@ -44,9 +45,15 @@ namespace Kor.Operations.Financials
             Polyline netTrendLine,
             Canvas revExpCanvas,
             UniformGrid netTrendLabelGrid,
-            UniformGrid revExpLabelGrid)
+            UniformGrid revExpLabelGrid,
+            // Third review (D75, D79, D80, 1-17): the two reads, so a test can give its own and decide when each one ends.
+            // Null: the service's.
+            Func<DateTime, DateTime, string?, bool, CancellationToken, Task<BilledFinancialsResult>>? build = null,
+            Func<string, int, string?, string?, FxRates?, CancellationToken, Task<IReadOnlyList<BilledLedgerTransaction>>>? drill = null)
         {
-            _service = service ?? throw new ArgumentNullException(nameof(service));
+            ArgumentNullException.ThrowIfNull(service);
+            _build = build ?? ((from, to, org, force, ct) => service.BuildAsync(from, to, org, force, ct));
+            _drill = drill ?? ((account, period, org, section, fx, ct) => service.LoadLedgerTransactionsAsync(account, period, org, section, ct, fx));
             _financialsOptions = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
             _pnlGrid = pnlGrid ?? throw new ArgumentNullException(nameof(pnlGrid));
             _charts = new PnlCharts(netTrendCanvas, netTrendLine, revExpCanvas, netTrendLabelGrid, revExpLabelGrid);
@@ -70,7 +77,24 @@ namespace Kor.Operations.Financials
         public (DateTime From, DateTime To, string? Org)? AppliedFilters { get; private set; }
 
         /// <summary>The org and currency of the result on screen, for the drill captions.</summary>
-        public string AppliedBasis => AppliedFilters is { } a ? PnlPresenterParts.Basis(a.Org, PnlFx) : "";
+        public string AppliedBasis => AppliedBasisFor(0);
+
+        /// <summary>Third review 1-41: the same for the drill of one month (yyyymm), naming the rate of that month's year.</summary>
+        public string AppliedBasisFor(int period) => AppliedFilters is { } a ? PnlPresenterParts.DrillBasis(a.Org, PnlFx, period) : "";
+
+        /// <summary>The export's two dialogs; a test replaces them.</summary>
+        internal Func<PnlPresenterParts.PreparedExport, Window?, string?> PickPath { get; set; } = PnlPresenterParts.AskWhereToSave;
+        internal Action<Window?, string, MessageBoxImage> Say { get; set; } = PnlPresenterParts.ShowExportMessage;
+
+        /// <summary>
+        /// Third review D75: the ledger rows of one month of a line of the result on screen, read with the org the result was built
+        /// with (D78) and converted at the RESULT'S OWN rates. The drill read the rates again, so a rate that changed, or a read that
+        /// failed, between the grid and the drill made it miss the figure clicked. Empty when there is no result.
+        /// </summary>
+        public Task<IReadOnlyList<BilledLedgerTransaction>> LoadDrillAsync(string account, int period, string? section, CancellationToken ct)
+            => AppliedFilters is { } applied && _lastResult is { } result
+                ? _drill(account, period, applied.Org, section, result.Fx, ct)
+                : Task.FromResult((IReadOnlyList<BilledLedgerTransaction>)Array.Empty<BilledLedgerTransaction>());
 
         public BilledFinancialsViewModel ViewModel { get; }
 
@@ -121,12 +145,7 @@ namespace Kor.Operations.Financials
                     ClearStaleData();
                     ViewModel.ShowLoading();
                 }
-                var result = await _service.BuildAsync(
-                    fromDate: from,
-                    toDate: to,
-                    orgFilter: org,
-                    forceRefresh: forceRefresh,
-                    ct: _cts.Token).ConfigureAwait(true);
+                var result = await _build(from, to, org, forceRefresh, _cts.Token).ConfigureAwait(true);
                 if (requestId != _requestId)
                     return;
 
@@ -190,55 +209,38 @@ namespace Kor.Operations.Financials
 
         public void RenderCharts() => _charts.Render();
 
-        public async Task ExportAsync(Window? owner)
+        /// <summary>
+        /// Third review D79a: the workbook of the result on screen now, its rows already read; null when there is nothing to export.
+        /// In Both the view makes the Billed and the posted workbook ready together, before the first dialog.
+        /// </summary>
+        public PnlPresenterParts.PreparedExport? PrepareExport()
         {
             var result = _lastResult;
             if (result == null || !ViewModel.CanExport)
-                return;
+                return null;
 
             // D78 (Codex 20 Dec): the caption and file name are the filters the result was BUILT with, not the pickers.
             if (AppliedFilters is not { } applied)
-                return;
+                return null;
             var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
             var from = first.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var to = last.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var writeWorkbook = PrepareWorkbook(result, applied, ViewModel.HideZeroRows);
-
-            var sfd = new SaveFileDialog
-            {
-                Title = "Export Billed P&L",
-                Filter = "Excel Workbook|*.xlsx",
-                FileName = $"PnL_Billed_{from}_{to}.xlsx",
-                AddExtension = true,
-                OverwritePrompt = true
-            };
-
-            var accepted = owner != null ? sfd.ShowDialog(owner) : sfd.ShowDialog();
-            if (accepted != true)
-                return;
-
-            ViewModel.CanExport = false;
-            try
-            {
-                var path = sfd.FileName;
-                await Task.Run(() => writeWorkbook(path)).ConfigureAwait(true);
-                if (owner != null)
-                    MessageBox.Show(owner, "Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
-                else
-                    MessageBox.Show("Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                if (owner != null)
-                    MessageBox.Show(owner, $"Export failed:\n{ex.Message}", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
-                else
-                    MessageBox.Show($"Export failed:\n{ex.Message}", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                ViewModel.CanExport = true;
-            }
+            return new PnlPresenterParts.PreparedExport("Export Billed P&L", $"PnL_Billed_{from}_{to}.xlsx", PrepareWorkbook(result, applied, ViewModel.HideZeroRows));
         }
+
+        /// <summary>Asks where to save a prepared workbook and writes it. The Export button is off while the file is written, and
+        /// comes back on only for the load it was made from: a refresh started meanwhile keeps its own state of the button.</summary>
+        public Task SaveAsync(PnlPresenterParts.PreparedExport export, Window? owner)
+        {
+            var request = _requestId;
+            return PnlPresenterParts.SaveAsync(export, owner, PickPath, Say, exporting =>
+            {
+                if (request == _requestId) ViewModel.CanExport = !exporting;
+            });
+        }
+
+        public Task ExportAsync(Window? owner)
+            => PrepareExport() is { } export ? SaveAsync(export, owner) : Task.CompletedTask;
 
         /// <summary>
         /// The workbook for a result, captioned with the filters it was built with: the whole months it holds, the org and
@@ -256,7 +258,8 @@ namespace Kor.Operations.Financials
                 ("Org", PnlPresenterParts.OrgName(applied.Org)),
                 ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx, result.Periods)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
-            return path => PnlPresenterParts.ExportToExcel(path, export, "Billed", filters);
+            var notes = result.Notes;
+            return path => PnlPresenterParts.ExportToExcel(path, export, "Billed", filters, notes);
         }
 
         /// <summary>
@@ -556,7 +559,8 @@ namespace Kor.Operations.Financials
 
         public string ReconciliationTooltip =>
             "Billed = invoices issued, which matches the accounting team's invoice register. The second figure is the same five billing accounts (4001, 4003, 4210, 4220, 4240) in Deltek's posted general ledger. " +
-            "It is NOT the GL P&L tab's Total Revenue, which is larger: that also holds the income accounts that are not billing (" + GlIncomeNotBilling + "). " + FinancialCaveats.AssumeLabourCostingUnderRevenue + " " +
+            // Third review 1-33b: "which is larger" was not computed; a loss on one of those accounts makes it smaller.
+            "It is NOT the GL P&L tab's Total Revenue, which differs: that also holds the income accounts that are not billing (" + GlIncomeNotBilling + "). " + FinancialCaveats.AssumeLabourCostingUnderRevenue + " " +
             FinancialPostingPeriodLabels.PostedSummaryRunsBehind;
 
         /// <summary>The Revenue and Expenses cards' tooltips, without the labour costing assumption: it is about Posted GL (row 10707, item 6).</summary>
@@ -587,6 +591,24 @@ namespace Kor.Operations.Financials
             SummaryMargin = "";
             ReconciliationBanner = "";
             AsOfLabel = "";
+            _ownNotes = "";
+            OnPropertyChanged(nameof(ResultNotes));
+            OnPropertyChanged(nameof(ResultNotesVisibility));
+        }
+
+        /// <summary>Third review 1-36, and in Both D81 and 1-16a: what the results on screen say a reader must be told, under the months
+        /// and the org: the Billed result's own notes, then the posted grid's (Both shows this view model beside both grids).</summary>
+        public string ResultNotes => string.Join("\n", new[] { _ownNotes, _postedSideNotes.Length == 0 ? "" : "Posted GL P&L: " + _postedSideNotes }.Where(t => t.Length > 0));
+        public Visibility ResultNotesVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(ResultNotes);
+        private string _ownNotes = "";
+        private string _postedSideNotes = "";
+
+        /// <summary>In Both: the notes of the posted grid shown beside this screen's; blank in Billed alone.</summary>
+        public void SetPostedSideNotes(string notes)
+        {
+            _postedSideNotes = notes ?? "";
+            OnPropertyChanged(nameof(ResultNotes));
+            OnPropertyChanged(nameof(ResultNotesVisibility));
         }
 
         /// <summary>Said where the months and the org stand, until the figures asked for are in.</summary>
@@ -632,6 +654,9 @@ namespace Kor.Operations.Financials
             // Q6 (round 3): "Posted to GL" read as the GL P&L's Total Revenue, which it is not: it is the five billing accounts.
             ReconciliationBanner = $"Billed (range){recWindow}: {rec.BilledRangeCad:C0} | {PostedBillingAccountsLabel}: {rec.PostedRangeCad:C0} | Δ {rec.DeltaCad:C0}";
             ReconciliationBrush = PnlPresenterParts.FrozenBrush(rec.PostedRangeCad > rec.BilledRangeCad ? "#FFB91C1C" : "#FF065F46");
+            _ownNotes = string.Join("\n", result.Notes);
+            OnPropertyChanged(nameof(ResultNotes));
+            OnPropertyChanged(nameof(ResultNotesVisibility));
         }
 
         string IAiContextProvider.ProviderName => "Financials (Billed P&L)";
@@ -667,6 +692,7 @@ namespace Kor.Operations.Financials
             PnlPresenterParts.AppendTrendBlock(sb, "Net trend", result.NetIncomeTrendValues, result.TrendLabels);
             PnlPresenterParts.AppendTrendBlock(sb, "Revenue trend", result.RevenueTrendValues, result.TrendLabels);
             PnlPresenterParts.AppendTrendBlock(sb, "Expense trend", result.ExpenseTrendValues, result.TrendLabels);
+            foreach (var note in result.Notes) sb.AppendLine(note);   // third review 1-36
 
             // Methodology emission removed in Batch 92c — MCP get_billed_pnl
             // tool description + system prompt carry the canonical methodology
@@ -683,6 +709,10 @@ namespace Kor.Operations.Financials
         {
             if (result.MaxBilledPeriod is not { } max || result.Periods.Length == 0 || max <= result.Periods[^1])
                 return result.MaxBilledPeriod;
+            // Third review D84b: the last month with an invoice line, read off the rows. A month whose invoice was reversed on its own
+            // account nets to 0 and was skipped by the test on the sums below, which stays for a result built without the rows.
+            if (result.LastInvoicedPeriodInRange is { } invoiced)
+                return invoiced;
             var billed = result.Lines
                 .Where(l => l.Section == "Revenue" || l.LineItem == "Total Revenue")
                 .SelectMany(l => l.AmountsByPeriod)

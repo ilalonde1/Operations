@@ -122,8 +122,10 @@ namespace Kor.Operations.PMTools
 
         /// <summary>Fills this day from its project entries (out of BuildMonth so it can be tested).
         /// D44 (Codex 20 Dec): hours are signed (a -2 correction nets against +8: the day shows 6, as the grid adds it);
-        /// billable % is the day's billable hours (the parent grid's test) over its net hours, held to 0-100%; bar
-        /// widths and shares use the size of each entry, so a correction never draws a negative width.</summary>
+        /// billable % is the day's billable hours (the parent grid's test) over its net hours; bar
+        /// widths and shares use the size of each entry, so a correction never draws a negative width.
+        /// D44 (third review, 23 Dec): the percent is the one Staff Utilization shows for the same hours (+8 billable and -2 overhead
+        /// is 133%, it said 100%); only the two widths are held to 0-100.</summary>
         public void Fill(List<DayProjectEntry> entries, double maxProjectHours)
         {
             var totalHours = entries.Sum(x => x.Hours);
@@ -139,11 +141,11 @@ namespace Kor.Operations.PMTools
             TotalHours = totalHours;
             HasOverhead = ordered.Any(x => x.IsOverhead);
             var billableHours = ordered.Sum(x => x.BillableHours);
-            BillablePct = totalHours > 0 ? Math.Clamp(billableHours / totalHours, 0.0, 1.0) : 0;
+            BillablePct = totalHours > 0 ? billableHours / totalHours : 0;
             // Hours that net to zero or less have no share to give: a dash, not "0% billable" (row 10464).
             BillablePctLabel = $"{(totalHours > 0 ? BillablePct.ToString("P0") : "—")} billable ({billableHours:0.0} of {totalHours:0.0} hrs)";
-            BillableBarWidth = BillablePct * 100.0;
-            UnbillableBarWidth = (1.0 - BillablePct) * 100.0;
+            BillableBarWidth = Math.Clamp(BillablePct, 0.0, 1.0) * 100.0;
+            UnbillableBarWidth = 100.0 - BillableBarWidth;
             IsEmpty = false;
             OverflowLabel = ordered.Count > 5 ? $"+{ordered.Count - 5} more" : "";
             OverflowTooltip = string.Join("\n", ordered.Skip(5).Select(x => $"{TruncateName(x.ProjectName, 24)}  {x.Hours:0.0} hrs"));

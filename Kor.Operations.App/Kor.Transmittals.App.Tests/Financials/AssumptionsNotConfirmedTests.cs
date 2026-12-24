@@ -229,4 +229,21 @@ public sealed class AssumptionsNotConfirmedTests
         Assert.DoesNotContain("not yet confirmed by accounting", FxRates.YearNote(configured));
         Assert.Contains("the configured rate, provisional", FxRates.YearNote(configured));
     }
+
+    // ── The third review's rule questions that the code answers with an assumption (23 Dec 2026) ──
+    // COVERS the words of each. DOES NOT COVER where they are shown: YearNote and the split lines (FxRatesTests, ThirdReviewPackage5Tests),
+    // the invoices of no year (SixOnScreenTests), the Billed page's notes (KeptRowsOf23DecTests).
+    [Fact]
+    public void TheThirdReviewsAssumptions_SayTheyAreNotYetConfirmedByThePartners()
+    {
+        foreach (var s in new[] { FinancialCaveats.NoYearAtThisYearsRate, FinancialCaveats.FinalRateOfARunningYearIgnored, FinancialCaveats.UnfinishedMonthsCharted })
+        {
+            Assert.StartsWith("Assumption, not yet confirmed by the partners: ", s);
+            Assert.EndsWith(".", s);
+            Assert.DoesNotContain("today", s);
+            Assert.DoesNotContain(FinancialCaveats.NotConfirmed, s);   // these are the partners' questions, not accounting's
+        }
+        foreach (var s in new[] { FinancialCaveats.NoYearAtThisYearsRateShort, FinancialCaveats.FinalRateOfARunningYearIgnoredShort, FinancialCaveats.NoYearInvoicesNote.TrimEnd('.') })
+            Assert.EndsWith(": an assumption, not yet confirmed by the partners", s);
+    }
 }

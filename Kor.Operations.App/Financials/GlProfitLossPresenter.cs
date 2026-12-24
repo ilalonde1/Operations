@@ -26,7 +26,6 @@ namespace Kor.Operations.Financials
     internal sealed class GlProfitLossPresenter
     {
         private readonly FrameworkElement _host;
-        private readonly GlProfitLossService _service;
         private readonly FinancialsOptions _financialsOptions;
         // The US dollar rule as the result on screen was converted on it (FxRates; row 10572): the words beside the figures come
         // from the result's own read, replaced by each result; before the first result the words name no rate (code review 22 Dec, M2).
@@ -47,10 +46,18 @@ namespace Kor.Operations.Financials
             Polyline netTrendLine,
             Canvas revExpCanvas,
             UniformGrid netTrendLabelGrid,
-            UniformGrid revExpLabelGrid)
+            UniformGrid revExpLabelGrid,
+            // Third review (D75, D79, D80, 1-17): the three reads, so a test can give its own and decide when each one ends.
+            // Null: the service's.
+            Func<short, DateTime, DateTime, string?, bool, bool, CancellationToken, Task<GlProfitLossService.BuildResult>>? build = null,
+            Func<CancellationToken, Task<IReadOnlyList<GlTableInfo>>>? tables = null,
+            Func<short, short, int, string?, bool, FxRates?, CancellationToken, Task<IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow>>>? drill = null)
         {
             _host = host ?? throw new ArgumentNullException(nameof(host));
-            _service = service ?? throw new ArgumentNullException(nameof(service));
+            ArgumentNullException.ThrowIfNull(service);
+            _build = build ?? ((tableNo, from, to, org, flip, force, ct) => service.BuildProfitLossAsync(tableNo, from, to, org, flip, force, ct));
+            _tables = tables ?? (ct => service.GetTablesAsync(ct));
+            _drill = drill ?? ((tableNo, glGroup, period, org, flip, fx, ct) => service.LoadLineItemTransactionsAsync(tableNo, glGroup, period, org, flip, ct, fx));
             _financialsOptions = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
             _pnlGrid = pnlGrid ?? throw new ArgumentNullException(nameof(pnlGrid));
             _charts = new PnlCharts(netTrendCanvas, netTrendLine, revExpCanvas, netTrendLabelGrid, revExpLabelGrid);
@@ -64,6 +71,13 @@ namespace Kor.Operations.Financials
         }
 
         private int _requestId;
+        private readonly Func<short, DateTime, DateTime, string?, bool, bool, CancellationToken, Task<GlProfitLossService.BuildResult>> _build;
+        private readonly Func<CancellationToken, Task<IReadOnlyList<GlTableInfo>>> _tables;
+        private readonly Func<short, short, int, string?, bool, FxRates?, CancellationToken, Task<IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow>>> _drill;
+
+        /// <summary>The export's two dialogs; a test replaces them.</summary>
+        internal Func<PnlPresenterParts.PreparedExport, Window?, string?> PickPath { get; set; } = PnlPresenterParts.AskWhereToSave;
+        internal Action<Window?, string, MessageBoxImage> Say { get; set; } = PnlPresenterParts.ShowExportMessage;
 
         /// <summary>
         /// D78 (Codex 20 Dec): the filters the result on screen was built with; export and drill use these, not the
@@ -72,9 +86,18 @@ namespace Kor.Operations.Financials
         public (short TableNo, string TableDisplay, DateTime From, DateTime To, string? Org, bool FlipSign)? AppliedFilters { get; private set; }
 
         /// <summary>The org, currency and sign of the result on screen, for the drill captions.</summary>
-        public string AppliedBasis => AppliedFilters is { } a
-            ? $"{PnlPresenterParts.Basis(a.Org, PnlFx)}, {(a.FlipSign ? "revenue shown as positive" : "signs as Deltek stores them")}"
+        public string AppliedBasis => AppliedBasisFor(0);
+
+        /// <summary>Third review 1-41: the same for the drill of one month (yyyymm), naming the rate of that month's year.</summary>
+        public string AppliedBasisFor(int period) => AppliedFilters is { } a
+            ? $"{PnlPresenterParts.DrillBasis(a.Org, PnlFx, period)}, {SignWords(a.FlipSign)}"
             : "";
+
+        /// <summary>The sign setting in words, for the drill captions and the posted grid's heading in Both (third review D78a).</summary>
+        internal static string SignWords(bool flipSign) => flipSign ? "revenue shown as positive" : "signs as Deltek stores them";
+
+        /// <summary>The sign the grid on screen was built with, as a sentence; empty when there is no grid.</summary>
+        internal string SignNote => AppliedFilters is { } a ? "Signs: " + SignWords(a.FlipSign) + "." : "";
 
         public GlProfitLossViewModel ViewModel { get; }
 
@@ -101,7 +124,7 @@ namespace Kor.Operations.Financials
             var requestId = _requestId;
             try
             {
-                var tables = await _service.GetTablesAsync(CancellationToken.None).ConfigureAwait(true);
+                var tables = await _tables(CancellationToken.None).ConfigureAwait(true);
 
                 ViewModel.Tables.Clear();
                 foreach (var t in tables)
@@ -169,14 +192,7 @@ namespace Kor.Operations.Financials
                     ClearStaleData();
                     ViewModel.ShowLoading();
                 }
-                var result = await _service.BuildProfitLossAsync(
-                    tableNo: table.TableNo,
-                    fromDate: from,
-                    toDate: to,
-                    orgFilter: org,
-                    flipSign: flip,
-                    forceRefresh: forceRefresh,
-                    cancelToken: _cts.Token).ConfigureAwait(true);
+                var result = await _build(table.TableNo, from, to, org, flip, forceRefresh, _cts.Token).ConfigureAwait(true);
                 if (requestId != _requestId)
                     return;
 
@@ -239,67 +255,42 @@ namespace Kor.Operations.Financials
 
         public void RenderCharts() => _charts.Render();
 
-        public Task<IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow>> LoadLineItemTransactionsAsync(
-            short tableNo,
-            short glGroup,
-            int period,
-            string? orgFilter,
-            bool flipSign,
-            CancellationToken cancelToken)
-        {
-            return _service.LoadLineItemTransactionsAsync(tableNo, glGroup, period, orgFilter, flipSign, cancelToken);
-        }
+        /// <summary>
+        /// Third review D75: the ledger rows of one month of a line of the result on screen, read with the table, org and sign the
+        /// result was built with (D78) and converted at the RESULT'S OWN rates. The drill read the rates again. Empty when
+        /// there is no result.
+        /// </summary>
+        public Task<IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow>> LoadDrillAsync(short glGroup, int period, CancellationToken cancelToken)
+            => AppliedFilters is { } applied && _lastResult is { } result
+                ? _drill(applied.TableNo, glGroup, period, applied.Org, applied.FlipSign, result.Fx, cancelToken)
+                : Task.FromResult((IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow>)Array.Empty<GlProfitLossService.LedgerTransactionDrilldownRow>());
 
-        public async Task ExportAsync(Window? owner)
+        /// <summary>
+        /// Third review D79a: the workbook of the result on screen now, its rows already read; null when there is nothing to export.
+        /// In Both the view makes the Billed and the posted workbook ready together, before the first dialog, so a refresh during the
+        /// first file's dialog or write cannot empty the second (it used to return in silence: the posted file was not written).
+        /// </summary>
+        public PnlPresenterParts.PreparedExport? PrepareExport()
         {
             var result = _lastResult;
             if (result == null || !ViewModel.CanExport)
-                return;
+                return null;
 
             // D78 (Codex 20 Dec): caption and file name from the filters the result was BUILT with.
             if (AppliedFilters is not { } applied)
-                return;
-            var tableNo = applied.TableNo;
+                return null;
             var (first, last) = PnlPresenterParts.WholeMonths(applied.From, applied.To);
             var from = first.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
             var to = last.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var writeWorkbook = PrepareWorkbook(result, applied, ViewModel.HideZeroRows);
-
-            var sfd = new SaveFileDialog
-            {
-                Title = "Export GL P&L",
-                Filter = "Excel Workbook|*.xlsx",
-                FileName = $"PnL_GL_{tableNo}_{from}_{to}.xlsx",
-                AddExtension = true,
-                OverwritePrompt = true
-            };
-
-            var accepted = owner != null ? sfd.ShowDialog(owner) : sfd.ShowDialog();
-            if (accepted != true)
-                return;
-
-            ViewModel.SetExporting(true);
-            try
-            {
-                var path = sfd.FileName;
-                await Task.Run(() => writeWorkbook(path)).ConfigureAwait(true);
-                if (owner != null)
-                    MessageBox.Show(owner, "Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
-                else
-                    MessageBox.Show("Export completed.", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                if (owner != null)
-                    MessageBox.Show(owner, $"Export failed:\n{ex.Message}", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
-                else
-                    MessageBox.Show($"Export failed:\n{ex.Message}", "Financials — Export To Excel", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                ViewModel.SetExporting(false);
-            }
+            return new PnlPresenterParts.PreparedExport("Export GL P&L", $"PnL_GL_{applied.TableNo}_{from}_{to}.xlsx", PrepareWorkbook(result, applied, ViewModel.HideZeroRows));
         }
+
+        /// <summary>Asks where to save a prepared workbook and writes it.</summary>
+        public Task SaveAsync(PnlPresenterParts.PreparedExport export, Window? owner)
+            => PnlPresenterParts.SaveAsync(export, owner, PickPath, Say, ViewModel.SetExporting);
+
+        public Task ExportAsync(Window? owner)
+            => PrepareExport() is { } export ? SaveAsync(export, owner) : Task.CompletedTask;
 
         private static GlTableInfo? PickBestDefaultTable(ObservableCollection<GlTableInfo> tables)
             => GlProfitLossService.DefaultTable(tables);
@@ -333,7 +324,8 @@ namespace Kor.Operations.Financials
                 ("Signs", applied.FlipSign ? "Revenue positive, expenses negative" : "As Deltek stores them"),
                 ("Currency", PnlPresenterParts.Currency(applied.Org, PnlFx, result.Periods)),
             }.Concat(PnlPresenterParts.UnfinishedMonthFilter(result.Periods)).ToArray();
-            return path => PnlPresenterParts.ExportToExcel(path, export, "GL", filters);
+            var notes = result.Notes;
+            return path => PnlPresenterParts.ExportToExcel(path, export, "GL", filters, notes);
         }
 
         private object CreateHeaderWithInfo(string text, string tooltipKey)
@@ -539,7 +531,19 @@ namespace Kor.Operations.Financials
             SummaryNet = "";
             SummaryNetNote = "";
             SummaryMargin = "";
+            ResultNotes = "";
         }
+
+        /// <summary>Third review D81, 1-36, 1-16a: what the result says a reader must be told (an account on two lines, an org outside
+        /// the three, the figures their ledger rows do not explain), under the months and the org. Blank when it has nothing to say.</summary>
+        public string ResultNotes
+        {
+            get => _resultNotes;
+            private set { _resultNotes = value ?? ""; OnPropertyChanged(); OnPropertyChanged(nameof(ResultNotesVisibility)); }
+        }
+
+        private string _resultNotes = "";
+        public Visibility ResultNotesVisibility => FinancialPostingPeriodLabels.VisibleWhenPresent(ResultNotes);
 
         /// <summary>Said where the months and the org stand, until the figures asked for are in.</summary>
         public void ShowLoading() => AsOfLabel = "Loading the figures from Deltek...";
@@ -614,6 +618,7 @@ namespace Kor.Operations.Financials
                 : "";
             SetMaxPostedPeriod(result.MaxPostedPeriod);
             AsOfLabel = $"{PnlPresenterParts.MonthsLabel(result.Periods)} {PnlPresenterParts.Basis(org, PnlFx, result.Periods)}.";
+            ResultNotes = string.Join("\n", result.Notes);
         }
 
         private void SetMaxPostedPeriod(int? maxPostedPeriod)
@@ -649,9 +654,10 @@ namespace Kor.Operations.Financials
             // query the prompt should already know is slow. Trend arrays
             // live on the result; the Presenter caches them as _lastNetTrend
             // etc. on a sibling class but we read from the result here.
-            PnlPresenterParts.AppendTrendBlock(sb, "Net trend", result.NetIncomeTrendValues, result.TrendLabels);
-            PnlPresenterParts.AppendTrendBlock(sb, "Revenue trend", result.RevenueTrendValues, result.TrendLabels);
-            PnlPresenterParts.AppendTrendBlock(sb, "Expense trend", result.ExpenseTrendValues, result.TrendLabels);
+            // Third review 1-37: revenue positive and spend positive under either sign setting, not sizes with a direction.
+            PnlPresenterParts.AppendPostedTrends(sb, result);
+            // Third review D81, 1-36, 1-16a: what the result says a reader must be told goes to Ask with the figures.
+            foreach (var note in result.Notes) sb.AppendLine(note);
 
             // BuildContext stays scope-only: current filters, displayed totals,
             // posting status, and on-screen trend arrays.

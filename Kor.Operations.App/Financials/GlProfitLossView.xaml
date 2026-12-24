@@ -181,6 +181,18 @@
                                    TextTrimming="CharacterEllipsis"/>
                     </Border>
 
+                    <!-- Third review D81: what the result says a reader must be told (an account on two lines). -->
+                    <Border x:Name="ResultNotesPanel"
+                            Background="#FFFEF3C7"
+                            BorderBrush="#FFF59E0B"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10"
+                            Margin="0,0,0,8"
+                            Visibility="{Binding ResultNotesVisibility, FallbackValue=Collapsed, TargetNullValue=Collapsed}">
+                        <TextBlock Text="{Binding ResultNotes, Mode=OneWay}" Foreground="#FF92400E" TextWrapping="Wrap"/>
+                    </Border>
+
                     <Border x:Name="ReconciliationPanel"
                             Background="#FFEFF6F2"
                             BorderBrush="#FF86B7A1"

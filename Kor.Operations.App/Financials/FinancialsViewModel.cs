@@ -154,6 +154,11 @@ namespace Kor.Operations.Financials
         public int ClientsWithValuedJobCount => ClientRows.Count(c => c.ValuedProjectCount > 0);
         public double ClientsRepeatPercent => ClientsWithValuedJobCount > 0
             ? (double)ClientsRepeatCount / ClientsWithValuedJobCount : 0;
+        /// <summary>Row 2-8 (third review, 23 Dec): what the screen shows for the two shares: a dash when there is nothing to divide
+        /// by (no client with a valued job; no lifetime fee). They read "0%" of nothing.</summary>
+        public string ClientsRepeatPercentText => PercentText.Share(ClientsRepeatPercent, ClientsWithValuedJobCount);
+        public string TopClientPercentOfTotalText => PercentText.Share(TopClientPercentOfTotal, ClientsLifetimeFee > 0 ? ClientsLifetimeFee : 0);
+
         public double ClientsLifetimeFee => ClientRows.Sum(c => c.LifetimeFee);
         /// <summary>R5d: unposted invoices included, as in each client's own Billed.</summary>
         public double ClientsLifetimeBilled => ClientRows.Sum(c => c.LifetimeBilledWithUnposted);
@@ -244,21 +249,43 @@ namespace Kor.Operations.Financials
         // D16 (Codex 20 Dec): what the revenue history could not place; null when nothing.
         public string? ForecastHistoryNote { get; private set; }
         public bool ForecastHistoryNoteVisible => !string.IsNullOrEmpty(ForecastHistoryNote);
+        /// <summary>Row 2-35c (third review, 23 Dec): the US dollar rate of each year the billing history on the chart falls in,
+        /// each with its own mark (provisional, or a final not yet confirmed), as the splits by year show them. The page's rate
+        /// note named today's rate only, while each month is converted at its own year's.</summary>
+        public string? ForecastFxNote { get; private set; }
+        public Visibility ForecastFxNoteVisibility => string.IsNullOrEmpty(ForecastFxNote) ? Visibility.Collapsed : Visibility.Visible;
+        internal static string? ForecastFxNoteFor(FxRates? fx, IReadOnlyList<RevenueMonthRow>? history)
+            => fx is null || history is null || history.Count == 0 ? null
+                : "Billing by month, US dollar jobs: " + fx.RatesNote(history.Min(h => h.MonthStart.Year), history.Max(h => h.MonthStart.Year));
         public string ForecastBacklogTitle => ForecastBacklogIsFirmWide ? "CURRENT BACKLOG" : "HOT-LIST BACKLOG";
         // The Overview's backlog adds an over-billed job as a minus, so the two figures differ; the tile says why (row 10464).
         public string ForecastBacklogNote => (ForecastBacklogIsFirmWide ? "unbilled fee, all active projects" : "unbilled fee, hot-list jobs only")
             + "; over-billed jobs count as zero";
-        public string ForecastMonthsOfBacklogDisplay => ForecastBacklogIsFirmWide
-            ? ForecastMonthsOfBacklog.ToString("N1", CultureInfo.CurrentCulture) : "—";
-        public string ForecastRunwayNote => ForecastBacklogIsFirmWide
-            ? "months at current pace. " + ForecastIdleBacklogNote : "needs All active: the pace is firm-wide";
+        /// <summary>D14 (third review, 23 Dec): the runway, or null when there is none to state (not All active, or no pace above
+        /// zero). <see cref="ForecastMonthsOfBacklog"/> keeps a number for the proof; the screen reads this one.</summary>
+        public double? ForecastRunwayMonths { get; private set; }
+        public string ForecastMonthsOfBacklogDisplay => ForecastRunwayMonths is double months
+            ? months.ToString("N1", CultureInfo.CurrentCulture) : "—";
+        public string ForecastRunwayNote => !ForecastBacklogIsFirmWide ? "needs All active: the pace is firm-wide"
+            : ForecastRunwayMonths is null ? "no pace: there is no monthly billing pace above zero to divide the backlog by. " + ForecastIdleBacklogNote
+            : "months at current pace. " + ForecastIdleBacklogNote;
+
+        /// <summary>Row 2-16 (third review): false when the forecast could not be worked out (no billing history, or no complete month
+        /// in it). Its tiles then show a dash, not $0: a forecast of nothing is not the same as no forecast.</summary>
+        public bool ForecastKnown { get; private set; }
+        private string ForecastMoney(double value) => ForecastKnown ? value.ToString("C0", CultureInfo.CurrentCulture) : "—";
+        public string ForecastTrailing12Text => ForecastMoney(ForecastTrailing12);
+        public string ForecastTrailing3Text => ForecastMoney(ForecastTrailing3);
+        public string ForecastNext3Text => ForecastMoney(ForecastNext3);
+        public string ForecastNext12Text => ForecastMoney(ForecastNext12);
 
         /// <summary>A10: the part of the backlog on jobs with no time and no invoice in the last 6 months (or ever).</summary>
         public double ForecastIdleBacklog { get; private set; }
         public string ForecastIdleBacklogNote => IdleBacklogNote(ForecastIdleBacklog, ForecastBacklog);
         internal static string IdleBacklogNote(double idle, double backlog)
-            => string.Format(CultureInfo.CurrentCulture, "{0:C0} of the backlog ({1:P0}) is on jobs with no time or invoice in the last {2} months",
-                idle, Math.Abs(backlog) > AnalyticsThresholds.RoundingDollarFloor ? idle / backlog : 0, JobActivitySet.IdleMonths);
+            // Row 2-8 (third review): with no backlog there is no share to state (it read "0%" of nothing).
+            => string.Format(CultureInfo.CurrentCulture, "{0:C0} of the backlog ({1}) is on jobs with no time or invoice in the last {2} months",
+                idle, PercentText.Share(Math.Abs(backlog) > AnalyticsThresholds.RoundingDollarFloor ? idle / backlog : 0, backlog), JobActivitySet.IdleMonths);
         internal static double IdleBacklog(IReadOnlyList<FinancialsProjectRow>? activeRows, double usdToCadRate, DateTime today)
             => activeRows?.Where(r => JobActivitySet.IsIdle(r.LastActivity, today)).Sum(r =>
             {
@@ -267,8 +294,10 @@ namespace Kor.Operations.Financials
             }) ?? 0;
 
         /// <summary>D14: months of runway = firm backlog / firm pace; null when the backlog is not firm-wide or there is no pace.</summary>
+        /// <remarks>D14 (third review): a pace of zero OR BELOW gives none. The test was on the size of the pace, so a negative
+        /// pace (a run of credit months) gave a negative runway.</remarks>
         internal static double? MonthsOfRunway(double backlog, double baseline, bool backlogIsFirmWide)
-            => backlogIsFirmWide && Math.Abs(baseline) > AnalyticsThresholds.RoundingDollarFloor ? backlog / baseline : null;
+            => backlogIsFirmWide && baseline > AnalyticsThresholds.RoundingDollarFloor ? backlog / baseline : null;
 
         /// <summary>
         /// Recompute the forecast timeline (24 months actual + 12 months projected).
@@ -295,9 +324,12 @@ namespace Kor.Operations.Financials
             ForecastNext3Span = "";
             ForecastNext12Span = "";
             ForecastBacklogIsFirmWide = backlogIsFirmWide;
+            ForecastKnown = false;
+            ForecastRunwayMonths = null;
 
             if (history == null || history.Count == 0)
             {
+                ForecastIdleBacklog = 0;   // row 2-16: it kept the figure of the load before
                 ForecastTrailing12 = 0;
                 ForecastTrailing3 = 0;
                 ForecastBacklog = 0;
@@ -345,6 +377,7 @@ namespace Kor.Operations.Financials
                 return;
             }
 
+            ForecastKnown = true;
             var trailing12Months = completeMonths.TakeLast(12).ToList();
             var trailing6Months = completeMonths.TakeLast(6).ToList();
             var trailing3Months = completeMonths.TakeLast(3).ToList();
@@ -442,7 +475,8 @@ namespace Kor.Operations.Financials
 
             ForecastIdleBacklog = IdleBacklog(activeRows, usdToCadRate, DateTime.Today);
             // Months-of-runway: backlog ÷ baseline. Independent "no-new-wins" warning.
-            ForecastMonthsOfBacklog = MonthsOfRunway(ForecastBacklog, baseline, backlogIsFirmWide) ?? 0;
+            ForecastRunwayMonths = MonthsOfRunway(ForecastBacklog, baseline, backlogIsFirmWide);
+            ForecastMonthsOfBacklog = ForecastRunwayMonths ?? 0;
 
             (ForecastChartMaxValue, ForecastChartNegativeAreaHeight) = ChartScale(ForecastTimeline.Select(m => m.Revenue));
 
@@ -513,6 +547,12 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(ForecastRunwayNote));
             OnPropertyChanged(nameof(ForecastIdleBacklog));
             OnPropertyChanged(nameof(ForecastIdleBacklogNote));
+            OnPropertyChanged(nameof(ForecastRunwayMonths));
+            OnPropertyChanged(nameof(ForecastKnown));
+            OnPropertyChanged(nameof(ForecastTrailing12Text));
+            OnPropertyChanged(nameof(ForecastTrailing3Text));
+            OnPropertyChanged(nameof(ForecastNext3Text));
+            OnPropertyChanged(nameof(ForecastNext12Text));
         }
         public ObservableCollection<PortfolioTrendPoint> PortfolioTrend { get; } = new();
         public ObservableCollection<string> UtilizationPmOptions { get; } = new();
@@ -653,6 +693,10 @@ namespace Kor.Operations.Financials
         /// <summary>D06 (Codex 20 Dec): hours or labour cost the load found on a labour code no column holds; null when none.</summary>
         public string? LaborCodeNote => LastSnapshot?.LaborCodeNote;
         public Visibility LaborCodeNoteVisibility => string.IsNullOrEmpty(LaborCodeNote) ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>Row 2-12 (third review): the line on the Overview card, for the scope shown. It read "Every project's" on the hot list.</summary>
+        public string OverviewCardLine => (_shownWatchlistOnly ?? _showWatchlistOnly)
+            ? "The hot-list projects' fee, hours and billing" : "Every active project's fee, hours and billing";
 
         internal static string FxRateNoteFor(FxRates fx)
             => fx.PositionNote() + " Job totals, receivables and backlog are positions as of today and use this rate; billing by month uses the rate of each month's own year. " + FxYearSplit.InTheDetail
@@ -918,6 +962,9 @@ namespace Kor.Operations.Financials
                 ForecastHistoryNote = snap.RevenueHistoryNote;
                 OnPropertyChanged(nameof(ForecastHistoryNote));
                 OnPropertyChanged(nameof(ForecastHistoryNoteVisible));
+                ForecastFxNote = ForecastFxNoteFor(snap.Fx, snap.RevenueHistory);
+                OnPropertyChanged(nameof(ForecastFxNote));
+                OnPropertyChanged(nameof(ForecastFxNoteVisibility));
                 OnPropertyChanged(nameof(ClientCountDisplay));
                 OnPropertyChanged(nameof(ClientsTotalCount));
                 OnPropertyChanged(nameof(ClientsLeftOutNote));
@@ -925,6 +972,8 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(ClientsRepeatCount));
                 OnPropertyChanged(nameof(ClientsWithValuedJobCount));   // Q1 (round 3): the base of the repeat share read 0 after the load
                 OnPropertyChanged(nameof(ClientsRepeatPercent));
+                OnPropertyChanged(nameof(ClientsRepeatPercentText));
+                OnPropertyChanged(nameof(TopClientPercentOfTotalText));
                 OnPropertyChanged(nameof(ClientsLifetimeFee));
                 OnPropertyChanged(nameof(ClientsLifetimeBilled));
                 OnPropertyChanged(nameof(ClientsOutstanding));
@@ -983,10 +1032,11 @@ namespace Kor.Operations.Financials
             catch (Exception ex)
             {
                 if (version != _requestVersion) return;
+                // Row 2-19a (third review, 23 Dec): the exception's type and raw message go to the log, not on the screen.
+                Serilog.Log.Warning(ex, "Financials: the load of {Scope} failed.", scopeKey);
                 ErrorMessage =
                     "Unable to load financial data from Deltek. " +
-                    "The window remains responsive; try Refresh.\n\n" +
-                    $"{ex.GetType().Name}: {ex.Message}";
+                    "The window remains responsive; try Refresh. The technical detail is in the log.";
                 if (RestoreAppliedRates())
                     ErrorMessage += "\n\nThe budgets keep the earlier rates; press Recalculate to try the new ones again.";
                 RevertScopeToShownRows(ErrorMessage);
@@ -1057,6 +1107,7 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(DataStateMessage));
             OnPropertyChanged(nameof(DataStateVisibility));
             OnPropertyChanged(nameof(PortfolioVisibility));
+            OnPropertyChanged(nameof(OverviewCardLine));
         }
 
         /// <summary>
@@ -1278,12 +1329,14 @@ namespace Kor.Operations.Financials
                     sb.AppendLine("Cash accounts included:");
                     foreach (var account in cashKpi.CashAccountRows)
                     {
+                        // Row 2-35e (third review, 23 Dec): each balance with its currency; "$" alone did not say which dollars.
                         sb.AppendLine(string.Format(
                             System.Globalization.CultureInfo.CurrentCulture,
-                            "  {0} {1} ({2}): {3:C0}",
+                            "  {0} {1} ({2}): {3} {4:N0}",
                             account.Company,
                             account.Account,
                             account.Org,
+                            string.IsNullOrWhiteSpace(account.Currency) ? "currency not stated" : account.Currency.Trim(),
                             account.Balance));
                     }
                 }
@@ -1355,6 +1408,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"  Direct Labor Cost: ${p.TotalDirectLaborCost * p.Fx:N0}  Supplier Costs: ${p.SupplierCostCad:N0}");
                 sb.AppendLine($"  Multiplier: {p.Multiplier:N2}  Margin: {p.Margin:P1}  Profit: ${p.ProfitCad:N0}");
                 sb.AppendLine($"  {FinancialCaveats.AssumeOverheadRateShort}");   // row 10707: Margin and Profit rest on it
+                sb.AppendLine($"  {FinancialCaveats.AssumeSupplierCostOnJobs}");   // row 2-35b (third review): so do the supplier costs
             }
             var c = _selectedClient;
             if (c != null)
@@ -1366,6 +1420,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"  Lifetime Direct Labor Cost: ${c.LifetimeDirectLaborCost:N0}  Supplier Costs: ${c.LifetimeSubconsultantCost:N0}");
                 sb.AppendLine($"  Lifetime Multiplier: {c.LifetimeMultiplier:N2}  Profit: ${c.LifetimeProfitDollars:N0}");
                 sb.AppendLine($"  {FinancialCaveats.AssumeOverheadRateShort}");   // row 10707: Profit rests on it
+                sb.AppendLine($"  {FinancialCaveats.AssumeSupplierCostOnJobs}");   // row 2-35b (third review)
                 sb.AppendLine($"  Outstanding AR: ${c.Outstanding:N0}  90+: ${c.Outstanding90Plus:N0}  Tenure: {c.YearsAsClient:N1} years");
             }
             return sb.ToString();

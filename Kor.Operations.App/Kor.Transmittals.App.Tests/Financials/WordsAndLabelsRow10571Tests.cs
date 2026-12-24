@@ -548,7 +548,7 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains("Ticked, revenue is shown as a positive amount and expenses as negative. Not ticked, every amount keeps the sign Deltek stores it with.", d.Description, StringComparison.Ordinal);
         Assert.Contains("Turns the sign of every general ledger amount before it is shown.", d.Description, StringComparison.Ordinal);   // the rule is kept
         Assert.Contains("(\"Signs\", applied.FlipSign ? \"Revenue positive, expenses negative\" : \"As Deltek stores them\")", presenter, StringComparison.Ordinal);
-        Assert.Contains("{(a.FlipSign ? \"revenue shown as positive\" : \"signs as Deltek stores them\")}", presenter, StringComparison.Ordinal);
+        Assert.Contains("flipSign ? \"revenue shown as positive\" : \"signs as Deltek stores them\"", presenter, StringComparison.Ordinal);
     }
 
     /// <summary>Item 2, not a fault in the app: a month's drill is titled with the month alone on both P&amp;Ls, and looks up by the period.
@@ -719,10 +719,10 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains($"({(split.Years[0].IsProvisional ? "provisional" : "final")}, {FinancialCaveats.UsRateAwaitingShort})", lines[1], StringComparison.Ordinal);
         // Words only: the year's figures, the sum and the closing line are what they were.
         Assert.Equal((2025, 50_000m, 1.3985m, false, 69_925.00m), (split.Years[0].Year, split.Years[0].Usd, split.Years[0].Rate, split.Years[0].IsProvisional, split.Years[0].Cad));
-        Assert.Equal("2026: USD 10,000.00 x 1.39 (provisional) = CAD 13,900.00", lines[2]);
+        Assert.Equal("2026: USD 10,000.00 x 1.39 (provisional: 1 daily rates to 21 Dec 2026) = CAD 13,900.00", lines[2]);
         Assert.Equal("Sum of the years: USD 60,000.00 = CAD 83,825.00", lines[3]);
         Assert.Equal("Difference from converting the whole at this year's rate: CAD -425.00", lines[4]);
-        Assert.Equal("In the total shown: USD 60,000.00 x 1.39, the 2026 rate (provisional) = CAD 83,400.00", lines[5]);
+        Assert.Equal("In the total shown: USD 60,000.00 x 1.39, the 2026 rate (provisional: 1 daily rates to 21 Dec 2026) = CAD 83,400.00", lines[5]);
         Assert.Equal(1, lines.Count(l => l.Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal)));
 
         // The same condition as the rate notes: a year's line carries the mark exactly when YearNote marks that year's rate.

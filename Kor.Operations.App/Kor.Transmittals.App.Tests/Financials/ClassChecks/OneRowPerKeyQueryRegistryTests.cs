@@ -120,6 +120,7 @@ public sealed class OneRowPerKeyQueryRegistryTests
         ["Kor.Operations.Business/CashFinancialsService.cs::LoadCashHistory"] = "NOTREACHED: per (period) and per account",
         ["Kor.Operations.Business/CashFinancialsService.cs::LoadUnpostedCashOverlay"] = "NOTREACHED: Dictionary per (account, org)",
         ["Kor.Operations.Business/CashFinancialsService.cs::LoadPostedCash"] = "NOTREACHED: Dictionary per (account, org)",
+        ["Kor.Operations.Business/CashFinancialsService.cs::LoadPostedAhead"] = "NOTREACHED: ledger lines per (account, org, period, posting run) and the GL summary per (account, org, period)",
         ["Kor.Operations.Business/RecentBilledService.cs::LoadPerPeriodFirmwide"] = "NOTREACHED: Dictionary per (period, currency)",
         ["Kor.Operations.Business/ImpactHistory.cs::LoadAsync"] = "NOTREACHED: impact ledger rows per (period, project)",
         ["Kor.Operations.Mcp/Alerts/Rules/Cash/ArAgingRule.cs::RunAsync"] = "NOTREACHED: Mcp DB (D106 case-link exclusion, text only in CollectionsSqlShapeTests)",

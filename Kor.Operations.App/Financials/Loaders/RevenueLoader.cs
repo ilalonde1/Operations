@@ -28,7 +28,10 @@ internal sealed record RevenueLoadResult(
     // D56 (Codex 20 Dec): which parts were read. A failed part used to become empty data.
     bool SeriesLoaded = true,
     bool PayerRowsLoaded = true,
-    bool RealtimeLoaded = true)
+    bool RealtimeLoaded = true,
+    // 1-11a (third review, 23 Dec): false when the accounting calendar could not be read. The months are then taken as
+    // calendar months, which is right only if the accounting periods are calendar months, so the banner says it.
+    bool CalendarLoaded = true)
 {
     internal static readonly RevenueLoadResult Empty = new(
         new Dictionary<string, PrAgg>(StringComparer.OrdinalIgnoreCase),
@@ -42,7 +45,8 @@ internal sealed record RevenueLoadResult(
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
         SeriesLoaded: false,
         PayerRowsLoaded: false,
-        RealtimeLoaded: false);
+        RealtimeLoaded: false,
+        CalendarLoaded: false);
 }
 
 internal static class RevenueLoader
@@ -53,13 +57,15 @@ internal static class RevenueLoader
     {
         catalog = DeltekCatalogValidator.ResolveCatalog(catalog);
         Dictionary<string, CalRow> calendar;
+        var calendarLoaded = true;
         // D56 (Codex 20 Dec): a cancellation is rethrown (it used to become empty data), and every failed part is
         // reported on the result (SeriesLoaded / PayerRowsLoaded / RealtimeLoaded) instead of arriving as zeros.
         try { calendar = TryLoadCalendar(cn, catalog, ct); }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            // Not a data loss: BuildSeries falls back to calendar months for a yyyyMM period.
+            // BuildSeries falls back to calendar months for a yyyyMM period; 1-11a: the fallback is reported, not only logged.
+            calendarLoaded = false;
             Log.Error(ex, "Failed to load accounting calendar in {Loader}.", nameof(RevenueLoader));
             calendar = new Dictionary<string, CalRow>(StringComparer.OrdinalIgnoreCase);
         }
@@ -173,7 +179,8 @@ internal static class RevenueLoader
             LedgerArInvoicedSincePeriod: ledgerArSincePeriodInt,
             SeriesLoaded: seriesLoaded,
             PayerRowsLoaded: payerRowsLoaded,
-            RealtimeLoaded: realtimeLoaded);
+            RealtimeLoaded: realtimeLoaded,
+            CalendarLoaded: calendarLoaded);
     }
 
     private static int NextPeriodInt(int yyyymm)
@@ -475,7 +482,7 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
             if (period.Length == 6 &&
                 int.TryParse(period.Substring(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var y) &&
                 int.TryParse(period.Substring(4, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var m) &&
-                m >= 1 && m <= 12)
+                m >= 1 && m <= 12 && y >= 1 && y <= 9998)   // 1-11b: period "000001" used to throw in the date and take the whole series down
             {
                 return new DateTime(y, m, 1).AddMonths(1).AddDays(-1);
             }
@@ -533,7 +540,7 @@ WHERE WBS1 IN ({ExecutiveSummaryLoaderSupport.MakeInListPlaceholders(chunk.Count
             if (t.Length != 6 ||
                 !int.TryParse(t.Substring(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var y) ||
                 !int.TryParse(t.Substring(4, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var m) ||
-                m < 1 || m > 12) return false;
+                m < 1 || m > 12 || y < 1 || y > 9998) return false;
             month = new DateTime(y, m, 1);
             return true;
         }

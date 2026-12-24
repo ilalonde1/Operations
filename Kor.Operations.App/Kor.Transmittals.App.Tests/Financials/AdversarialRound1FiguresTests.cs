@@ -81,8 +81,8 @@ public sealed class AdversarialRound1FiguresTests
     public void F1_EveryAllOrgsRead_LeavesTheDividendOut_AndTheTileNamesIt()
     {
         var gl = Source("Kor.Operations.Business", "GlProfitLossService.cs");
-        // The statement lines, the lines on no statement line, and the drill of a line.
-        Assert.Equal(3, Regex.Matches(gl, @"(convertUsaToCad|allOrgs) \? .{0,12}IsNotOwnDividend\(").Count);
+        // The statement lines, the lines on no statement line, the drill of a line, and the check of every line against its ledger rows (1-16a).
+        Assert.Equal(4, Regex.Matches(gl, @"(convertUsaToCad|allOrgs) \? .{0,12}IsNotOwnDividend\(").Count);
         var d = With(SyntheticDeltekData.Default() with { GlPnlDataLoaded = true, GlPnlFromPeriod = 202512, GlPnlToPeriod = 202611, GlNetIncome12Mo = 414_955 }, "GlOwnDividend12Mo", 386_592.0);
         Assert.Contains("386,592 from KOR's own US company", T.Kpi(T.Build(deltek: d), "Net Income (T12mo)").SubText, StringComparison.Ordinal);
         // Q6 (round 3): the caption is read only in the drill-in; the tile itself says it under the figure.

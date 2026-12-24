@@ -77,6 +77,8 @@ public sealed record ExecutiveSummaryDeltekData(
     // Ledger lines on a cash account that match no single bank account, CAD and USD apart (row 10464).
     double CashUnmatchedCad = 0.0,
     double CashUnmatchedUsd = 0.0,
+    // 1-8c (third review, 23 Dec): what Deltek has posted on the cash accounts under a date after today; not in the cash figures. Empty when none.
+    string CashPostedAheadNote = "",
     // D57 (Codex 20 Dec): the 12 whole months the Net Multiplier / DSO / labor margin cover (yyyyMM, inclusive).
     int FirmHealthFromPeriod = 0,
     int FirmHealthToPeriod = 0,
@@ -102,8 +104,29 @@ public sealed record ExecutiveSummaryDeltekData(
     // Finding 6 (row 10464): the allowance for doubtful accounts (GL account 1205), CAD-equivalent; null = not read.
     double? ArDoubtfulAllowance = null,
     // Finding 1: the dividend from KOR's own US company, left out of the three GL figures above.
-    double GlOwnDividend12Mo = 0.0)
+    double GlOwnDividend12Mo = 0.0,
+    // Third review, 23 Dec. D57a: which of the two firm-health reads worked (FirmHealthDataLoaded is both together).
+    bool FirmHealthBilledLoaded = true,
+    bool FirmHealthLabourLoaded = true,
+    // D56c: false when the AR of the projects in scope could not be worked out; ArPayerRows is then empty, which is not "none".
+    bool ArPayerRowsLoaded = true)
 {
+    /// <summary>D57a: the billing that DSO divides by was read. The whole flag false with neither part named (an older
+    /// caller) counts as not read.</summary>
+    public bool DsoBaseRead() => FirmHealthBilledLoaded && (FirmHealthDataLoaded || !FirmHealthLabourLoaded);
+
+    /// <summary>Both firm-health reads worked: Net Multiplier and Labor Margin can be shown.</summary>
+    public bool FirmHealthRead() => FirmHealthDataLoaded && FirmHealthBilledLoaded && FirmHealthLabourLoaded;
+
+    /// <summary>1-25: which firm-health read failed, in words; the three tiles each said "Firm-health dataset unavailable."</summary>
+    public string FirmHealthFailure() => (FirmHealthBilledLoaded, FirmHealthLabourLoaded) switch
+    {
+        (false, false) => FirmHealthResult.FailedBoth,
+        (false, true) => FirmHealthResult.FailedBilled,
+        (true, false) => FirmHealthResult.FailedLabour,
+        _ => "The read of the last 12 months' invoices or timesheet labour cost from Deltek failed",
+    };
+
     /// <summary>The one read of the US dollar rule this load converted on (FxRates; row 10572): the tiles take the words
     /// beside their converted figures from it (the rate, and for a provisional one the days and the last date).</summary>
     public FxRates? Fx { get; init; }
@@ -113,7 +136,7 @@ public sealed record ExecutiveSummaryDeltekData(
 
     /// <summary>The words for the cash balance: the rate of the year of its latest month, and only that year (in January the
     /// latest month is still December: code review 22 Dec, M3). With a leading space; "" when no read is held.</summary>
-    public string FxCashNote() => Fx is null ? "" : " " + Fx.BalanceNote(FxRates.YearOfPeriod(CashPeriod) ?? Fx.Today.Year, FxConfiguredUse.Cash);
+    public string FxCashNote() => Fx is null ? "" : " " + Fx.BalanceNote(FxRates.ReadPeriod(CashPeriod).Year, FxConfiguredUse.Cash);   // 3-8: a month that is no period says it has no year
 }
 
 public sealed record TrendPayerAmountRow(
@@ -236,10 +259,6 @@ public sealed class ExecutiveSummaryDeltekLoader
                 revenue = RevenueLoadResult.Empty;
                 loaderFailures.Add($"Revenue: {ex.GetType().Name}: {ex.Message}");
             }
-            // D56 (Codex 20 Dec): a part of the revenue read that failed inside the loader is named on the banner too.
-            if (!revenue.SeriesLoaded) loaderFailures.Add("Revenue: the read of the monthly billing and AR figures failed.");
-            if (!revenue.PayerRowsLoaded) loaderFailures.Add("Revenue: the per-project breakdown read failed.");
-            if (!revenue.RealtimeLoaded) loaderFailures.Add("Revenue: the read of the invoices since the last posted month failed.");
 
             UtilizationResult utilization;
             try { utilization = _utilizationService.Load(cn, wbs1, ct); }
@@ -250,7 +269,6 @@ public sealed class ExecutiveSummaryDeltekLoader
                 utilization = UtilizationResult.Empty;
                 loaderFailures.Add($"Utilization: {ex.GetType().Name}: {ex.Message}");
             }
-            if (!utilization.ProjectRowsLoaded && utilization.DataLoaded) loaderFailures.Add("Utilization: the per-project breakdown read failed.");
 
             ArFinancialsResult ar;
             var arOk = true;
@@ -293,32 +311,10 @@ public sealed class ExecutiveSummaryDeltekLoader
                 loaderFailures.Add($"GL Net Income: {ex.GetType().Name}: {ex.Message}");
             }
 
-            loaderFailures.AddRange(NotLoadedMessages(firmHealth, glPnl, loaderFailures));
-
-            // D55 (Codex 20 Dec): say which reads failed, so the tiles built on them show "unavailable", not zeros.
-            if (cashOk && !cash.OverlayLoaded) loaderFailures.Add("Cash: the sub-ledger overlay read failed; cash is GL-only.");
+            // Third review, 23 Dec (class K1): every flag a read leaves false is named on the banner and carried to the tiles
+            // by Assemble, which needs no connection, so one check can fail every part (FailedReadPartsClassTests).
             return Assemble(cash, utilization, ar, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures, cashOk, arOk)
-                with
-                {
-                    ArLoaded = arOk,
-                    Fx = fx,
-                    ArDoubtfulAllowance = allowance,
-                    CashLoaded = cashOk,
-                    // D56 (Codex 20 Dec)
-                    RevenueLoaded = revenue.SeriesLoaded,
-                    RevenuePayerRowsLoaded = revenue.PayerRowsLoaded,
-                    RealtimeOverlayLoaded = revenue.RealtimeLoaded,
-                    UtilizationLoaded = utilization.DataLoaded,
-                    UtilizationRowsLoaded = utilization.ProjectRowsLoaded,
-                    // D59/D60 (Codex 20 Dec)
-                    CashOverlayCadEquivalent = cash.UnpostedOverlay.Cad + (cash.UnpostedOverlay.Usa * cash.UsdToCadRate) + cash.UnpostedOverlay.Bcc,
-                    CashOverlayLoaded = cash.OverlayLoaded,
-                    CashUnmatchedCad = cash.UnmatchedCad,
-                    CashUnmatchedUsd = cash.UnmatchedUsd,
-                    // D57 (Codex 20 Dec)
-                    FirmHealthFromPeriod = firmHealth.FromPeriod,
-                    FirmHealthToPeriod = firmHealth.ToPeriod,
-                };
+                with { Fx = fx, ArDoubtfulAllowance = allowance };
         }, ct);
     }
 
@@ -354,8 +350,37 @@ public sealed class ExecutiveSummaryDeltekLoader
         {
             if (!loaded && !alreadyListed.Any(m => m.StartsWith(name, StringComparison.Ordinal))) lines.Add(name + " " + why);
         }
-        Add(firmHealth.DataLoaded, "Net Multiplier / DSO:", "the billed or labor-cost read failed; Labor Margin is affected too.");
+        // D57a / 1-25 (third review): the line says which of the two reads failed, and what it leaves standing.
+        Add(firmHealth.DataLoaded, "Net Multiplier / DSO:", firmHealth.NotLoadedReason + (firmHealth.BilledLoaded
+            ? "; Net Multiplier and Labor Margin are not shown, DSO is."
+            : "; Net Multiplier, Labor Margin and DSO are not shown."));
         Add(glPnl.DataLoaded, "GL Net Income:", "not loaded (the read failed, nothing is posted yet, or the Income Statement table was not found or has no sections).");
+        return lines;
+    }
+
+    /// <summary>
+    /// Class K1 (third review, 23 Dec): one line for every part of a read that came back "not loaded", unless its exception
+    /// is already listed. These lines used to be added one by one inside TryLoadAsync, which needs a live connection, so no
+    /// test could fail a part; and three parts had no line at all: no bank account (1-9a), the accounting calendar (1-11a),
+    /// and a timesheet read that the service caught itself.
+    /// </summary>
+    internal static IReadOnlyList<string> PartFailures(
+        CashFinancialsResult cash, bool cashRead, RevenueLoadResult revenue, UtilizationResult utilization,
+        FirmHealthResult firmHealth, GlPnlT12moLoadResult glPnl, IReadOnlyList<string> alreadyListed)
+    {
+        var lines = new List<string>();
+        if (cashRead && !cash.DataLoaded) lines.Add("Cash: " + cash.NotLoadedReason);
+        // D55 (Codex 20 Dec): say which reads failed, so the tiles built on them show "unavailable", not zeros.
+        if (cashRead && cash.DataLoaded && !cash.OverlayLoaded) lines.Add("Cash: the sub-ledger overlay read failed; cash is GL-only.");
+        // D56 (Codex 20 Dec): a part of the revenue read that failed inside the loader is named on the banner too.
+        if (!revenue.SeriesLoaded) lines.Add("Revenue: the read of the monthly billing and AR figures failed.");
+        if (!revenue.PayerRowsLoaded) lines.Add("Revenue: the per-project breakdown read failed.");
+        if (!revenue.RealtimeLoaded) lines.Add("Revenue: the read of the invoices since the last posted month failed.");
+        if (!revenue.CalendarLoaded) lines.Add("Revenue: the accounting calendar could not be read, so each period is taken as its calendar month.");
+        if (!utilization.DataLoaded && !alreadyListed.Any(m => m.StartsWith("Utilization:", StringComparison.Ordinal)))
+            lines.Add("Utilization: the timesheet read failed.");
+        if (!utilization.ProjectRowsLoaded && utilization.DataLoaded) lines.Add("Utilization: the per-project breakdown read failed.");
+        lines.AddRange(NotLoadedMessages(firmHealth, glPnl, alreadyListed));
         return lines;
     }
 
@@ -385,18 +410,16 @@ public sealed class ExecutiveSummaryDeltekLoader
         if (arRead && Math.Abs(ar.FirmwideOutstandingCadEquiv) <= zeroThreshold)
             issues.Add("AR Outstanding firmwide is $0 — the read likely left every invoice out, or Deltek returned none.");
 
-        if (firmHealth.DataLoaded)
-        {
-            if (firmHealth.NetServiceRevenue12Mo <= zeroThreshold)
-                issues.Add("Trailing-12mo billed is $0 — the read left every invoice line out (typically the accounts are written differently in Deltek, or the account list is wrong).");
-            if (firmHealth.DirectLaborCost12Mo <= zeroThreshold)
-                issues.Add("Trailing-12mo Direct Labor Cost is $0 — the read left every timesheet line out (check the time codes and the overhead project numbers).");
-        }
+        // Each of the two reads on its own (D57a): a zero is only suspicious for a read that worked.
+        if ((firmHealth.DataLoaded || firmHealth.BilledLoaded) && firmHealth.NetServiceRevenue12Mo <= zeroThreshold)
+            issues.Add("Trailing-12mo billed is $0 — the read left every invoice line out (typically the accounts are written differently in Deltek, or the account list is wrong).");
+        if ((firmHealth.DataLoaded || firmHealth.LabourLoaded) && firmHealth.DirectLaborCost12Mo <= zeroThreshold)
+            issues.Add("Trailing-12mo Direct Labor Cost is $0 — the read left every timesheet line out (check the time codes and the overhead project numbers).");
 
         return issues;
     }
 
-    private static ExecutiveSummaryDeltekData Assemble(
+    internal static ExecutiveSummaryDeltekData Assemble(
         CashFinancialsResult cash,
         UtilizationResult utilization,
         ArFinancialsResult ar,
@@ -409,30 +432,63 @@ public sealed class ExecutiveSummaryDeltekLoader
         bool cashRead,
         bool arRead)
     {
-        // Fold Type-3 silent-zero issues into the loader-failures banner.
+        // 1-9a (third review): a cash result that says "not loaded" (no bank account) is a failed cash read for every tile.
+        var cashLoaded = cashRead && cash.DataLoaded;
         var combinedFailures = loaderFailures.ToList();
-        combinedFailures.AddRange(DetectSuspiciousZeros(cash, ar, firmHealth, cashRead, arRead));
-        var scopedArOutstanding = 0.0;
-        if (scopedWbs1.Count > 0)
-        {
-            var wbs1Set = new HashSet<string>(scopedWbs1, StringComparer.OrdinalIgnoreCase);
-            scopedArOutstanding = ar.ProjectRows
-                .Where(r => wbs1Set.Contains((r.Wbs1 ?? string.Empty).Trim()))
-                .Sum(r => r.Total);
-        }
+        combinedFailures.AddRange(PartFailures(cash, cashRead, revenue, utilization, firmHealth, glPnl, combinedFailures));
+        // Fold Type-3 silent-zero issues into the loader-failures banner.
+        combinedFailures.AddRange(DetectSuspiciousZeros(cash, ar, firmHealth, cashLoaded, arRead));
 
+        // D56c (third review): a failure here used to leave an empty list, which reads "no project owes anything". It is
+        // now flagged, named on the banner, and the trends say the rows could not be worked out.
+        var scopedArOutstanding = 0.0;
         IReadOnlyList<TrendPayerAmountRow> arPayerRows;
+        var arPayerRowsLoaded = true;
         try
         {
+            if (scopedWbs1.Count > 0)
+            {
+                var wbs1Set = new HashSet<string>(scopedWbs1, StringComparer.OrdinalIgnoreCase);
+                scopedArOutstanding = ar.ProjectRows
+                    .Where(r => wbs1Set.Contains((r.Wbs1 ?? string.Empty).Trim()))
+                    .Sum(r => r.Total);
+            }
             arPayerRows = ScopedArPayerRows(ar.ProjectRows, scopedWbs1, revenue.PayerByWbs);
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to build AR payer breakdown in {Loader}.", nameof(ExecutiveSummaryDeltekLoader));
+            scopedArOutstanding = 0.0;
             arPayerRows = new List<TrendPayerAmountRow>();
+            arPayerRowsLoaded = false;
+            combinedFailures.Add("AR: the receivables of the projects in scope could not be worked out from the rows read, so the two trends do not list them. The firm-wide AR tiles are not affected.");
         }
 
-        return new ExecutiveSummaryDeltekData(
+        return Data() with
+        {
+            ArLoaded = arRead,
+            CashLoaded = cashLoaded,
+            ArPayerRowsLoaded = arPayerRowsLoaded,
+            // D56 (Codex 20 Dec)
+            RevenueLoaded = revenue.SeriesLoaded,
+            RevenuePayerRowsLoaded = revenue.PayerRowsLoaded,
+            RealtimeOverlayLoaded = revenue.RealtimeLoaded,
+            UtilizationLoaded = utilization.DataLoaded,
+            UtilizationRowsLoaded = utilization.ProjectRowsLoaded,
+            // D59/D60 (Codex 20 Dec)
+            CashOverlayCadEquivalent = cash.UnpostedOverlay.Cad + (cash.UnpostedOverlay.Usa * cash.UsdToCadRate) + cash.UnpostedOverlay.Bcc,
+            CashOverlayLoaded = cash.OverlayLoaded,
+            CashUnmatchedCad = cash.UnmatchedCad,
+            CashUnmatchedUsd = cash.UnmatchedUsd,
+            CashPostedAheadNote = cash.PostedAhead.Note(),
+            // D57 (Codex 20 Dec), D57a (third review)
+            FirmHealthFromPeriod = firmHealth.FromPeriod,
+            FirmHealthToPeriod = firmHealth.ToPeriod,
+            FirmHealthBilledLoaded = firmHealth.DataLoaded || firmHealth.BilledLoaded,
+            FirmHealthLabourLoaded = firmHealth.DataLoaded || firmHealth.LabourLoaded,
+        };
+
+        ExecutiveSummaryDeltekData Data() => new ExecutiveSummaryDeltekData(
             cash.Total, cash.CombinedCadEquivalent, cash.Cad, cash.Usa, cash.Bcc, cash.UsdToCadRate, cash.Period, cash.History, cash.PerAccount,
             utilization.Pct, utilization.BillableHours, utilization.TotalHours, utilization.ProjectRows,
             ar.Outstanding, scopedArOutstanding, ar.Over60,
@@ -449,9 +505,9 @@ public sealed class ExecutiveSummaryDeltekLoader
             LedgerArInvoicedSincePeriod: revenue.LedgerArInvoicedSincePeriod,
             NetServiceRevenue12Mo: firmHealth.NetServiceRevenue12Mo,
             DirectLaborCost12Mo: firmHealth.DirectLaborCost12Mo,
-            NetMultiplier: firmHealth.NetMultiplier,
+            NetMultiplier: firmHealth.NetMultiplier ?? 0.0,   // the tiles test the base before they show it (D57c)
             NetProfit12Mo: firmHealth.NetProfit12Mo,
-            DaysSalesOutstanding: firmHealth.DaysSalesOutstanding,
+            DaysSalesOutstanding: firmHealth.DaysSalesOutstanding ?? 0.0,
             FirmHealthDataLoaded: firmHealth.DataLoaded,
             LoaderFailureMessages: combinedFailures,
             ArFirmwideOutstandingInCollections: ar.FirmwideOutstandingInCollectionsCadEquiv,

@@ -114,7 +114,7 @@ public sealed class OneDefinitionPerMetricTests
         var uses = new[] { "BilledFinancialsService.cs", "GlProfitLossService.cs" }.ToDictionary(f => f, f => Regex.Matches(
             File.ReadAllText(Path.Combine(Root, "Kor.Operations.Business", f)), @"LedgerSql\.AllPostingLines\(").Count);
         Assert.Equal(2, uses["BilledFinancialsService.cs"]);   // the lines and their month drill
-        Assert.Equal(1, uses["GlProfitLossService.cs"]);       // the month drill
+        Assert.Equal(2, uses["GlProfitLossService.cs"]);       // the month drill, and the check of every line (1-16a)
     }
 
     /// <summary>
@@ -604,6 +604,11 @@ public sealed class OneDefinitionPerMetricTests
         ["GetDate"] = (null, "a data-reader cell read"),
         ["Load"] = (null, "UnpagedGrid paging vs the GL T12 and revenue loaders"),
         ["LoadCore"] = (null, "each Executive service's own Deltek read"),
+        ["Note"] = (null, "HoursLeftOver (jobs with no hours budget) and CashPostedAhead (cash posted under a later date): two sentences on two things"),
+        ["Compose"] = (null, "FirmAnalyticsService, FirmHealthService and BacklogService each put their own result together from their own reads"),
+        ["PrepareExport"] = (null, "each P&L presenter's own result, file name and filters; both write through PnlPresenterParts.ExportToExcel (PrepareWorkbook)"),
+        ["SaveAsync"] = (null, "each P&L presenter's Export button; both call PnlPresenterParts.SaveAsync"),
+        ["LoadDrillAsync"] = (null, "each P&L presenter's own ledger rows, at the rates of its own result"),
     };
 
     private const string KnownCopy = "KNOWN COPY (row 10464): ";

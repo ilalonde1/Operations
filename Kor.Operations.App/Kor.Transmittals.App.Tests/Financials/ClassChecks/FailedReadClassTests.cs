@@ -57,7 +57,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
         ("CashLoaded", "D55", "cash", true, new[]
         {
             "CashTotal", "CashCombinedCadEquivalent", "CashCad", "CashUsa", "CashBcc", "CashPeriod", "CashHistory",
-            "CashPerAccount", "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd",
+            "CashPerAccount", "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd", "CashPostedAheadNote",
         }, null),
         ("RevenueLoaded", "D56", "PRSummaryMain revenue series", true, new[]
         {
@@ -81,13 +81,16 @@ public sealed class FailedReadExecutiveSummaryClassTests
         }, null),
         ("CashOverlayLoaded", "D60", "cash sub-ledger overlay", false, new[]
         {
-            "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd",
+            "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd", "CashPostedAheadNote",
         }, null),
         ("FirmHealthDataLoaded", "D55", "trailing-12-month firm health", true, new[]
         {
             "NetServiceRevenue12Mo", "DirectLaborCost12Mo", "NetMultiplier", "NetProfit12Mo", "DaysSalesOutstanding",
             "FirmHealthFromPeriod", "FirmHealthToPeriod",
         }, null),
+        ("FirmHealthBilledLoaded", "D57a", "last 12 months' invoices", true, new[] { "NetServiceRevenue12Mo", "NetMultiplier", "NetProfit12Mo", "DaysSalesOutstanding" }, null),
+        ("FirmHealthLabourLoaded", "D57a", "last 12 months' labour cost", true, new[] { "DirectLaborCost12Mo", "NetMultiplier", "NetProfit12Mo" }, null),
+        ("ArPayerRowsLoaded", "D56c", "AR of the projects in scope", false, new[] { "ArPayerRows" }, null),
         ("GlPnlDataLoaded", "class", "GL P&L trailing 12 months", true, new[]
         {
             "GlRevenue12Mo", "GlExpenses12Mo", "GlNetIncome12Mo", "GlPnlFromPeriod", "GlPnlToPeriod", "GlPnlMaxPostedPeriod", "GlOwnDividend12Mo",
@@ -659,7 +662,7 @@ public sealed class FailedReadScreenClassTests
         [Bus + "ArFinancialsService.cs::LoadInvoiceArBalances"] = "Executive", [Bus + "ArFinancialsService.cs::LoadFirmwideArTotals"] = "Executive",
         [Bus + "UtilizationService.cs::LoadUtilization30ProjectRows"] = "Executive", [Bus + "UtilizationService.cs::LoadUtilization30Firmwide"] = "Executive",
         [Bus + "CashFinancialsService.cs::LoadBankAccounts"] = "Executive", [Bus + "CashFinancialsService.cs::LoadCashHistory"] = "Executive",
-        [Bus + "CashFinancialsService.cs::LoadUnpostedCashOverlay"] = "Executive", [Bus + "CashFinancialsService.cs::LoadPostedCash"] = "Executive",
+        [Bus + "CashFinancialsService.cs::LoadUnpostedCashOverlay"] = "Executive", [Bus + "CashFinancialsService.cs::LoadPostedCash"] = "Executive", [Bus + "CashFinancialsService.cs::LoadPostedAhead"] = "Executive",
         [Bus + "CashFinancialsService.cs::FindLatestGlPeriodForAccounts"] = "Executive",
         [Bus + "FirmHealthService.cs::LoadTrailing12MoBilled"] = "Executive", [Bus + "FirmHealthService.cs::LoadTrailing12MoDirectLaborCost"] = "Executive",
         [Fin + "Loaders/GlPnlT12moLoader.cs::LoadMaxGlPeriod"] = "Executive", [Fin + "Loaders/RevenueLoader.cs::LoadLedgerArInvoicedSince"] = "Executive",

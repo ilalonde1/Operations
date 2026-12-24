@@ -170,11 +170,8 @@ public partial class MetricDetailWindow : Window
         // instead of doing nothing.
         try
         {
-            FinancialsProjectRow? Find(FinancialsSnapshot s)
-                => s.Rows.FirstOrDefault(r => string.Equals((r.Wbs1 ?? string.Empty).Trim(), wbs1, StringComparison.OrdinalIgnoreCase));
-
-            var project = Find(await _financialsService.GetSnapshotAsync(forceRefresh: false, CancellationToken.None, watchlistOnly: true))
-                ?? Find(await _financialsService.GetSnapshotAsync(forceRefresh: false, CancellationToken.None, watchlistOnly: false));
+            var project = await FindProjectAsync(wbs1,
+                watchlistOnly => _financialsService.GetSnapshotAsync(forceRefresh: false, CancellationToken.None, watchlistOnly: watchlistOnly));
             if (project == null)
             {
                 MessageBox.Show(this,
@@ -191,6 +188,26 @@ public partial class MetricDetailWindow : Window
             MessageBox.Show(this, $"The project detail for {wbs1} could not be opened: {ex.Message}",
                 "Project detail", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    /// <summary>
+    /// D67a (third review, 23 Dec): the project, looked up on the hot list and then on all active projects, each read tried
+    /// on its own. A hot-list read that threw used to end the lookup, so a job that All active holds was reported as
+    /// "could not be opened". Null when neither list holds it; throws only when the All-active read itself fails.
+    /// </summary>
+    internal static async System.Threading.Tasks.Task<FinancialsProjectRow?> FindProjectAsync(
+        string wbs1, Func<bool, System.Threading.Tasks.Task<FinancialsSnapshot>> read)
+    {
+        FinancialsProjectRow? Find(FinancialsSnapshot? s)
+            => s?.Rows.FirstOrDefault(r => string.Equals((r.Wbs1 ?? string.Empty).Trim(), wbs1, StringComparison.OrdinalIgnoreCase));
+
+        FinancialsProjectRow? onHotList = null;
+        try { onHotList = Find(await read(true)); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Serilog.Log.ForContext<MetricDetailWindow>().Warning(ex, "The hot-list read failed while opening {Wbs1}; trying all active projects.", wbs1);
+        }
+        return onHotList ?? Find(await read(false));
     }
 
     // D16 (row 2451): the one hit test, shared.

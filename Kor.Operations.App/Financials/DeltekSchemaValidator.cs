@@ -128,20 +128,26 @@ WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = ? AND COLUMN_NAME = ?;";
     internal static async Task<IReadOnlyList<string>> ValidateAsync(
         string key, Func<Task<(IReadOnlyList<string> Missing, bool Ran)>> probe, DateTime nowUtc)
     {
-        if (_cache.TryGetValue(key, out var hit) && nowUtc - hit.CheckedUtc < CacheLifetime)
+        // D91 (third review, 23 Dec): a source whose name could not be read is checked each time and never kept. Two such
+        // sources used to share one key, so one's check answered for the other for an hour.
+        var known = !key.StartsWith(UnknownSource + "|", StringComparison.Ordinal);
+        if (known && _cache.TryGetValue(key, out var hit) && nowUtc - hit.CheckedUtc < CacheLifetime)
             return hit.Missing;
 
         var (missing, ran) = await probe().ConfigureAwait(false);
-        if (ran) _cache[key] = (missing, nowUtc);
+        if (ran && known) _cache[key] = (missing, nowUtc);
         else _cache.TryRemove(key, out _);
         return missing;
     }
 
+    /// <summary>The label of a connection whose server and database could not be read.</summary>
+    internal const string UnknownSource = "(unknown source)";
+
     private static string SafeSource(OdbcConnection cn)
     {
         try { return $"{cn.DataSource}|{cn.Database}"; }
-        // silent-catch OK: only the cache KEY's label; an unreadable source keys as "(unknown source)", the check still runs.
-        catch (Exception ex) when (ex is InvalidOperationException or OdbcException) { return "(unknown source)"; }
+        // silent-catch OK: only the cache KEY's label; an unreadable source is checked every time (never cached), the check still runs.
+        catch (Exception ex) when (ex is InvalidOperationException or OdbcException) { return UnknownSource; }
     }
 
     private static async Task<(IReadOnlyList<string> Missing, bool Ran)> RunValidationAsync(

@@ -58,8 +58,8 @@ public sealed class FxYearSplitTests
         Assert.Equal(new[]
         {
             new FxSplitYear(2024, 100_000m, 1.369795m, false, 136_979.50m),
-            new FxSplitYear(2025, 50_000m, 1.3985m, false, 69_925.00m, AwaitsConfirmation: true),   // row 10707: the entered final rate carries its mark; the figures are unchanged
-            new FxSplitYear(2026, 10_000m, 1.393470m, true, 13_934.70m),
+            new FxSplitYear(2025, 50_000m, 1.3985m, false, 69_925.00m, AwaitsConfirmation: true, Basis: FinancialCaveats.UsRateAwaitingShort),   // row 10707: the entered final rate carries its mark; the figures are unchanged
+            new FxSplitYear(2026, 10_000m, 1.393470m, true, 13_934.70m, Basis: "provisional: 243 daily rates to 21 Dec 2026"),
         }, split.Years);
         Assert.Equal(160_000m, split.UsdTotal);
         Assert.Equal(220_839.20m, split.CadByYear);
@@ -88,10 +88,10 @@ public sealed class FxYearSplitTests
             "US dollars in this total, by the year invoiced:",
             "2024: USD 100,000.00 x 1.369795 (final) = CAD 136,979.50",
             "2025: USD 50,000.00 x 1.3985 (final, worked out from the accounting team's 2025 figures, not yet confirmed by accounting) = CAD 69,925.00",
-            "2026: USD 10,000.00 x 1.39347 (provisional) = CAD 13,934.70",
+            "2026: USD 10,000.00 x 1.39347 (provisional: 243 daily rates to 21 Dec 2026) = CAD 13,934.70",
             "Sum of the years: USD 160,000.00 = CAD 220,839.20",
             "Difference from converting the whole at this year's rate: CAD 2,116.00",
-            "In the total shown: USD 160,000.00 x 1.39347, the 2026 rate (provisional) = CAD 222,955.20",
+            "In the total shown: USD 160,000.00 x 1.39347, the 2026 rate (provisional: 243 daily rates to 21 Dec 2026) = CAD 222,955.20",
         }, FxYearSplit.Build(Filled.Value, ThreeYears)!.Lines());
     }
 

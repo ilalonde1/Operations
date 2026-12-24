@@ -141,8 +141,8 @@ internal sealed partial class Independent
         _f.One(p + "Median fee per hour, jobs in the sample [n]", (double)rated.Count);
         _f.One(p + "Budget accuracy, KOR method [r]", (double)closed.Count(r => r is >= 0.5 and <= 1.5) / closed.Count);
         _f.One(p + "Typical error, KOR method [r]", Median(closed.Select(r => Math.Abs(r - 1))));
-        // "Firm billable %": every hour ever booked, every employee, as its definition says (no date limit is stated).
-        var ever = _time.Where(t => !t.Rejected && t.Date.HasValue).ToList();
+        // "Firm billable %": every hour booked up to today, every employee, as its definition says (row 3-29: it counted hours dated ahead).
+        var ever = _time.Where(t => !t.Rejected && t.Date is DateTime d && d.Date <= _today).ToList();
         _f.One(p + "Firm billable % [r]", ever.Where(BillableTime).Sum(t => t.Hours) / ever.Sum(t => t.Hours));
         _f.One(p + "Total sub cost [$]", shown.Sum(x => x.Sub));
         _f.One(p + "Total AR outstanding [$]", shown.Sum(x => x.Ar));

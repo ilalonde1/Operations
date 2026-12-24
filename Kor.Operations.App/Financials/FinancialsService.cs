@@ -292,6 +292,13 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             }
         }
 
+        /// <summary>Row 1-5b (third review, 23 Dec): one row of the split by year. An invoice line with no period is in the total the
+        /// split opens from (BillingSql.BilledPerWbs1 keeps it), so it is kept here on the "no year" line (FxRates.NoYear) and the years
+        /// still add up; it used to be skipped. Null only when there is no amount.</summary>
+        internal static (int Year, decimal Usd)? BilledYearRow(object? year, object? usd)
+            => usd is null or DBNull ? null
+             : (year is null or DBNull ? FxRates.NoYear : Convert.ToInt32(year, CultureInfo.InvariantCulture), Convert.ToDecimal(usd, CultureInfo.InvariantCulture));
+
         private static List<(int Year, decimal Usd)> LoadUsaBilledByYearSync(VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
             var byYear = new List<(int Year, decimal Usd)>();
@@ -309,8 +316,7 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
                 while (r.Read())
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
-                    byYear.Add((Convert.ToInt32(r.GetValue(0), CultureInfo.InvariantCulture), Convert.ToDecimal(r.GetValue(1), CultureInfo.InvariantCulture)));
+                    if (BilledYearRow(r.IsDBNull(0) ? null : r.GetValue(0), r.IsDBNull(1) ? null : r.GetValue(1)) is { } row) byYear.Add(row);
                 }
             }
             return byYear;
@@ -437,6 +443,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             var peerDataset = tPeers.Result;
 
             var wbs1List = projects.Select(p => p.Wbs1).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var usdJobs = projects.Where(p => OrgFx.IsUsaOrg(p.Org)).Select(p => p.Wbs1).ToHashSet(StringComparer.OrdinalIgnoreCase);
 #if DEBUG
             var dupWbs1 = projects
                 .GroupBy(p => p.Wbs1, StringComparer.OrdinalIgnoreCase)
@@ -667,7 +674,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 RevenueHistoryNote = revenueHistoryNote,
                 MaxPostedPeriod = maxPostedPeriod,
                 CollectionsSplitUnknownReason = inCollectionsSplit.UnknownReason,
-                LaborCodeNote = LaborCodeNote(t3.Result, t3b.Result),
+                LaborCodeNote = LaborCodeNote(t3.Result, t3b.Result, usdJobs.Contains),
                 UsdToCadRate = fxRate,
                 Fx = LoadFx,
             };
@@ -1661,15 +1668,21 @@ LEFT JOIN [{catalog}].dbo.PR pr
         /// "historical billings" held the intercompany and overhead jobs too, so 202605 read 511,438 where client billing was
         /// 312,596, and the pace and the forecast were built on it.
         /// </summary>
+        /// <summary>D16: the key of invoice lines that hold no period.</summary>
+        internal const string NoPeriod = "no period";
+
         internal static Dictionary<string, double> ClientRevenueByPeriod(
             IEnumerable<(string Period, string Wbs1, string Bucket, double Revenue)> rows, FxRates rates)
         {
             var byPeriod = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             foreach (var row in rows)
             {
-                if (row.Period.Length == 0 || row.Revenue == 0 || !PrSummaryPeriod.IsClientJob(row.Wbs1)) continue;
+                if (row.Revenue == 0 || !PrSummaryPeriod.IsClientJob(row.Wbs1)) continue;
+                // D16 (third review, 23 Dec): an invoice line with a blank period was skipped here before anything counted it. It is
+                // kept under NoPeriod, which no month can take, so the history note names it with its amount.
+                var period = row.Period.Trim().Length == 0 ? NoPeriod : row.Period;
                 var fx = string.Equals(row.Bucket, "USA", StringComparison.OrdinalIgnoreCase) ? rates.RateForPeriod(row.Period) : 1.0;
-                byPeriod[row.Period] = byPeriod.GetValueOrDefault(row.Period) + (row.Revenue * fx);
+                byPeriod[period] = byPeriod.GetValueOrDefault(period) + (row.Revenue * fx);
             }
             return byPeriod;
         }
@@ -1682,7 +1695,7 @@ LEFT JOIN [{catalog}].dbo.PR pr
         /// <remarks>Period 0 is Deltek's opening balance, not a month that went missing, so it is not reported (row 10464).</remarks>
         internal static string? RevenueHistoryNote(bool calendarRead, IReadOnlyDictionary<string, double> unplaced, DateTime? fallbackEnd)
         {
-            var unmapped = unplaced.Where(kv => kv.Key.Trim().Trim('0').Length > 0).ToList();
+            var unmapped = unplaced.Where(kv => kv.Key != NoPeriod && kv.Key.Trim().Trim('0').Length > 0).ToList();
             var parts = new List<string>();
             if (!calendarRead)
                 parts.Add("the accounting calendar could not be read, so periods are placed by the year and month their number names");
@@ -1690,6 +1703,8 @@ LEFT JOIN [{catalog}].dbo.PR pr
                 parts.Add($"{unmapped.Count} period(s) could not be placed on a month and are left out: "
                     + string.Join(", ", unmapped.OrderBy(kv => kv.Key, StringComparer.Ordinal)
                         .Select(kv => $"{kv.Key} ({kv.Value.ToString("C0", CultureInfo.CurrentCulture)})")));
+            if (unplaced.TryGetValue(NoPeriod, out var blank))
+                parts.Add($"invoice lines that hold no period, {blank.ToString("C0", CultureInfo.CurrentCulture)} in all, could not be placed on a month and are left out");
             if (fallbackEnd is DateTime end)
                 parts.Add($"no month with a client invoice was found, so the chart ends at {end.ToString("MMM yyyy", CultureInfo.CurrentCulture)} (last calendar month)");
             return parts.Count == 0 ? null : "Revenue history: " + string.Join("; ", parts) + ".";
@@ -1869,6 +1884,9 @@ LEFT JOIN [{catalog}].dbo.PR pr
             /// <summary>What no column holds, by code as stored (a number is written as the number): the jobs and the sum.</summary>
             internal Dictionary<string, (HashSet<string> Jobs, double Amount)> Unplaced { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+            /// <summary>Row 2-5 (third review): the same amounts by job, so a cost can be said in the currency of its jobs.</summary>
+            internal Dictionary<string, Dictionary<string, double>> UnplacedByJob { get; } = new(StringComparer.OrdinalIgnoreCase);
+
             internal void Add(string wbs1, object? storedCode, double amount)
             {
                 var hasCode = storedCode is not null and not DBNull;
@@ -1884,11 +1902,15 @@ LEFT JOIN [{catalog}].dbo.PR pr
                 var entry = Unplaced.TryGetValue(key, out var e) ? e : (Jobs: new HashSet<string>(StringComparer.OrdinalIgnoreCase), Amount: 0.0);
                 entry.Jobs.Add(wbs1);
                 Unplaced[key] = (entry.Jobs, entry.Amount + amount);
+                if (!UnplacedByJob.TryGetValue(key, out var byJob)) UnplacedByJob[key] = byJob = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                byJob[wbs1] = byJob.GetValueOrDefault(wbs1) + amount;
             }
         }
 
         /// <summary>D06: what the two labour reads could not put in a column, for the Overview; null when nothing.</summary>
-        internal static string? LaborCodeNote(LaborByCode hours, LaborByCode cost)
+        /// <param name="isUsdJob">Row 2-5 (third review, 23 Dec): which jobs are US-dollar jobs. The cost of a code was one sum over
+        /// Canadian and US dollar jobs, printed as one amount; it is one amount per currency. Null = no job is taken as US dollar.</param>
+        internal static string? LaborCodeNote(LaborByCode hours, LaborByCode cost, Func<string, bool>? isUsdJob = null)
         {
             var codes = hours.Unplaced.Keys.Concat(cost.Unplaced.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList();
@@ -1900,10 +1922,25 @@ LEFT JOIN [{catalog}].dbo.PR pr
                 var codeJobs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var hrs = 0.0; var amt = 0.0;
                 if (hours.Unplaced.TryGetValue(c, out var h)) { codeJobs.UnionWith(h.Jobs); hrs = h.Amount; }
-                if (cost.Unplaced.TryGetValue(c, out var k)) { codeJobs.UnionWith(k.Jobs); amt = k.Amount; }
+                var cad = 0.0; var usd = 0.0; var hasCad = false; var hasUsd = false;
+                if (cost.Unplaced.TryGetValue(c, out var k))
+                {
+                    codeJobs.UnionWith(k.Jobs); amt = k.Amount;
+                    if (isUsdJob is not null && cost.UnplacedByJob.TryGetValue(c, out var perJob))
+                        foreach (var (job, a) in perJob)
+                        {
+                            if (isUsdJob(job)) { usd += a; hasUsd = true; }
+                            else { cad += a; hasCad = true; }
+                        }
+                }
+                string Money(double v) => v.ToString("N0", CultureInfo.CurrentCulture);
+                var costText = hasCad && hasUsd ? $"CAD {Money(cad)} and USD {Money(usd)} of labour cost, each in its own currency"
+                    : hasUsd ? $"USD {Money(usd)} of labour cost"
+                    : hasCad ? $"CAD {Money(cad)} of labour cost"
+                    : $"{Money(amt)} of labour cost";
                 jobs.UnionWith(codeJobs);
                 var name = string.Equals(c, LaborByCode.NoCode, StringComparison.OrdinalIgnoreCase) ? LaborByCode.NoCode : $"code {c}";
-                parts.Add($"{name} ({hrs.ToString("N1", CultureInfo.CurrentCulture)} hours, {amt.ToString("N0", CultureInfo.CurrentCulture)} of labour cost as Deltek stores it, not converted, {codeJobs.Count} job(s))");
+                parts.Add($"{name} ({hrs.ToString("N1", CultureInfo.CurrentCulture)} hours, {costText} as Deltek stores it, not converted, {codeJobs.Count} job(s))");
             }
             // "timesheet lines", not "hours or cost": a code is named even when its lines sum to zero, because the sum is over
             // every job and a zero can hide a plus on one job and a minus on another.

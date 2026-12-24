@@ -290,6 +290,7 @@ internal sealed partial class Independent
     {
         var q = $"9 Analytics / {view} / ";
         var invoiced = Invoices.GroupBy(e => e.W1, Ic).ToDictionary(g => g.Key, g => g.GroupBy(e => e.Period).Select(m => (Period: m.Key, V: (double)m.Sum(e => -e.Amount * JobFx(e.W1, e.Period)))).OrderBy(m => m.Period).ToList(), Ic);
+        var invoices = Invoices.ToLookup(e => e.W1, Ic);
         int undated = 0, before = 0, otherClient = 0;
         var later = new List<string>();
         foreach (var g in shown.GroupBy(x => who(x).Length == 0 ? "No manager named" : who(x), Ic))
@@ -312,7 +313,7 @@ internal sealed partial class Independent
             // that have one. An invoice dated before the opening month is not counted" (row 10574, item 3: the words changed, not the figure).
             var waits = new List<double>();        // for the note only: the first invoice of all, as the words read before
             var waitsAfter = new List<double>();   // the figure: the first invoice in or after the opening month
-            double inSix = 0, feeDated = 0;
+            double inSix = 0, feeDated = 0;   // row 3-7 (23 Dec): the invoices of the six months at the rate the fee is at, this year's; it was each year's
             foreach (var x in jobs)
             {
                 if (x.J.M.Open is not DateTime open) { undated++; continue; }
@@ -326,7 +327,7 @@ internal sealed partial class Independent
                     waits.Add((first.Period / 100 - open.Year) * 12 + first.Period % 100 - open.Month);
                     if (first.Period < P(open)) before++;
                 }
-                inSix += bills.Where(b => b.Period >= P(open) && b.Period <= AddMonths(P(open), 5)).Sum(b => b.V);
+                inSix += invoices[x.J.W1].Where(e => e.Period >= P(open) && e.Period <= AddMonths(P(open), 5)).Sum(e => -(double)e.Amount) * x.Fx;
             }
             _f.Put(q + "Avg months to first bill [r]", k, waitsAfter.Count > 0 ? waitsAfter.Average() : (double?)null);
             later.Add($"{k} {(waits.Count > 0 ? waits.Average() : 0):0.######}");

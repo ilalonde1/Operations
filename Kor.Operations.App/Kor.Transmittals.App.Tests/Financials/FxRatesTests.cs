@@ -71,18 +71,6 @@ public sealed class FxRatesTests
         Assert.Equal("1.3985 CAD per USD (final). Entered as the final rate for 2025. " + FinancialCaveats.UsRateAwaitingNote, r.Describe());
     }
 
-    [Fact]
-    public void A_final_rate_entered_for_the_current_year_wins_over_its_average_so_far()
-    {
-        var rates = FxRates.Build(Published.Value, new[] { Final2025, new FxYearFinalRate(2026, 1.3912m, "ilalonde", "DMCL") }, Configured, Dec22);
-
-        var r = rates.ForYear(2026);
-
-        Assert.Equal(1.3912m, r.Rate);
-        Assert.False(r.IsProvisional);
-        Assert.Equal(FxRateBasis.FinalEntered, r.Basis);
-    }
-
     // ---- c. a closed year without a final rate ------------------------------------------------------
 
     [Theory]
@@ -362,6 +350,104 @@ public sealed class FxRatesTests
 
         var fixedSource = new FixedFxRatesSource(Rates(Dec22));
         Assert.Same(fixedSource.Load(), await fixedSource.LoadAsync(CancellationToken.None));
+    }
+
+    // ---- third Codex review, package 5 (23 Dec 2026): rows 1-1, 1-2, 1-3a, 1-4a, 1-4b, 1-4c ----------------
+
+    /// <summary>Row 1-1: a period held as a number and the same period held as text take the same case of the rule.</summary>
+    [Theory]
+    [InlineData(198912, "198912")]
+    [InlineData(210101, "210101")]
+    [InlineData(0, "000000")]
+    [InlineData(0, "0")]
+    [InlineData(202512, "202512")]
+    [InlineData(202612, " 202612 ")]
+    public void RateForPeriod_IntAndText_SameCase(int number, string text)
+    {
+        var fx = Rates(Dec22);
+        Assert.Equal(fx.RateForPeriod(number), fx.RateForPeriod(text));
+    }
+
+    /// <summary>Row 1-1: text that only starts with a year is no period: this year's rate (case g), not that year's.</summary>
+    [Fact]
+    public void RateForPeriod_JunkAfterAYear_IsNoRealPeriod()
+    {
+        var fx = Rates(Dec22);
+        Assert.Equal(fx.Rate(2026), fx.RateForPeriod("2025junk"));
+        Assert.NotEqual(fx.Rate(2025), fx.RateForPeriod("2025junk"));
+        // A real year before the published series is still case f, in both forms.
+        Assert.Equal((double)Configured.For(1989, FxConfiguredUse.Billed), fx.RateForPeriod("198912"));
+        Assert.Equal((double)Configured.For(1989, FxConfiguredUse.Billed), fx.RateForPeriod(198912));
+    }
+
+    /// <summary>Row 1-2: one day of June 2024 and one of January 2025 stored. 2024 is not final at that one rate.</summary>
+    [Fact]
+    public void ClosedYear_WithFewDays_IsProvisional()
+    {
+        var two = FxRates.Build(new[] { new FxDailyRate(new DateOnly(2024, 6, 14), 1.3741m), new FxDailyRate(new DateOnly(2025, 1, 10), 1.4412m) },
+            Array.Empty<FxYearFinalRate>(), Configured, Dec22);
+        var r = two.ForYear(2024);
+        Assert.True(r.IsProvisional);
+        Assert.Equal(FxRateBasis.YearAverageSoFar, r.Basis);
+        Assert.Equal(1, r.Days);
+        Assert.Contains("so the year's average is not complete", r.Reason, StringComparison.Ordinal);
+
+        // The real 2024 with March missing: stored to 31 December, a later day stored, and still not a whole year.
+        var holes = Rates(Dec22, withFinal2025: false, keep: d => !(d.Date.Year == 2024 && d.Date.Month == 3)).ForYear(2024);
+        Assert.True(holes.IsProvisional);
+        Assert.Equal(230, holes.Days);
+        Assert.Contains("230 published daily rates of 2024", holes.Reason, StringComparison.Ordinal);
+        Assert.Contains("fewer than a year's", holes.Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>Row 1-3a (rule question 2, an assumption): a final rate entered for a year that is not over is not used.</summary>
+    [Fact]
+    public void FinalEnteredForCurrentYear_IsNotUsed()
+    {
+        var rates = FxRates.Build(Published.Value, new[] { Final2025, new FxYearFinalRate(2026, 1.3912m, "ilalonde", "DMCL") }, Configured, Dec22);
+
+        var r = rates.ForYear(2026);
+
+        Assert.Equal(1.393470m, r.Rate);
+        Assert.True(r.IsProvisional);
+        Assert.Equal(FxRateBasis.YearAverageSoFar, r.Basis);
+        Assert.EndsWith(FinancialCaveats.FinalRateOfARunningYearIgnored, r.Reason, StringComparison.Ordinal);
+        Assert.Equal("2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026; " + FinancialCaveats.FinalRateOfARunningYearIgnoredShort + ")", FxRates.YearNote(r));
+        // The year over, the same final is the rate.
+        var after = FxRates.Build(Published.Value, new[] { new FxYearFinalRate(2026, 1.3912m, "ilalonde", "DMCL") }, Configured, new DateOnly(2027, 1, 2)).ForYear(2026);
+        Assert.Equal(1.3912m, after.Rate);
+        Assert.False(after.IsProvisional);
+        // No final entered for the running year: no such words.
+        Assert.DoesNotContain("final rate entered", Rates(Dec22).ForYear(2026).Reason, StringComparison.Ordinal);
+    }
+
+    /// <summary>Rows 1-4a, 1-4b, 1-4c: the words beside a rate say what the rate rests on, in every case of the rule.</summary>
+    [Fact]
+    public void YearNote_PreviousYearAverage_SaysWhoseDaysTheyAre()
+    {
+        // 1-4b, case d: 2 January 2027, no day of 2027 stored: the rate rests on 2026's days, and the note says so.
+        var jan = Rates(new DateOnly(2027, 1, 2));
+        Assert.Equal("2027 1.39347 (provisional: no daily rate is stored for 2027 yet, so the average of the 243 published daily rates of 2026 is used, to 21 Dec 2026)", FxRates.YearNote(jan.ForYear(2027)));
+        // case e: a year that has not started.
+        var dec = Rates(Dec22);
+        Assert.Equal("2028 1.39347 (provisional: 2028 has not started, so the 2026 rate is used)", FxRates.YearNote(dec.ForYear(2028)));
+        // case g: no year.
+        Assert.Equal("No year 1.39347 (provisional: " + FinancialCaveats.NoYearAtThisYearsRateShort + ")", FxRates.YearNote(dec.ForYear(0)));
+        // case b is as it was.
+        Assert.Equal("2026 1.39347 (provisional: 243 daily rates to 21 Dec 2026)", FxRates.YearNote(dec.ForYear(2026)));
+
+        // 1-4a: "average" only when every year named rests on an average of days; 2025 here is an entered final.
+        Assert.StartsWith("US dollars at each year's rate: 2025 1.3985 (", dec.RatesNote(2025, 2026), StringComparison.Ordinal);
+        Assert.StartsWith("US dollars at the 2025 rate: 1.3985 (", dec.BalanceNote(2025), StringComparison.Ordinal);
+        Assert.StartsWith("US dollars at the 2026 average rate: 1.39347 (", dec.PositionNote(), StringComparison.Ordinal);
+        Assert.StartsWith("US dollars at each year's average rate: 2025 1.397762; 2026 1.39347 (", Rates(Dec22, withFinal2025: false).RatesNote(2025, 2026), StringComparison.Ordinal);
+
+        // 1-4c: a provisional year line of the split, and the line of the total shown, carry the reason.
+        var split = FxYearSplit.Build(dec, new[] { (2026, 10_000m) })!.Lines();
+        Assert.Equal("2026: USD 10,000.00 x 1.39347 (provisional: 243 daily rates to 21 Dec 2026) = CAD 13,934.70", split[1]);
+        Assert.Equal("In the total shown: USD 10,000.00 x 1.39347, the 2026 rate (provisional: 243 daily rates to 21 Dec 2026) = CAD 13,934.70", split[^1]);
+        var janSplit = FxYearSplit.Build(jan, new[] { (2027, 10_000m) })!.Lines();
+        Assert.Contains("(provisional: no daily rate is stored for 2027 yet, so the average of the 243 published daily rates of 2026 is used, to 21 Dec 2026)", janSplit[1], StringComparison.Ordinal);
     }
 
     private static string FixturePath()

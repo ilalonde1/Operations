@@ -36,6 +36,12 @@ namespace Kor.Operations.Financials
         // D55 (Codex 20 Dec) and C3-N1..N3 (row 10464): the one wording every tile and trend built on a failed AR read uses.
         private const string ArReadFailed = "The AR read from Deltek failed";
 
+        /// <summary>D56c (third review, 23 Dec): the AR was read, but the rows of the projects in scope could not be worked out.</summary>
+        private const string ArRowsNotWorkedOut = "The receivables of the projects in scope could not be worked out from what Deltek returned";
+
+        /// <summary>The three firm-health tiles when the Deltek data as a whole is missing (the load itself failed).</summary>
+        private const string FirmHealthNotLoaded = "Deltek's figures were not loaded, so the last 12 months' invoices and labour cost are not known. Try Refresh.";
+
         /// <summary>D60: the caveat of every tile built on cash whose sub-ledger read failed (Cash Position, Liquidity).</summary>
         private static string CashGlOnlyText(ExecutiveSummaryDeltekData d) => string.Format(CultureInfo.CurrentCulture,
             "GL ONLY: what Deltek's GL summary holds, up to {0}. The ledgers could not be read, so receipts and payments not yet in the GL summary are left out.",
@@ -240,8 +246,18 @@ namespace Kor.Operations.Financials
                    storedDate, storedAtLocal is { } at ? string.Format(CultureInfo.CurrentCulture, " at {0:t}", at) : "", storedCount, criticalNow)
                + (firstPointDate.Date < PortfolioTrendPoint.RuleChangeWeek ? " " + PortfolioTrendPoint.RuleChangeNote : "");
 
+        /// <summary>D56a (third review, 23 Dec): a build whose Deltek data came back with a read marked failed is not kept
+        /// either. Only null was tested, so a summary with a failed cash, AR or billing read was served for five minutes.
+        /// Not tested: GlPnlDataLoaded, which is also false when nothing is posted or the statement layout is missing, a
+        /// state another read would not change.</summary>
         internal static bool CanCache(FinancialsSnapshot? snap, PortfolioTrendPoint[]? trend, ExecutiveSummaryDeltekData? deltek)
-            => snap is not null && deltek is not null && trend is { Length: > 0 };
+            => snap is not null && trend is { Length: > 0 } && deltek is
+            {
+                CashLoaded: true, CashOverlayLoaded: true, ArLoaded: true, ArPayerRowsLoaded: true,
+                RevenueLoaded: true, RevenuePayerRowsLoaded: true, RealtimeOverlayLoaded: true,
+                UtilizationLoaded: true, UtilizationRowsLoaded: true,
+                FirmHealthDataLoaded: true, FirmHealthBilledLoaded: true, FirmHealthLabourLoaded: true,
+            };
 
         /// <summary>
         /// D12 (Codex 20 Dec, Executive half): the active-collections-case invoice set and, when it is not known, why.
@@ -318,7 +334,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("Cash Position", () =>
 {
                 // D55 (Codex 20 Dec): a failed cash read shows as unavailable here, never as a number built on zero.
-                if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Cash Position", "The cash read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Cash Position", "The cash read from Deltek failed, or found no bank account (the notice at the top of this window says which), so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
     if (deltek == null) return ExecutiveKpi.DataUnavailable("Cash Position", "Deltek cash/GL dataset unavailable.", ScopeKind.Firmwide);
 
     var usdCadEquivalent = deltek.CashUsa * deltek.CashUsdToCadRate;
@@ -348,7 +364,7 @@ namespace Kor.Operations.Financials
     return new ExecutiveKpi(
         "Cash Position",
         deltek.CashCombinedCadEquivalent.ToString("C0"),
-        overlayText + CashUnmatchedText(deltek) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent, each month at the US dollar rate of its own year; the newest month may be unfinished. " + FinancialCaveats.AssumeCashIncludes1120,
+        overlayText + CashUnmatchedText(deltek) + (deltek.CashPostedAheadNote.Length == 0 ? "" : "  " + deltek.CashPostedAheadNote) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent, each month at the US dollar rate of its own year; the newest month may be unfinished. " + FinancialCaveats.AssumeCashIncludes1120,
         "",
         null,
         deltek.CashHistory
@@ -369,7 +385,7 @@ namespace Kor.Operations.Financials
             kpis.Add(SafeKpi("Liquidity (Cash + AR)", () =>
             {
                 // D55 (Codex 20 Dec): a failed cash read shows as unavailable here, never as a number built on zero.
-                if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The cash read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
+                if (deltek is { CashLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "The cash read from Deltek failed, or found no bank account (the notice at the top of this window says which), so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
                 if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("Liquidity (Cash + AR)", "Deltek cash/AR dataset unavailable.", ScopeKind.Firmwide);
@@ -398,6 +414,7 @@ namespace Kor.Operations.Financials
                     liquidity,
                     ArQualityText(deltek));
                 if (!deltek.CashOverlayLoaded) subText += " " + CashGlOnlyText(deltek);
+                if (deltek.CashPostedAheadNote.Length > 0) subText += " " + deltek.CashPostedAheadNote;
 
                 return new ExecutiveKpi(
                     "Liquidity (Cash + AR)",
@@ -652,8 +669,10 @@ namespace Kor.Operations.Financials
 
             kpis.Add(SafeKpi("Net Multiplier", () =>
             {
-                if (deltek == null || !deltek.FirmHealthDataLoaded)
-                    return ExecutiveKpi.DataUnavailable("Net Multiplier", "Firm-health dataset unavailable.", ScopeKind.Firmwide);
+                // 1-25 (third review, 23 Dec): the tile says which read failed. It said "Firm-health dataset unavailable."
+                if (deltek == null) return ExecutiveKpi.DataUnavailable("Net Multiplier", FirmHealthNotLoaded, ScopeKind.Firmwide);
+                if (!deltek.FirmHealthRead())
+                    return ExecutiveKpi.DataUnavailable("Net Multiplier", deltek.FirmHealthFailure() + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek.DirectLaborCost12Mo <= AnalyticsThresholds.RoundingDollarFloor)
                     return ExecutiveKpi.DataUnavailable("Net Multiplier", "No trailing-12mo direct labor cost recorded.", ScopeKind.Firmwide);
 
@@ -677,8 +696,9 @@ namespace Kor.Operations.Financials
             // can see both lenses: labor margin and bottom-line P&L.
             kpis.Add(SafeKpi("Labor Margin (T12mo)", () =>
             {
-                if (deltek == null || !deltek.FirmHealthDataLoaded)
-                    return ExecutiveKpi.DataUnavailable("Labor Margin (T12mo)", "Firm-health dataset unavailable.", ScopeKind.Firmwide);
+                if (deltek == null) return ExecutiveKpi.DataUnavailable("Labor Margin (T12mo)", FirmHealthNotLoaded, ScopeKind.Firmwide);
+                if (!deltek.FirmHealthRead())
+                    return ExecutiveKpi.DataUnavailable("Labor Margin (T12mo)", deltek.FirmHealthFailure() + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek.DirectLaborCost12Mo <= AnalyticsThresholds.RoundingDollarFloor)
                     return ExecutiveKpi.DataUnavailable("Labor Margin (T12mo)", "No trailing-12mo direct labor cost recorded.", ScopeKind.Firmwide);
 
@@ -739,8 +759,12 @@ namespace Kor.Operations.Financials
             {
                 // D55 (Codex 20 Dec): a failed AR read shows as unavailable here, never as a number built on zero.
                 if (deltek is { ArLoaded: false }) return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", ArReadFailed + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
-                if (deltek == null || !deltek.FirmHealthDataLoaded)
-                    return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "Firm-health dataset unavailable.", ScopeKind.Firmwide);
+                if (deltek == null) return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", FirmHealthNotLoaded, ScopeKind.Firmwide);
+                // D57a (third review, 23 Dec): DSO needs the billing and the receivables only. A failed labour read used to
+                // take it down with Net Multiplier and Labor Margin.
+                if (!deltek.DsoBaseRead())
+                    return ExecutiveKpi.DataUnavailable("Days Sales Outstanding",
+                        (deltek.FirmHealthBilledLoaded ? deltek.FirmHealthFailure() : FirmHealthResult.FailedBilled) + ", so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
                 if (deltek.NetServiceRevenue12Mo <= AnalyticsThresholds.RoundingDollarFloor)
                     return ExecutiveKpi.DataUnavailable("Days Sales Outstanding", "No trailing-12mo billing run rate to compute DSO.", ScopeKind.Firmwide);
 
@@ -911,7 +935,8 @@ namespace Kor.Operations.Financials
                             Amount: billed,
                             BilledAmount: billed,
                             // E1 (second review 21 Dec): a failed AR read is "not known" on every row, never $0.
-                            ArOutstandingAmount: deltek.ArLoaded ? ar : null);
+                            // D56c (third review): nor when the rows of the scope could not be worked out.
+                            ArOutstandingAmount: deltek.ArLoaded && deltek.ArPayerRowsLoaded ? ar : null);
                     })
                     .OrderByDescending(r => r.Amount)
                     .ThenBy(r => r.PayerName, StringComparer.OrdinalIgnoreCase)
@@ -946,7 +971,9 @@ namespace Kor.Operations.Financials
                                                     && p.BilledAmount > AnalyticsThresholds.RoundingDollarFloor))
                     .ToList();
                 // C3-N1 (row 10464): a failed AR read is "not shown", never "exposure 0.0%" or "AR $0" built on its zeros.
-                var exposureText = !deltek.ArLoaded
+                var exposureText = !deltek.ArPayerRowsLoaded && deltek.ArLoaded
+                    ? ArRowsNotWorkedOut + ", so collection exposure is not shown. Try Refresh."
+                    : !deltek.ArLoaded
                     ? ArReadFailed + ", so collection exposure is not shown. Try Refresh."
                     : deltek.Billed90 > AnalyticsThresholds.RoundingDollarFloor
                     ? string.Format(CultureInfo.CurrentCulture, "Collection exposure: AR / last-3-period billing {0:P1}", deltek.ArScopedOutstanding / deltek.Billed90)
@@ -954,7 +981,7 @@ namespace Kor.Operations.Financials
                 // A14 (round 2, accountant): the job with the most owing over 90 days, then the most owing. It was the highest
                 // AR over 3 months' billing, which named a job owing 48,212 because it had billed little lately, over one
                 // owing 92,400 with 70,980 of it more than 90 days old.
-                var topExposure = deltek.ArLoaded ? CollectionRisk.Top(deltek.ArProjectRows, deltek.ArPayerRows) : null;
+                var topExposure = deltek.ArLoaded && deltek.ArPayerRowsLoaded ? CollectionRisk.Top(deltek.ArProjectRows, deltek.ArPayerRows) : null;
                 var status = topExposure == null
                     ? exposureText
                     : string.Format(
@@ -1010,6 +1037,7 @@ namespace Kor.Operations.Financials
                     : asOf + " Top AR projects (today): " + string.Join("; ", topAr);
                 // C3-N3 (row 10464): the rows and "Top AR projects" come from the AR read; a failed one is said, not an empty list.
                 if (!deltek.ArLoaded) status += " " + ArReadFailed + ", so the project rows are not listed.";
+                else if (!deltek.ArPayerRowsLoaded) status += " " + ArRowsNotWorkedOut + ", so the project rows are not listed.";
                 // C3-N4 (row 10464): the rows' invoiced column comes from the per-project breakdown; say when it failed.
                 if (!deltek.RevenuePayerRowsLoaded) status += amountsRead
                     ? BreakdownFailedText(deltek)

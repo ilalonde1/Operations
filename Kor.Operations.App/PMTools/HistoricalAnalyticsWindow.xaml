@@ -341,8 +341,8 @@
                     <StackPanel VerticalAlignment="Center" Margin="6,0,0,0">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,0,14,0"
-                                       ToolTip="Of all hours logged by the firm, what % went to real billable projects. Total includes overhead, vacation, sick, CPD, admin (99XXX project codes). Only hours on real project numbers count as billable.">
-                                <Run Text="Firm billable (all years, leave included): "/><Run Text="{Binding FirmBillablePct, Mode=OneWay, StringFormat='\{0:P0\}'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
+                                       ToolTip="Of all hours logged by the firm up to today, what % went to real billable projects. Total includes overhead, vacation, sick, CPD, admin (99XXX project codes). Only hours on real project numbers count as billable.">
+                                <Run Text="Firm billable (all years, leave included): "/><Run Text="{Binding FirmBillablePct, Mode=OneWay, StringFormat='\{0:P0\}', TargetNullValue='—'}" FontWeight="SemiBold" Foreground="{StaticResource Text.Primary}"/>
                             </TextBlock>
                             <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10.5" Margin="0,0,14,0"
                                        ToolTip="Supplier invoices and staff expense claims on the visible projects: legal, travel, consultants, printing and others. CAD.">
@@ -1561,7 +1561,9 @@
                             <Border Style="{StaticResource SectionBorder}" BorderBrush="#0891B2" Margin="0,8,0,6">
                                 <TextBlock Text="INVOICES BY MONTH" Style="{StaticResource SectionHeader}"/>
                             </Border>
-                            <DataGrid ItemsSource="{Binding RevenueTimeline}"
+                            <!-- Rows 1-7, 3-7 (third review): the months of a US dollar job do not add up to Billed. -->
+                            <TextBlock Text="{Binding MonthsNote, Mode=OneWay}" TextWrapping="Wrap" FontSize="10" Foreground="{StaticResource Text.Secondary}" Margin="0,0,0,4"/>
+                            <DataGrid ItemsSource="{Binding RevenueTimeline}" RowDetailsVisibilityMode="Visible"
                                       AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="False"
                                       HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                                       HorizontalGridLinesBrush="#E5E7EB" RowHeight="20" FontSize="11"
@@ -1579,11 +1581,18 @@
                                         <Setter Property="BorderThickness" Value="0,0,1,1"/>
                                     </Style>
                                 </DataGrid.ColumnHeaderStyle>
+                                <!-- Row 3-8: a row of no year says so and what its rate is. -->
+                                <DataGrid.RowDetailsTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding RateNote, Mode=OneWay}" TextWrapping="Wrap" FontSize="10" Foreground="#B45309" Margin="4,0,4,2" MaxWidth="330" HorizontalAlignment="Left"
+                                                   Visibility="{Binding HasRateNote, Converter={StaticResource BoolToVisibility}}"/>
+                                    </DataTemplate>
+                                </DataGrid.RowDetailsTemplate>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Period" Binding="{Binding PeriodText}" Width="110"
-                                                        ToolTipService.ToolTip="The accounting month, as the year then the month (202611 is November 2026). Opening balance is Deltek's period 0: invoices carried in when the ledger began, which belong to no month. On a US dollar job, an opening balance belongs to no year, so it is converted at this year's rate."/>
+                                                        ToolTipService.ToolTip="The accounting month, as the year then the month (202611 is November 2026). Opening balance is Deltek's period 0: invoices carried in when the ledger began, which belong to no month. On a US dollar job, an opening balance belongs to no year, so it is converted at this year's rate: an assumption, not yet confirmed by the partners."/>
                                     <DataGridTextColumn Header="Billed" Binding="{Binding Billed, StringFormat='\{0:$#,##0;-$#,##0\}'}" Width="*" MinWidth="90"
-                                                        ToolTipService.ToolTip="The job's invoices in this accounting month, CAD. They add up to Billed.">
+                                                        ToolTipService.ToolTip="The job's invoices in this accounting month, CAD. The line above the list says how the months stand to Billed.">
                                         <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock" BasedOn="{StaticResource CellRight}"/></DataGridTextColumn.ElementStyle>
                                     </DataGridTextColumn>
                                 </DataGrid.Columns>

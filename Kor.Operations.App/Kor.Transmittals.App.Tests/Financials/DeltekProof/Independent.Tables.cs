@@ -86,8 +86,8 @@ internal sealed partial class Independent
             Common(Types, g.Key, jobs);
             Accuracy(Types, g.Key, jobs);
         }
-        // "Firm Bill%": every hour booked in the calendar year, every code and job, less rejected lines; billable = not code 70 or 80, on a client job.
-        var firm = _time.Where(t => !t.Rejected && t.Date.HasValue).GroupBy(t => t.Date!.Value.Year)
+        // "Firm Bill%": every hour booked in the calendar year, every code and job, less rejected lines, dated up to today (row 3-29); billable = not code 70 or 80, on a client job.
+        var firm = _time.Where(t => !t.Rejected && t.Date is DateTime d && d.Date <= _today).GroupBy(t => t.Date!.Value.Year)
             .ToDictionary(g => g.Key, g => (All: g.Sum(t => t.Hours), Billable: g.Where(BillableTime).Sum(t => t.Hours)));
         foreach (var g in shown.Where(x => x.J.M.Open.HasValue).GroupBy(x => x.J.M.Open!.Value.Year))
         {

@@ -60,7 +60,7 @@ namespace Kor.Operations.PMTools
         private DateTime _loadedAt = DateTime.Now;
         private string _gradeSaveStatus = "";
         private double _totalArOutstanding;
-        private double _firmBillablePct;
+        private double? _firmBillablePct;
         private FirmUtilizationStats? _firmUtilization;
 
         // Portfolio averages for detail card comparison
@@ -327,7 +327,7 @@ namespace Kor.Operations.PMTools
         /// <summary>Set when this quarter's grades could not be saved (Compensation reads the saved ones); empty otherwise.</summary>
         public string GradeSaveStatus { get => _gradeSaveStatus; private set => SetField(ref _gradeSaveStatus, value); }
         public double TotalArOutstanding { get => _totalArOutstanding; private set => SetField(ref _totalArOutstanding, value); }
-        public double FirmBillablePct { get => _firmBillablePct; private set => SetField(ref _firmBillablePct, value); }
+        public double? FirmBillablePct { get => _firmBillablePct; private set => SetField(ref _firmBillablePct, value); }
 
         // Portfolio averages (for detail card "vs portfolio" comparisons)
         public double AvgEngPct { get => _avgEngPct; private set => SetField(ref _avgEngPct, value); }
