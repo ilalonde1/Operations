@@ -63,6 +63,9 @@ namespace Kor.Operations.Financials
         // `LEFT(LTRIM(RTRIM(Account)),4)` predicate used for the revenue list).
         private static readonly string[] DefaultExpenseAccountExcludes = { "7290", "7970" };
         private static readonly string[] DefaultExpenseAccountIncludes = { "8200", "8300" };
+        /// <summary>Third review 1-46a: the accounts in the 8000s that are expenses and not other income. The posted P&amp;L puts one of them
+        /// that is on no statement line on its expense side by this list too (GlProfitLossService.OffStatementLine).</summary>
+        public static IReadOnlyList<string> ExpenseAccountsInThe8000s => DefaultExpenseAccountIncludes;
         private static readonly string[] DefaultOtherIncomeAccountExcludes = { "8200", "8300" };
         private static readonly string[] DefaultOtherIncomeAccountIncludes = { "7970" };
 

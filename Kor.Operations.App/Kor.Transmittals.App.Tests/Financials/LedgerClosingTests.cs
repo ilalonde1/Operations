@@ -263,7 +263,10 @@ public sealed class LedgerClosingTests
         Assert.Contains("_sideBySidePostedPresenter.ViewModel.FlipSign = _presenter.ViewModel.FlipSign;", view, StringComparison.Ordinal);
         var export = Body(view, "private async void ExportBtn_Click(object sender, RoutedEventArgs e)");
         Assert.Contains("_billedPresenter.ExportAsync(", export, StringComparison.Ordinal);
-        Assert.Contains("_sideBySidePostedPresenter.ExportAsync(", export, StringComparison.Ordinal);
+        // Third review D79a: in Both the two workbooks are made ready together, then saved one after the other
+        // (ThirdReviewPackage2Tests presses the button).
+        Assert.Contains("_sideBySidePostedPresenter.PrepareExport()", export, StringComparison.Ordinal);
+        Assert.Contains("_sideBySidePostedPresenter.SaveAsync(", export, StringComparison.Ordinal);
     }
 
     [Fact]

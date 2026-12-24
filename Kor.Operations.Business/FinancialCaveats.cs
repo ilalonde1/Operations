@@ -191,4 +191,8 @@ public static class FinancialCaveats
     /// <summary>Question 3 (row D77): the Billed P&amp;L trend, when the range chosen has no finished month.</summary>
     public const string UnfinishedMonthsCharted =
         "Assumption, " + NotConfirmedByPartners + ": when the range chosen has no finished month, the trend charts its unfinished months; their figures will still move.";
+
+    /// <summary>Question 7 (row 1-46a): the posted P&amp;L, when account 8200 or 8300 has money and is on no line of Deltek's statement.</summary>
+    public const string UnmappedExpenseOfThe8000s =
+        "Assumption, " + NotConfirmedByPartners + ": account 8200 or 8300, when it is on no line of Deltek's statement, is counted as an expense, as the Billed P&L counts it; any other account in the 8000s on no line is counted as income.";
 }

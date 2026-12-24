@@ -48,6 +48,13 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 /// both from one input; a USD row converted at another rate in the Partner chart than in the grid (the chart fixture is
 /// CAD only); a drill opened from a control that is neither a *Detail*/*Drill* window, a P&amp;L double-click handler, an
 /// Executive card nor a Partner grid (e.g. a new double-click in HistoricalAnalyticsWindow).
+///
+/// SECOND-READ MODE (class K3 of the third review, 23 Dec 2026: D75, 1-18a, 1-18c, 1-19a). EveryPnlDrill_AfterItsSourceChanged builds
+/// each P&amp;L figure on source 1, changes the source (other rates; one more row) and then opens the month: the rows add up to the
+/// figure, or the window says they do not. COMPARES the two P&amp;L month drills, and every P&amp;L total of a statement with two
+/// sections of one name. DOES NOT COMPARE the pairs of other screens (rows D66b, D86, D87, 3-32a, 1-7, 3-7, 3-10a and 3-10b, in the files
+/// of packages 3, 5 and 6: their own row tests hold them). WOULD NOT CATCH a drill whose SQL leaves out a row its figure holds, when
+/// both reads leave it out.
 /// </summary>
 public sealed class DrillSumsToParentTests
 {
@@ -210,6 +217,94 @@ public sealed class DrillSumsToParentTests
                 failures.Add($"D81 {kind} '{section} / {line}': figure {figure:N2}, drill rows {drill:N2}");
         }
         Assert.True(failures.Count == 0, $"{failures.Count} of {totals.Count} GL total drills do not add up:\n" + string.Join("\n", failures));
+    }
+
+    [Fact]
+    public void EveryGlTotal_WithTwoSectionsOfOneName_ListsItsOwnLines()   // 1-19a
+    {
+        var dt = GlTable(("Direct Costs", 5, "Labour", -100m), ("Revenue", 4, "Fees", 900m), ("DC", 6, "Printing", -7m));
+        dt.Rows[2]["Section"] = "Direct Costs";       // the same name at another place in the statement
+        GlTotals(dt);
+        var view = GlView(dt);
+        var click = typeof(GlProfitLossView).GetMethod("ContributorRows", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var failures = new List<string>();
+        var totals = dt.Rows.Cast<DataRow>().Where(r => (string)r["RowKind"] is "SectionTotal" or "GrandTotal").ToList();
+        Assert.Equal(6, totals.Count);
+        foreach (var t in totals)
+        {
+            var rows = ((IEnumerable)click.Invoke(view, new object?[] { t["RowKind"], t["LineItem"], t["Section"], t["SectionSort"] as int? })!).Cast<object>().ToList();
+            var sum = rows.Sum(r => (decimal)r.GetType().GetProperty("CurrentRaw")!.GetValue(r)!);
+            if (sum != (decimal)t["Current"]) failures.Add($"{t["Section"]} / {t["LineItem"]}: figure {t["Current"]}, its {rows.Count} lines {sum}");
+        }
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+        Assert.Contains("ContributorRows(rowKind, lineItem, section, row[\"SectionSort\"] as int?)", ViewSource(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryPnlDrill_AfterItsSourceChanged_AddsUpToItsFigure_OrSaysItDoesNot() => FinancialsWindowRenderTests.WithTheApp(() =>   // D75, 1-18a, 1-18c
+    {
+        var fin = new FinancialsOptions();
+        var (first, later) = (FxRates.FixedForTests(1.40), FxRates.FixedForTests(1.50));
+        var source = first;                           // what a read of the rates gives now
+        var extra = 0m;                               // a row entered after the grid was read
+        decimal Cad(FxRates? given) => (100m + extra) * (given ?? source).ForYear(2026).Rate;
+        static System.Windows.Controls.DataGrid Grid() => new();
+        static System.Windows.Controls.Canvas Canvas() => new();
+        static System.Windows.Controls.Primitives.UniformGrid Labels() => new();
+        static void Run(System.Threading.Tasks.Task t) { Assert.True(t.IsCompleted, "the fakes end at once"); t.GetAwaiter().GetResult(); }
+
+        var billed = new BilledFinancialsPresenter(new BilledFinancialsService(new DeltekOdbcOptions(), fin), fin, Grid(), Canvas(), new System.Windows.Shapes.Polyline(), Canvas(), Labels(), Labels(),
+            build: (_, _, _, _, _) => System.Threading.Tasks.Task.FromResult(new BilledFinancialsResult(new[] { 202611 }, new[] { "Nov" },
+                new[] { new BilledLine("Revenue", "Fees", "Detail", 0, 0, new Dictionary<int, decimal> { [202611] = Cad(source) }) }, Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202611,
+                new BilledPostedReconciliation(0m, 0m, 0m, 202611)) { Fx = source }),
+            drill: (_, _, _, _, fx, _) => System.Threading.Tasks.Task.FromResult((IReadOnlyList<BilledLedgerTransaction>)new[] { BilledRow(Cad(fx)) }));
+        Run(billed.RefreshAsync(false));
+        Assert.Equal("", billed.ViewModel.ErrorMessage);
+        var figure = billed.CurrentResult!.Lines[0].AmountsByPeriod[202611];
+
+        string Opened()
+        {
+            var rows = billed.LoadDrillAsync("4001", 202611, "Revenue", default).GetAwaiter().GetResult();
+            return GlProfitLossView.BilledDrillSubtitle(rows.Count, rows.Sum(r => r.Amount), figure, "CAD");
+        }
+        Assert.DoesNotContain("NOT EXPLAINED", Opened(), StringComparison.Ordinal);
+        source = later;                               // the rate tables changed after the grid was built
+        Assert.DoesNotContain("NOT EXPLAINED", Opened(), StringComparison.Ordinal);
+        extra = 10m;                                  // and a row was entered
+        Assert.Contains($"opened from is {140m:C2}: a difference of {-14m:C2} NOT EXPLAINED", Opened(), StringComparison.Ordinal);
+        Assert.Contains("BilledDrillSubtitle(detail.Count, total, periodRow.AmountRaw, basis)", ViewSource(), StringComparison.Ordinal);
+
+        // The posted month: the presenter gives the drill the result's own rates, and the tie says what does not add up (B7).
+        FxRates? given = null;
+        var posted = new GlProfitLossPresenter(new System.Windows.Controls.Border(), new GlProfitLossService(new DeltekOdbcOptions(), fin), fin, Grid(), Canvas(), new System.Windows.Shapes.Polyline(), Canvas(), Labels(), Labels(),
+            drill: (_, _, _, _, _, fx, _) => { given = fx; return System.Threading.Tasks.Task.FromResult((IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow>)new[] { new GlProfitLossService.LedgerTransactionDrilldownRow("AR", 202611, null, "", "", "", "", "", Cad(fx), 1) }); });
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var filters = typeof(GlProfitLossPresenter).GetProperty("AppliedFilters", any)!;
+        filters.SetValue(posted, Activator.CreateInstance(Nullable.GetUnderlyingType(filters.PropertyType)!, (short)1500, "Income Statement", new DateTime(2026, 11, 1), new DateTime(2026, 11, 30), "", true));
+        typeof(GlProfitLossPresenter).GetField("_lastResult", any)!.SetValue(posted, new GlProfitLossService.BuildResult(new DataTable(), new[] { 202611 }, new[] { "Nov" }, Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202611) { Fx = first });
+        extra = 0m;
+        GlProfitLossService.PostedTie Tie() => GlProfitLossService.TieToPostedLine(posted.LoadDrillAsync(1, 202611, default).GetAwaiter().GetResult(), 140m);
+        Assert.True(Tie().Explained, Tie().Summary);
+        Assert.Same(first, given);
+        extra = 10m;
+        Assert.Contains("NOT EXPLAINED", Tie().Summary, StringComparison.Ordinal);
+    });
+
+    private static BilledLedgerTransaction BilledRow(decimal amount)
+    {
+        var ctor = typeof(BilledLedgerTransaction).GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
+        return (BilledLedgerTransaction)ctor.Invoke(ctor.GetParameters().Select(p => p.Name == "Amount" ? amount
+            : p.ParameterType == typeof(string) ? "" : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray());
+    }
+
+    private static string ViewSource()
+    {
+        for (var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = System.IO.Path.Combine(dir.FullName, "Kor.Operations.App", "Financials", "GlProfitLossView.xaml.cs");
+            if (System.IO.File.Exists(path)) return System.IO.File.ReadAllText(path);
+        }
+        throw new System.IO.FileNotFoundException("GlProfitLossView.xaml.cs");
     }
 
     // ── 4. Partner Financials: each header against its projects, each chart month against the source (D72) ─────────
@@ -530,6 +625,14 @@ public sealed class DrillSumsToParentTests
     private static decimal GlContributors(DataTable dt, string rowKind, string lineItem, string section)
     {
         const BindingFlags I = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        var rows = (IEnumerable)typeof(GlProfitLossView).GetMethod("BuildContributorRows", I)!.Invoke(GlView(dt), new object[] { rowKind, lineItem, section })!;
+        return rows.Cast<object>().Sum(r => (decimal)r.GetType().GetProperty("CurrentRaw")!.GetValue(r)!);
+    }
+
+    /// <summary>The GL view, not laid out, whose posted drill reads <paramref name="dt"/>.</summary>
+    private static object GlView(DataTable dt)
+    {
+        const BindingFlags I = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
         var presenter = RuntimeHelpers.GetUninitializedObject(typeof(GlProfitLossPresenter));
         typeof(GlProfitLossPresenter).GetField("_lastResult", I)!.SetValue(presenter,
             new GlProfitLossService.BuildResult(dt, new[] { 202611 }, new[] { "Current" }, Array.Empty<decimal>(),
@@ -538,8 +641,7 @@ public sealed class DrillSumsToParentTests
         // The drill reads the presenter of the grid clicked (_postedDrillPresenter since D79; _presenter before).
         var field = typeof(GlProfitLossView).GetField("_postedDrillPresenter", I) ?? typeof(GlProfitLossView).GetField("_presenter", I)!;
         field.SetValue(view, presenter);
-        var rows = (IEnumerable)typeof(GlProfitLossView).GetMethod("BuildContributorRows", I)!.Invoke(view, new object[] { rowKind, lineItem, section })!;
-        return rows.Cast<object>().Sum(r => (decimal)r.GetType().GetProperty("CurrentRaw")!.GetValue(r)!);
+        return view;
     }
 
     private static PartnerFinancialsViewModel PartnerVm()
