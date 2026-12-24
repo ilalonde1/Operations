@@ -22,9 +22,33 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 /// </summary>
 internal static partial class AppFigures
 {
+    /// <summary>The figures inside the Risk Drivers' sentences, by the way each is written, and the row that counts them (third review, 2-21b).</summary>
+    internal const string DriverShares = "detail Risk Drivers, shares as shown [2dp]", DriverAmounts = "detail Risk Drivers, amounts as shown [$0]",
+        DriverHours = "detail Risk Drivers, hours as shown [1dp]", DriverCount = "figures in the sentences";
+    private static readonly System.Text.RegularExpressions.Regex Number = new(@"[-\u2212]?\$?[0-9]+(?:[.,\u00A0\u202F][0-9]+)*[ \u00A0\u202F]?%?", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>One job's drivers as the page lists them: the order, the kind of each, and every figure in its sentence.</summary>
+    internal static void RiskDrivers(Figures f, string p, string job, IEnumerable<string> sentences, string deliveryRisk)
+    {
+        foreach (var (s, rank) in sentences.Select((s, i) => (s, i + 1)))
+        {
+            var word = s == deliveryRisk ? "Delivery Risk"
+                : s.Contains("past the fixed fee", StringComparison.Ordinal) ? "billed past the fee"
+                : s.StartsWith("Engineering hours are", StringComparison.Ordinal) ? "engineering over budget"
+                : s.StartsWith("Drafting hours are", StringComparison.Ordinal) ? "drafting over budget"
+                : s.StartsWith("Remaining hours are below", StringComparison.Ordinal) ? "few hours left"
+                : s;
+            f.Text(p + "detail Risk Drivers listed [n]", $"{job}/{rank}", word);
+            foreach (var (n, i) in Number.Matches(s).Select((m, i) => (m.Value, i + 1)))
+                f.Put(p + (n.Contains('%') ? DriverShares : s.Contains("no hours budget", StringComparison.Ordinal) ? DriverHours : DriverAmounts), $"{job}/{rank}/{i}", Shown(n));
+        }
+    }
+
     internal static void OverviewDetails(Figures f, string scope, FinancialsSnapshot snap)
     {
         var p = $"1 Overview / {scope} / ";
+        f.Declare(p + "detail Risk Drivers listed [n]");
+        foreach (var g in new[] { DriverShares, DriverAmounts, DriverHours }) f.Declare(p + g);
         f.One(p + "Average fee per square foot [$]", snap.Headline.AvgFeePerFt2);
         foreach (var r in snap.Rows)
         {
@@ -39,16 +63,9 @@ internal static partial class AppFigures
             f.Put(p + "detail Billed past the original fee flag [n]", k, On(d.OverbilledVisibility));
             f.Put(p + "detail Inspections included [n]", k, d.InspectionsIncludedText switch { "Unlimited" => 99999.0, "Not set" => 0.0, "n/a" => -1.0, var t => Shown(t) });
             f.Put(p + "detail Inspections left [n]", k, Shown(d.InspectionsLeftText));
-            f.Declare(p + "detail Risk Drivers listed [n]");
-            foreach (var s in d.RiskDrivers)
-                f.Text(p + "detail Risk Drivers listed [n]", k,
-                    s == d.DeliveryConfidenceSummary ? "Delivery Risk"
-                    : s.Contains("past the fixed fee", StringComparison.Ordinal) ? "billed past the fee"
-                    : s.StartsWith("Engineering hours are", StringComparison.Ordinal) ? "engineering over budget"
-                    : s.StartsWith("Drafting hours are", StringComparison.Ordinal) ? "drafting over budget"
-                    : s.StartsWith("Remaining hours are below", StringComparison.Ordinal) ? "few hours left"
-                    : s);
+            RiskDrivers(f, p, k, d.RiskDrivers, d.DeliveryConfidenceSummary);
         }
+        foreach (var g in new[] { DriverShares, DriverAmounts, DriverHours }) f.Put(p + g, DriverCount, (double)f.Groups[p + g].Count);
     }
 
     private static void AnalyticsDetails(Figures f, string p, HistoricalProjectRow r)
@@ -123,6 +140,7 @@ internal static partial class AppFigures
     internal static void PartnerRowDetails(Figures f, string p, string level, PartnerFinancialsFlatRow r, string key)
     {
         f.Put(p + $"{level} trend arrow [n]", key, r.TrendArrow switch { "Up" => 1.0, "->" => 0.0, "Down" => -1.0, _ => (double?)null });
+        if (!r.IsHeader) f.Text(p + "job label [n]", key, One(r.Label));   // 2-24: the label as the row shows it, not only the number it is keyed by
         if (!r.IsHeader) return;
         var info = r.InfoText.Split('|');   // "12 projects | 7/12 active months"
         f.Put(p + "partner info, projects [n]", key, Shown(info[0]));

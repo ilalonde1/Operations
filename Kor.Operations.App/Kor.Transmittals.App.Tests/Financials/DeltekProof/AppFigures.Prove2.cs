@@ -160,7 +160,8 @@ internal static partial class AppFigures
             f.Put(p + "subtotals, dollars [$0]", $"{job}/fixed fee total", Shown(Text("FixedFeeTotal")));
             f.Put(p + "subtotals, hours [h]", $"{job}/fixed fee total", Shown(Text("FixedFeeHrsTotal")));
             var total = Text("GrandTotal");
-            if (total.Contains("(Overview:", StringComparison.Ordinal)) { apart++; log($"    project page {job}: {total}"); }
+            var overview = (double)typeof(ProjectFinancialDetailWindow).GetField("_projectTotalFee", Any)!.GetValue(w)!;
+            if (DiffersFromTheOverview(total, overview)) { apart++; log($"    project page {job}: {total}; the Overview's {overview.ToString("N2", CultureInfo.InvariantCulture)}"); }
             f.Put(p + "subtotals, dollars [$0]", $"{job}/total project value", Shown(total.Split("  (")[0]));
             f.Put(p + "subtotals, hours [h]", $"{job}/total project value", Shown(Text("GrandTotalHours")));
             if (Shown(Text("FixedFeeHrsTotal")) > 0) f.Put(p + "totals, dollars per hour [$0]", $"{job}/fixed fee total", Shown(Text("FixedFeePerHrTotal")));
@@ -178,6 +179,10 @@ internal static partial class AppFigures
             w.Close();
         }
     }
+
+    /// <summary>True when the page's total and the Overview's are not the same whole dollar (third review, 2-21c). It was read from the words
+    /// "(Overview:", which the page writes only from a dollar up. DOES NOT SEE a difference that both round away: the page keeps no cents.</summary>
+    internal static bool DiffersFromTheOverview(string pageTotal, double overview) => Shown(pageTotal.Split("  (")[0]) is not double page || !Figures.SameAsShown(page, overview, 0);
 
     // ---------------------------------------------------------------- Executive detail tables
     private static async Task ExecutiveDetailsAsync(Figures f, string scope, FinancialsSnapshot snap, ExecutiveSummaryDeltekData d, CancellationToken ct)
@@ -313,7 +318,7 @@ internal static partial class AppFigures
     {
         var today = DateTime.Today;
         var svc = new BilledFinancialsService(odbc, fin);
-        var (from, to) = BilledDefault(today);
+        var (from, to) = BilledDefault(fin);
         var months = new[] { to.AddDays(1 - to.Day), to.AddDays(1 - to.Day).AddMonths(-1) }.Select(m => m.Year * 100 + m.Month).ToArray();
         var gate = new SemaphoreSlim(6);
         async Task<T> Gated<T>(Func<Task<T>> read) { await gate.WaitAsync(ct); try { return await read(); } finally { gate.Release(); } }
@@ -338,7 +343,8 @@ internal static partial class AppFigures
             var asked = r.Table.Rows.Cast<DataRow>().Where(x => (string)x["RowKind"] == "Detail" && x["LineGroupCode"] is short)
                 .SelectMany(x => r.Periods.Select((m, i) => (Code: (short)x["LineGroupCode"], Month: m, Cell: x[r.PeriodColumnNames[i]] is decimal c ? c : 0m))).DistinctBy(x => (x.Code, x.Month)).ToList();
             var got = await Task.WhenAll(asked.Select(a => Gated(() => gl.LoadLineItemTransactionsAsync(table, a.Code, a.Month, orgOrAll, true, ct))));
-            var ties = new List<(string, GlProfitLossService.PostedTie)>();
+            // Every line asked, those with no ledger row behind them included (third review, P6).
+            var ties = TiesOf(asked.Zip(got).Select(x => ($"{x.First.Code}/{x.First.Month}", x.Second, x.First.Cell)));
             foreach (var (a, rows) in asked.Zip(got).Where(x => x.Second.Count > 0))
             {
                 var k = $"{a.Code}/{a.Month}";
@@ -349,13 +355,12 @@ internal static partial class AppFigures
                 // Row 10574: the Date column of the list, and how many of its entries are marked as not yet in the posted GL.
                 DrillDates(f, p, k, rows.Select(t => (t.Source, t.DocumentNo, t.Account, t.TransType, t.TransDate)));
                 f.Put(p + "not yet posted, entries [n]", k, (double)tie.NotYetPostedRows);
-                ties.Add((k, tie));
-                if (!tie.Explained) { Measured.Add($"GL drill not explained, {(org.Length == 0 ? "All orgs" : org)} {k}: {tie.Summary}"); }
             }
+            foreach (var (k, tie) in ties.Where(t => !t.Tie.Explained)) Measured.Add($"GL drill not explained, {(org.Length == 0 ? "All orgs" : org)} {k}: {tie.Summary}");
             Ties(f, p, ties);
 
             // The list a total opens: the view's own rows over the default range.
-            var (gf, gt) = GlDefault(today);
+            var (gf, gt) = GlDefault(fin);
             var full = await gl.BuildProfitLossAsync(table, gf, gt, orgOrAll, flipSign: true, true, ct);
             var presenter = RuntimeHelpers.GetUninitializedObject(typeof(GlProfitLossPresenter));
             typeof(GlProfitLossPresenter).GetField("_lastResult", Any)!.SetValue(presenter, full);
@@ -391,6 +396,11 @@ internal static partial class AppFigures
             Measured.Add($"Billed P&L {a:yyyy-MM} to {b:yyyy-MM}, Total Revenue: Current {S("Current")}, Prior {S("Prior")}, MoM {S("MoM")}, YTD {S("YTD")}, TTM {S("TTM")}; cells {string.Join(" ", r.PeriodColumnNames.Select(c => c + "=" + S(c)))}; card {vm.SummaryRevenue}; label: {vm.AsOfLabel}");
         }
     }
+
+    /// <summary>Each line of the statement tied to its ledger rows as the app ties it. A line with no rows is tied too when its posted figure is a
+    /// cent or more; with neither rows nor a figure there is no line to tie.</summary>
+    internal static List<(string Line, GlProfitLossService.PostedTie Tie)> TiesOf(IEnumerable<(string Line, IReadOnlyList<GlProfitLossService.LedgerTransactionDrilldownRow> Rows, decimal Cell)> lines)
+        => lines.Where(l => l.Rows.Count > 0 || Math.Abs(l.Cell) >= 0.01m).Select(l => (l.Line, GlProfitLossService.TieToPostedLine(l.Rows, l.Cell))).ToList();
 
     /// <summary>What the drill's title says of each line: the amount it calls not explained by posting order (0 when it ties), and how many.</summary>
     internal static void Ties(Figures f, string p, IReadOnlyList<(string Line, GlProfitLossService.PostedTie Tie)> ties)

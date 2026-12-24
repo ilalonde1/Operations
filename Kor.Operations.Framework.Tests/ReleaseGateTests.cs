@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Xunit;
@@ -19,43 +20,79 @@ public class ReleaseGateTests
 {
     private const string Head = "f6b683d6aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static readonly string Paused = ReleaseGate.PausedCollectionsCases[0];
+    private const string NotKept = "7 Collections / cases / all cases, not in Deltek [n]";
 
-    private static string Result(string source = "live", string? commit = null, bool dirty = false, string? startedAt = null, object? settlement = null, int schema = 2, object? unexplained = null,
+    /// <summary>A result file as the proof writes one that passes: every case with its rows, its pattern and the read that settled it, reads that
+    /// follow from each other, and stored rates on both sides. A test changes one thing in it.</summary>
+    private static string Result(string source = "live", string? commit = null, bool dirty = false, string? startedAt = null, object? settlement = null, int? schema = null, object? unexplained = null,
         string[]? parts = null, (string Group, string Result)[]? cases = null, (string Key, string Status)[]? metrics = null, int? saysDiffers = null,
         (string Group, int App, int Deltek, string Why)[]? none = null, int? saysNone = null,
-        Dictionary<string, (string By, int Rounds, string Why)>? settled = null)
+        Dictionary<string, (string By, int Rounds, string Why)>? settled = null, object? rates = null)
     {
-        (string By, int Rounds, string Why) How(string g) => settled is not null && settled.TryGetValue(g, out var h) ? h : (g == Paused ? ReleaseGate.NotReadAgain : ReleaseGate.FirstRead, 0, "");
-        cases ??= new[] { ("1 Overview / revenue [$]", "matched"), ("7 Collections / cases / all cases, not in Deltek [n]", "cannot be proved") };
+        settlement ??= Reads(0);
+        cases ??= new[] { ("1 Overview / revenue [$]", "matched"), (NotKept, "cannot be proved") };
+        (string By, int Rounds, string Why) How(string g) => settled is not null && settled.TryGetValue(g, out var h) ? h
+            : (g == Paused || cases.Any(c => c.Group == g && c.Result == "cannot be proved") ? ReleaseGate.NotReadAgain : ReleaseGate.FirstRead, 0, "");
         metrics ??= new[] { ("Rev_Net", "proved"), ("Comp_Bonus", "has a reason"), ("Exec_WipFirmwide", "being removed") };
         none ??= Array.Empty<(string, int, int, string)>();
         int C(string r) => cases.Count(c => c.Result == r);
         int M(string s) => metrics.Count(m => m.Status == s);
+        if (settlement is ReadsSpec spec)
+        {
+            // Reads that follow from each other: the first holds every case; each later one holds what the one before left.
+            bool OpenAfter(string g, int read) => How(g) is var h && h.By is ReleaseGate.ReadAgain or ReleaseGate.NotSettled && h.Rounds > read;
+            var left = spec.Moved.Select((_, i) => i == spec.Moved.Length - 1 ? spec.Left : cases.Count(c => OpenAfter(c.Group, i))).ToArray();
+            settlement = new
+            {
+                maxRounds = ReleaseGate.MostReadAgain,
+                reads = spec.Moved.Select((m, i) => new { round = i, tablesMoved = m, casesRead = i == 0 ? cases.Length + none.Length : left[i - 1], casesLeft = left[i] }),
+                readAgain = spec.ReadAgain, notSettled = spec.NotSettled,
+            };
+        }
+        var stored = new { source = "stored", days = 2487, finals = 1 };
         return JsonSerializer.Serialize(new
         {
-            schema, source, commit = commit ?? Head, dirty,
+            schema = schema ?? ReleaseGate.ResultSchema, source, commit = commit ?? Head, dirty,
             startedAt = startedAt ?? DateTimeOffset.Now.ToString("yyyy-MM-ddTHH:mm:sszzz"),
-            settlement = settlement ?? Reads(0), unexplainedLines = unexplained ?? Array.Empty<string>(), partsNotReached = parts ?? Array.Empty<string>(),
+            settlement, unexplainedLines = unexplained ?? Array.Empty<string>(), partsNotReached = parts ?? Array.Empty<string>(),
+            rates = rates ?? new { app = stored, proof = stored },
             caseCounts = new { all = cases.Length + none.Length, matched = C("matched"), differs = C("differs"), cannotBeProved = C("cannot be proved"), notReached = C("not reached"), noneOnEitherSide = saysNone ?? none.Length },
             metricCounts = new { all = metrics.Length, proved = M("proved"), matchedInReplayOnly = 0, differs = saysDiffers ?? M("differs"), notReached = M("not reached"), cannotBeProved = M("cannot be proved"), withReason = M("has a reason"), beingRemoved = M("being removed") },
-            cases = cases.Select(c => new { group = c.Group, result = c.Result, appRows = 1, deltekRows = 1, settledBy = How(c.Group).By, rounds = How(c.Group).Rounds, why = How(c.Group).Why })
-                .Concat(none.Select(c => new { group = c.Group, result = "none on either side", appRows = c.App, deltekRows = c.Deltek, settledBy = ReleaseGate.FirstRead, rounds = 0, why = c.Why })),
+            cases = cases.Select(c => new { group = c.Group, pattern = c.Group, result = c.Result, appRows = 1, deltekRows = c.Result == "cannot be proved" ? 0 : 1, rowsOff = c.Result == "differs" ? 1 : 0, settledBy = How(c.Group).By, rounds = How(c.Group).Rounds, why = How(c.Group).Why })
+                .Concat(none.Select(c => new { group = c.Group, pattern = c.Group, result = "none on either side", appRows = c.App, deltekRows = c.Deltek, rowsOff = 0, settledBy = ReleaseGate.FirstRead, rounds = 0, why = c.Why })),
             metrics = metrics.Select(m => new { key = m.Key, status = m.Status, why = "" }),
         });
     }
 
-    /// <summary>What the proof says of its reads: each with the tables that moved, the last with no case left.</summary>
+    private sealed record ReadsSpec(int ReadAgain, int NotSettled, int Left, string[][] Moved);
+
+    /// <summary>What the proof says of its reads: each with the tables that moved, the last with <paramref name="left"/> cases left.</summary>
     private static object Reads(int readAgain, int notSettled = 0, int left = 0, params string[][] movedByRead)
-    {
-        if (movedByRead.Length == 0) movedByRead = new[] { Array.Empty<string>() };
-        return new { reads = movedByRead.Select((m, i) => new { round = i, tablesMoved = m, casesRead = 3, casesLeft = i == movedByRead.Length - 1 ? left : 1 }), readAgain, notSettled };
-    }
+        => new ReadsSpec(readAgain, notSettled, left, movedByRead.Length == 0 ? new[] { Array.Empty<string>() } : movedByRead);
 
     private static ReleaseGate.ProofOutcome Ran(string? json, int exit = 0, int skipped = 0, params (string, string)[] failed) =>
         new(exit, 9, skipped, failed, json, DateTimeOffset.Now.AddMinutes(-6), "log");
 
-    private static ReleaseGate.Verdict Judge(ReleaseGate.ProofOutcome? proof, string? live = "1", string? seam = null, string dirtyFiles = "", ReleaseGate.PackageFacts? package = null) =>
-        ReleaseGate.Judge(new ReleaseGate.Facts(Head, dirtyFiles, live, seam, proof, package));
+    /// <summary>The checked-in lists a result file agrees with: its own groups and metrics, each metric filed as its status says. A test of the
+    /// lists passes its own.</summary>
+    private static ReleaseGate.ProofLists ListsOf(string? json)
+    {
+        var groups = new Dictionary<string, int>(StringComparer.Ordinal);
+        var filed = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            var root = JsonNode.Parse(json ?? "{}") as JsonObject;
+            foreach (var c in root?["cases"] as JsonArray ?? new JsonArray())
+                if ((string?)c?["pattern"] is { } p) groups[p] = groups.GetValueOrDefault(p) + 1;
+            foreach (var m in root?["metrics"] as JsonArray ?? new JsonArray())
+                if ((string?)m?["key"] is { } k) filed[k] = (string?)m?["status"] switch { "has a reason" => "reason", "being removed" => "being removed", _ => "proof" };
+        }
+        catch (JsonException) { }
+        return new ReleaseGate.ProofLists(groups, filed);
+    }
+
+    private static ReleaseGate.Verdict Judge(ReleaseGate.ProofOutcome? proof, string? live = "1", string? seam = null, string dirtyFiles = "", ReleaseGate.PackageFacts? package = null, ReleaseGate.ProofLists? lists = null) =>
+        ReleaseGate.Judge(new ReleaseGate.Facts(Head, dirtyFiles, live, seam, proof, package, lists ?? ListsOf(proof?.ResultJson)));
 
     private static void Refuses(ReleaseGate.Verdict v, string reason)
     {
@@ -147,7 +184,7 @@ public class ReleaseGateTests
         var again = new Dictionary<string, (string, int, string)> { [G] = (ReleaseGate.ReadAgain, 2, First) };
         var v = Judge(Ran(Result(settlement: Reads(1, 0, 0, new[] { Ap }, new[] { "Time: 2 rows came, 0 went" }, Array.Empty<string>()), settled: again)));
         Assert.True(v.Pass, string.Join("; ", v.Reasons));
-        Assert.Contains("reads: the first and 2 more; cases settled by the first read 1, read again and settled 1, not settled 0", v.Lines);
+        Assert.Contains("reads: the first and 2 more; cases settled by the first read 0, read again and settled 1, not settled 0", v.Lines);   // the other case is a count KOR keeps, read once
         Assert.Contains($"  tables that moved during the first read: {Ap}", v.Lines);
         Assert.Contains("  tables that moved during read 1 again: Time: 2 rows came, 0 went", v.Lines);
         Assert.Contains("  tables that moved during read 2 again: none", v.Lines);
@@ -164,8 +201,8 @@ public class ReleaseGateTests
         Refuses(Judge(Ran(Result(settlement: Reads(0, 0, 4, new[] { Ap })))), "4 cases were left unsettled by the last read");
 
         // the old format, and a file that does not say, or says what cannot be
-        Refuses(Judge(Ran(Result(schema: 1))), "the result file's format is 1, not 2");
-        Refuses(Judge(Ran("{}")), "the result file's format is not stated, not 2");
+        Refuses(Judge(Ran(Result(schema: 1))), $"the result file's format is 1, not {ReleaseGate.ResultSchema}");
+        Refuses(Judge(Ran("{}")), $"the result file's format is not stated, not {ReleaseGate.ResultSchema}");
         Refuses(Judge(Ran(Result(settlement: "Deltek did not change during the read"))), "does not say how the read was settled");
         Refuses(Judge(Ran(Result(settlement: new { }))), "does not say how the read was settled");
         Refuses(Judge(Ran(Result(settlement: Reads(0, 0, 0, all.Append(all[0]).ToArray())))), "does not say how the read was settled");   // more reads than allowed
@@ -230,8 +267,8 @@ public class ReleaseGateTests
         // not reached is not "differs"; another test failing beside it; its test failing on another assert; failing with no named case differing
         Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), (Paused, "not reached") }))), $"case {Paused}: not reached");
         Refuses(Judge(Ran(Result(cases: cases), 1, 0, failed, ("S6_PartnerFinancials", "1 of 60 figures differ from Deltek"))), "proof test S6_PartnerFinancials failed");
-        Refuses(Judge(Ran(Result(cases: cases), 1, 0, (ReleaseGate.PausedCollectionsTest, "NOT REACHED: Collections"))), "proof test S7_Collections failed");
-        Refuses(Judge(Ran(Result(), 1, 0, failed)), "proof test S7_Collections failed");
+        Refuses(Judge(Ran(Result(cases: cases), 1, 0, (ReleaseGate.PausedCollectionsTest, "NOT REACHED: Collections"))), $"proof test {ReleaseGate.PausedCollectionsTest} failed");
+        Refuses(Judge(Ran(Result(), 1, 0, failed)), $"proof test {ReleaseGate.PausedCollectionsTest} failed");
         Refuses(Judge(Ran(Result(cases: new[] { ("1 Overview / revenue [$]", "matched"), ("7 Collections / invoice picker / Paid [$]", "differs") }), 1, 0, failed)), "case 7 Collections / invoice picker / Paid [$]: differs");
     }
 
@@ -417,6 +454,12 @@ public class ReleaseGateTests
         {
             Git("init -q");
             File.WriteAllText(Path.Combine(repo, ".gitignore"), "TestResults/\n");
+            // the proof's two checked-in lists, as the release worktree holds them (third review, P1)
+            var lists = ListsOf(Result());
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo, ReleaseGate.GroupListFile))!);
+            File.WriteAllLines(Path.Combine(repo, ReleaseGate.GroupListFile), lists.Groups.Select(g => $"{g.Value} | {g.Key}").Prepend("# a comment"));
+            File.WriteAllLines(Path.Combine(repo, ReleaseGate.MetricListFile), lists.Metrics.Select(m => $"{m.Value} | {m.Key}"));
+            Assert.Null(ReleaseGate.ReadLists(package));   // no lists there: null, which refuses
             var head = Commit("one.txt");
             var live = new Dictionary<string, string?> { [ReleaseGate.LiveVariable] = "1" };
             var ran = 0;
@@ -483,6 +526,139 @@ public class ReleaseGateTests
             """;
         var (passed, skipped, failed) = ReleaseGate.ReadTrx(trx);
         Assert.Equal((1, 1), (passed, skipped));
-        Assert.Equal(("S7_Collections", "2 of 9 figures differ from Deltek"), Assert.Single(failed));
+        Assert.Equal(("A.B.S7_Collections", "2 of 9 figures differ from Deltek"), Assert.Single(failed));   // by its whole name (third review, P2b)
     }
+
+    // ---- Class K12, the gate's half (third Codex review, 23 Dec 2026; rows P1, P2a, P2b, 2-33a) ----
+
+    private const string G1 = "1 Overview / revenue [$]";
+    /// <summary>The one test that may fail, by its whole name.</summary>
+    private const string FullPausedTest = "Kor.Operations.App.Tests.Financials.DeltekProof.DeltekProofLiveTests.S7_Collections";
+    private static readonly string PausedMessage = "1 of 9 figures differ from Deltek:\n  " + Paused + ": app 1.00, Deltek 2.00, 1 rows off; value: app 1, Deltek 2";
+
+    private sealed record Mutation(string Row, string Name, Func<ReleaseGate.Verdict> Judged, string Reason);
+
+    private static string Changed(string json, Action<JsonObject> change)
+    {
+        var root = JsonNode.Parse(json)!.AsObject();
+        change(root);
+        return root.ToJsonString();
+    }
+
+    private static JsonObject CaseOf(JsonObject root, string group) => root["cases"]!.AsArray().Select(c => c!.AsObject()).First(c => (string?)c["group"] == group);
+    private static void Count(JsonObject root, string counts, string name, int by) => root[counts]![name] = (int)root[counts]![name]! + by;
+
+    /// <summary>A proof run whose failed tests come from a trx file, read as the gate reads it.</summary>
+    private static ReleaseGate.Verdict JudgeTrx(string json, params (string Name, string Message)[] failedTests)
+    {
+        var trx = "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Results><UnitTestResult testName=\"A.B.S1_Overview\" outcome=\"Passed\" />"
+            + string.Concat(failedTests.Select(t => $"<UnitTestResult testName=\"{t.Name}\" outcome=\"Failed\"><Output><ErrorInfo><Message>{System.Security.SecurityElement.Escape(t.Message)}</Message></ErrorInfo></Output></UnitTestResult>"))
+            + "</Results></TestRun>";
+        var (passed, skipped, failed) = ReleaseGate.ReadTrx(trx);
+        return Judge(new ReleaseGate.ProofOutcome(1, passed, skipped, failed, json, DateTimeOffset.Now.AddMinutes(-6), "log"));
+    }
+
+    /// <summary>The passing files the mutations start from: nothing wrong; one case read again once; the paused case differing with its own test failed.</summary>
+    private static (string Good, string Again, string PausedDiffers) Passing() => (
+        Result(),
+        Result(settled: new() { [G1] = (ReleaseGate.ReadAgain, 1, "settled on read 1 again") }, settlement: Reads(1, 0, 0, new[] { "Time: 2 rows came, 0 went" }, Array.Empty<string>())),
+        Result(cases: new[] { (G1, "matched"), (NotKept, "cannot be proved"), (Paused, "differs") }));
+
+    /// <summary>
+    /// Every way a result file was found to pass the gate without the read or the comparison it claims, each made on a file that passes.
+    /// COMPARES: the gate's verdict and its named reason for each mutation; that the three files they start from pass.
+    /// DOES NOT COMPARE: the proof's own side (ThirdReviewPackage4Tests.EveryProofMutation_IsRefusedOrNamed), nor a live run.
+    /// A same-class fault it would NOT catch: a producer that writes a file that is consistent and wrong, and a figure both sides work out
+    /// the same wrong way.
+    /// KnownOpen (row, file, package): none. The class has no instance outside this package's files (classes.md, K12: 22 of 22 here).
+    /// </summary>
+    private static List<Mutation> Mutations()
+    {
+        var (good, again, pausedDiffers) = Passing();
+        var lists = ListsOf(good);
+        ReleaseGate.Verdict J(Action<JsonObject> change, string? from = null, ReleaseGate.ProofLists? with = null) => Judge(Ran(Changed(from ?? good, change)), lists: with ?? ListsOf(from ?? good));
+        static JsonObject Read(JsonObject r, int i) => r["settlement"]!["reads"]![i]!.AsObject();
+        ReleaseGate.ProofLists Lists(Action<Dictionary<string, int>, Dictionary<string, string>> change)
+        {
+            var (g, m) = (lists.Groups.ToDictionary(x => x.Key, x => x.Value), lists.Metrics.ToDictionary(x => x.Key, x => x.Value));
+            change(g, m);
+            return new ReleaseGate.ProofLists(g, m);
+        }
+        object Rates(string app, string proof, int days = 2487) => new { app = new { source = app, days, finals = 1 }, proof = new { source = proof, days, finals = 1 } };
+        const string Stray = "9 Analytics / anything, not in Deltek [n]", Empty = "1 Overview / anything [n]", Third = "7 Collections / invoice picker / Paid [$]";
+        return new List<Mutation>
+        {
+            // P1: a file whose cases contradict themselves
+            new("P1", "a matched case with rows off", () => J(r => CaseOf(r, G1)["rowsOff"] = 2), $"case {G1}: matched, with 2 rows off"),
+            new("P1", "a matched case whose sides hold different rows", () => J(r => CaseOf(r, G1)["deltekRows"] = 3), $"case {G1}: matched, with rows app 1, Deltek 3"),
+            new("P1", "a matched case with no row", () => J(r => { CaseOf(r, G1)["appRows"] = 0; CaseOf(r, G1)["deltekRows"] = 0; }), $"case {G1}: matched, with rows app 0, Deltek 0"),
+            new("P1", "a matched case that does not say its rows off", () => J(r => CaseOf(r, G1).Remove("rowsOff")), $"case {G1}: matched, with not stated rows off"),
+            new("P1", "a count below zero", () => J(r => CaseOf(r, NotKept)["appRows"] = -1), $"case {NotKept}: a count below zero"),
+            new("P1", "a case twice", () => J(r => { r["cases"]!.AsArray().Add(CaseOf(r, G1).DeepClone()); Count(r, "caseCounts", "matched", 1); Count(r, "caseCounts", "all", 1); }), $"case {G1} is in the result 2 times"),
+            new("P1", "a metric twice", () => J(r => { r["metrics"]!.AsArray().Add(r["metrics"]![0]!.DeepClone()); Count(r, "metricCounts", "proved", 1); Count(r, "metricCounts", "all", 1); }), "metric Rev_Net is in the result 2 times"),
+            new("P1", "one metric only", () => J(r => { var m = r["metrics"]!.AsArray(); m.RemoveAt(2); m.RemoveAt(1); Count(r, "metricCounts", "withReason", -1); Count(r, "metricCounts", "beingRemoved", -1); Count(r, "metricCounts", "all", -2); }, with: lists),
+                "metric Comp_Bonus is on the checked-in list and not in the result"),
+            new("P1", "a metric the checked-in list does not have", () => J(_ => { }, with: Lists((_, m) => m.Remove("Comp_Bonus"))), "metric Comp_Bonus is not on the checked-in list"),
+            new("P1", "a metric filed with a proof that says it has a reason", () => J(r => { r["metrics"]![0]!["status"] = "has a reason"; Count(r, "metricCounts", "proved", -1); Count(r, "metricCounts", "withReason", 1); }, with: lists),
+                "metric Rev_Net is filed on the checked-in list as proof, and the result says 'has a reason'"),
+            new("P1", "a group of the checked-in list not compared", () => J(_ => { }, with: Lists((g, _) => g["1 Overview / fees [$]"] = 2)), "group 1 Overview / fees [$]: the checked-in list has 2, the result 0"),
+            new("P1", "a group the checked-in list does not have", () => J(_ => { }, with: Lists((g, _) => g.Remove(G1))), $"group {G1}: the checked-in list has 0, the result 1"),
+            new("P1", "no checked-in lists", () => ReleaseGate.Judge(new ReleaseGate.Facts(Head, "", "1", null, Ran(good), null, null)), "the proof's checked-in lists could not be read"),
+            new("P1", "a read again that read nothing", () => J(r => { Read(r, 0)["casesLeft"] = 0; Read(r, 1)["casesRead"] = 0; }, again), "1 cases say read 1 again settled them, and that read held 0"),
+            new("P1", "reads that do not follow from each other", () => J(r => Read(r, 1)["casesRead"] = 5, again), "read 1 again says it read 5 cases, and the read before left 1"),
+            new("P1", "a read with a count below zero", () => J(r => Read(r, 0)["casesLeft"] = -1), "a count below zero"),
+            new("P1", "a first read that held more cases than the result", () => J(r => Read(r, 0)["casesRead"] = 50), "the first read says it held 50 cases, and the result holds 2"),
+            new("P1", "a first read that held fewer cases than it settled", () => J(r => Read(r, 0)["casesRead"] = 1), "2 cases say the first read settled them or that they are read once, and the first read held 1 and left 0"),
+            new("P1", "another limit of reads than the gate's", () => J(r => r["settlement"]!["maxRounds"] = 9), "the result's settlement.maxRounds (9) is not the gate's"),
+            // P2a: what may be left uncompared is two named counts and three named groups
+            new("P2a", "a case named 'not in Deltek' off the list", () => J(_ => { }, Result(cases: new[] { (G1, "matched"), (NotKept, "cannot be proved"), (Stray, "cannot be proved") })),
+                $"case {Stray}: cannot be proved, and it is not one of the {ReleaseGate.PausedCollectionsCases.Count} counts KOR keeps outside Deltek"),
+            new("P2a", "an empty group off the list", () => J(_ => { }, Result(none: new[] { (Empty, 0, 0, "0 = 0: drawn from the 9 rows of 'x', which matched") })),
+                $"case {Empty}: says none on either side, and it is not one of the 3 groups that may be empty"),
+            // P2b: the one test that may fail, by its whole name, once, on the paused cases only
+            new("P2b", "a second class with the excused test name", () => JudgeTrx(pausedDiffers, ("Other.Tests.DeltekProofLiveTests.S7_Collections", PausedMessage)), "proof test Other.Tests.DeltekProofLiveTests.S7_Collections failed"),
+            new("P2b", "the excused test failing twice", () => JudgeTrx(pausedDiffers, (FullPausedTest, PausedMessage), (FullPausedTest, PausedMessage)), $"proof test {FullPausedTest} failed"),
+            new("P2b", "the excused test naming a third case", () => JudgeTrx(pausedDiffers, (FullPausedTest, PausedMessage.Replace("1 of 9", "2 of 9") + "\n  " + Third + ": app 1.00, Deltek 2.00, 1 rows off; ")), $"proof test {FullPausedTest} failed"),
+            new("P2b", "the excused test saying more differ than it names", () => JudgeTrx(pausedDiffers, (FullPausedTest, PausedMessage.Replace("1 of 9", "3 of 9"))), $"proof test {FullPausedTest} failed"),
+            // 2-33a: both sides must have read the stored rates
+            new("2-33a", "rates from the settings on both sides", () => Judge(Ran(Result(rates: Rates("configured", "configured", 0)))), "the US dollar rates were not the stored ones on both sides: the app's side 'configured', the proof's side 'configured'"),
+            new("2-33a", "rates from the settings on the proof's side", () => Judge(Ran(Result(rates: Rates("stored", "configured")))), "the US dollar rates were not the stored ones on both sides"),
+            new("2-33a", "stored rates of no day", () => Judge(Ran(Result(rates: Rates("stored", "stored", 0)))), "the US dollar rates were not the stored ones on both sides"),
+            new("2-33a", "no word on the rates", () => J(r => r.Remove("rates")), "the result does not say which US dollar rates each side read"),
+        };
+    }
+
+    private static void Refused(params string[] names)
+    {
+        var all = Mutations();
+        foreach (var name in names)
+        {
+            var m = all.Single(x => x.Name == name);
+            var v = m.Judged();
+            Assert.True(!v.Pass && v.Reasons.Any(r => r.Contains(m.Reason, StringComparison.Ordinal)), $"{m.Row}, {m.Name}: {(v.Pass ? "PASSED" : "refused without '" + m.Reason + "': " + string.Join("; ", v.Reasons))}");
+        }
+    }
+
+    /// <summary>The class check: see <see cref="Mutations"/> for what it compares, what it does not, and what it would not catch.</summary>
+    [Fact]
+    public void EveryGateMutation_IsRefused_ByName()
+    {
+        var (good, again, pausedDiffers) = Passing();
+        foreach (var v in new[] { Judge(Ran(good)), Judge(Ran(again)), JudgeTrx(pausedDiffers, (FullPausedTest, PausedMessage)) }) Assert.True(v.Pass, "a file the mutations start from does not pass: " + string.Join("; ", v.Reasons));
+        Assert.Equal(FullPausedTest, FullPausedTest.EndsWith("." + ReleaseGate.PausedCollectionsTest, StringComparison.Ordinal) ? FullPausedTest : ReleaseGate.PausedCollectionsTest);   // the gate names that test, by its last part or whole
+        var open = new List<string>();
+        foreach (var m in Mutations())
+        {
+            var v = m.Judged();
+            if (v.Pass) open.Add($"{m.Row} | {m.Name} | PASSED");
+            else if (!v.Reasons.Any(r => r.Contains(m.Reason, StringComparison.Ordinal))) open.Add($"{m.Row} | {m.Name} | refused, and not for '{m.Reason}': {string.Join("; ", v.Reasons)}");
+        }
+        Assert.True(open.Count == 0, $"{open.Count} of {Mutations().Count} mutations of a passing result file are not refused by name:\n  " + string.Join("\n  ", open));
+    }
+
+    [Fact] public void AMatchedCaseWithRowsOff_IsRefused() => Refused("a matched case with rows off", "a matched case whose sides hold different rows", "a case twice", "one metric only");
+    [Fact] public void AReadAgainThatReadNothing_IsRefused() => Refused("a read again that read nothing", "reads that do not follow from each other", "a count below zero");
+    [Fact] public void ACannotBeProvedCaseNotOnTheList_IsRefused() => Refused("a case named 'not in Deltek' off the list", "an empty group off the list");
+    [Fact] public void AnotherClassWithTheSameTestName_IsNotExcused() => Refused("a second class with the excused test name", "the excused test failing twice", "the excused test naming a third case");
+    [Fact] public void AResultOnConfiguredRates_IsRefused() => Refused("rates from the settings on both sides", "rates from the settings on the proof's side", "no word on the rates");
 }

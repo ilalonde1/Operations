@@ -72,6 +72,9 @@ internal static partial class AppFigures
     }
 
     // ---- Partner Financials, year over year ----
+    /// <summary>The one row of a by-month group while the year has no complete billed month (each January, 2-27): blank on both sides, each by its own count.</summary>
+    internal const string NoMonthYet = "no month compared yet";
+
     internal static void Prove1Partner(Figures f, string q, PartnerFinancialsViewModel vm)
     {
         f.One(q + "YoY months compared [n]", (double)vm.YoyRows.Count);
@@ -81,6 +84,7 @@ internal static partial class AppFigures
             f.Put(q + "YoY DIFF by month as shown [$0]", y.Month, Shown(y.DifferenceText));
             f.Put(q + "YoY CHANGE by month as shown [2dp]", y.Month, Shown(y.ChangePercentText));
         }
+        if (vm.YoyRows.Count == 0) foreach (var g in new[] { "YoY DIFF by month as shown [$0]", "YoY CHANGE by month as shown [2dp]" }) f.Put(q + g, NoMonthYet, (double?)null);
         foreach (var e in vm.ChartEntries) f.Put(q + "growth chart by partner as shown [$0]", e.PartnerName, Shown(e.YoyDeltaText));
         f.Text(q + "months named above the columns [n]", "last", vm.LastMoPeriodLabel);
         f.Text(q + "months named above the columns [n]", "before", vm.TwoMoAgoPeriodLabel);

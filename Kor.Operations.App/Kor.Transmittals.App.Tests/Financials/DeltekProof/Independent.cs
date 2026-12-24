@@ -76,6 +76,12 @@ internal sealed partial class Independent
     private readonly Dictionary<string, decimal> _invoiced;
     private readonly ILookup<string, Time> _timeByJob;
 
+    /// <summary>The labour codes, as sets and never as a range (third review, 2-22): the eight the Overview has a column for, and the six whose
+    /// amounts are a job's direct cost. A code in neither (15, "X", none) is in no figure built on them.</summary>
+    private static readonly HashSet<int> EightCodes = new() { 10, 20, 30, 40, 50, 60, 70, 80 }, CostCodes = new() { 10, 20, 30, 40, 50, 60 };
+    /// <summary>The timesheet lines on any other code, by the code as Deltek stores it; DataQuality names each.</summary>
+    private readonly Dictionary<string, int> _oddCodes = new(StringComparer.OrdinalIgnoreCase);
+
     private static bool IsUsa(string org) => org.Trim().Equals("USA", StringComparison.OrdinalIgnoreCase);
     private static bool Blank(string s) => s.Trim().Length == 0;
     /// <summary>Client work: not a number starting with a letter, 9 then a letter, or 99 (intercompany, staff, partner, overhead).</summary>
@@ -124,7 +130,13 @@ internal sealed partial class Independent
         var pool = new Dictionary<string, string>(StringComparer.Ordinal);
         string S(string s) { s = s.Trim(); if (pool.TryGetValue(s, out var x)) return x; pool[s] = s; return s; }
         double H(string s) => s.Length == 0 ? 0 : double.Parse(s, CultureInfo.InvariantCulture);
-        _time = raw.Rows("Time").Select(r => new Time(S(r[0]), S(r[1]), RawDeltek.Int(r[2]), RawDeltek.Date(r[3]), H(r[4]), H(r[5]) + H(r[6]),
+        int Code(string stored)
+        {
+            var code = RawDeltek.Code(stored);
+            if (!EightCodes.Contains(code)) _oddCodes[S(stored)] = _oddCodes.GetValueOrDefault(S(stored)) + 1;
+            return code;
+        }
+        _time = raw.Rows("Time").Select(r => new Time(S(r[0]), S(r[1]), Code(r[2]), RawDeltek.Date(r[3]), H(r[4]), H(r[5]) + H(r[6]),
             RawDeltek.Num(r[7]), RawDeltek.Num(r[8]) + RawDeltek.Num(r[9]), RawDeltek.Num(r[10]), r[11].Trim().Equals("R", StringComparison.OrdinalIgnoreCase))).ToList();
         // Supplier costs (finding 2, 21 Dec): the job's expense lines, 5000 to 8999, in the three cost ledgers, in the job's own org's
         // currency. Not a second copy or a payment (marked not to post), except the history loaded at Deltek's start (HE); not what
@@ -215,8 +227,8 @@ internal sealed partial class Independent
                 if (t.Code is 10 or 30) j.Eng += t.Hours;
                 if (t.Code == 20) j.Draft += t.Hours;
                 if (t.Code == 40) j.Insp += t.Hours;
-                if (t.Code is >= 10 and <= 80) { j.AllCodes += t.Hours; j.AllCost += (double)t.Amount; }
-                if (t.Code is >= 10 and <= 60) j.DirectCost += (double)t.Amount;
+                if (EightCodes.Contains(t.Code)) { j.AllCodes += t.Hours; j.AllCost += (double)t.Amount; }
+                if (CostCodes.Contains(t.Code)) j.DirectCost += (double)t.Amount;
                 j.Earned += (double)t.BillExt;
                 if (t.Code == 40 && t.Hours > 0 && t.Date is DateTime d) days.Add(d.Date);
             }
@@ -235,6 +247,7 @@ internal sealed partial class Independent
 
     internal Figures Calculate()
     {
+        _f.Rates.Add(UsdRates.Read);   // which US dollar rates this side converts on: the result file says it, and the gate asks (2-33a)
         foreach (var (scope, hot) in new[] { ("Hot list", true), ("All active", false) })
         {
             var jobs = Jobs.Values.Where(j => j.M.Active && (!hot || j.Hot)).ToList();
@@ -258,6 +271,28 @@ internal sealed partial class Independent
         return _f;
     }
 
+    /// <summary>One screen alone, for the offline tests on a few made-up rows (ThirdReviewPackage4Tests): <see cref="Calculate"/> needs every table.
+    /// The scoped screens are of the active jobs.</summary>
+    internal Figures Only(string screen)
+    {
+        _f.Rates.Add(UsdRates.Read);
+        var active = Jobs.Values.Where(j => j.M.Active).ToList();
+        switch (screen)
+        {
+            case "Overview": Overview("All active", active); break;
+            case "Executive": ExecutiveScoped("All active", active); break;
+            case "Forecast": Forecast("All active", active, true); break;
+            case "Clients": Clients(); break;
+            case "Partners": Partners(); Prove1Partner(); break;
+            case "Cash": ExecutiveFirmWide(); ExecutiveDetailFirmWide(); break;
+            case "Staff": Staff(); StaffHoursDetail(); break;
+            case "GL": ReadSlipsAndLines(); GlPnl(); Drills(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(screen), screen, null);
+        }
+        return _f;
+    }
+    internal IReadOnlyDictionary<string, int> OddCodes => _oddCodes;
+
     private void Overview(string scope, List<Job> jobs)
     {
         var p = $"1 Overview / {scope} / ";
@@ -279,9 +314,9 @@ internal sealed partial class Independent
         _f.One(p + "Hours Spent [h]", spent);
         _f.One(p + "Hours Budgeted [h]", budget);
         _f.One(p + "Total Unbilled [$]", fees - billed);
-        _f.One(p + "% Fee Unbilled [r]", (fees - billed) / fees);
+        _f.One(p + "% Fee Unbilled [r]", Math.Abs(fees) > 0.004 ? (fees - billed) / fees : (double?)null);   // 2-25: a share of nothing is a dash on the screen, blank here
         _f.One(p + "Hours Remaining [h]", budget - spent);
-        _f.One(p + "% Hours Spent [r]", jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / budget);   // Q5 (round 3): the hours of the jobs that have a budget
+        _f.One(p + "% Hours Spent [r]", budget > 0.004 ? jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / budget : (double?)null);   // Q5 (round 3): the hours of the jobs that have a budget
         // A6: the people with engineering, drafting or checking hours above zero in the last 84 days, from the raw time rows.
         var producers = _time.Where(t => !t.Rejected && t.Code is 10 or 20 or 30 && t.Date > _today.AddDays(-84) && t.Date <= _today)
             .GroupBy(t => t.Emp, Ic).Count(g => g.Sum(t => t.Hours) > 0);
@@ -293,7 +328,7 @@ internal sealed partial class Independent
         _f.One(p + "Hours left [h]", hoursLeft);
         _f.One(p + "Hours over [h]", hoursOver);
         _f.One(p + "Jobs with no hours budget [n]", (double)(jobs.Count - budgeted.Count));
-        _f.One(p + "Team Days Remaining [h]", hoursLeft / 7.5 / producers);   // C5 (round 3): hours left only, never less the hours over
+        _f.One(p + "Team Days Remaining [d]", producers > 0 ? hoursLeft / 7.5 / producers : (double?)null);   // C5 (round 3): hours left only, never less the hours over
         // A4: what the active jobs are, by the master row's charge type and stage.
         _f.One(p + "Projects won [n]", (double)jobs.Count(j => j.M.ChargeType is not ("P" or "H") && j.M.Stage == "~WDEF~"));
         _f.One(p + "Projects in pursuit [n]", (double)jobs.Count(j => j.M.ChargeType is not ("P" or "H") && j.M.Stage == "InPursuit"));
@@ -348,7 +383,8 @@ internal sealed partial class Independent
         var p = $"5 Forecast / {scope} / ";
         // "Historical billings": the invoices of client jobs, by accounting month.
         var byMonth = Invoices.Where(e => ClientJob(e.W1)).GroupBy(e => e.Period).ToDictionary(g => g.Key, g => (double)g.Sum(e => -e.Amount * JobFx(e.W1, e.Period)));
-        var last = byMonth.Keys.Max();
+        // The chart ends at the latest month with a client invoice; with none at all, at the last calendar month (2-21d: it threw on no invoices).
+        var last = byMonth.Where(m => IsMonth(m.Key.ToString(CultureInfo.InvariantCulture), out _) && Math.Abs(m.Value) > 0.004).Select(m => m.Key).DefaultIfEmpty(AddMonths(P(_today), -1)).Max();
         var months = Enumerable.Range(-23, 24).Select(i => AddMonths(last, i)).ToList();
         var history = months.Select(m => byMonth.GetValueOrDefault(m)).ToList();
         foreach (var (m, v) in months.Zip(history)) _f.Put(p + "chart, months billed [$]", m.ToString(CultureInfo.InvariantCulture), v);
@@ -375,13 +411,13 @@ internal sealed partial class Independent
         {
             var month = AddMonths(last, i);
             var same = positive.Where(x => x.First % 100 == month % 100).Select(x => x.Second).ToList();
-            var season = same.Count >= 2 ? 0.5 + 0.5 * Median(same) / typical : 1;
+            var season = same.Count >= 2 && positive.Count >= 6 ? 0.5 + 0.5 * Median(same) / typical : 1;
             return (month, v: Math.Max(0, (pace + slope * i) * season));
         }).ToList();
         foreach (var (m, v) in next) _f.Put(p + "chart, months projected, KOR method [$]", m.ToString(CultureInfo.InvariantCulture), v);
         _f.One(p + "Next 3 months, KOR method [$]", next.Take(3).Sum(x => x.v));
         _f.One(p + "Next 12 months, KOR method [$]", next.Sum(x => x.v));
-        _f.One(p + "Months of runway, KOR method [r]", firmWide ? backlog / pace : (double?)null);
+        _f.One(p + "Months of runway, KOR method [r]", firmWide && pace > 0 ? backlog / pace : (double?)null);
         Prove1Forecast(p, pace, slope, months, complete.Count, last, backlog);   // row 10574
     }
 

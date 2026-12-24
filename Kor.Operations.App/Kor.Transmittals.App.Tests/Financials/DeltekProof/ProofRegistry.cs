@@ -33,9 +33,9 @@ internal static class ProofRegistry
         ["PercentFeeUnbilled"] = new[] { Ov + "% Fee Unbilled [r]" },
         ["HoursSpent"] = new[] { Ov + "Hours Spent [h]" },
         ["HoursBudgeted"] = new[] { Ov + "Hours Budgeted [h]" },
-        ["HoursRemaining"] = new[] { Ov + "Hours Remaining [h]" },
+        ["HoursRemaining"] = new[] { Ov + "Hours left [h]", Ov + "Hours over [h]", Ov + "Hours Remaining [h]" },   // the screen shows left and over; the net is in the text for Ask (2-21a)
         ["PercentHoursSpent"] = new[] { Ov + "% Hours Spent [r]" },
-        ["TeamDaysRemaining"] = new[] { Ov + "Team Days Remaining [h]" },
+        ["TeamDaysRemaining"] = new[] { Ov + "Team Days Remaining [d]" },
         ["AvgFeePerFt2"] = new[] { Ov + "Average fee per square foot [$]" },
         ["PercentBilled"] = new[] { Ov + "grid % Billed [r]", Wm + "job % billed [r]", An + "every job, % Billed [r]" },
         ["ProjectMultiplier"] = new[] { Ov + "grid Multiplier [r]" },
@@ -48,7 +48,7 @@ internal static class ProofRegistry
         ["PortfolioDeliveryHealth"] = new[] { Ov + "High Confidence count [n]", Ov + "Watch count [n]", Ov + "At Risk count [n]", Ov + "Critical count [n]", Ex + "Portfolio Delivery Risk [n]" },
         ["PortfolioRiskExposure"] = new[] { Ov + "Risk Exposure fee [$]", Pm + "Risk exposure fee [$]" },
         ["Backlog"] = new[] { Ex + "Backlog by job [$]", Ex + "Backlog as shown [$0]" },
-        ["RiskDrivers"] = new[] { Ov + "detail Risk Drivers listed [n]" },
+        ["RiskDrivers"] = new[] { Ov + "detail Risk Drivers listed [n]", Ov + AppFigures.DriverShares, Ov + AppFigures.DriverAmounts, Ov + AppFigures.DriverHours },
         ["HealthIndicators"] = new[] { Ov + "detail Burn Risk flag [n]", Ov + "detail Over Budget flag [n]", Ov + "detail Billed past the original fee flag [n]" },
         ["BurnRisk"] = new[] { Ov + "detail Burn Risk flag [n]" },
         ["Forecast_Trailing12"] = new[] { Fo + "Trailing 12 months [$]" },
@@ -106,7 +106,7 @@ internal static class ProofRegistry
         ["GlPnL_PctOfRevenue"] = new[] { Gl + "column PctOfRevenue [r]", Bi + "column PctOfRevenue [r]" },
 
         // ---- Partner Financials ----
-        ["BM_Label"] = new[] { Pa + "partner total [$]", Pa + "job total [$]" },   // its rows are the partner and job names
+        ["BM_Label"] = new[] { Pa + "partner total [$]", Pa + "job label [n]" },   // the partner's name is its row's key; a job's label is compared whole (2-24)
         ["BM_Info"] = new[] { Pa + "partner info, projects [n]", Pa + "partner info, active months [n]" },
         ["BM_YoyDelta"] = new[] { Pa + "partner YoY [$]", Pa + "job YoY [$]" },
         ["BM_12MoTotal"] = new[] { Pa + "partner total [$]", Pa + "job total [$]" },
@@ -218,8 +218,8 @@ internal static class ProofRegistry
     internal static readonly IReadOnlyDictionary<string, string> Reasons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         // Saved by KOR, not kept by Deltek.
-        ["PortfolioTrend"] = "KOR saves these counts once a week and Deltek keeps no history of them, so past weeks cannot be rebuilt; today's counts are proved.",
-        ["Exec_DeliveryRiskCriticalCount"] = "KOR saves this count once a week and Deltek keeps no history of it, so past weeks cannot be rebuilt; today's count is proved.",
+        ["PortfolioTrend"] = "KOR saves these counts once a day for the hot list and for all active jobs, and the chart shows the last save of each week. Deltek keeps no history of them, so past weeks cannot be rebuilt; today's counts are proved.",
+        ["Exec_DeliveryRiskCriticalCount"] = "KOR saves this count once a day for the hot list and for all active jobs, and the trend shows the last save of each week. Deltek keeps no history of it, so past weeks cannot be rebuilt; today's count is proved.",
         // No figure behind the entry.
         ["DeliveryTrend"] = "The dictionary describes it, but no screen shows it.",
         ["Alert_BacklogDeclining"] = "The alert shows no figure: it says that no history of the backlog is loaded.",
@@ -230,7 +230,7 @@ internal static class ProofRegistry
         ["GlPnL_HideZeros"] = "It is a switch that hides empty lines, not a figure.",
         ["GlPnL_Export"] = "It is the button that saves the table to Excel, not a figure.",
         ["BM_YearSelector"] = "It is the choice of year, not a figure.",
-        ["BM_FxProvisional"] = "It is a badge saying the selected year's US dollar rate is provisional (the year is not closed, or no published rate applies). Deltek does not hold the rate: it is the accountants' final rate or the average of the Bank of Canada's daily rates, kept in KOR's own tables. What IS proved: the proof's side reads those two tables itself and applies the rule in its own code (Independent.Fx.cs), so every converted figure of the partner pages and the other screens is held to it; until the tables exist (KorTransmittals migration 017) a live run proves only the settled constants.",
+        ["BM_FxProvisional"] = "It is a badge that speaks for the selected year only: it shows while that year's US dollar rate is provisional (the year is not closed, or no published rate applies). It does not show for a closed year, though amounts of another, provisional year may stand on the same page. Nothing compares the badge itself. Deltek does not hold the rate: it is the accountants' final rate or the average of the Bank of Canada's daily rates, kept in KOR's own tables. What IS proved: the proof's side reads those two tables itself and applies the rule in its own code (Independent.Fx.cs), so every converted figure of the partner pages and the other screens is held to it; until the tables exist (KorTransmittals migration 017) a live run proves only the settled constants.",
         // Business Development, from KOR's own database or public sources.
         ["Bd_EngagementStage"] = "It is a stage KOR staff enter in the Business Development database; Deltek does not hold it.",
         ["Bd_WinRate"] = "It is worked out from the pursuits in KOR's Business Development database; Deltek does not hold them.",
@@ -300,6 +300,33 @@ internal static class ProofRegistry
     }
 
     internal const string NotInDeltek = "not in Deltek";
+
+    /// <summary>The two counts KOR keeps outside Deltek, by their whole names (third review, P2a): any other group that calls itself
+    /// "not in Deltek" is compared like the rest, and so refused. The release gate holds the same two (ReleaseGate.NotKeptInDeltek).</summary>
+    internal static readonly IReadOnlySet<string> NotKeptInDeltek = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "7 Collections / cases / active cases, not in Deltek [n]",
+        "7 Collections / cases / all cases, not in Deltek [n]",
+    };
+
+    /// <summary>
+    /// The figures that are blank everywhere BY RULE on some days, with the day it is so (third review, P4). A metric needs a value in each figure
+    /// it rests on; one of these may be blank when another figure of the same metric holds a value. Blank is still compared with blank.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> BlankByRule = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Bi + "column Prior [$]"] = "in February the Billed tab opens on January alone, and January has no month before it there",
+        [Bi + "column MoM [$]"] = "the same",
+        [Bi + "column MoMPct [r]"] = "the same",
+        [Bi + "column TTM [$]"] = "the Billed tab opens on the year to date, which holds 12 months only when it is opened in January",
+        [Ex + "Alert Billing Lagging Burn, jobs listed [n]"] = "the alert lists its jobs only while it fires",
+    };
+
+    internal static string MetricListPath => Path.Combine(Path.GetDirectoryName(GroupListPath)!, "proof-metrics.txt");
+
+    /// <summary>proof-metrics.txt as it must read: every key and how it is filed here.</summary>
+    internal static IEnumerable<string> MetricList()
+        => Proofs.Keys.Select(k => "proof | " + k).Concat(Reasons.Keys.Select(k => "reason | " + k)).Concat(BeingRemoved.Select(k => "being removed | " + k));
 
     /// <summary>
     /// The groups that may honestly have no row on either side, each with the group its rows are drawn from: both sides walk the

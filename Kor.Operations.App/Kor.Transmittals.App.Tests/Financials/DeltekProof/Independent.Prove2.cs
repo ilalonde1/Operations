@@ -42,14 +42,19 @@ internal sealed partial class Independent
     private static double Shown(double v, int decimals) => double.Parse(v.ToString("F" + decimals, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
     private string Field(string w1, int i) => _fields.TryGetValue(w1, out var r) ? r[i].Trim() : "";
 
-    private void Prove2()
+    private void ReadSlipsAndLines()
     {
         var pool = new Dictionary<string, string>(StringComparer.Ordinal);
         string S(string s) { s = s.Trim(); if (pool.TryGetValue(s, out var x)) return x; pool[s] = s; return s; }
-        _slips = _raw.Rows("P2Time").Select(r => new Slip(S(r[0]), S(r[1]), S(r[2]), S(r[3]), RawDeltek.Int(r[4]), S(r[5]), RawDeltek.Date(r[6]), RawDeltek.Num(r[7]), RawDeltek.Num(r[8]) + RawDeltek.Num(r[9]), r[10].Trim().Equals("R", StringComparison.OrdinalIgnoreCase)))
+        _slips = _raw.Rows("P2Time").Select(r => new Slip(S(r[0]), S(r[1]), S(r[2]), S(r[3]), RawDeltek.Code(r[4]), S(r[5]), RawDeltek.Date(r[6]), RawDeltek.Num(r[7]), RawDeltek.Num(r[8]) + RawDeltek.Num(r[9]), r[10].Trim().Equals("R", StringComparison.OrdinalIgnoreCase)))
             .Where(t => !t.Rejected).ToList();
         _lines = new[] { ("AR", "LedgerAR"), ("AP", "LedgerAP"), ("EX", "LedgerEX"), ("Misc", "LedgerMisc") }.SelectMany(t => _raw.Rows("P2" + t.Item2).Select(r =>
             new Line(t.Item1, RawDeltek.Int(r[0]), r[1].Trim(), r[2].Trim(), r[3].Trim(), r[4].Trim(), r[5].Trim(), RawDeltek.Num(r[7]), r[8].Trim(), r[9].Trim(), r[10].Trim(), r[11].Trim(), r[12].Trim(), r[13].Trim().Equals("Y", StringComparison.OrdinalIgnoreCase), RawDeltek.Date(r[6])))).ToList();
+    }
+
+    private void Prove2()
+    {
+        ReadSlipsAndLines();
         foreach (var r in _raw.Rows("P2Custom").Where(r => Blank(r[1]) && Blank(r[2]))) _fields.TryAdd(r[0].Trim(), r);
         foreach (var (scope, hot) in new[] { ("Hot list", true), ("All active", false) })
         {
@@ -221,18 +226,18 @@ internal sealed partial class Independent
         const string p = "2 Executive / firm-wide / detail ";
         var open = _ar.Where(OpenAr).ToList();
         decimal Cad(Receivable a) => a.Balance * JobFx(a.W1);
-        foreach (var g in open.GroupBy(a => a.W1, Ic))
+        foreach (var g in open.GroupBy(a => JobOrNone(a.W1), Ic))
         {
             var bands = g.GroupBy(a => AgeBand(a.Age)).ToDictionary(b => b.Key, b => b.Sum(Cad));
             var over60 = bands.GetValueOrDefault("61-90") + bands.GetValueOrDefault("90+");
-            if (Math.Abs(over60) > 0.004m) _f.Put(p + "AR over 60 by job [$]", g.Key, over60);
+            if (new[] { "61-90", "90+" }.Any(b => Math.Abs(bands.GetValueOrDefault(b)) > 0.004m)) _f.Put(p + "AR over 60 by job [$]", g.Key, over60);   // either old bucket lists the job, though the two cancel out (1-22a)
             if (bands.Values.Append(g.Sum(Cad)).All(v => Math.Abs(v) < 0.005m)) continue;
             _f.Put(p + "AR by job, oldest invoice date [n]", g.Key, Ymd(g.Min(a => a.Issued ?? a.Due)));
             var m = _master.GetValueOrDefault(g.Key);
             _f.Text(p + "AR by job, name [n]", g.Key, m?.Name);
             _f.Text(p + "AR by job, PM [n]", g.Key, Named(m?.Pm ?? ""));
         }
-        foreach (var g in open.GroupBy(a => (W: a.W1.ToUpperInvariant(), I: a.Invoice.ToUpperInvariant(), Band: AgeBand(a.Age))))
+        foreach (var g in open.GroupBy(a => (W: JobOrNone(a.W1).ToUpperInvariant(), I: a.Invoice.ToUpperInvariant(), Band: AgeBand(a.Age))))
         {
             var k = $"{g.Key.W}/{g.Key.I}/{g.Key.Band}";
             var (issued, due) = (g.Min(a => a.Issued), g.Min(a => a.Due));
@@ -251,7 +256,7 @@ internal sealed partial class Independent
         _f.Put(p + "AR summary line share [%1]", "Over 60", Band("61-90", "90+") / total);
 
         var banks = _raw.Rows("Bank").Select(r => (Account: r[1].Trim(), Org: r[2].Trim())).Where(b => CashAccounts.Contains(b.Account[..4])).Distinct().ToList();
-        var cash = _gl.Where(g => g.Period <= P(_today) && banks.Any(b => g.Account.StartsWith(b.Account[..4], StringComparison.Ordinal) && g.Org.Equals(b.Org, StringComparison.OrdinalIgnoreCase))).ToList();
+        var cash = _gl.Where(g => g.Period <= P(_today) && banks.Any(b => g.Account.Equals(b.Account, StringComparison.OrdinalIgnoreCase) && g.Org.Equals(b.Org, StringComparison.OrdinalIgnoreCase))).ToList();
         foreach (var month in cash.Select(g => g.Period).Distinct().OrderByDescending(x => x).Take(12))
             foreach (var org in new[] { "CAD", "USA", "BCC" })
                 _f.Put(p + $"cash month-ends, {org} column [$]", month.ToString(CultureInfo.InvariantCulture), (double)cash.Where(g => g.Period <= month && g.Org.Equals(org, StringComparison.OrdinalIgnoreCase)).Sum(g => g.Amount));
@@ -360,10 +365,10 @@ internal sealed partial class Independent
             }
         }
         var old = _ar.Where(a => OpenAr(a) && owed.ContainsKey(a.W1) && DaysOld(a.Age) > 90).GroupBy(a => a.W1, Ic).ToDictionary(g => g.Key, g => Math.Max(0, (double)g.Sum(a => a.Balance * JobFx(a.W1))), Ic);
-        var worst = owed.Where(o => o.Value > 0.004).OrderByDescending(o => old.GetValueOrDefault(o.Key)).ThenByDescending(o => o.Value).First();
-        _f.Text(p + "top collection risk, job [n]", "", _master[worst.Key].Name);
-        _f.Put(p + "top collection risk [$0]", "over 90 days", old.GetValueOrDefault(worst.Key));
-        _f.Put(p + "top collection risk [$0]", "owing", worst.Value);
+        var worst = owed.Where(o => o.Value > 0.004).OrderByDescending(o => old.GetValueOrDefault(o.Key)).ThenByDescending(o => o.Value).Select(o => (KeyValuePair<string, double>?)o).FirstOrDefault();   // none: no line on the screen
+        _f.Text(p + "top collection risk, job [n]", "", worst is { } job ? _master[job.Key].Name : "");
+        _f.Put(p + "top collection risk [$0]", "over 90 days", worst is { } late ? old.GetValueOrDefault(late.Key) : (double?)null);
+        _f.Put(p + "top collection risk [$0]", "owing", worst?.Value);
         var none = owed.Where(o => o.Value > 0.004 && In(o.Key) <= 0.004).ToList();
         _f.Put(p + "open AR with no billing in 3 periods [$0]", "projects", (double)none.Count);
         _f.Put(p + "open AR with no billing in 3 periods [$0]", "amount", none.Sum(o => o.Value));
@@ -396,7 +401,7 @@ internal sealed partial class Independent
                 foreach (var who in g.Select(r => Party(r.L)).Distinct(Ic)) _f.Text(p + "counterparty [n]", g.Key, Prove2Raw.Clean(who));
             }
         }
-        var (_, to) = AppFigures.BilledDefault(_today);
+        var (_, to) = BilledRange(_today);
         var months = new[] { P(to), AddMonths(P(to), -1) };
         foreach (var org in new[] { "CAD", "USA", "BCC", "" })
         {
@@ -422,7 +427,7 @@ internal sealed partial class Independent
             var q = $"3 GL P&L / {(org.Length == 0 ? "All orgs" : org)} / ";
             var p = q + "drill ";
             bool InOrg(string o) => org.Length == 0 || o.Equals(org, StringComparison.OrdinalIgnoreCase);
-            decimal Rate(string o) => org.Length == 0 ? Fx(o) : 1m;
+            decimal Rate(string o, int period) => org.Length == 0 ? Fx(o, period) : 1m;   // each month at the rate of its own year (P7: December at January's rate)
             // A statement line holds its account ranges (over all orgs without the dividend); an account on no line, and the dividend, are lines of their own.
             IEnumerable<string> LinesOf(string account)
             {
@@ -432,19 +437,19 @@ internal sealed partial class Independent
                 foreach (var g in on) yield return g;
                 if (on.Count == 0 && !IsDividend(account) && account.Length >= 4 && account[0] is >= '4' and <= '9' && account[..4].All(char.IsDigit)) yield return "-" + account[..4];
             }
-            var posted = _gl.Where(g => running.Contains(g.Period) && InOrg(g.Org)).SelectMany(g => LinesOf(g.Account).Select(l => (Key: $"{l}/{g.Period}", Amount: -g.Amount * Rate(g.Org)))).GroupBy(x => x.Key).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
+            var posted = _gl.Where(g => running.Contains(g.Period) && InOrg(g.Org)).SelectMany(g => LinesOf(g.Account).Select(l => (Key: $"{l}/{g.Period}", Amount: -g.Amount * Rate(g.Org, g.Period)))).GroupBy(x => x.Key).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
             var ties = new List<(string, IReadOnlyList<(int, decimal)>, decimal)>();
             foreach (var g in _lines.Where(l => running.Contains(l.Period) && !l.NotInGl && InOrg(l.Org)).SelectMany(l => LinesOf(l.Account).Select(k => (Key: $"{k}/{l.Period}", L: l))).GroupBy(x => x.Key))
             {
-                var rows = g.Select(x => (x.L, -x.L.Amount * Rate(x.L.Org))).ToList();
+                var rows = g.Select(x => (x.L, -x.L.Amount * Rate(x.L.Org, x.L.Period))).ToList();
                 List(p, g.Key, rows, true);
                 _f.Put(p + "posted line [$]", g.Key, posted.GetValueOrDefault(g.Key));
-                _f.Put(p + "not yet posted [$]", g.Key, rows.Sum(r => r.Item2) - posted.GetValueOrDefault(g.Key));
+                _f.Put(p + "not yet posted [$]", g.Key, NotYetPosted(rows.Select(r => (int.TryParse(r.L.Run, out var its) ? its : 0, r.Item2)).ToList(), posted.GetValueOrDefault(g.Key)));
                 // Row 10574: how many of the listed rows are marked as not yet posted.
                 _f.Put(p + "not yet posted, entries [n]", g.Key, (double)LaterEntries(rows.Select(r => (Listed(r.L, true), int.TryParse(r.L.Run, out var run) ? run : 0, r.Item2)).ToList(), posted.GetValueOrDefault(g.Key)));
                 ties.Add((g.Key, rows.Select(r => (int.TryParse(r.L.Run, out var run) ? run : 0, r.Item2)).ToList(), posted.GetValueOrDefault(g.Key)));
             }
-            Ties(_f, p, ties);
+            Ties(_f, p, ties.Concat(PostedOnly(posted, ties.Select(t => t.Item1))));
 
             var last = _f.Groups[q + "lines by month [$]"].Keys.Select(k => k[(k.LastIndexOf('/') + 1)..]).Max()!;
             int Kind(string section) => section.StartsWith("Revenue on no", StringComparison.Ordinal) ? 4 : section.StartsWith("Expenses on no", StringComparison.Ordinal) ? 5 : kinds.GetValueOrDefault(section);

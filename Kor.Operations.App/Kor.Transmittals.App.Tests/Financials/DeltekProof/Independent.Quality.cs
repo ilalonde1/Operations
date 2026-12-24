@@ -23,6 +23,7 @@ internal sealed partial class Independent
             o.AddRange(list.Take(show).Select(e => "    " + e));
             if (list.Count > show) o.Add($"    and {list.Count - show} more");
         }
+        if (_oddCodes.Count > 0) Say($"timesheet lines on a labour code that is none of the eight: {_oddCodes.Values.Sum()}", _oddCodes.OrderByDescending(c => c.Value).Select(c => $"code \"{c.Key}\": {c.Value} lines"));
         var open = _ar.Where(OpenAr).ToList();
         Say($"open invoices with no due date: {open.Count(a => a.Due is null)} of {open.Count} AR lines, {M(open.Where(a => a.Due is null).Sum(a => a.Balance * JobFx(a.W1)))} of {M(open.Sum(a => a.Balance * JobFx(a.W1)))} CAD (age is then counted from the invoice date)");
         Say($"open invoice lines with no client: {open.Count(a => a.Client.Length == 0)}; with no invoice date: {open.Count(a => a.Issued is null)}; dated in the future: {open.Count(a => a.Issued > _today)}");

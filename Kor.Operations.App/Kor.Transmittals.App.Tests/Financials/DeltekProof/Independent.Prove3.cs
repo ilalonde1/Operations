@@ -74,6 +74,25 @@ internal sealed partial class Independent
         f.One(p + UnexplainedCount, (double)n);
     }
 
+    /// <summary>The posted lines that no ledger row stands behind (third review, P6): the walk went over the ledger's lines only, so such a line
+    /// was in neither side's list. A posted amount inside a cent is nothing.</summary>
+    internal static IEnumerable<(string Line, IReadOnlyList<(int Run, decimal Amount)> Rows, decimal Posted)> PostedOnly(IReadOnlyDictionary<string, decimal> posted, IEnumerable<string> withRows)
+    {
+        var has = withRows.ToHashSet(StringComparer.Ordinal);
+        return posted.Where(l => !has.Contains(l.Key) && Math.Abs(l.Value) >= 0.01m).Select(l => (l.Key, (IReadOnlyList<(int, decimal)>)Array.Empty<(int, decimal)>(), l.Value));
+    }
+
+    /// <summary>What the drill calls not yet posted (third review, P7): nothing when the rows add up to the posted line within a cent; the rows
+    /// after the last posting run up to which they add up to it; else the whole difference.</summary>
+    internal static decimal NotYetPosted(IReadOnlyList<(int Run, decimal Amount)> rows, decimal postedLine)
+    {
+        var total = rows.Sum(r => r.Amount);
+        if (Math.Abs(total - postedLine) < 0.01m) return 0m;
+        foreach (var cut in rows.Select(r => r.Run).Distinct().OrderByDescending(r => r))
+            if (rows.Where(r => r.Run < cut).Sum(r => r.Amount) is var held && Math.Abs(held - postedLine) < 0.01m) return total - held;
+        return total - postedLine;
+    }
+
     /// <summary>The name of a statement line, for a person: the comparison's key is its code.</summary>
     internal string LineName(string code) => _raw.Rows("GLGroup").Where(r => r[0].Trim() == code).Select(r => r[1].Trim()).FirstOrDefault() ?? "accounts on no line";
 
@@ -99,8 +118,11 @@ internal sealed partial class Independent
     /// <summary>The jobs the budget burn table lists; null while the alert does not fire (the alert's rule, read here once for the table and its line).</summary>
     private static List<Job>? BurnTable(List<Job> jobs)
     {
-        var burn = jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / jobs.Sum(j => j.Budget);
-        var fires = burn >= 0.60 && burn - jobs.Sum(j => j.Billed * j.Fx) / jobs.Sum(j => j.Fee * j.Fx) >= 0.15;
+        // 2-27a: with no hours budget nothing is burnt, and with no fee nothing of it is billed: each share is then 0, as the alert's own.
+        var (budget, fees) = (jobs.Sum(j => j.Budget), jobs.Sum(j => j.Fee * j.Fx));
+        var burn = budget > 0 ? jobs.Where(j => j.Budget > 0).Sum(j => j.Spent) / budget : 0;
+        var billed = Math.Abs(fees) > 0.004 ? jobs.Sum(j => j.Billed * j.Fx) / fees : 0;
+        var fires = burn >= 0.60 && burn - billed >= 0.15;
         return fires ? jobs.Where(j => j.Budget > 0 && j.Spent / j.Budget >= 0.60 && j.Spent / j.Budget - j.Pct >= 0.15).ToList() : null;
     }
 
@@ -133,7 +155,7 @@ internal sealed partial class Independent
         var x = $"2 Executive / {scope} / detail ";
         // The line is there only while the alert fires and its table lists a job.
         var listed = BurnTable(jobs) is { Count: > 0 } table ? table : null;
-        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", listed is null || listed.Sum(j => j.Budget) <= 0 ? (double?)null : listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget));   // second look, 9b: no budget, no share (a dash on the line)
+        _f.Put(x + "budget burn line share [%1]", "Burn of listed projects", listed is null ? (double?)null : listed.Sum(j => j.Spent) / listed.Sum(j => j.Budget));   // every job of the table has a budget (BurnTable)
         _f.Put(x + "budget burn line [n]", "Over budget projects", listed is null ? (double?)null : listed.Count(j => j.Budget - j.Spent < 0));
         SplitByYear(x + "billings, ", "", jobs.Where(j => Math.Abs(j.Billed * j.Fx) > 0.004).Select(j => j.W1));
     }

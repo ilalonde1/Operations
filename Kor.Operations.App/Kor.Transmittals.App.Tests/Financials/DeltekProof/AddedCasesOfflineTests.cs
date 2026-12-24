@@ -34,7 +34,7 @@ public sealed class AddedCasesOfflineTests
         Assert.Equal(0, V("detail Billed past the original fee flag [n]"));
         Assert.Equal(10, V("detail Inspections included [n]"));
         Assert.Equal(-2, V("detail Inspections left [n]"));
-        Assert.Equal(new[] { "30001-01 = Delivery Risk", "30001-01 = engineering over budget" }, f.Groups["1 Overview / Hot list / detail Risk Drivers listed [n]"].Keys.OrderBy(k => k, StringComparer.Ordinal));
+        Assert.Equal(new[] { "30001-01/1 = Delivery Risk", "30001-01/2 = engineering over budget" }, f.Groups["1 Overview / Hot list / detail Risk Drivers listed [n]"].Keys.OrderBy(k => k, StringComparer.Ordinal));
         Assert.Contains("30001-01 = Pat", f.Groups["1 Overview / Hot list / grid Project Manager [n]"].Keys);
     }
 

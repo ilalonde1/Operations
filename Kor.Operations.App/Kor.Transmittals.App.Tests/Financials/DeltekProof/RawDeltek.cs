@@ -118,6 +118,15 @@ internal sealed class RawDeltek
 
     internal static decimal Num(string s) => s.Length == 0 ? 0m : decimal.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture);
     internal static DateTime? Date(string s) => s.Length == 0 ? null : DateTime.ParseExact(s, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+    /// <summary>What a labour code that is not a whole number reads as (third review, 2-22): it is in none of the explicit sets the figures
+    /// are added over, and <see cref="Independent.DataQuality"/> names it. It used to stop the whole proof.</summary>
+    internal const int NotACode = -1;
+    /// <summary>A labour code: its number, 0 for none, <see cref="NotACode"/> for anything else.</summary>
+    internal static int Code(string s)
+    {
+        if (s.Trim().Length == 0) return 0;
+        return decimal.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n == decimal.Truncate(n) && Math.Abs(n) < 1_000_000 ? (int)n : NotACode;
+    }
     internal static int Int(string s) => s.Trim().Length == 0 ? 0 : (int)decimal.Parse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture);
 
     /// <summary>The raw tables that differ between two reads, a line each: every file both reads wrote (Deltek's, KOR's own, the US
@@ -147,7 +156,9 @@ internal sealed class RawDeltek
 
 /// <summary>A set of shown figures: one group per figure (or grid column), one key per row. The unit at the end of a group's
 /// name sets the tolerance: [$] and [h] half a cent / half a hundredth of an hour, [n] exact, [r] 0.0000005 (a ratio),
-/// [$0] half a dollar (text shown rounded to the dollar), [%1] 0.0005 (text shown to a tenth of a percent), [2dp] 0.005.</summary>
+/// [$0] half a dollar (text shown rounded to the dollar), [%1] 0.0005 (text shown to a tenth of a percent), [2dp] 0.005, [1dp] 0.05.
+/// Those last four are figures AS SHOWN, and are also compared as shown (third review, P4): both sides rounded as the screen rounds
+/// must be the same figure, so 10.0% against 10.0501% differs, though it is inside the tolerance.</summary>
 internal sealed class Figures
 {
     internal readonly SortedDictionary<string, Dictionary<string, double>> Groups = new(StringComparer.Ordinal);
@@ -157,6 +168,16 @@ internal sealed class Figures
     /// <summary>Every part read, in order, with the seconds it took.</summary>
     internal readonly List<(string Name, double Seconds)> Parts = new();
     internal readonly Dictionary<string, HashSet<string>> WrittenBy = new(StringComparer.Ordinal);
+    /// <summary>The US dollar rates behind these figures: "stored" (KOR's tables) or "configured" (the constants, after a failed read), with
+    /// the days and the finals read (third review, 2-33a).</summary>
+    internal readonly List<RatesRead> Rates = new();
+    internal sealed record RatesRead(string Source, int Days, int Finals)
+    {
+        internal const string Stored = "stored", Configured = "configured", NotSaid = "not said";
+        /// <summary>The one to judge a run by: any read that was not the stored rates, else the one with the fewest days.</summary>
+        internal static RatesRead Worst(IEnumerable<RatesRead> reads) => reads.OrderBy(r => r.Source == Stored ? 1 : 0).ThenBy(r => r.Days).FirstOrDefault() ?? new RatesRead(NotSaid, 0, 0);
+    }
+
     private void Note(string group)
     {
         if (Part is null) return;
@@ -194,16 +215,40 @@ internal sealed class Figures
         : group.EndsWith("[r]", StringComparison.Ordinal) ? 5e-7
         : group.EndsWith("[$0]", StringComparison.Ordinal) ? 0.500001
         : group.EndsWith("[%1]", StringComparison.Ordinal) ? 0.000501
+        : group.EndsWith("[1dp]", StringComparison.Ordinal) ? 0.050001
+        : group.EndsWith("[2dp]", StringComparison.Ordinal) ? 0.005001
         : 0.005;
+
+    /// <summary>To how many decimals a group's figures are shown, for the groups that hold a figure as the screen writes it; null for the others.</summary>
+    internal static int? ShownDecimals(string group)
+        => group.EndsWith("[$0]", StringComparison.Ordinal) ? 0
+        : group.EndsWith("[%1]", StringComparison.Ordinal) ? 3   // a tenth of a percent, as a fraction
+        : group.EndsWith("[1dp]", StringComparison.Ordinal) ? 1
+        : group.EndsWith("[2dp]", StringComparison.Ordinal) ? 2
+        : null;
+
+    /// <summary>The same figure once rounded as the screens round (a half away from zero). Excused is only what adding the same amounts in
+    /// another order leaves in a double, at the edge between two shown figures: 10.05% against 10.0499999999%.</summary>
+    internal static bool SameAsShown(double one, double other, int decimals)
+    {
+        static double Noise(double v) => Math.Max(1e-9, 1e-12 * Math.Abs(v));
+        double R(double v) => Math.Round(v, decimals, MidpointRounding.AwayFromZero);
+        var (a, b) = (new[] { R(one - Noise(one)), R(one + Noise(one)) }, new[] { R(other - Noise(other)), R(other + Noise(other)) });
+        return a.Any(x => b.Contains(x));
+    }
 
     internal void Save(string path)
     {
-        using var w = new StreamWriter(path);
-        foreach (var (g, rows) in Groups)
-        {
-            w.WriteLine(g + "\t\t");
-            foreach (var (k, v) in rows) w.WriteLine(g + "\t" + (k.Length == 0 ? "." : k) + "\t" + v.ToString("R", CultureInfo.InvariantCulture));
-        }
+        using (var w = new StreamWriter(path))
+            foreach (var (g, rows) in Groups)
+            {
+                w.WriteLine(g + "\t\t");
+                foreach (var (k, v) in rows) w.WriteLine(g + "\t" + (k.Length == 0 ? "." : k) + "\t" + v.ToString("R", CultureInfo.InvariantCulture));
+            }
+        // Beside it: which part wrote each group, the parts read and the rates behind them, so a replay settles by the same rule.
+        File.WriteAllLines(path + ".parts", Parts.Select(p => "P\t" + p.Name + "\t" + p.Seconds.ToString("R", CultureInfo.InvariantCulture))
+            .Concat(Rates.Select(r => $"R\t{r.Source}\t{r.Days}\t{r.Finals}"))
+            .Concat(WrittenBy.OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => "W\t" + g.Key + "\t" + string.Join("\t", g.Value.OrderBy(p => p, StringComparer.Ordinal)))));
     }
 
     internal static Figures Load(string path)
@@ -213,6 +258,12 @@ internal sealed class Figures
         {
             f.Declare(p[0]);
             if (p[1].Length > 0) f.Groups[p[0]][p[1] == "." ? "" : p[1]] = double.Parse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture);
+        }
+        foreach (var p in File.Exists(path + ".parts") ? File.ReadLines(path + ".parts").Select(l => l.Split('\t')) : Enumerable.Empty<string[]>())   // a read kept before 23 Dec has none
+        {
+            if (p[0] == "P") f.Parts.Add((p[1], double.Parse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture)));
+            if (p[0] == "R") f.Rates.Add(new RatesRead(p[1], int.Parse(p[2], CultureInfo.InvariantCulture), int.Parse(p[3], CultureInfo.InvariantCulture)));
+            if (p[0] == "W") f.WrittenBy[p[1]] = p.Skip(2).ToHashSet(StringComparer.Ordinal);
         }
         return f;
     }
@@ -228,6 +279,7 @@ internal sealed class Figures
         var a = app.Groups.GetValueOrDefault(group) ?? empty;
         var o = own.Groups.GetValueOrDefault(group) ?? empty;
         var tol = Tolerance(group);
+        var decimals = ShownDecimals(group);
         var gaps = new List<(double Gap, string Text)>();
         var largest = 0.0;
         foreach (var k in a.Keys.Union(o.Keys, StringComparer.OrdinalIgnoreCase))
@@ -237,7 +289,7 @@ internal sealed class Figures
             if (inA && inO && double.IsNaN(av) && double.IsNaN(ov)) continue;
             var gap = inA && inO && !double.IsNaN(av) && !double.IsNaN(ov) ? Math.Abs(av - ov) : double.PositiveInfinity;
             largest = Math.Max(largest, gap);
-            if (gap <= tol) continue;
+            if (gap <= tol && (decimals is not int d || SameAsShown(av, ov, d))) continue;
             string T(bool there, double v) => !there ? "no row" : double.IsNaN(v) ? "blank" : v.ToString("#,0.######", CultureInfo.InvariantCulture);
             gaps.Add((gap, $"{(k.Length == 0 ? "value" : k)}: app {T(inA, av)}, Deltek {T(inO, ov)}"));
         }

@@ -107,7 +107,7 @@ internal static partial class AppFigures
         var svc = new FinancialsService(odbc, fin);
         var snaps = new Dictionary<string, FinancialsSnapshot>();
         foreach (var (scope, hot) in new[] { ("Hot list", true), ("All active", false) })
-            await Part($"snapshot {scope}", async () => snaps[scope] = await svc.GetSnapshotAsync(forceRefresh: true, ct, watchlistOnly: hot));
+            await Part($"snapshot {scope}", async () => { snaps[scope] = await svc.GetSnapshotAsync(forceRefresh: true, ct, watchlistOnly: hot); f.Rates.Add(Read(snaps[scope].Fx)); });
         foreach (var (scope, snap) in snaps)
         {
             await Part($"Overview {scope}", () => { Overview(f, scope, snap, odbc, fin); return Task.CompletedTask; });
@@ -170,6 +170,10 @@ internal static partial class AppFigures
     internal const string SplitUsd = "Total Fee Billed, US dollars by year [$]", SplitCad = "Total Fee Billed, US dollars by year in CAD [$]",
         SplitClosing = "Total Fee Billed, difference from converting the whole at this year's rate [$]";
 
+    /// <summary>The rates a result of the app was converted on (third review, 2-33a), from the result itself and not from another read.</summary>
+    internal static Figures.RatesRead Read(FxRates? fx) => fx is { TablesRead: true, DayCount: > 0 }
+        ? new(Figures.RatesRead.Stored, fx.DayCount, fx.FinalYears.Count) : new(Figures.RatesRead.Configured, 0, 0);
+
     private static void OverviewSplit(Figures f, string scope, FxYearSplit? split)
     {
         var p = $"1 Overview / {scope} / ";
@@ -182,7 +186,19 @@ internal static partial class AppFigures
     private static void Overview(Figures f, string scope, FinancialsSnapshot snap, DeltekOdbcOptions odbc, FinancialsOptions fin)
     {
         var p = $"1 Overview / {scope} / ";
-        var h = snap.Headline;
+        Headline(f, p, snap.Headline);
+        var vm = Filled(snap, scope == "Hot list", odbc, fin);
+        f.One(p + "Risk Exposure fee [$]", vm.PortfolioRiskExposureFee);
+        f.One(p + "Critical count [n]", (double)vm.PortfolioCriticalCount);
+        f.One(p + "At Risk count [n]", (double)vm.PortfolioAtRiskCount);
+        f.One(p + "Watch count [n]", (double)vm.PortfolioWatchCount);
+        f.One(p + "High Confidence count [n]", (double)vm.PortfolioHighConfidenceCount);
+        OverviewRows(f, p, snap, vm, scope);
+    }
+
+    /// <summary>The bar above the Overview's grid.</summary>
+    internal static void Headline(Figures f, string p, FinancialsHeadlineKpis h)
+    {
         f.One(p + "Projects [n]", (double)h.Projects);
         f.One(p + "Total Fees [$]", h.TotalFees);
         f.One(p + "Total Fee Billed [$]", h.TotalFeeBilledWithUnposted);
@@ -190,10 +206,10 @@ internal static partial class AppFigures
         f.One(p + "Hours Spent [h]", h.HoursSpent);
         f.One(p + "Hours Budgeted [h]", h.HoursBudgeted);
         f.One(p + "Total Unbilled [$]", h.TotalUnbilled);
-        f.One(p + "% Fee Unbilled [r]", h.PercentFeeUnbilled);
+        f.One(p + "% Fee Unbilled [r]", h.PercentFeeUnbilledText == PercentText.None ? null : h.PercentFeeUnbilled);   // 2-25: blank where the screen shows a dash
         f.One(p + "Hours Remaining [h]", h.HoursRemaining);
-        f.One(p + "% Hours Spent [r]", h.PercentHoursSpent);
-        f.One(p + "Team Days Remaining [h]", h.TeamDaysRemaining);
+        f.One(p + "% Hours Spent [r]", h.PercentHoursSpentText == PercentText.None ? null : h.PercentHoursSpent);
+        f.One(p + "Team Days Remaining [d]", h.TeamDaysText == PercentText.None ? null : h.TeamDaysRemaining);
         f.One(p + "Production headcount, 12 weeks [n]", (double)h.ProductionHeadcount);
         f.One(p + "Hours left [h]", h.HoursLeft);
         f.One(p + "Hours over [h]", h.HoursOver);
@@ -202,12 +218,10 @@ internal static partial class AppFigures
         f.One(p + "Projects in pursuit [n]", (double)h.InPursuitProjects);
         f.One(p + "Projects promotional [n]", (double)h.PromotionalProjects);
         f.One(p + "Projects overhead [n]", (double)h.OverheadProjects);
-        var vm = Filled(snap, scope == "Hot list", odbc, fin);
-        f.One(p + "Risk Exposure fee [$]", vm.PortfolioRiskExposureFee);
-        f.One(p + "Critical count [n]", (double)vm.PortfolioCriticalCount);
-        f.One(p + "At Risk count [n]", (double)vm.PortfolioAtRiskCount);
-        f.One(p + "Watch count [n]", (double)vm.PortfolioWatchCount);
-        f.One(p + "High Confidence count [n]", (double)vm.PortfolioHighConfidenceCount);
+    }
+
+    private static void OverviewRows(Figures f, string p, FinancialsSnapshot snap, FinancialsViewModel vm, string scope)
+    {
         foreach (var r in snap.Rows)
         {
             var k = r.Wbs1;
@@ -266,10 +280,15 @@ internal static partial class AppFigures
     internal static double Status(string s) => s switch { "Over budget" => 0, "At risk" => 1, "Healthy" => 2, "No budget" => 3, _ => -1 };
 
     /// <summary>The number in a shown text such as "$1,234", "-$1,234", "2.31", "61 days", "12 projects", "71.4%".</summary>
-    private static double? Shown(string? text)
+    internal static double? Shown(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
-        var digits = new string(text.Where(c => char.IsDigit(c) || c == '.').ToArray());
+        // Third review, 2-28: the decimal mark of the culture the screen wrote in, and only between two digits. It took every point for one
+        // and dropped every comma, so "1 234,5" read 12345.
+        var format = CultureInfo.CurrentCulture.NumberFormat;
+        bool Decimal(int i) => i > 0 && i + 1 < text.Length && char.IsAsciiDigit(text[i - 1]) && char.IsAsciiDigit(text[i + 1])
+            && text[i].ToString() is var c && (c == format.NumberDecimalSeparator || c == format.CurrencyDecimalSeparator || c == format.PercentDecimalSeparator);
+        var digits = new string(text.Select((c, i) => char.IsAsciiDigit(c) ? c : Decimal(i) ? '.' : ' ').Where(c => c != ' ').ToArray());
         if (digits.Length == 0) return null;
         var v = double.Parse(digits, CultureInfo.InvariantCulture);
         if (text.Contains('-') || text.Contains('−') || text.Contains('(')) v = -v;
@@ -357,9 +376,7 @@ internal static partial class AppFigures
         f.One(p + "AR Outstanding (Recent Months) as shown [$0]", Shown(result.Trends.Single(t => t.Title.StartsWith("AR Outstanding", StringComparison.Ordinal)).ValueText));
         foreach (var r in d.BilledPayerRows) f.Put(p + "Invoiced by job, last 3 periods [$]", r.Wbs1, r.Amount);
         f.One(p + "Alert Projects Over Budget [n]", Shown(result.Alerts.Single(a => a.Title.StartsWith("Projects Over", StringComparison.Ordinal)).Message.Split(' ')[0]));
-        var burn = result.Alerts.SingleOrDefault(a => a.Title.StartsWith("Billing Lagging", StringComparison.Ordinal));
-        f.One(p + "Alert Billing Lagging Burn, shown or not [n]", burn is null ? 0.0 : 1.0);
-        f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", burn?.BudgetBurnRows is { } b ? b.Count : (double?)null);
+        BurnAlert(f, p, result);
         await ExecutiveDetailsAsync(f, scope, snap, d, ct);   // row 10574, groups 2 of 2
         await Prove3ExecutiveAsync(f, scope, result.Kpis, result.Alerts, new FinancialsService(odbc, fin), ct);   // row 10574, the figures the walk found
     }
@@ -403,17 +420,27 @@ internal static partial class AppFigures
         }
     }
 
-    internal static (DateTime From, DateTime To) BilledDefault(DateTime today) { var end = new DateTime(today.Year, today.Month, 1).AddDays(-1); return (new DateTime(end.Year, 1, 1), end); }
-    internal static (DateTime From, DateTime To) GlDefault(DateTime today) { var end = new DateTime(today.Year, today.Month, 1).AddDays(-1); return (new DateTime(end.Year, end.Month, 1).AddMonths(-11), end); }
+    /// <summary>The range each P&amp;L opens on, as its own window selects it today (third review, 2-26: this was a copy of the rule, which the
+    /// other side then took as its own). Only the choice of dates runs: the presenter has no reads, so its first load stops.</summary>
+    internal static (DateTime From, DateTime To) BilledDefault(FinancialsOptions fin) { var vm = new BilledFinancialsViewModel(fin); Open(typeof(BilledFinancialsPresenter), vm, fin); return (vm.FromDate!.Value, vm.ToDate!.Value); }
+    internal static (DateTime From, DateTime To) GlDefault(FinancialsOptions fin) { var vm = new GlProfitLossViewModel(fin); Open(typeof(GlProfitLossPresenter), vm, fin); return (vm.FromDate!.Value, vm.ToDate!.Value); }
+    private static void Open(Type presenter, object viewModel, FinancialsOptions fin)
+    {
+        var p = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(presenter);
+        presenter.GetField("_financialsOptions", Any)!.SetValue(p, fin);
+        presenter.GetField("<ViewModel>k__BackingField", Any)!.SetValue(p, viewModel);
+        _ = ((Task)Call(p, "InitializeAsync")!).Exception;   // the load that follows the choice has nothing to read with
+    }
 
     private static async Task BilledAsync(Figures f, DeltekOdbcOptions odbc, FinancialsOptions fin, CancellationToken ct)
     {
         var svc = new BilledFinancialsService(odbc, fin);
-        var (from, to) = BilledDefault(DateTime.Today);
+        var (from, to) = BilledDefault(fin);
         foreach (var org in new[] { "CAD", "USA", "BCC", "" })
         {
             var p = $"3 Billed P&L / {(org.Length == 0 ? "All orgs" : org)} / ";
             var r = await svc.BuildAsync(from, to, org.Length == 0 ? null : org, true, ct);
+            f.Rates.Add(Read(r.Fx));
             foreach (var l in r.Lines)
                 foreach (var (period, amount) in l.AmountsByPeriod)
                 {
@@ -445,12 +472,13 @@ internal static partial class AppFigures
     {
         var svc = new GlProfitLossService(odbc, fin);
         var table = GlProfitLossService.DefaultTable(await svc.GetTablesAsync(ct))!;
-        var (from, to) = GlDefault(DateTime.Today);
+        var (from, to) = GlDefault(fin);
         f.One("3 GL P&L / table opened [n]", (double)table.TableNo);
         foreach (var org in new[] { "CAD", "USA", "" })
         {
             var p = $"3 GL P&L / {(org.Length == 0 ? "All orgs" : org)} / ";
             var r = await svc.BuildProfitLossAsync(table.TableNo, from, to, org.Length == 0 ? null : org, flipSign: true, true, ct);
+            f.Rates.Add(Read(r.Fx));
             foreach (DataRow row in r.Table.Rows)
             {
                 var kind = (string)row["RowKind"];
@@ -467,8 +495,15 @@ internal static partial class AppFigures
             f.One(p + "card Revenue [$]", T("Total Revenue"));
             f.One(p + "card Expenses [$]", -T("Total Expenses"));
             f.One(p + "card Net Income [$]", T("Net Income"));
-            f.One(p + "card Net Margin [r]", T("Net Income") / T("Total Revenue"));
+            f.One(p + "card Net Margin [r]", GlProfitLossService.ShareOfRevenue(T("Net Income"), T("Total Revenue")));   // the card's own rule: blank on revenue of zero or less
         }
+    }
+
+    internal static void BurnAlert(Figures f, string p, ExecutiveSummaryResult result)
+    {
+        var burn = result.Alerts.SingleOrDefault(a => a.Title.StartsWith("Billing Lagging", StringComparison.Ordinal));
+        f.One(p + "Alert Billing Lagging Burn, shown or not [n]", burn is null ? 0.0 : 1.0);
+        f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", burn?.BudgetBurnRows is { } b ? b.Count : (double?)null);
     }
 
     private static async Task PartnerAsync(Figures f, DeltekOdbcOptions odbc, FinancialsOptions fin, CancellationToken ct)
@@ -479,34 +514,41 @@ internal static partial class AppFigures
             typeof(PartnerFinancialsViewModel).GetField("_selectedYear", Any)!.SetValue(vm, year);
             await vm.RefreshAsync(ct);
             if (vm.HasError) throw new InvalidOperationException(vm.ErrorMessage);
-            var details = (Dictionary<PartnerFinancialsFlatRow, List<PartnerFinancialsFlatRow>>)typeof(PartnerFinancialsViewModel).GetField("_detailsByHeader", Any)!.GetValue(vm)!;
-            foreach (var (grid, rows) in new[] { ("CAD+USD", vm.CombinedRows), ("CAD", vm.CadRows), ("USD", vm.UsdRows) })
-            {
-                var p = $"6 Partner / {year} / {grid} / ";
-                foreach (var h in rows.ToList())
-                {
-                    Row("partner", h, h.Label);
-                    foreach (var j in details[h]) Row("job", j, h.Label + "/" + j.Wbs1);
-                }
-                void Row(string level, PartnerFinancialsFlatRow r, string key)
-                {
-                    for (var m = 0; m < 12; m++) f.Put(p + $"{level} months [$]", $"{key}/{m + 1:00}", r.MonthlyBilled[m]);
-                    f.Put(p + $"{level} total [$]", key, r.TotalBilled);
-                    f.Put(p + $"{level} last month [$]", key, r.LastMo);
-                    f.Put(p + $"{level} month before [$]", key, r.TwoMoAgo);
-                    f.Put(p + $"{level} streak [n]", key, (double)r.Streak);
-                    f.Put(p + $"{level} YoY [$]", key, r.YoyDelta);
-                    PartnerRowDetails(f, p, level, r, key);
-                }
-            }
-            var q = $"6 Partner / {year} / ";
-            foreach (var b in vm.MonthBars.Select((b, i) => (b, i))) f.Put(q + "60-month chart totals [$]", $"{b.i:00}", b.b.TotalBilled);
-            foreach (var y in vm.YoyRows) { f.Put(q + "YoY last year by month [$]", y.Month, y.LastYear); f.Put(q + "YoY this year by month [$]", y.Month, y.CurrentYear); }
-            PartnerCharts(f, q, vm);
-            f.One(q + "YoY last year total [$]", vm.YoyLastYearTotal);
-            f.One(q + "YoY this year total [$]", vm.YoyCurrentYearTotal);
-            Prove1Partner(f, q, vm);   // row 10574
+            Partner(f, year, vm);
         }
+    }
+
+    /// <summary>One year's page of Partner Financials, once it is loaded.</summary>
+    internal static void Partner(Figures f, int year, PartnerFinancialsViewModel vm)
+    {
+        var details = (Dictionary<PartnerFinancialsFlatRow, List<PartnerFinancialsFlatRow>>)typeof(PartnerFinancialsViewModel).GetField("_detailsByHeader", Any)!.GetValue(vm)!;
+        foreach (var (grid, rows) in new[] { ("CAD+USD", vm.CombinedRows), ("CAD", vm.CadRows), ("USD", vm.UsdRows) })
+        {
+            var p = $"6 Partner / {year} / {grid} / ";
+            foreach (var h in rows.ToList())
+            {
+                Row("partner", h, h.Label);
+                foreach (var j in details[h]) Row("job", j, h.Label + "/" + j.Wbs1);
+            }
+            void Row(string level, PartnerFinancialsFlatRow r, string key)
+            {
+                for (var m = 0; m < 12; m++) f.Put(p + $"{level} months [$]", $"{key}/{m + 1:00}", r.MonthlyBilled[m]);
+                f.Put(p + $"{level} total [$]", key, r.TotalBilled);
+                f.Put(p + $"{level} last month [$]", key, r.LastMo);
+                f.Put(p + $"{level} month before [$]", key, r.TwoMoAgo);
+                f.Put(p + $"{level} streak [n]", key, (double)r.Streak);
+                f.Put(p + $"{level} YoY [$]", key, r.YoyDelta);
+                PartnerRowDetails(f, p, level, r, key);
+            }
+        }
+        var q = $"6 Partner / {year} / ";
+        foreach (var b in vm.MonthBars.Select((b, i) => (b, i))) f.Put(q + "60-month chart totals [$]", $"{b.i:00}", b.b.TotalBilled);
+        foreach (var y in vm.YoyRows) { f.Put(q + "YoY last year by month [$]", y.Month, y.LastYear); f.Put(q + "YoY this year by month [$]", y.Month, y.CurrentYear); }
+        if (vm.YoyRows.Count == 0) foreach (var g in new[] { "YoY last year by month [$]", "YoY this year by month [$]" }) f.Put(q + g, NoMonthYet, (double?)null);
+        PartnerCharts(f, q, vm);
+        f.One(q + "YoY last year total [$]", vm.YoyLastYearTotal);
+        f.One(q + "YoY this year total [$]", vm.YoyCurrentYearTotal);
+        Prove1Partner(f, q, vm);   // row 10574
     }
 
     private static void Collections(Figures f, ServiceProvider sp, DeltekOdbcOptions odbc)

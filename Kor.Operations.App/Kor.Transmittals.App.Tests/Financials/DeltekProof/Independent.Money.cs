@@ -67,10 +67,9 @@ internal sealed partial class Independent
         _f.One(p + "AR of the jobs in scope [$]", arScope);
         _f.One(p + "Collection exposure [r]", billed3 > 0.004 ? arScope / billed3 : (double?)null);
 
-        var burn = jobs.Sum(j => j.Spent) / jobs.Sum(j => j.Budget);
-        var fires = burn >= 0.60 && burn - billed / fees >= 0.15;
-        _f.One(p + "Alert Billing Lagging Burn, shown or not [n]", fires ? 1.0 : 0.0);
-        _f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", fires ? jobs.Count(j => j.Budget > 0 && j.Spent / j.Budget >= 0.60 && j.Spent / j.Budget - j.Pct >= 0.15) : (double?)null);
+        var burn = BurnTable(jobs);   // the alert's one rule (Independent.Prove3.cs): this side held it twice, and here over the hours of jobs with no budget too (2-27a)
+        _f.One(p + "Alert Billing Lagging Burn, shown or not [n]", burn is null ? 0.0 : 1.0);
+        _f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", (double?)burn?.Count);
     }
 
     private void ExecutiveFirmWide()
@@ -78,7 +77,19 @@ internal sealed partial class Independent
         const string p = "2 Executive / firm-wide / ";
         // Cash: accounts 1110, 1120 and 1170 only (Ian's ruling), each in its bank record's org.
         var banks = _raw.Rows("Bank").Select(r => (Account: r[1].Trim(), Org: r[2].Trim())).Where(b => CashAccounts.Contains(b.Account[..4])).Distinct().ToList();
-        bool Mine(string account, string org, (string Account, string Org) b) => account.StartsWith(b.Account[..4], StringComparison.Ordinal) && org.Equals(b.Org, StringComparison.OrdinalIgnoreCase);
+        // The rules of package 1 of the third review, written here on their own. The GL summary is held by the whole account number (1-9c).
+        bool Mine(string account, string org, (string Account, string Org) b) => account.Equals(b.Account, StringComparison.OrdinalIgnoreCase) && org.Equals(b.Org, StringComparison.OrdinalIgnoreCase);
+        // A ledger line is the bank account written the same way, or the one account of its org that is the short and long way of writing
+        // it ("1110", "1110.00"). A line on 1110.10 is nobody's (1-9c). A line Deltek marks not to post is no cash (1-8b).
+        (string Account, string Org)? BankOf(Entry e)
+        {
+            var ofOrg = banks.Where(b => b.Org.Equals(e.Org, StringComparison.OrdinalIgnoreCase)).ToList();
+            var same = ofOrg.Where(b => b.Account.Equals(e.Account, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (same.Count == 1) return same[0];
+            var alike = ofOrg.Where(b => b.Account[..4] == e.A4 && (e.Account.Length <= 4 || b.Account.Length <= 4)).ToList();
+            return alike.Count == 1 ? alike[0] : null;
+        }
+        var cashLines = _ledger.Where(e => !e.NotInGl && CashAccounts.Contains(e.A4)).Select(e => (E: e, Bank: BankOf(e))).Where(x => x.Bank is not null).ToLookup(x => x.Bank!.Value, x => x.E);
         var now = P(_today);
         var latest = _gl.Where(g => g.Period <= now && banks.Any(b => Mine(g.Account, g.Org, b))).Max(g => g.Period);
         var from = AddMonths(latest, -2);
@@ -86,14 +97,17 @@ internal sealed partial class Independent
         foreach (var b in banks)
         {
             var posted = _gl.Where(g => g.Period <= latest && Mine(g.Account, g.Org, b)).Sum(g => g.Amount);
-            var ledgers = _ledger.Where(e => e.Period >= from && e.Date is DateTime d && d.Date <= _today && Mine(e.Account, e.Org, b)).Sum(e => e.Amount);
-            var held = _gl.Where(g => g.Period >= from && g.Period <= latest && Mine(g.Account, g.Org, b)).Sum(g => g.Amount);
+            var lines = cashLines[b].Where(e => e.Period >= from).ToList();
+            var ledgers = lines.Where(e => e.Date is DateTime d && d.Date <= _today).Sum(e => e.Amount);
+            // Only the months the ledgers hold a line for, at any date, are the ledgers'; a month posted with no line behind it stays as posted (1-8a).
+            var theirs = lines.Select(e => e.Period).ToHashSet();
+            var held = _gl.Where(g => g.Period >= from && g.Period <= latest && theirs.Contains(g.Period) && Mine(g.Account, g.Org, b)).Sum(g => g.Amount);
             var balance = (double)(posted + ledgers - held);
             _f.Put(p + "Cash by account [$]", $"{b.Account}/{b.Org}", balance);
             if (IsUsa(b.Org)) usd += balance; else cad += balance;
             later += (double)((ledgers - held) * Fx(b.Org, latest));
             // A second route to the same balance: every ledger line ever booked to the account, to today, with no summary at all.
-            _notes.Add($"Cash {b.Account} {b.Org}: {balance:#,0.00} by the summary plus later lines; {_ledger.Where(e => e.Date is DateTime d && d.Date <= _today && Mine(e.Account, e.Org, b)).Sum(e => e.Amount):#,0.00} by every ledger line to today");
+            _notes.Add($"Cash {b.Account} {b.Org}: {balance:#,0.00} by the summary plus later lines; {cashLines[b].Where(e => e.Date is DateTime d && d.Date <= _today).Sum(e => e.Amount):#,0.00} by every ledger line to today");
         }
         var cash = cad + usd * (double)YearRate(latest / 100);
         _f.One(p + "Cash Position [$]", cash);
@@ -134,16 +148,18 @@ internal sealed partial class Independent
         _f.One(p + "AR over 60 days as shown [$0]", over60);
         _f.One(p + "Alert AR over 60 days [$0]", over60);
         _f.One(p + "Liquidity as shown [$0]", cash + ar);
-        foreach (var g in open.GroupBy(a => a.W1, Ic))
+        foreach (var g in open.GroupBy(a => JobOrNone(a.W1), Ic))
         {
             double Between(int lo, int hi) => (double)g.Where(a => a.Age.HasValue && DaysOld(a.Age) >= lo && DaysOld(a.Age) <= hi).Sum(a => a.Balance * JobFx(a.W1));
             var parts = new[] { (double)g.Sum(a => a.Balance * JobFx(a.W1)), Between(int.MinValue + 1, 30), Between(31, 60), Between(61, 90), Between(91, int.MaxValue) };
             if (parts.All(v => Math.Abs(v) < 0.005)) continue;
             foreach (var (name, v) in new[] { "total", "0-30", "31-60", "61-90", "90+" }.Zip(parts)) _f.Put(p + $"AR by job, {name} [$]", g.Key, v);
         }
-        foreach (var g in open.GroupBy(a => a.W1 + "/" + a.Invoice, Ic)) _f.Put(p + "AR by invoice [$]", g.Key, (double)g.Sum(a => a.Balance * JobFx(a.W1)));
+        foreach (var g in open.GroupBy(a => JobOrNone(a.W1) + "/" + a.Invoice, Ic)) _f.Put(p + "AR by invoice [$]", g.Key, (double)g.Sum(a => a.Balance * JobFx(a.W1)));
 
-        _f.One(p + "Allowance for doubtful accounts [$]", -(double)_gl.Where(g => g.Account.StartsWith("1205", StringComparison.Ordinal)).Sum(g => g.Amount * Fx(g.Org)));
+        // Up to this month: an entry already posted to a month still to come is not in it (1-23a); an account with no entry has no amount, not 0 (1-23b).
+        var allowance = _gl.Where(g => g.Account.StartsWith("1205", StringComparison.Ordinal) && g.Period <= now).ToList();
+        _f.One(p + "Allowance for doubtful accounts [$]", allowance.Count == 0 ? (double?)null : -(double)allowance.Sum(g => g.Amount * Fx(g.Org)));
 
         // The 12 whole months before this one.
         var end = new DateTime(_today.Year, _today.Month, 1);
@@ -187,6 +203,9 @@ internal sealed partial class Independent
         }
     }
 
+    /// <summary>Open AR on a line with no job number is a row of its own under these words, so that the rows add up to the total (1-10a).</summary>
+    private static string JobOrNone(string w1) => w1.Length == 0 ? "(no job)" : w1;
+
     private readonly List<string> _notes = new();
 
     internal decimal CashMonthEnd(int period, string account) => _gl.Where(g => g.Period <= period && g.Account.StartsWith(account, StringComparison.Ordinal)).Sum(g => g.Amount);
@@ -194,9 +213,15 @@ internal sealed partial class Independent
     /// <summary>P10 (round 2): the raw GLSummary rows of one account (its first four digits), for the bad debt note.</summary>
     internal IReadOnlyList<(int Period, string Org, decimal Amount)> GlAccount(string account) => _gl.Where(g => g.Account.StartsWith(account, StringComparison.Ordinal)).Select(g => (g.Period, g.Org, g.Amount)).ToList();
 
+    /// <summary>The two P&amp;Ls' default ranges, stated here from the written rule and not taken from the app's side (third review, 2-26):
+    /// Billed runs from 1 January of the year of the last finished month to that month's end (KOR's year starts in January); the posted GL
+    /// over the 12 months to that month's end. The app's side reads what the window itself selects (AppFigures.BilledDefault, GlDefault).</summary>
+    internal static (DateTime From, DateTime To) BilledRange(DateTime today) { var end = today.Date.AddDays(-today.Day); return (new DateTime(end.Year, 1, 1), end); }
+    internal static (DateTime From, DateTime To) GlRange(DateTime today) { var end = today.Date.AddDays(-today.Day); return (new DateTime(end.Year, end.Month, 1).AddMonths(-11), end); }
+
     private void BilledPnl()
     {
-        var (from, to) = AppFigures.BilledDefault(_today);
+        var (from, to) = BilledRange(_today);
         var months = Enumerable.Range(0, 12).Select(i => AddMonths(P(from), i)).Where(m => m <= P(to)).ToList();
         static bool Expense(Entry e) => e.A4 is "8200" or "8300" || (e.A4.Length == 4 && e.A4[0] is '5' or '6' or '7' && e.A4 is not ("7290" or "7970"));
         static bool Other(Entry e) => e.A4 == "7970" || (e.A4.Length == 4 && e.A4[0] == '8' && e.A4 is not ("8200" or "8300"));
@@ -296,15 +321,19 @@ internal sealed partial class Independent
     private void GlPnl()
     {
         _f.One("3 GL P&L / table opened [n]", 1500.0);
-        var (from, to) = AppFigures.GlDefault(_today);
+        var (from, to) = GlRange(_today);
         foreach (var org in new[] { "CAD", "USA", "" })
         {
             var p = $"3 GL P&L / {(org.Length == 0 ? "All orgs" : org)} / ";
             var lines = GlLines(1500, P(from), P(to), org);
             // An income or expense account on no line of the table is a line of its own, from raw GLSummary (P3, lead's brief 21 Dec).
             foreach (var a in Unmapped(1500, P(from), P(to), org).GroupBy(u => u.Account[..4]).Where(a => a.GroupBy(u => u.Period).Any(m => m.Sum(u => u.Amount) != 0)))
+            {
+                // Package 2 of the third review (1-46a, an assumption the screen marks): 8200 and 8300 are expenses, as on the Billed P&L; every other 8xxx is income.
+                var income8 = a.Key[0] == '4' || (a.Key[0] == '8' && a.Key is not ("8200" or "8300"));
                 foreach (var m in Enumerable.Range(0, 400).Select(i => AddMonths(P(from), i)).TakeWhile(m => m <= P(to)))
-                    lines.Add(new GlLine(a.Key[0] is '4' or '8' ? "Revenue on no statement line" : "Expenses on no statement line", a.Key[0] is '4' or '8' ? 4 : 5, "-" + a.Key, m, a.Where(u => u.Period == m).Sum(u => u.Amount)));
+                    lines.Add(new GlLine(income8 ? "Revenue on no statement line" : "Expenses on no statement line", income8 ? 4 : 5, "-" + a.Key, m, a.Where(u => u.Period == m).Sum(u => u.Amount)));
+            }
             // Over all orgs the dividend is a line of its own, of a type no total counts.
             if (org.Length == 0)
                 foreach (var m in Enumerable.Range(0, 400).Select(i => AddMonths(P(from), i)).TakeWhile(m => m <= P(to)))
@@ -355,7 +384,7 @@ internal sealed partial class Independent
             _f.One(p + "card Revenue [$]", income.Sum());
             _f.One(p + "card Expenses [$]", -spend.Sum());
             _f.One(p + "card Net Income [$]", net.Sum());
-            _f.One(p + "card Net Margin [r]", net.Sum() / income.Sum());
+            _f.One(p + "card Net Margin [r]", income.Sum() > 0.01m ? net.Sum() / income.Sum() : (decimal?)null);   // 2-25: blank on revenue of zero or less, as the card
             _notes.Add($"GL P&L {(org.Length == 0 ? "All orgs" : org)} {months[0]}..{months[^1]}: net {net.Sum():#,0.00}; plain sum of accounts 4000 to 9999 {-_gl.Where(g => g.Period >= P(from) && g.Period <= P(to) && (org.Length == 0 || g.Org == org) && g.Account.Length > 0 && g.Account[0] is >= '4' and <= '9').Sum(g => g.Amount * (org.Length == 0 ? Fx(g.Org) : 1m)):#,0.00}");
         }
     }
@@ -367,7 +396,7 @@ internal sealed partial class Independent
         .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Issued ?? a.Due ?? DateTime.MinValue).ThenByDescending(a => a.Invoice, Ic).First().Client, Ic));
 
     /// <summary>The clients the page leaves out (row D12): no open invoice, and no job with a fee or an invoice. Looked at item by item: a client
-    /// whose items net to nothing has them, and is listed.</summary>
+    /// whose items net to nothing has them, and is listed; so is one with 100 posted and -100 not yet posted (2-23).</summary>
     private static bool HasNothing(List<Job> jobs, List<(string W1, double Total, double Old)> owed, Dictionary<string, (DateTime? First, DateTime? Last)> invoicedOn)
         => owed.Count == 0 && jobs.All(j => Math.Abs(j.Fee) <= 0.004 && Math.Abs(j.Billed) <= 0.004 && !(invoicedOn.TryGetValue(j.W1, out var d) && d.First.HasValue));
 
@@ -431,17 +460,18 @@ internal sealed partial class Independent
         // A12: the repeat share is over the clients with a job that has a fee or a billing; "Clients" stays every client with a project.
         var clients = list2.Where(c => c.N > 0).ToList();
         var withProject = rows.Keys.Count(id => list2.Any(c => Ic.Equals(c.Id, id)));
-        var top = list2.Where(c => c.Id.Length > 0 && _clientNames.GetValueOrDefault(c.Id, "").Length > 0).OrderByDescending(c => c.Fee).First();
+        var topFee = list2.Where(c => c.Id.Length > 0 && _clientNames.GetValueOrDefault(c.Id, "").Length > 0).Select(c => c.Fee).OrderByDescending(v => v).FirstOrDefault();   // 2-23: 0 when no client has a name
+        var allFees = list2.Sum(c => c.Fee);
         _f.One(p + "Clients [n]", (double)withProject);
-        _f.One(p + "Repeat clients % [r]", (double)clients.Count(c => c.N > 1) / clients.Count);
+        _f.One(p + "Repeat clients % [r]", clients.Count > 0 ? (double)clients.Count(c => c.N > 1) / clients.Count : 0);
         _f.One(p + "Lifetime Fee [$]", list2.Sum(c => c.Fee));
         _f.One(p + "Lifetime Billed [$]", list2.Sum(c => c.Billed));
         _f.One(p + "Outstanding AR [$]", list2.Sum(c => c.Owed));
         _f.One(p + "Outstanding AR 90+ [$]", list2.Sum(c => c.Old));
         _f.One(p + "Clients at AR risk [n]", (double)list2.Count(c => c.Old > 5000));
         _f.One(p + "Cold clients [n]", (double)list2.Count(c => c.Cold));
-        _f.One(p + "Top client fee [$]", top.Fee);
-        _f.One(p + "Top client % of total [r]", top.Fee / list2.Sum(c => c.Fee));
+        _f.One(p + "Top client fee [$]", topFee);
+        _f.One(p + "Top client % of total [r]", allFees > 0 ? topFee / allFees : 0);
         Prove1Clients(rows, debts, hoursOn, invoicedOn);   // row 10574
     }
 
@@ -460,7 +490,8 @@ internal sealed partial class Independent
             var inv = Invoices.Where(e => ClientJob(e.W1) && e.Period / 100 >= year - 4 && e.Period / 100 <= year)
                 .Select(e => (e.W1, e.Period, Usa: _master.TryGetValue(e.W1, out var m) && IsUsa(m.Org), Amount: -e.Amount)).ToList();
             // Client jobs only, compared through the last complete month with billing (findings 4 and 14).
-            var last = inv.Where(e => e.Period / 100 == year && e.Period < P(_today)).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Amount)) > 0.004m).Max(g => g.Key.Period) % 100;
+            // 0: no month of the year is complete and billed yet (each January, until its month is over; 2-27: it threw).
+            var last = inv.Where(e => e.Period / 100 == year && e.Period < P(_today)).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Amount)) > 0.004m).Select(g => g.Key.Period % 100).DefaultIfEmpty(0).Max();
             var compared = year >= _today.Year ? last : 12;
             foreach (var (grid, which, usd) in new[] { ("CAD+USD", (bool?)null, rate), ("CAD", false, 1m), ("USD", true, 1m) })
             {
@@ -475,6 +506,9 @@ internal sealed partial class Independent
                         if (both.All(v => Math.Abs(v) <= 0.004)) continue;
                         any = true;
                         Row("job", partner.Key + "/" + job.Key, job.Select(e => (e.Period, e.V)).ToList());
+                        // 2-24: the row's label, its number and the job's name (the number alone where Deltek holds no name).
+                        var name = _master.TryGetValue(job.Key, out var its) ? its.Name.Trim() : "";
+                        _f.Text(p + "job label [n]", partner.Key + "/" + job.Key, Prove2Raw.Clean($"{job.Key}  |  {(name.Length > 0 ? name : job.Key)}"));
                     }
                     if (!any) continue;
                     Row("partner", partner.Key, partner.Select(e => (e.Period, e.V)).ToList());
@@ -488,7 +522,7 @@ internal sealed partial class Independent
                     var m = Months(v, year);
                     for (var i = 0; i < 12; i++) _f.Put(p + $"{level} months [$]", $"{key}/{i + 1:00}", m[i]);
                     _f.Put(p + $"{level} total [$]", key, m.Sum());
-                    _f.Put(p + $"{level} last month [$]", key, m[last - 1]);
+                    _f.Put(p + $"{level} last month [$]", key, last > 0 ? m[last - 1] : 0);
                     _f.Put(p + $"{level} month before [$]", key, last > 1 ? m[last - 2] : 0);
                     _f.Put(p + $"{level} streak [n]", key, (double)m.Take(last).Reverse().TakeWhile(x => Math.Abs(x) > 0.004).Count());
                     _f.Put(p + $"{level} YoY [$]", key, m.Take(compared).Sum() - Months(v, year - 1).Take(compared).Sum());
@@ -508,6 +542,7 @@ internal sealed partial class Independent
                 _f.Put(q + "YoY last year by month [$]", name, before[i]);
                 _f.Put(q + "YoY this year by month [$]", name, now[i]);
             }
+            if (compared == 0) foreach (var g in new[] { "YoY last year by month [$]", "YoY this year by month [$]" }) _f.Put(q + g, AppFigures.NoMonthYet, (double?)null);
             _f.One(q + "YoY last year total [$]", before.Take(compared).Sum());
             _f.One(q + "YoY this year total [$]", now.Take(compared).Sum());
         }
