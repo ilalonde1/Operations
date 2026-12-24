@@ -56,7 +56,7 @@ internal sealed partial class Independent
             var jobs = rows.GetValueOrDefault(id) ?? new();
             var owed = debts.GetValueOrDefault(id) ?? new();
             double fee = jobs.Sum(j => j.Fee * j.Fx), billed = jobs.Sum(j => j.Billed * j.Fx), old = owed.Sum(o => o.Old);
-            if (new[] { fee, billed, owed.Sum(o => o.Total), old }.All(v => Math.Abs(v) <= 0.004)) { empty.Add(jobs); continue; }
+            if (NothingToList(jobs, fee, owed.Sum(o => o.Total), old)) { empty.Add(jobs); continue; }
             var k = id.Length == 0 ? "(none)" : id;
             var valued = jobs.Count(j => Math.Abs(j.Fee) > 0.004 || Math.Abs(j.Billed) > 0.004);
             if (valued > 1) repeat++;
@@ -100,7 +100,7 @@ internal sealed partial class Independent
         _f.One(p + "Repeat clients [n]", (double)repeat);
         _f.One(p + "Clients with a fee or a billing [n]", (double)valuedClients);
         _f.One(p + "Clients with open AR and no project [n]", (double)owedOnly);
-        _f.Text(p + "Top client name [n]", "top", top.Name);
+        _f.Text(p + "Top client name [n]", "top", top.Name.Length > 0 ? top.Name : "—");   // 2-23: no client with a name, a dash
         Prove3LeftOut(empty);   // row 10574: the clients not listed, counted under Total Clients
         _notes.Add($"P1 Total Clients: {rows.Count} clients have a project in Deltek; {empty.Count} of them have no fee, no billing and nothing owed on any job and are left out; their projects {empty.Sum(e => e.Count)}, active {empty.Sum(e => e.Count(j => j.M.Active))}, with hours booked {empty.Sum(e => e.Count(j => j.AllCodes != 0))}; in pursuit {empty.Sum(e => e.Count(j => j.M.Stage == "InPursuit"))}, promotional {empty.Sum(e => e.Count(j => j.M.ChargeType == "P"))}; shown {rows.Count - empty.Count}, of them with a fee or a billing {valuedClients}");
     }
@@ -118,7 +118,7 @@ internal sealed partial class Independent
             var inv = Invoices.Where(e => ClientJob(e.W1) && e.Period / 100 >= year - 1 && e.Period / 100 <= year)
                 .Select(e => (e.W1, e.Period, Cad: -e.Amount * (_master.TryGetValue(e.W1, out var m) && IsUsa(m.Org) ? PartnerYearRate(e.Period / 100) : 1m), Plain: -e.Amount, Usa: _master.TryGetValue(e.W1, out var n) && IsUsa(n.Org))).ToList();
             // The last complete month of the year with billing: the current month is not finished (finding 4).
-            var last = inv.Where(e => e.Period / 100 == year && e.Period < P(_today)).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Plain)) > 0.004m).Max(g => g.Key.Period) % 100;
+            var last = inv.Where(e => e.Period / 100 == year && e.Period < P(_today)).GroupBy(e => (e.W1, e.Period)).Where(g => Math.Abs(g.Sum(e => e.Plain)) > 0.004m).Select(g => g.Key.Period % 100).DefaultIfEmpty(0).Max();   // 0: no such month yet (2-27)
             var months = year >= _today.Year ? last : 12;
             double Of(int y, int m) => (double)inv.Where(e => e.Period == y * 100 + m).Sum(e => e.Cad);
             double nowTotal = 0, beforeTotal = 0;
@@ -131,6 +131,7 @@ internal sealed partial class Independent
                 _f.Put(q + "YoY DIFF by month as shown [$0]", name, ShownDollars(now) - ShownDollars(before));   // second look, fault 17: of the two figures as shown
                 _f.Put(q + "YoY CHANGE by month as shown [2dp]", name, before > 0.004 ? (now - before) / before : (double?)null);   // of nothing, or of a credit, there is no share
             }
+            if (months == 0) foreach (var g in new[] { "YoY DIFF by month as shown [$0]", "YoY CHANGE by month as shown [2dp]" }) _f.Put(q + g, AppFigures.NoMonthYet, (double?)null);
             _f.One(q + "YoY months compared [n]", (double)months);
             _f.One(q + "YoY difference, total as shown [$0]", ShownDollars(nowTotal) - ShownDollars(beforeTotal));
             foreach (var partner in inv.GroupBy(e => PartnerOf(e.W1)))
@@ -140,7 +141,7 @@ internal sealed partial class Independent
                 _f.Put(q + "growth chart by partner as shown [$0]", partner.Key, Math.Abs(delta) < 0.004 ? (double?)null : delta);
             }
             string Month(int m) => new DateTime(year, m, 1).ToString("MMM yy", CultureInfo.InvariantCulture);
-            _f.Text(q + "months named above the columns [n]", "last", Month(last));
+            _f.Text(q + "months named above the columns [n]", "last", last > 0 ? Month(last) : $"none in {year}");
             _f.Text(q + "months named above the columns [n]", "before", last > 1 ? Month(last - 1) : "");
 
             // Measured, row 10572: the partner page's own rate beside the 1.36 of every other screen.
@@ -158,7 +159,7 @@ internal sealed partial class Independent
                 if (usd != 0) _notes.Add($"P1 US rate, month {year * 100 + m}: Partner page {Of(year, m):#,0.00}, Forecast chart {Of(year, m) - (double)(usd * (rate - Usd)):#,0.00}, {usd * (rate - Usd):#,0.00} apart");
             }
         }
-        _notes.Add($"P1 US rate, last year's invoices on the two partner pages: 2025 is at {PartnerUsd[_today.Year]} on the {_today.Year} page and at {PartnerUsd[_today.Year - 1]} on the {_today.Year - 1} page");
+        _notes.Add($"P1 US rate, the two partner pages: invoices of {_today.Year - 1} are at {PartnerYearRate(_today.Year - 1)} on both, invoices of {_today.Year} at {PartnerYearRate(_today.Year)}");   // 2-34: it read a table of three years by today's, and stopped every run of 2027
     }
 
     // ---- Analytics ----

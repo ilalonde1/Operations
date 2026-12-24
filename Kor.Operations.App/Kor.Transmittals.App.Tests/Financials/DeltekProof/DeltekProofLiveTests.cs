@@ -278,7 +278,7 @@ public sealed class DeltekProofLiveTests
     public async Task EveryMetric_IsProvedInThisRun_OrHasAReason()
     {
         await _run.ReadyAsync();
-        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys)) _run.Result.Add(DeltekProofResult.Judge(g, _run.Settled));
+        foreach (var g in _run.Settled.Names) _run.Result.Add(DeltekProofResult.Judge(g, _run.Settled));
         var metrics = _run.Result.Write();
         _out.WriteLine($"{(_run.Result.Replay ? "REPLAY" : "LIVE")}, result file {_run.Result.OwnPath}");
         foreach (var s in metrics.GroupBy(m => m.Status).OrderBy(s => s.Key, StringComparer.Ordinal)) _out.WriteLine($"METRICS|{s.Key}|{s.Count()} of {metrics.Count}");
@@ -298,8 +298,8 @@ public sealed class DeltekProofLiveTests
     {
         await _run.ReadyAsync();
         foreach (var l in _run.Log) _out.WriteLine(l);
-        foreach (var g in _run.App.Groups.Where(g => g.Key.StartsWith(screen, StringComparison.Ordinal) && g.Key.Contains("not in Deltek", StringComparison.Ordinal))) _out.WriteLine($"CANNOT BE PROVED|{g.Key}|{string.Join(",", g.Value.Values)}");
-        var groups = _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal) && !g.Contains("not in Deltek", StringComparison.Ordinal)).OrderBy(g => g, StringComparer.Ordinal).ToList();
+        foreach (var g in _run.App.Groups.Where(g => g.Key.StartsWith(screen, StringComparison.Ordinal) && ProofRegistry.NotKeptInDeltek.Contains(g.Key))) _out.WriteLine($"CANNOT BE PROVED|{g.Key}|{string.Join(",", g.Value.Values)}");
+        var groups = _run.Settled.Names.Where(g => g.StartsWith(screen, StringComparison.Ordinal) && !ProofRegistry.NotKeptInDeltek.Contains(g)).OrderBy(g => g, StringComparer.Ordinal).ToList();
         var results = groups.Select(g => Figures.Compare(g, _run.App, _run.Own)).ToList();
         bool Ok(Figures.Result r) => r.Matches && !_run.Settled.IsOpen(r.Group);   // never settled differs, even where the last values are equal
         foreach (var r in results)
@@ -311,7 +311,7 @@ public sealed class DeltekProofLiveTests
             if (_run.Settled.Cases.TryGetValue(r.Group, out var how) && how.Why.Length > 0) _out.WriteLine("      " + how.Why);
         }
         // The result file, before the asserts below.
-        foreach (var g in _run.App.Groups.Keys.Union(_run.Own.Groups.Keys).Where(g => g.StartsWith(screen, StringComparison.Ordinal))) _run.Result.Add(DeltekProofResult.Judge(g, _run.Settled));
+        foreach (var g in _run.Settled.Names.Where(g => g.StartsWith(screen, StringComparison.Ordinal))) _run.Result.Add(DeltekProofResult.Judge(g, _run.Settled));
         _run.Result.Write();
         var off = results.Where(r => !Ok(r)).ToList();
         _out.WriteLine($"{screen}: {results.Count - off.Count} of {results.Count} figures match");

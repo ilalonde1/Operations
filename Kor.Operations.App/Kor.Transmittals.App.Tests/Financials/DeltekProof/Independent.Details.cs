@@ -30,6 +30,7 @@ internal sealed partial class Independent
         // "Inspections included": 99999 or more on any project-level line is Unlimited, none is Not set (0).
         var included = _raw.Rows("Custom").Where(r => Blank(r[1])).GroupBy(r => r[0].Trim(), Ic)
             .ToDictionary(g => g.Key, g => g.Select(r => RawDeltek.Num(r[7])).Where(v => v > 0).ToList(), Ic);
+        var figures = new[] { AppFigures.DriverShares, AppFigures.DriverAmounts, AppFigures.DriverHours }.ToDictionary(g => g, _ => 0);
         _f.Declare(p + "detail Risk Drivers listed [n]");
         foreach (var j in jobs)
         {
@@ -46,15 +47,34 @@ internal sealed partial class Independent
             _f.Put(p + "detail Inspections left [n]", k, limit is 0 or 99999 ? (double?)null : limit - j.InspDays);
 
             // The three most severe: the Delivery Risk itself, then what is over (largest share first), then few hours left.
-            var over = new List<(double Share, string Word)>();
-            if (j.EngBudget > 0 && j.Eng > j.EngBudget) over.Add((j.Eng / j.EngBudget, "engineering over budget"));
-            if (j.DraftBudget > 0 && j.Draft > j.DraftBudget) over.Add((j.Draft / j.DraftBudget, "drafting over budget"));
-            if (past > 0.5) over.Add((j.Billed / j.PublishedFee, "billed past the fee"));
+            // Each with the figures its sentence gives, in the order it gives them (third review, 2-21b: only the word was compared).
+            const string share = AppFigures.DriverShares, amount = AppFigures.DriverAmounts, hour = AppFigures.DriverHours;
+            var over = new List<(double Share, string Word, (string Group, double Value)[] Says)>();
+            if (j.EngBudget > 0 && j.Eng > j.EngBudget) over.Add((j.Eng / j.EngBudget, "engineering over budget", new[] { (share, j.Eng / j.EngBudget - 1) }));
+            if (j.DraftBudget > 0 && j.Draft > j.DraftBudget) over.Add((j.Draft / j.DraftBudget, "drafting over budget", new[] { (share, j.Draft / j.DraftBudget - 1) }));
+            if (past > 0.5)
+            {
+                var beyond = j.Billed / j.PublishedFee - 1;
+                over.Add((j.Billed / j.PublishedFee, "billed past the fee", beyond >= 0.005 ? new[] { (amount, past), (share, beyond) } : new[] { (amount, past) }));   // a share under half a percent is not written
+            }
             var left = j.Budget - j.Spent;
-            var words = (j.Level == 3 ? Enumerable.Empty<string>() : new[] { "Delivery Risk" }).Concat(over.OrderByDescending(o => o.Share).Select(o => o.Word));
-            if (j.Budget > 0 && left >= 0 && left < 0.15 * j.Budget) words = words.Append("few hours left");
-            foreach (var w in words.Take(3)) _f.Text(p + "detail Risk Drivers listed [n]", k, w);
+            var engLeft = j.EngBudget - j.Eng;
+            var risk = j.Level switch
+            {
+                4 => new[] { (hour, Shown(j.Spent, 1)) },                                                       // no budget: the hours spent
+                0 or 1 => new[] { (share, j.Spent / j.Budget), (share, j.Fee > 0 ? j.Billed / j.Fee : 0) },     // hours used, fee billed
+                2 when engLeft < 0 => j.EngBudget > 0 ? new[] { (amount, -engLeft), (share, -engLeft / j.EngBudget) } : new[] { (amount, -engLeft) },
+                _ => new[] { (amount, engLeft) },
+            };
+            var drivers = (j.Level == 3 ? Enumerable.Empty<(string, (string, double)[])>() : new[] { ("Delivery Risk", risk) }).Concat(over.OrderByDescending(o => o.Share).Select(o => (o.Word, o.Says)));
+            if (j.Budget > 0 && left >= 0 && left < 0.15 * j.Budget) drivers = drivers.Append(("few hours left", new[] { (share, 0.15), (share, left / j.Budget) }));
+            foreach (var ((word, says), rank) in drivers.Take(3).Select((d, i) => (d, i + 1)))
+            {
+                _f.Text(p + "detail Risk Drivers listed [n]", $"{k}/{rank}", word);
+                foreach (var ((group, value), i) in says.Select((v, i) => (v, i + 1))) { _f.Put(p + group, $"{k}/{rank}/{i}", value); figures[group]++; }
+            }
         }
+        foreach (var (group, n) in figures) _f.Put(p + group, AppFigures.DriverCount, (double)n);   // so that a day with none still compares
     }
 
     private void AnalyticsDetails(string p, Past x, List<Time> rows)
@@ -114,7 +134,8 @@ internal sealed partial class Independent
         double? arrow = !any || days <= 28 || weekHours == 0 || weeks <= 4 ? (double?)null : fourWeekAverage > average * 1.10 ? 1 : fourWeekAverage < average * 0.90 ? -1 : 0;
         var share = (hours - leave) / available;
         var short1 = available < 37.5;   // less than one week available
-        return (arrow, !any ? "No time" : short1 && weeks < days / 7.0 && leave <= 0 ? "New hire" : short1 ? "On leave" : share >= 0.90 ? "High" : share >= 0.60 ? "Normal" : "Low");
+        // Package 5, 3-27: under a week because of the hire date is a new hire, whatever leave was booked.
+        return (arrow, !any ? "No time" : short1 && weeks < days / 7.0 && weeks < 1 ? "New hire" : short1 ? "On leave" : share >= 0.90 ? "High" : share >= 0.60 ? "Normal" : "Low");
     }
 
     /// <summary>"Staff hours detail": one person's 84 days, by job and by week (Monday to Sunday).</summary>
@@ -133,7 +154,7 @@ internal sealed partial class Independent
                 if (Math.Abs(hours) < 0.005) continue;
                 _f.Put(p + "job Regular [h]", id + "/" + g.Key, g.Sum(t => t.Reg));
                 _f.Put(p + "job Overtime [h]", id + "/" + g.Key, g.Sum(t => t.Ot));
-                _f.Put(p + "job % of total [r]", id + "/" + g.Key, total > 0 ? hours / total : hours);
+                _f.Put(p + "job % of total [r]", id + "/" + g.Key, total >= 0.005 ? hours / total : (double?)null);   // a share of hours that net to nothing or less is a dash (package 5, 3-26)
             }
             for (var monday = from.AddDays(-(((int)from.DayOfWeek + 6) % 7)); monday <= _today; monday = monday.AddDays(7))
             {

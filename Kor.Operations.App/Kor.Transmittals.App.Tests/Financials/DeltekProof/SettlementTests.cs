@@ -100,9 +100,19 @@ public sealed class SettlementTests
         Assert.Contains("app 13, Deltek 12, which did not move", DeltekProofResult.Judge(G, posted).Why);
     }
 
+    /// <summary>Replaces "AFigureThatDidNotMoveAndDiffered_IsReadOnceMore_AndMayBeRight" (third review, P3.3): that a figure may be right on the
+    /// second read is so only when something in Deltek moved meanwhile, which is then said. With nothing moved nothing explains it: refused.</summary>
     [Fact]
-    public void AFigureThatDidNotMoveAndDiffered_IsReadOnceMore_AndMayBeRight()
-        => Is(Settle(Of(G, 11, 10, 10), Of(G, 10, 10, 10)).S, G, DeltekProofResult.Matched, Settlement.ReadAgain, 1);   // the app read in the middle of a posting that was then complete, or taken back
+    public void ADifferenceThatVanishesWithNothingMoved_IsNotSettled()
+    {
+        var quiet = Settle(Of(G, 11, 10, 10), Of(G, 10, 10, 10)).S;
+        Is(quiet, G, DeltekProofResult.Differs, Settlement.NotSettled, 1);
+        Assert.Contains("the first read differed while nothing moved in Deltek, and read 1 again agreed", DeltekProofResult.Judge(G, quiet).Why);
+        // a table moved, though not this figure: the app may have read in the middle of that posting
+        Is(Settle(Of(G, 11, 10, 10, Ledger), Of(G, 10, 10, 10)).S, G, DeltekProofResult.Matched, Settlement.ReadAgain, 1);
+        // it moved in the first read, and then differed in a quiet one
+        Is(Settle(Of(G, 11, 10, 12, Ledger), Of(G, 13, 12, 12), Of(G, 12, 12, 12)).S, G, DeltekProofResult.Differs, Settlement.NotSettled, 2);
+    }
 
     [Fact]
     public void AFigureThatMovesInEveryRead_IsRefused_EvenWhenItsLastValuesAreEqual()
@@ -241,7 +251,7 @@ public sealed class SettlementTests
         try
         {
             var before = Written(new DeltekProofResult(new Dictionary<string, int>()));
-            Assert.Equal(2, before.GetProperty("schema").GetInt32());
+            Assert.Equal(3, before.GetProperty("schema").GetInt32());
             Assert.Equal(JsonValueKind.Null, before.GetProperty("settlement").ValueKind);   // nothing settled yet, and it says so
             var first = new Settlement.Reading(F((G, 10), (H, 7)), F((G, 10), (H, 7)), F((G, 12), (H, 7)), Ledger);
             var s = Settle(first, Of(G, 12, 12, 12)).S;

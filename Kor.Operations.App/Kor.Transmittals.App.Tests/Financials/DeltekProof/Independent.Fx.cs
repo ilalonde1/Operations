@@ -42,6 +42,9 @@ internal sealed partial class Independent
 
         public bool Any => _days.Count > 0 || _finals.Count > 0;
 
+        /// <summary>For the result file (third review, 2-33a): "stored" only when KOR's tables gave rates.</summary>
+        public Figures.RatesRead Read => new(Any ? Figures.RatesRead.Stored : Figures.RatesRead.Configured, _days.Count, _finals.Count);
+
         public static OwnRates None(string why) => new(why);
 
         public static OwnRates From(IEnumerable<(DateTime Day, decimal Rate)> days, IEnumerable<(int Year, decimal Rate)> finals)
@@ -167,14 +170,23 @@ internal sealed partial class Independent
 
     private decimal Fx(string org) => IsUsa(org) ? Usd : 1m;
 
+    /// <summary>
+    /// THE RULE FOR A PERIOD THAT IS NO MONTH (third review, 2-33b and 1-1), written here on its own: a period is a year 1900 to 2100 and a
+    /// month 01 to 12. Period 0 (Deltek's opening balance), any other number, and text that is not one to six digits belong to no year,
+    /// and an amount of no year takes the current year's rate.
+    /// </summary>
+    private static int YearOfPeriod(int period) => period / 100 is >= 1900 and <= 2100 && period % 100 is >= 1 and <= 12 ? period / 100 : 0;
+    private static int YearOfPeriod(string period) => period.Trim() is { Length: > 0 and <= 6 } p && p.All(char.IsAsciiDigit) ? YearOfPeriod(int.Parse(p, CultureInfo.InvariantCulture)) : 0;
+    internal decimal RateOfPeriod(string period) => YearRate(YearOfPeriod(period));
+
     /// <summary>An amount of a month (yyyymm): the rate of that month's year.</summary>
-    private decimal Fx(string org, int period) => IsUsa(org) ? YearRate(period / 100) : 1m;
+    private decimal Fx(string org, int period) => IsUsa(org) ? YearRate(YearOfPeriod(period)) : 1m;
 
     private decimal JobFx(string w1) => _master.TryGetValue(w1, out var m) && IsUsa(m.Org) ? Usd : 1m;
 
-    private decimal JobFx(string w1, int period) => _master.TryGetValue(w1, out var m) && IsUsa(m.Org) ? YearRate(period / 100) : 1m;
+    private decimal JobFx(string w1, int period) => _master.TryGetValue(w1, out var m) && IsUsa(m.Org) ? YearRate(YearOfPeriod(period)) : 1m;
 
-    private decimal JobFx(string w1, string period) => JobFx(w1, int.TryParse(period, NumberStyles.None, CultureInfo.InvariantCulture, out var p) && p > 190000 ? p : _today.Year * 100 + 1);
+    private decimal JobFx(string w1, string period) => _master.TryGetValue(w1, out var m) && IsUsa(m.Org) ? RateOfPeriod(period) : 1m;
 
     private decimal JobFx(string w1, DateTime? date) => JobFx(w1, (date ?? _today).Year * 100 + (date ?? _today).Month);
 

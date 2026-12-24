@@ -21,7 +21,7 @@
 2 | 1 Overview / {scope} / Projects promotional [n]
 2 | 1 Overview / {scope} / Projects won [n]
 2 | 1 Overview / {scope} / Risk Exposure fee [$]
-2 | 1 Overview / {scope} / Team Days Remaining [h]
+2 | 1 Overview / {scope} / Team Days Remaining [d]
 2 | 1 Overview / {scope} / Total Fee Billed [$]
 2 | 1 Overview / {scope} / Total Fee Billed, posted part [$]
 2 | 1 Overview / {scope} / Total Fee Billed, US dollars by year [$]
@@ -766,3 +766,8 @@
 2 | 8 Workload Meeting / {scope} / job Delivery Risk [n]
 2 | 8 Workload Meeting / {scope} / job budget tooltip, how the budget was made [n]
 1 | 9 Analytics / Performance Summary / Draft share [r]
+# Third review, package 4 (23 Dec): the figures inside the Risk Drivers' sentences (2-21b) and the job's label on Partner Financials (2-24).
+2 | 1 Overview / {scope} / detail Risk Drivers, amounts as shown [$0]
+2 | 1 Overview / {scope} / detail Risk Drivers, hours as shown [1dp]
+2 | 1 Overview / {scope} / detail Risk Drivers, shares as shown [2dp]
+6 | 6 Partner / {year} / {grid} / job label [n]

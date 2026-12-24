@@ -1,0 +1,97 @@
+Third Codex review of Financials, package 4 (the Deltek proof and the release gate): the 29 rows open after commit ec95812e.
+Written 23 Dec 2026, branch fin-r38-b4. No live run and no database read: the proof is run again by the lead after the merge.
+Tests are in DeltekProof/ThirdReviewPackage4Tests (App.Tests); "Gate" is ReleaseGateTests (Framework.Tests), "Settlement" is SettlementTests.
+
+FIGURES. No figure on any screen changes: no file of the app is touched, only the proof's two sides, its rules, and the gate.
+What changes is what the proof and the gate refuse, and what they say.
+
+THE CLASS (K12): a proof or a gate can pass without the read or the comparison it claims. Its check is in two halves, and each says what it
+compares, what it does not, and one fault it would not catch.
+  Gate.EveryGateMutation_IsRefused_ByName: 28 ways to spoil a passing result file, each refused by its own reason. KnownOpen: none.
+  EveryProofMutation_IsRefusedOrNamed: 10 ways to spoil one side of a replay. KnownOpen: none.
+
+ROW BY ROW (row: state; test)
+P1    fixed: a matched case is held to its own counts; no case or metric twice; every group and metric of the two checked-in lists, and no other;
+      reads that follow from each other. proof-metrics.txt is new. Gate.AMatchedCaseWithRowsOff_IsRefused, AReadAgainThatReadNothing_IsRefused.
+P2a   fixed: 2 named counts and 3 named groups, and no other. Gate.ACannotBeProvedCaseNotOnTheList_IsRefused; TheTwoCheckedInLists_...
+P2b   fixed: the whole test name, once, naming only the paused cases that differ. Gate.AnotherClassWithTheSameTestName_IsNotExcused.
+      Row 10573 (b), an aborted run in the same ReadTrx, is another row and is not done here.
+2-33a fixed: the result file says which rates each side read; anything but the stored ones on both refuses. Gate.AResultOnConfiguredRates_IsRefused;
+      TheResultFile_SaysWhichRatesEachSideRead. The app's word comes from its own results (the snapshots and the two P&Ls), not from one more read.
+P3.2  fixed: when a part is read again, every case it wrote is judged again on that read. A case whose figure only ever moved keeps its settled pair, so
+      a busy hour does not refuse. ATotalSettledFirst_IsJudgedAgainOnTheReadThatSettlesItsDetails.
+P3.3  fixed: refused, not only said. Settlement.ADifferenceThatVanishesWithNothingMoved_IsNotSettled REPLACES
+      AFigureThatDidNotMoveAndDiffered_IsReadOnceMore_AndMayBeRight, which held the opposite on purpose. With a table moved it may still be right.
+      The rate tables count for the zero-by-rule case: TheRateTables_CountForTheZeroByRuleCase_...
+P3.4  fixed: a group gone from both sides is judged by name, and the file keeps what each read said (trail). Same test.
+P4    fixed: figures as shown ([$0] [%1] [2dp] [1dp]) must round to the same figure; only a double's noise at the edge is excused.
+      AFigureAsShown_IsComparedAsShown_... A metric needs a value in each figure it rests on: AMetricNeedsAValueInEachOfItsFigures.
+      Five figures are blank by rule on some days (ProofRegistry.BlankByRule: the Billed tab's Prior, MoM, MoM % and TTM, and the jobs a quiet burn alert
+      lists) and do not unprove their metric: AFigureBlankByRule_DoesNotUnproveItsMetric_... The review of 98bc5273 found the first four; without it
+      the gate would have refused every release in February. This test was written after the fix and not seen failing.
+P6    fixed: APostedLineWithNoLedgerRows_IsUnexplainedOnBothSides. Still only the last two months are asked, as before.
+P6a   the check asked for is there: ALineNotExplained_SaysSoInTheDrillsTitle. No code changed: the title already said it, and says "add up to" (1-16c).
+P7    fixed: InJanuary_TheGlDrillConvertsEachMonthAtItsOwnYear_AndNotYetPostedIsTheApps.
+2-21a fixed: "Hours Remaining" rests on hours left and hours over; Team Days is in [d], not [h]. TheRegistry_FilesWhatTheScreenShows_...
+2-21b fixed: the order, the kind and every figure in a driver's sentence; three new groups. TheRiskDrivers_AreComparedByOrderAndByTheirFigures.
+2-21c fixed: APageApartByLessThanADollar_IsCounted. The page keeps no cents, so a difference both round away is not seen.
+2-21d fixed: WithNoInvoices_TheForecastIsEmpty_AndDoesNotThrow (24 months at 0, as the screen draws).
+2-22  fixed: ALabourCodeOutsideTheEight_IsNamed_AndIsInNoFigure.
+2-23  fixed: AClientWhosePostedAndPendingBillingCancel_IsListed_...   RECHECK AFTER THE MERGE: it follows the listing rule on ec95812e (row D12).
+2-24  fixed: one new group, the job's label. In the same test as 2-27.
+2-25  fixed on both sides: ZeroFeesBudgetAndPeople_GiveBlankOnBothSides. Also the posted P&L's margin.
+2-26  fixed: ThePnlWindowsDefaultRanges_AreTheStatedOnes. The app's side reads what the window itself selects.
+2-27  fixed: InJanuary_ThePartnerPagesCompareNoMonth_AndEveryFigureMatches (2 and 15 January 2027).
+2-27a fixed: the alert's rule stood twice on this side, once counting hours of jobs with no budget. TheBurnAlert_WithFeesOfNothing_...
+      The unreachable branch is gone.
+2-28  fixed: AShownNumber_IsReadInTheScreensCulture.
+2-29, 2-30  fixed: the reasons reworded. The badge stays excused (Q11). 2-30 describes the badge as it is on ec95812e: RECHECK AFTER THE MERGE,
+      package 2 (D73) shows it whenever a US dollar amount is on screen; the reason and its test then change together.
+2-32  no change: nothing in code until accounting ties the balance of 1205 (a trial balance is needed).
+2-33b fixed: APeriodWithNoValidYear_TakesTheSameRateOnBothSides, against the app's own parser of row 1-1.
+2-34  fixed: the same test as 2-27, and the kept read below.
+2-35g no change: the name used for one partner is already a marked assumption (Q12).
+Counted: 29 rows = 26 fixed, 1 with its check added and no code to change (P6a), 2 no change (2-32, 2-35g), 0 left.
+
+ALSO, ASKED BY THE LEAD FOR THE MERGE (the independent side only, in its own code)
+  Package 1's rules: 1-8a, 1-8b, 1-9c (cash), 1-23a, 1-23b (the 1205 allowance), and 1-10a, 1-22a (receivables with no job; the over 60 list).
+    CashAndTheAllowance_FollowTheRulesOfPackage1, amounts worked out by hand. 1-22a is in the same test.
+  Package 2's rule 1-46a: 8200 and 8300 on no statement line are expenses. AnUnmapped8200Or8300_IsAnExpense_AndAnyOther8xxxIsIncome.
+  Package 5's rules 3-26 and 3-27: a share of hours that net to nothing is blank, a job whose hours net to zero is not counted, and under a week because
+    of the hire date is a new hire. HoursThatNetToNothing_GiveNoShare_AndAHireOfThisWeekIsANewHire.
+  The app's side of the three is not on this branch, so the two sides were not compared on such an input. Packages 1 and 2 say none is in Deltek today;
+  PACKAGE 5'S JOB COUNT DOES CHANGE A SCREEN TODAY: jobs whose hours net to zero exist. On the kept read, Staff Utilization's Projects column is lower by
+  the new rule for 5 of 25 people over 4, 8 and 12 weeks and for 4 of 25 over 26 weeks, 52 weeks and the year (the largest drop is 18 jobs, over 4 weeks).
+  Until package 5 is merged the live proof on this branch alone would refuse those 6 groups. The share and the new hire: none.
+  NOT DONE: a scope with no closed month (D62a) still stops this side (ExecutiveScoped, the .Max of the closed months).
+
+FOUND, NOT CHANGED: IN JANUARY THE GATE WILL REFUSE EVERY RELEASE, whatever the figures, for a reason outside these rows.
+  Staff Utilization offers "Year to date" only from the year's 28th day (StaffUtilizationPeriod.MinDays). Until 28 January 2027 the app's side has five
+  periods, the independent side six (Independent.People.cs, Staff()), and proof-groups.txt says six. Read in the code, not run.
+  It needs a rule for a list that is shorter in January.
+
+A KEPT READ, REPLAYED OFFLINE (six-read, taken 23 Dec 20:02, by AKeptRead_IsCalculatedToTheEnd_OnItsOwnDayAndInJanuary):
+  This side runs to the end on 23 Dec 2026, 2 January and 15 January 2027.
+  On 23 Dec it was compared with the app's side kept beside it: 1,280 groups on both, 1,278 the same by the new, stricter rules. The 2 that differ are
+  "Risk Drivers listed", whose rows now carry their order: the kept app side was written before.  With package 5's job count (21:07) 6 more differ, the Projects
+  column of the 6 periods, for the reason above: 1,272 of 1,280 the same. 14 groups are new or renamed, so not in that read.
+  An old kept read cannot prove 2-21a, 2-21b, 2-24 or 2-28: a new live read is needed after the merge.
+
+RED, THEN GREEN
+  Gate: 7 of 29 failed on the old rules (20:26), 28 of 28 mutations not refused by name; 1 of the 7 was a count in an older test, since updated. Then 29 of 29 (20:30).
+  Proof: the old behaviour was put back in 14 files, because the tests call names the old code does not have. 25 of 58 cases failed (20:59), 9 of 10
+    mutations passed as good. 2-25 and 2-27a were put back on their own afterwards and both failed; so was package 5's share and new hire (1 of 1 failed).
+  NOT SEEN FAILING: P6a (true already); 6 of the 8 periods of 2-33b and 6 of the 9 texts of 2-28, which both rules read alike; the words of 2-29 and
+    2-30; the job count of 3-26; and the later lines of a test that holds more than one row, after its first failing line.
+  With the code (21:07): Financials.DeltekProof 116 of 116 run passed, 17 live ones skipped, the kept read among the 116. Gate 29 of 29.
+  After the review (21:12): 116 of 116 run passed, 18 skipped (17 live ones, and the kept read, which was not run again); Gate 29 of 29.
+
+EXISTING TESTS CHANGED: Settlement (the one replaced, and schema 3), AddedCasesOfflineTests (the drivers' order), ReleaseGateTests (the whole test name, the
+  lists in the throwaway repo, one count).
+
+MERGE STEP
+  EveryConversionGoesThroughTheRuleTests.KnownOpenK7 (package 5) still lists 2-27, 2-33b, 2-34 and P7 as open; they are closed here.
+  proof-groups.txt has 4 new lines (12 groups) and one renamed; proof-metrics.txt must follow any key another package files or removes.
+RED BEFORE THIS WORK, NOT OF THIS PACKAGE (of the wide run "Financials", 20:57: 1,241 of 1,244 passed): LedgerClosingTests.D67 and D79, and
+  LayoutAndFormatsRow10707Tests.Look3_Item2 at 1900 x 1032. Packages 1 and 2 report the same three between them, D67 and Look3 as red
+  on ec95812e itself and D79 as red there too.

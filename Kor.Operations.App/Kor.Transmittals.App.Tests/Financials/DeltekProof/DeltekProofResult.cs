@@ -18,6 +18,7 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 /// is "not reached", except a group of ProofRegistry.MayBeEmpty whose rows are drawn from a group that matched: "none on either side".
 /// Schema 2 (23 Dec): it also says how the read was settled (<see cref="Settlement"/>): the tables that moved in each read, and for each
 /// case whether the first read settled it or how many times it was read again. A case never settled is "differs", whatever its last values are.
+/// Schema 3 (third review, 23 Dec): also the US dollar rates each side read (rates), and for a case read again what each read said (trail).
 /// A replay of a kept read says
 /// source = "replay", and nothing in it counts as proved.
 /// COVERS: what the run compared, by group, and what that says for each metric of the registry. DOES NOT COVER: whether the running
@@ -62,7 +63,7 @@ internal sealed class DeltekProofResult
         var pattern = ProofRegistry.Pattern(group);
         var inApp = app.Groups.TryGetValue(group, out var a);
         var inOwn = own.Groups.TryGetValue(group, out var o);
-        if (group.Contains(ProofRegistry.NotInDeltek, StringComparison.Ordinal)) return new Case(group, pattern, CannotBeProved, a?.Count ?? 0, 0, 0, 0, "not kept in Deltek");
+        if (ProofRegistry.NotKeptInDeltek.Contains(group)) return new Case(group, pattern, CannotBeProved, a?.Count ?? 0, 0, 0, 0, "not kept in Deltek");
         if (!inApp || !inOwn) return new Case(group, pattern, NotReached, a?.Count ?? 0, o?.Count ?? 0, 0, 0, inApp ? "the Deltek side has no such group" : "the app side has no such group");
         var r = Figures.Compare(group, app, own);
         if (!r.Matches) return new Case(group, pattern, Differs, r.AppRows, r.OwnRows, r.Off, 0, "");
@@ -82,7 +83,7 @@ internal sealed class DeltekProofResult
     internal static Case Judge(string group, Settlement s)
     {
         var c = Judge(group, s.App, s.Own);
-        if (!s.Cases.TryGetValue(group, out var how)) return c;
+        if (!s.Cases.TryGetValue(group, out var how)) return c with { Result = NotReached, Values = 0, Why = "the settlement holds no word on this case" };
         c = c with { SettledBy = how.How, Rounds = how.Rounds };
         if (s.IsOpen(group)) return c.Result == NotReached && c.Why != "no row on either side" ? c with { Why = $"{c.Why}; {how.Why}" } : c with { Result = Differs, Values = 0, Why = how.Why };
         if (c.Result == NoneOnEitherSide && s.IsOpen(ProofRegistry.MayBeEmpty[group])) return c with { Result = NotReached, Why = $"no row on either side, and '{ProofRegistry.MayBeEmpty[group]}', which its rows are drawn from, was not settled" };
@@ -127,7 +128,11 @@ internal sealed class DeltekProofResult
             foreach (var bad in new[] { Differs, NotReached, CannotBeProved })
                 if (mine.Where(c => c.Result == bad).ToList() is { Count: > 0 } those) return new Metric(key, bad, groups, string.Join("; ", those.Select(c => c.Group)));
             if (mine.Where(c => c.Result == NoneOnEitherSide).ToList() is { Count: > 0 } bare) return new Metric(key, NotReached, groups, "no row on either side, which proves no figure: " + string.Join("; ", bare.Select(c => c.Group)));
-            if (mine.Count == 0 || mine.Sum(c => c.Values) == 0) return new Metric(key, NotReached, groups, "every row compared was blank");
+            // Third review, P4: a value in EACH figure the metric rests on (over its scopes and years), not one value among them all.
+            var blank = mine.GroupBy(c => c.Pattern, StringComparer.Ordinal).Where(g => g.Sum(c => c.Values) == 0).Select(g => g.Key).ToList();
+            // Less those that are blank by rule on some days, as long as another figure of the metric holds a value.
+            if (mine.Any(c => c.Values > 0)) blank.RemoveAll(ProofRegistry.BlankByRule.ContainsKey);
+            if (mine.Count == 0 || blank.Count > 0) return new Metric(key, NotReached, groups, "every row compared was blank" + (blank.Count == 0 ? "" : ": " + string.Join("; ", blank)));
             return new Metric(key, Replay ? MatchedInReplay : Proved, groups, "");
         }
         return proofs.Select(p => Of(p.Key, p.Value))
@@ -144,10 +149,11 @@ internal sealed class DeltekProofResult
         var metrics = Metrics(ProofRegistry.Proofs, ProofRegistry.Reasons, ProofRegistry.BeingRemoved);
         int N(string s) => cases.Count(c => c.Result == s);
         int M(string s) => metrics.Count(m => m.Status == s);
+        static object Said(IEnumerable<Figures.RatesRead>? reads) { var r = Figures.RatesRead.Worst(reads ?? Enumerable.Empty<Figures.RatesRead>()); return new { source = r.Source, days = r.Days, finals = r.Finals }; }
         var (commit, dirty) = Source.Value;
         var json = JsonSerializer.Serialize(new
         {
-            schema = 2,
+            schema = 3,
             source = Replay ? "replay" : "live",
             commit,
             dirty,
@@ -161,11 +167,12 @@ internal sealed class DeltekProofResult
                 readAgain = Settled.Cases.Values.Count(c => c.How == Settlement.ReadAgain),
                 notSettled = Settled.Cases.Values.Count(c => c.How == Settlement.NotSettled),
             },
+            rates = new { app = Said(Settled?.AppRates), proof = Said(Settled?.OwnRates) },
             partsNotReached = PartsNotReached,
             unexplainedLines = UnexplainedLines,
             caseCounts = new { all = cases.Count, matched = N(Matched), differs = N(Differs), cannotBeProved = N(CannotBeProved), notReached = N(NotReached), noneOnEitherSide = N(NoneOnEitherSide) },
             metricCounts = new { all = metrics.Count, proved = M(Proved), matchedInReplayOnly = M(MatchedInReplay), differs = M(Differs), notReached = M(NotReached), cannotBeProved = M(CannotBeProved), withReason = M(HasReason), beingRemoved = M(Removing) },
-            cases = cases.Select(c => new { group = c.Group, pattern = c.Pattern, result = c.Result, appRows = c.AppRows, deltekRows = c.DeltekRows, rowsOff = c.RowsOff, settledBy = c.SettledBy, rounds = c.Rounds, why = c.Why }),
+            cases = cases.Select(c => new { group = c.Group, pattern = c.Pattern, result = c.Result, appRows = c.AppRows, deltekRows = c.DeltekRows, rowsOff = c.RowsOff, settledBy = c.SettledBy, rounds = c.Rounds, why = c.Why, trail = Settled?.Trail.GetValueOrDefault(c.Group) }),
             metrics = metrics.Select(m => new { key = m.Key, status = m.Status, groups = m.Groups, why = m.Why }),
             groupsSeen = GroupsSeen.OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new { pattern = g.Key, count = g.Value }),
         }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });

@@ -56,7 +56,7 @@ internal sealed partial class Independent
                 _f.Put(p + "OT Cost [$]", id, (double)rows.Sum(t => t.OtAmt * JobFx(t.W1, t.Date)));
                 _f.Put(p + "Cost per billable hour [$]", id, billable > 0 ? cost / billable : (double?)null);
                 _f.Put(p + "Billable % [r]", id, hours > 0 ? billable / hours : (double?)null);
-                _f.Put(p + "Projects [n]", id, (double)rows.Where(t => ClientJob(t.W1)).Select(t => t.W1).Distinct(Ic).Count());
+                _f.Put(p + "Projects [n]", id, (double)rows.Where(t => ClientJob(t.W1)).GroupBy(t => t.W1, Ic).Count(g => Math.Abs(g.Sum(t => t.Hours)) >= 0.005));   // a job whose hours net to zero is not counted, as the hours detail does not list it (package 5, 3-26)
                 _f.Put(p + "Utilization % [r]", id, rows.Count == 0 || available < 37.5 ? null : (hours - leave) / available);
                 StaffDetails(p, id, days, rows.Count > 0, Since(28) / 4, hours, leave, weeks, Since(7));
             }
@@ -92,7 +92,7 @@ internal sealed partial class Independent
             x.All = rows.Sum(t => t.Hours);
             x.Early = early.Contains(j.W1);
             // Labour at the timesheets' own amounts (codes 10 to 60), plus what was posted before they begin (finding 12).
-            x.Cost = (double)rows.Where(t => t.Code is >= 10 and <= 60).Sum(t => t.Amount) * j.Fx + (double)Of(before2019, j.W1) * j.Fx;
+            x.Cost = (double)rows.Where(t => CostCodes.Contains(t.Code)).Sum(t => t.Amount) * j.Fx + (double)Of(before2019, j.W1) * j.Fx;
             x.Old = (double)arByJob[j.W1].Where(a => OpenAr(a) && DaysOld(a.Age) > 90).Sum(a => a.Balance) * j.Fx;
             foreach (var inv in arByJob[j.W1].GroupBy(a => a.Invoice, Ic))
             {
