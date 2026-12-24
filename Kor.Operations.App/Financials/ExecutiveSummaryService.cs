@@ -271,7 +271,6 @@ namespace Kor.Operations.Financials
                    storedDate, storedAtLocal is { } at ? string.Format(CultureInfo.CurrentCulture, " at {0:t}", at) : "", storedCount, criticalNow)
                + (firstPointDate.Date < PortfolioTrendPoint.RuleChangeWeek ? " " + PortfolioTrendPoint.RuleChangeNote : "");
 
-
         /// <summary>D56a (third review, 23 Dec): a build whose Deltek data came back with a read marked failed is not kept
         /// either. Only null was tested, so a summary with a failed cash, AR or billing read was served for five minutes.
         /// Not tested: GlPnlDataLoaded, which is also false when nothing is posted or the statement layout is missing, a

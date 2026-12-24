@@ -62,7 +62,7 @@ D69   fixed: ExecutiveAuditW4Tests.D69_TwoLoaders_KeepTheirOwnCatalog (the allow
 Counted: 52 rows = 43 fixed, 7 no change, 2 left and marked.
 
 RED, THEN GREEN. The old behaviour was put back in 14 files (26 edits and the two dictionary files), because the new tests call names the old code does not have.
-  App: 26 of 103 cases failed (20:37); 24 of the 26 tests of ThirdReviewPackage1Tests among them. Tools: 3 of 4 failed (20:36).
+  App: 26 of 103 cases failed (20:37); 23 of the 25 tests of ThirdReviewPackage1Tests among them. Tools: 3 of 4 failed (20:36).
   NOT SEEN FAILING: D62b and D59 (a new method and a removed property), D69, the MCP utilization test, and in a test that holds more than one row, the lines
   after its first failing one.
   With the code: the App's Financials and Morning Brief tests 1,252 of 1,253 (20:34); the Mcp tools and Ask tests 59 of 59.
@@ -74,7 +74,11 @@ EXISTING TESTS CHANGED: SyntheticDeltekData, FailedReadClassTests (the new field
   (source pins of 1-21b, 1-9e, 1-12d), MarksBeforePartnersTests and AdversarialRound1FiguresTests (1-26), LedgerClosingTests.D67 (a pin D67a broke on ec95812e).
 
 NEEDS ANOTHER FILE
+  1-8a, 1-8b, 1-9c, 1-23a: DeltekProof/Independent.Money.cs:81-91 and :146 (package 4), the release proof's own cash and allowance, still hold the old rules.
+  They agree today (every such input is 0 in Deltek); the first one Deltek holds would make the gate refuse a correct figure.
+  1-12b: OneDefinitionPerMetricTests.KnownOpenK8 still lists the two copies fixed here; its own note says the lead empties the list at the merge.
   1-10c, 1-32a: tools/MorningBrief/MorningFacts.cs:410 and :414 write 0 days for an invoice with no date and 0.0% for a scope whose billing adds up to nothing.
   1-12d: Kor.Operations.Mcp/Ai/AskService.cs still tells Ask that get_backlog is "Firmwide across active projects"; it is active client jobs now.
+  WordsAndLabelsRow10571Tests.cs:429 pins that sentence, so the two change together.
   1-22b: the same sentence ("no open invoice in Deltek has a due date") stands in ArWording, FinancialsWindow.xaml, MetricDetailWindow.xaml, Definitions.Historical
   and the Analytics window (row 1-47).

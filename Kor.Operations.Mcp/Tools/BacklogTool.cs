@@ -11,7 +11,7 @@ namespace Kor.Operations.Mcp.Tools;
 /// <summary>
 /// Structured KOR-canonical Backlog snapshot. Wraps BacklogService:
 /// firmwide TotalFee / FeeBilled (the invoices) / Backlog /
-/// %Billed across all active projects, with project + client + PM
+/// %Billed across all active client jobs, with project + client + PM
 /// resolved server-side. TotalFee includes T&amp;M HourlyRevenue extras; the
 /// Billed side is the jobs' invoices (LedgerAR), current whether or not Deltek has posted the month.
 /// </summary>

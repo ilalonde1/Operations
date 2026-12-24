@@ -135,7 +135,7 @@ ORDER BY Period DESC;";
         /// <paramref name="latest"/> is not a month.
         /// </summary>
         public static IReadOnlyList<string> LastThreeMonths(string latest)
-            => DateTime.TryParseExact(latest, "yyyyMM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) && month.Year > 1
+            => PrSummaryPeriod.TryParse(latest, out var month)
                 ? Enumerable.Range(0, 3).Select(back => month.AddMonths(-back).ToString("yyyyMM", CultureInfo.InvariantCulture)).ToList()
                 : Array.Empty<string>();
 
