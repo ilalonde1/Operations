@@ -1,0 +1,13 @@
+Third Codex review of Financials, package 5, the 25 rows open after commit ec95812e. Written 23 Dec 2026, branch fin-r38-b5.
+Nothing here read Deltek; every input is built. The Debug app was not started. Test classes are in Kor.Operations.App.Tests unless another
+project is named; "Rows" is ThirdReviewPackage5RowsTests.
+
+ROW BY ROW (row: state; test; seen failing on the code before the fix)
+
+K8  fixed. UnpostedBilling.Has is the one test for "has unposted billing": the absolute amount above the floor.
+    Tests: Rows.UnpostedBilling_Has_CountsAnAmountInEitherDirection_AboveTheFloor (new rule, nothing old to fail);
+    OneDefinitionPerMetricTests.EveryUnpostedBillingTest_CallsTheOneRule and Rows.UnpostedCredit_IsMarkedOnThePmRow (row 3-16, the
+    PmProjectRow part), both seen failing on the old PmProjectRow, 20:23.
+    Of the 9 copies, 1 is fixed and 8 are listed as open: ExecutiveSummaryService 2 (package 1, 1-12b), FinancialsHeadlineCalculator 1 and
+    FinancialsService 3 (package 3, 2-7), AnalyticsModels 1 and PmPerformanceSummaryRow 1 (package 6, 3-16).
+    On screen: a job with a pending credit has its % Billed in italics with the tooltip in the Workload Meeting. The percent does not change.

@@ -452,6 +452,60 @@ public sealed class OneDefinitionPerMetricTests
         Assert.True(faults.Count == 0, "D96: " + string.Join("; ", faults));
     }
 
+    // ── class K8: one "has unposted billing" test ──────────────────────────────────────────────
+
+    /// <summary>The copies other packages of the third review own: the member, its file, its row and its package. One leaves
+    /// the code with its row, so an entry may be gone without failing (the packages are fixed side by side); the lead empties
+    /// the list at the merge.</summary>
+    private static readonly (string Member, string File, string Row, int Package)[] KnownOpenK8 =
+    {
+        ("KpiBacklogRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/ExecutiveSummaryService.cs", "1-12b", 1),
+        ("KpiBillingsRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/ExecutiveSummaryService.cs", "1-12b", 1),
+        ("FinancialsHeadlineKpis.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsHeadlineCalculator.cs", "2-7", 3),
+        ("ClientProjectRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
+        ("ClientRollupRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
+        ("FinancialsProjectRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
+        ("HistoricalProjectRow.get_HasUnpostedBilling", "Kor.Operations.Business/Analytics/AnalyticsModels.cs", "3-16", 6),
+        ("PmPerformanceSummaryRow.get_HasUnpostedBilling", "Kor.Operations.Business/Analytics/PmPerformanceSummaryRow.cs", "no ledger row; the plan review names it", 6),
+    };
+
+    /// <summary>
+    /// Third review, class K8 (23 Dec 2026): "has unposted billing" was tested in nine places, each for a positive amount, so a
+    /// pending credit lowered a figure and no mark or words showed it.
+    /// COMPARES: every member named HasUnposted* in the App and Business assemblies that works its answer out (read from the IL):
+    /// it calls UnpostedBilling.Has, or hands on another HasUnposted*; and every line of the App, Business, MCP and tools source that
+    /// compares an Unposted amount with a number or the floor: it is in the file of a copy listed as open.
+    /// DOES NOT COMPARE: what a screen says once the mark is on; a carried flag (an auto property) against its source; a test on
+    /// a with-unposted total, which is another question ("is there any billing").
+    /// A SAME-CLASS FAULT IT WOULD NOT CATCH: a copy on a local under a name without "unposted" in it.
+    /// </summary>
+    [Fact]
+    public void EveryUnpostedBillingTest_CallsTheOneRule()
+    {
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var members = new[] { typeof(FinancialsService).Assembly, typeof(GlProfitLossService).Assembly }.Distinct().SelectMany(a => a.GetTypes())
+            .SelectMany(t => t.GetMethods(all)).Where(m => Regex.IsMatch(m.Name, "^(?:get_)?HasUnposted"))
+            .Where(m => !m.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)).ToList();   // an auto property carries a flag
+        Assert.True(members.Count >= 9, $"only {members.Count} members work out 'has unposted billing', 9 did on 23 Dec: the scan is broken");
+        var faults = new List<string>();
+        var open = 0;
+        foreach (var m in members)
+        {
+            var who = $"{m.DeclaringType!.Name}.{m.Name}";
+            var calls = Calls(m);
+            if (calls.Contains("UnpostedBilling.Has") || calls.Any(c => c.Contains(".get_HasUnposted", StringComparison.Ordinal))) continue;
+            if (KnownOpenK8.Any(k => k.Member == who)) open++;
+            else faults.Add($"{who} tests the amount itself");
+        }
+
+        var compare = new Regex(@"\b(?!\w*WithUnposted)\w*[Uu]nposted\w*\s*\)?\s*(?:[<>]=?|[!=]=)\s*(?:-?\d|AnalyticsThresholds)", RegexOptions.CultureInvariant);
+        foreach (var f in ProductFiles("*.cs").Where(f => Path.GetFileName(f) != "UnpostedBilling.cs"))
+            foreach (var (line, i) in File.ReadAllLines(f).Select((l, i) => (l, i)))
+                if (!line.TrimStart().StartsWith("//", StringComparison.Ordinal) && compare.IsMatch(line) && KnownOpenK8.All(k => k.File != Rel(f)))
+                    faults.Add($"{Rel(f)}:{i + 1} compares an unposted amount itself");
+        Assert.True(faults.Count == 0, $"K8, {members.Count} members read, {open} open in packages 1, 3 and 6; use UnpostedBilling.Has: " + string.Join("; ", faults));
+    }
+
     // ── (b) one metric, two code paths ─────────────────────────────────────────────────────────
 
     /// <summary>PM / DM grid header to the detail label showing the same figure. A grid column missing here fails.
