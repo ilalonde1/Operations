@@ -223,7 +223,7 @@ LEFT JOIN [{_catalog}].dbo.EMMain em ON em.Employee = pr.ProjMgr;";
                             BillableHours: billable,
                             TotalHours: total,
                             ProjectName: GetTrimmed(r, 3),
-                            Pm: PmName(GetTrimmed(r, 4), GetTrimmed(r, 5), GetTrimmed(r, 6)));
+                            Pm: Kor.Operations.PMTools.ProjectAnalyticsService.BuildPmDisplay(GetTrimmed(r, 4), GetTrimmed(r, 5), GetTrimmed(r, 6)));
                     }
                 }
             }
@@ -240,10 +240,6 @@ LEFT JOIN [{_catalog}].dbo.EMMain em ON em.Employee = pr.ProjMgr;";
             var factory = new VpOdbcDsnFactory(dsn, _odbcOptions.User, _odbcOptions.Password, () => new Dictionary<string, string>());
             return factory.Create();
         }
-
-        /// <summary>As the scope rows of the same list show a PM: the name, or the ID when there is none.</summary>
-        private static string PmName(string id, string first, string last)
-            => $"{first} {last}".Trim() is { Length: > 0 } name ? name : id;
 
         private static string GetTrimmed(OdbcDataReader r, int ordinal)
             => r.IsDBNull(ordinal) ? string.Empty : (Convert.ToString(r.GetValue(ordinal), CultureInfo.InvariantCulture) ?? string.Empty).Trim();

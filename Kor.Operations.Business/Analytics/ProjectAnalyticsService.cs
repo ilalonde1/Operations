@@ -416,7 +416,7 @@ ORDER BY pr.Fee DESC;";
         return factory.Create();
     }
 
-    private static string BuildPmDisplay(string pmId, string first, string last)
+    internal static string BuildPmDisplay(string pmId, string first, string last)
     {
         var full = $"{first} {last}".Trim();
         return !string.IsNullOrWhiteSpace(full) ? full : pmId;

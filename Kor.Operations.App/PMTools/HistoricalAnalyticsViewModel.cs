@@ -556,7 +556,7 @@ namespace Kor.Operations.PMTools
         }
 
         /// <summary>The job lines are of the review period; the value estimate reads more jobs than they show.</summary>
-        internal const string EarlierJobsNote = "These are the jobs of the last 24 months. The value of work also counts the person's earlier jobs since 2020, at less weight; they are not listed.";
+        internal const string EarlierJobsNote = "These are the jobs of the last 24 months, most hours first. The value of work also counts the person's earlier jobs since 2020, at less weight; they are not listed.";
 
         internal const string CollectingData = "Collecting data — trend appears after 2 quarters";
 
