@@ -37,7 +37,7 @@ namespace Kor.Operations.PMTools
         public async Task<(List<HistoricalProjectRow> Rows, FirmUtilizationStats Utilization, List<EmployeeProjectHours> EmployeeHours, List<EmployeeWeeklyHours> WeeklyUtilization, List<EmployeeRate> EmployeeRates)> LoadAsync(CancellationToken ct = default, IReadOnlyDictionary<string, string>? approvedLinks = null)
         {
             var links = approvedLinks ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var rowsTask = Task.Run(() => _projectService.LoadProjectRowsSync(ct), ct);
+            var rowsTask = Task.Run(() => _projectService.LoadProjectRowsAndRatesSync(ct), ct);
             var timelineTask = Task.Run(() => _projectService.LoadRevenueTimelineSync(ct), ct);
             var utilizationTask = Task.Run(() => _firmService.LoadFirmUtilizationSync(ct), ct);
             var employeeTask = Task.Run(() => _employeeService.LoadEmployeeProjectHoursSync(links, ct), ct);
@@ -45,8 +45,9 @@ namespace Kor.Operations.PMTools
             var ratesTask = Task.Run(() => _employeeService.LoadEmployeeRatesSync(ct), ct);
             await Task.WhenAll(rowsTask, timelineTask, utilizationTask, employeeTask, weeklyTask, ratesTask).ConfigureAwait(false);
 
-            var rows = rowsTask.Result;
-            _projectService.AttachRevenueTimelines(rows, timelineTask.Result);
+            var read = rowsTask.Result;
+            var rows = read.Rows;
+            _projectService.AttachRevenueTimelines(rows, timelineTask.Result, read.Rates);   // 3-9: this load's own rates
             return (rows, utilizationTask.Result, employeeTask.Result, weeklyTask.Result, ratesTask.Result);
         }
 
