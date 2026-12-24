@@ -64,7 +64,9 @@ namespace Kor.Operations.Financials
         private static readonly string[] DefaultExpenseAccountExcludes = { "7290", "7970" };
         private static readonly string[] DefaultExpenseAccountIncludes = { "8200", "8300" };
         /// <summary>Third review 1-46a: the accounts in the 8000s that are expenses and not other income. The posted P&amp;L puts one of them
-        /// that is on no statement line on its expense side by this list too (GlProfitLossService.OffStatementLine).</summary>
+        /// that is on no statement line on its expense side by this list too (GlProfitLossService.OffStatementLine). This is the built-in
+        /// list: the setting BilledExpenseAccountIncludes, which the Billed P&amp;L reads first, held the same two or nothing on 23 Dec 2026, and
+        /// if it is ever changed the posted side does not follow it.</summary>
         public static IReadOnlyList<string> ExpenseAccountsInThe8000s => DefaultExpenseAccountIncludes;
         private static readonly string[] DefaultOtherIncomeAccountExcludes = { "8200", "8300" };
         private static readonly string[] DefaultOtherIncomeAccountIncludes = { "7970" };

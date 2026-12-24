@@ -69,7 +69,7 @@ public sealed class ThirdReviewPackage2Tests
 
     private static BilledFinancialsResult BilledOf(decimal revenue) => new(new[] { 202611 }, new[] { "Nov-26 (202611)" },
         new[] { new BilledLine("Revenue", "Total Revenue", "GrandTotal", 0, 0, new Dictionary<int, decimal> { [202611] = revenue }) },
-        Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202611, new BilledPostedReconciliation(revenue, revenue, 0m, 202611));
+        new[] { 1m, 2m }, new[] { 3m, 4m }, new[] { 2m, 2m }, new[] { "Oct", "Nov" }, 202611, new BilledPostedReconciliation(revenue, revenue, 0m, 202611));
 
     private static GlProfitLossService.BuildResult PostedOf(decimal revenue)
     {
@@ -166,8 +166,29 @@ public sealed class ThirdReviewPackage2Tests
         s.EndPosted(1);
         Assert.Contains($"Revenue (range): {2_001m:C0}", ask.BuildFullContext(), StringComparison.Ordinal);
         Assert.DoesNotContain($"Revenue (range): {2_000m:C0}", ask.BuildFullContext(), StringComparison.Ordinal);
+        s.Click("RefreshBtn_Click");
         s.View.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+        s.EndPosted(2);                               // ends after the tab was left
         Assert.DoesNotContain("P&L", ask.BuildFullContext(), StringComparison.Ordinal);
+        s.Open();                                     // and back on it: Billed, as the tab opens
+        s.EndBilled(s.Billed.Count - 1);
+        s.EndBilled(s.Billed.Count - 1);
+        Assert.Contains("FINANCIALS (BILLED P&L)", ask.BuildFullContext(), StringComparison.Ordinal);
+    });
+
+    /// <summary>In Both the charts are the Billed ones: a posted load, starting or ending, does not touch them (review of 10a2be29).</summary>
+    [Fact]
+    public void Both_APostedLoad_LeavesTheBilledChartsAlone() => FinancialsWindowRenderTests.WithTheApp(() =>
+    {
+        var s = InBoth("USA");
+        var labels = (System.Windows.Controls.Primitives.UniformGrid)s.View.FindName("NetTrendLabelGrid");
+        string Months() => string.Join(",", labels.Children.OfType<TextBlock>().Select(t => t.Text));
+        Assert.Equal("Oct,Nov", Months());
+        s.Click("RefreshBtn_Click");
+        s.EndBilled(2);
+        Assert.Equal("Oct,Nov", Months());            // Posted is loading: the Billed charts stand
+        s.EndPosted(1);
+        Assert.Equal("Oct,Nov", Months());
     });
 
     /// <summary>1-17c is D79a: the fix is of commit 7779627c/ec95812e, where the test read the source text; this one presses Export.</summary>
@@ -187,6 +208,13 @@ public sealed class ThirdReviewPackage2Tests
             for (var wait = 0; asked.Count < 2 && wait < 200; wait++) { Thread.Sleep(25); Screen.Settle(); }
             for (var wait = 0; Directory.GetFiles(dir).Length < 2 && wait < 200; wait++) { Thread.Sleep(25); Screen.Settle(); }
             Assert.Equal(2, Directory.GetFiles(dir).Length);
+            Screen.Settle();
+            // The figures of the load that was on screen: Billed read 1 and Posted read 0.
+            foreach (var (file, figure) in new[] { ("1.xlsx", 1_001.0), ("2.xlsx", 2_000.0) })
+            {
+                using var wb = new ClosedXML.Excel.XLWorkbook(System.IO.Path.Combine(dir, file));
+                Assert.Contains(figure, wb.Worksheet(1).CellsUsed(c => c.Value.IsNumber).Select(c => c.GetDouble()));
+            }
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     });

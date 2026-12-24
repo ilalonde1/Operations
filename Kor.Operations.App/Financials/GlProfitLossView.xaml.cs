@@ -27,6 +27,7 @@ namespace Kor.Operations.Financials
         private int _refreshId;
         // The posted view model Ask reads now: the one of the posted grid on screen (third review D78b).
         private GlProfitLossViewModel? _askPosted;
+        private bool _leftTheScreen;
         private bool _initialized;
         private bool _billedInitialized;
         private bool _postedInitialized;
@@ -90,11 +91,13 @@ namespace Kor.Operations.Financials
                 glProfitLossService,
                 options,
                 PostedPnLGrid,
-                NetTrendCanvas,
-                NetTrendLine,
-                RevExpCanvas,
-                NetTrendLabelGrid,
-                RevExpLabelGrid,
+                // In Both the charts on screen are the Billed ones. This side draws on its own, never shown: on the shared ones, a posted
+                // load starting or ending emptied or redrew the Billed charts under the Billed cards.
+                new Canvas(),
+                new System.Windows.Shapes.Polyline(),
+                new Canvas(),
+                new System.Windows.Controls.Primitives.UniformGrid(),
+                new System.Windows.Controls.Primitives.UniformGrid(),
                 build: postedBuild,
                 tables: postedTables);
 
@@ -117,6 +120,7 @@ namespace Kor.Operations.Financials
                 builder?.Unregister(_billedPresenter.ViewModel);
                 if (_askPosted is { } posted) builder?.Unregister(posted);
                 _askPosted = null;
+                _leftTheScreen = true;   // a load that ends after this gives Ask nothing
             };
         }
 
@@ -124,6 +128,7 @@ namespace Kor.Operations.Financials
         /// tab's. The side-by-side one was never given to it. The two have one name, so the one given last is the one Ask holds.</summary>
         private void GiveAskTheShownPostedGrid()
         {
+            if (_leftTheScreen) return;
             var shown = (IsSideBySideMode ? _sideBySidePostedPresenter : _presenter).ViewModel;
             if (ReferenceEquals(shown, _askPosted)) return;
             var builder = AppServices.GetOptional<AppAiContextBuilder>();
@@ -138,6 +143,13 @@ namespace Kor.Operations.Financials
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            if (_leftTheScreen)
+            {
+                // Back on the tab: Ask was told to forget both when it was left.
+                _leftTheScreen = false;
+                AppServices.GetOptional<AppAiContextBuilder>()?.Register(_billedPresenter.ViewModel);
+                GiveAskTheShownPostedGrid();
+            }
             var firstLoad = !_initialized;
             var modeBefore = GetSelectedMode();
             await _billedPresenter.InitializeAsync().ConfigureAwait(true);

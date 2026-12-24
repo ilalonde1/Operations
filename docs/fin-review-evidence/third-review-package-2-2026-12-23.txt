@@ -16,7 +16,7 @@ ROWS FIXED, 21 of 25
  1-17b  P2.Both_SecondRefreshWhilePostedLoads_NeverShowsTwoChoices. Old: "the posted grid of the load before stands beside the Billed load
         that is running". The Refresh button half is a later assertion of the same test: on the old rule it was not reached.
  1-17c  Same as D79a, fixed in 7779627c/ec95812e. P2.Both_Export_RefreshDuringFirstWrite_SecondFileIsTheSameLoad now presses the button.
-        It passes with this commit's old rules back, as it should. It was NOT seen failing.
+        It passes with this package's old rules back, as it should. It was NOT seen failing. It opens both workbooks and reads their figures.
  1-18a  Same as D75, fixed in 7779627c/ec95812e. DS.EveryPnlDrill_AfterItsSourceChanged... changes the rates between grid and drill. NOT seen failing on that half.
  1-18c  DS.EveryPnlDrill_AfterItsSourceChanged_AddsUpToItsFigure_OrSaysItDoesNot. Old: "1 grouped entries | Total $154 | CAD" for a figure of $140.
  1-19a  DS.EveryGlTotal_WithTwoSectionsOfOneName_ListsItsOwnLines. Old: "figure -100, its 2 lines -107; figure -7, its 2 lines -107".
@@ -77,5 +77,14 @@ NEEDS ANOTHER FILE
  1-38   FinancialsWindow.xaml, the forecast text: "(Deltek's posted GL summary runs behind its ledgers only inside the running month.)" with no date;
         Round3WordsTests.C9 pins it there.
 
-TESTS. The wider filtered run (38 names, 20:34): 618 of 624 passed, 2 skipped, 4 failed: the two above, and the two updated since. After the updates
+AFTER THE REVIEW OF 10a2be29 (approved, 7 minor points). Fixed:
+ - In Both the Billed charts went blank while Posted loaded: the posted side now draws on charts of its own, never shown.
+   P2.Both_APostedLoad_LeavesTheBilledChartsAlone. On 10a2be29's rule: expected "Oct,Nov", actual "".
+ - A load that ended after the tab was left gave Ask the posted figures again. P2.Both_AskContext_...: on that rule "P&L" was still found.
+   Coming back to the tab gives Ask both screens again (it was never given them back; this half was not seen failing).
+ - The export test opens the two workbooks. The comment on the 8200 and 8300 list says it is the built-in list and not the setting.
+Left: the two files under NEEDS ANOTHER FILE (D73, 1-46a), and BuildContributorRows, which only tests and the Deltek proof
+(AppFigures.Prove2.cs) still call; they are not files of this package. The proof's lists there are of grand totals, which 1-19a does not touch.
+
+TESTS. After the review's points (20:48), ten classes: 199 of 201 passed, 1 skipped, 1 failed (D67). The wider filtered run (38 names, 20:34): 618 of 624 passed, 2 skipped, 4 failed: the two above, and the two updated since. After the updates
 (20:36), six classes: 90 of 92 passed, 1 skipped, 1 failed (D67). The two tool classes: 20 of 20. The full suite was not run.
