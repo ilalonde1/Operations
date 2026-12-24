@@ -276,10 +276,10 @@ namespace Kor.Operations.PMTools
         /// the hours and cost. D41: the active roster comes first, so a person with no time in the period is listed
         /// ("No time") instead of vanishing; Projects counts real jobs only (the billable-WBS test) whose hours do not net to
         /// zero, as the hours detail lists them (third review, 3-26), and leave
-        /// (EmployeePerformanceService.LeaveWbs1) is read so it can come out of the target.</summary>
+        /// (EmployeePerformanceService.IsLeaveSql: the leave codes and office closures) is read so it can come out of the target.</summary>
         internal static string UtilizationSql(string catalog, string fxByYear)
         {
-            var leave = string.Join(", ", EmployeePerformanceService.LeaveWbs1.Select(w => $"'{w}'"));
+            var isLeave = EmployeePerformanceService.IsLeaveSql("t");
             const string hrs = "COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)";
             const string realJob = "t.WBS1 NOT LIKE '[A-Z]%' AND t.WBS1 NOT LIKE '9[A-Z]%' AND t.WBS1 NOT LIKE '99%'";
             return $@"
@@ -320,7 +320,7 @@ LEFT JOIN (
                  ELSE  COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)
             END
         ) AS PeriodOvertimeCost,
-        SUM(CASE WHEN t.WBS1 IN ({leave}) THEN {hrs} ELSE 0 END) AS LeaveHrs
+        SUM(CASE WHEN {isLeave} THEN {hrs} ELSE 0 END) AS LeaveHrs
     FROM (
         SELECT t.Employee, t.WBS1, t.TransDate, t.LaborCode, t.RegHrs, t.OvtHrs, t.SpecialOvtHrs, t.RegAmt, t.OvtAmt, t.SpecialOvtAmt,
             SUM({hrs}) OVER (PARTITION BY t.Employee, t.WBS1) AS JobNetHrs

@@ -9,13 +9,16 @@ namespace Kor.Operations.PMTools
 {
     public partial class HistoricalAnalyticsWindow : Window
     {
-        private readonly HistoricalAnalyticsViewModel _vm = new();
+        private readonly HistoricalAnalyticsViewModel _vm;
         private readonly HistoricalAnalyticsService _svc;
         /// <summary>The Deltek read behind the screen. Tests put a held one here.</summary>
         internal Func<System.Collections.Generic.IReadOnlyDictionary<string, string>?, Task<(System.Collections.Generic.List<HistoricalProjectRow> Rows, FirmUtilizationStats Utilization, System.Collections.Generic.List<EmployeeProjectHours> EmployeeHours, System.Collections.Generic.List<EmployeeWeeklyHours> WeeklyUtilization, System.Collections.Generic.List<EmployeeRate> EmployeeRates)>> ReadDeltek { get; set; }
 
-        public HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions)
+        public HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions) : this(odbcOptions, StaffGradesAccess.CurrentUserHas()) { }
+
+        internal HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions, bool canSeeStaffGrades)
         {
+            _vm = new HistoricalAnalyticsViewModel(canSeeStaffGrades);
             var financialsOptions = Kor.Operations.Services.AppServices.GetOptional<FinancialsOptions>();
             _svc = new HistoricalAnalyticsService(odbcOptions ?? throw new ArgumentNullException(nameof(odbcOptions)), financialsOptions);
             ReadDeltek = links => _svc.LoadAsync(approvedLinks: links);
@@ -130,7 +133,7 @@ namespace Kor.Operations.PMTools
                 StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (reread ? " Read again at the new budget rates." : "") + (!links.WasRead ? " " + links.Status + " These grades are not saved." : "") + (_vm.UnknownStatusText.Length > 0 ? " " + _vm.UnknownStatusText : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
                 // The hours by quarter since 2020, loaded after the screen is up so they do not slow the first view: the staff grades (their
                 // value of work, #160720) and the billable-time trend (#157085) are built when they are in. A failure says so, never a wrong figure.
-                try
+                if (_vm.CanSeeStaffGrades) try
                 {
                     _vm.SetQuarterlyHours(await Task.Run(() => _svc.LoadQuarterlyEmployeeHoursSync(System.Threading.CancellationToken.None)));
                 }

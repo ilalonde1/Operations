@@ -50,7 +50,7 @@ internal sealed partial class Independent
                 // A13: availability starts at the hire date (EMCompany, raw). Row 10572, item 6: from a hire date inside the period, in working days.
                 var weeks = StaffWeeks(_today, days, _company[id].Hired);
                 var hours = rows.Sum(t => t.Hours);
-                var leave = rows.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
+                var leave = rows.Where(t => OnLeave(t)).Sum(t => t.Hours);
                 var billable = rows.Where(BillableTime).Sum(t => t.Hours);
                 var cost = (double)rows.Sum(t => t.Amount * JobFx(t.W1, t.Date));
                 var available = 37.5 * weeks - leave;
@@ -308,7 +308,7 @@ internal sealed partial class Independent
             var jobs = made.Where(t => ids.Contains(t.Emp, Ic)).GroupBy(t => t.W1, Ic).Select(g => (X: past[g.Key], H: g.Sum(t => t.Hours))).Where(g => Math.Abs(g.H) > 0.004).ToList();
             var (eng, draft) = Netted(mine.Where(t => t.Code is 10 or 30 && past.ContainsKey(t.W1)).Sum(t => t.Hours), mine.Where(t => t.Code == 20 && past.ContainsKey(t.W1)).Sum(t => t.Hours));
             var bd = mine.Where(t => Bd.Contains(t.W1)).Sum(t => t.Hours);
-            var leave = mine.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
+            var leave = mine.Where(t => OnLeave(t)).Sum(t => t.Hours);
             var billable = mine.Where(BillableTime).Sum(t => t.Hours) + 0.5 * bd;
             var available = Math.Max(0, mine.Sum(t => t.Hours) - leave);
             var career = time.Where(t => ids.Contains(t.Emp, Ic) && t.Code is 10 or 20 or 30 && ids.Contains(t.Emp, Ic) && past.ContainsKey(t.W1)).Sum(t => t.Hours);

@@ -138,6 +138,56 @@ public sealed class EmployeePerformanceServiceTests
         Assert.Equal(0.75, row.BillablePct, 6);
     }
 
+    /// <summary>Ian 24 Dec 2026 (#161023): the days the office is closed are time off for everyone. They are booked on General Overhead beside
+    /// real overhead hours, so part of a row is leave: only that part leaves the available hours and the non-billable list.</summary>
+    [Fact]
+    public void Build_AnOfficeClosureIsLeave_AndTheRestOfGeneralOverheadIsNot()
+    {
+        var rows = Dated.Build(
+            [Project("P1", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: "")],
+            [
+                Hours("E1", "P1", engHrs: 600, totalHrs: 600),
+                new EmployeeProjectHours { EmployeeId = "E1", SourceEmployeeId = "E1", EmployeeName = "E1", Wbs1 = "99999-00", TotalHrs = 280, RecentTotalHrs = 280, LeaveHrs = 80, RecentLeaveHrs = 80 },
+            ],
+            []);
+
+        var row = Assert.Single(rows);
+        Assert.Equal(80.0, row.LeaveHrs, 6);
+        Assert.Equal(800.0, row.TotalAllHrs, 6);
+        Assert.Equal(0.75, row.BillablePct, 6);
+        Assert.Equal(200.0, row.NonBillableHrs, 6);
+        Assert.Equal(0.75, row.CareerBillablePct, 6);
+
+        // The trend leaves the same hours out.
+        var quarter = new[]
+        {
+            new QuarterlyEmployeeHours { EmployeeId = "E1", Wbs1 = "P1", BillableHrs = 600, TotalHrs = 600 },
+            new QuarterlyEmployeeHours { EmployeeId = "E1", Wbs1 = "99999-00", TotalHrs = 280, LeaveHrs = 80 },
+            new QuarterlyEmployeeHours { EmployeeId = "E1", Wbs1 = "99999-05", TotalHrs = 50, LeaveHrs = 50 },
+        };
+        Assert.Equal(0.75, EmployeeTrend.BillablePct(quarter)!.Value, 6);
+    }
+
+    [Fact]
+    public void OfficeClosures_AreDays_NeverNotes_AndThisWintersIsListed()
+    {
+        bool Closed(int y, int m, int d) => EmployeePerformanceService.OfficeClosures.Any(c => new DateTime(y, m, d) >= c.First && new DateTime(y, m, d) <= c.Last);
+        Assert.True(Closed(2024, 12, 24) && Closed(2024, 12, 31) && Closed(2025, 12, 24) && Closed(2026, 1, 2) && Closed(2026, 12, 31));
+        Assert.False(Closed(2024, 12, 23) || Closed(2025, 1, 2) || Closed(2025, 12, 23) || Closed(2026, 1, 5) || Closed(2027, 1, 4));
+
+        var sql = EmployeePerformanceService.IsLeaveSql("t");
+        Assert.Contains("t.WBS1 IN ('99999-03', '99999-04', '99999-05', '99999-06', '99999-12')", sql, StringComparison.Ordinal);
+        Assert.Contains("t.WBS1 = '99999-00' AND (", sql, StringComparison.Ordinal);
+        Assert.Contains("(t.TransDate >= '20251224' AND t.TransDate < '20260103')", sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("TransComment", sql, StringComparison.Ordinal);
+
+        // From each 1 December: that winter's closure must be on the list, or its hours would count against everyone.
+        var today = DateTime.Today;
+        var winter = today.Month == 12 ? today.Year : today.Year - 1;
+        Assert.True(winter < 2023 || EmployeePerformanceService.OfficeClosures.Any(c => c.First.Year == winter && c.First.Month == 12),
+            $"add the office closure of December {winter} to EmployeePerformanceService.OfficeClosures (and to the proof's own list, Independent.Closed)");
+    }
+
     /// <summary>Ian 19 Dec: BD counts, "but not with the same weight as project work that is directly billable". BD
     /// (99999-10) and marketing (99999-01) hours earn BdCreditWeight (half) of a project hour; other overhead earns none.</summary>
     [Fact]

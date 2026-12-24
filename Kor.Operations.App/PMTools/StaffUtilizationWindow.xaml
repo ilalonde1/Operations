@@ -267,7 +267,7 @@
                     <DataGridTextColumn Binding="{Binding LeaveHrs, StringFormat={}{0:0.0}}" Width="80">
                         <DataGridTextColumn.Header>
                             <TextBlock Text="Leave" Style="{StaticResource ColHeader}"
-                                       ToolTip="Hours on leave codes (time off, sick, vacation, statutory holiday, banked OT) in the period. Hours vs Target % leaves them out of both the hours worked and the hours available."/>
+                                       ToolTip="Hours of leave in the period: time off, sick, vacation, statutory holiday, banked OT, and General Overhead on the days the office was closed over Christmas. Hours vs Target % leaves them out of both the hours worked and the hours available."/>
                         </DataGridTextColumn.Header>
                     </DataGridTextColumn>
 

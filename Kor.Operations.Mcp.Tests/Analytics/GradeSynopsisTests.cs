@@ -102,6 +102,19 @@ public sealed class GradeSynopsisTests
     }
 
     /// <summary>Round 3, Q2: a strong point and a weak one. It read "+3 pts", "−3 pts" and "brought the overall down by 3 points" at a score of 76.</summary>
+    /// <summary>24 Dec 2026, on a real sheet: "Weaker on value of their work ...: the same as the typical engineer ... (−0.1 pts)".</summary>
+    [Theory]
+    [InlineData(99.9, 80)]
+    [InlineData(100.3, 80)]
+    public void Reasoning_APartTheSameAsTypical_IsNeitherStrongNorWeak(double value, double billable)
+    {
+        var lines = GradeReasoning.Write(Row(billable, value, "Typical", 59), typicalBillable: 0.90, typicalValue: 1.0).Split('\n');
+        var line = Assert.Single(lines, l => l.Contains("value of their work", StringComparison.Ordinal));
+        Assert.StartsWith("• About typical on value of their work", line, StringComparison.Ordinal);
+        Assert.Contains("the same as the typical engineer", line, StringComparison.Ordinal);
+        Assert.Contains(lines, l => l.StartsWith("• Weaker on billable time", StringComparison.Ordinal) || l.StartsWith("• Not as strong on billable time", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Reasoning_TheSumUsesEveryPointShown_GoodAndWeak()
     {

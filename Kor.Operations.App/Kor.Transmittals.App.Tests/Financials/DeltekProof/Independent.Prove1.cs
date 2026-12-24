@@ -403,7 +403,7 @@ internal sealed partial class Independent
             var share = people.Where(x => x.Graded).ToDictionary(x => x.P.Id, x =>
             {
                 var mine = time.Where(t => x.Ids.Contains(t.Emp, Ic) && quarters(QuarterOf(t.Date!.Value))).ToList();
-                var available = mine.Where(t => !Leave.Contains(t.W1)).Sum(t => t.Hours);
+                var available = mine.Where(t => !OnLeave(t)).Sum(t => t.Hours);
                 return available < 300 ? (double?)null : (mine.Where(BillableTime).Sum(t => t.Hours) + 0.5 * mine.Where(t => Bd.Contains(t.W1)).Sum(t => t.Hours)) / available;
             }, Ic);
             return people.Where(x => x.Graded).ToDictionary(x => x.P.Id, x =>
@@ -457,7 +457,7 @@ internal sealed partial class Independent
             _f.Put(e + "All hours incl. leave [h]", k, r.Available + r.LeaveHours);
 
             var mine = recent.Where(t => x.Ids.Contains(t.Emp, Ic)).ToList();
-            var places = mine.Where(t => !Bd.Contains(t.W1) && !Leave.Contains(t.W1) && !BillableTime(t))
+            var places = mine.Where(t => !Bd.Contains(t.W1) && !OnLeave(t) && !BillableTime(t))
                 .GroupBy(t => past.ContainsKey(t.W1) ? "non-billable time on projects" : _master.TryGetValue(t.W1, out var m) && m.Name.Length > 0 ? $"{m.Name} ({t.W1})" : "overhead " + t.W1, Ic)
                 .Select(g => (g.Key, H: g.Sum(t => t.Hours))).Where(g => g.H > 0.5).OrderByDescending(g => g.H).ToList();
             _f.Put(e + "Non-billable hours [h]", k, places.Sum(g => g.H));
@@ -477,7 +477,7 @@ internal sealed partial class Independent
             var ever = time.Where(t => x.Ids.Contains(t.Emp, Ic)).ToList();
             var made = ever.Where(t => t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).GroupBy(t => t.W1, Ic).Select(g => (X: past[g.Key], H: g.Sum(t => t.Hours))).ToList();
             var madeRated = made.Where(j => !j.X.Early).ToList();
-            var here = ever.Where(t => !Leave.Contains(t.W1)).Sum(t => t.Hours);
+            var here = ever.Where(t => !OnLeave(t)).Sum(t => t.Hours);
             _f.Put(e + "Whole history, production hours [h]", k, made.Sum(j => j.H));
             _f.Put(e + "Whole history, billed fee per hour [$]", k, madeRated.Sum(j => j.H) > 0 ? madeRated.Sum(j => j.H * j.X.PerHour) / madeRated.Sum(j => j.H) : 0);
             _f.Put(e + "Whole history, billable % [r]", k, here > 0 ? (ever.Where(BillableTime).Sum(t => t.Hours) + 0.5 * ever.Where(t => Bd.Contains(t.W1)).Sum(t => t.Hours)) / here : 0);
@@ -521,9 +521,9 @@ internal sealed partial class Independent
         _notes.Add($"P1 possible earlier IDs, raw: {_raw.Rows("EM").Count()} EM rows, {given.Count} IDs; {shared.Count} names are held by more than one ID ({string.Join("; ", shared.Select(g => string.Join("+", g.Select(x => x.Key + (Current(x.Key) ? "" : " left")))))}); of their {former.Count} IDs that have left, {former.Count(ApprovedLinks.ContainsKey)} are approved links; possible earlier IDs shown: {(_f.Groups.TryGetValue(e + "Possible earlier ID [n]", out var poss) ? poss.Count : 0)}");
     }
 
-    /// <summary>D35: a saved row is of today's rule when it carries that rule's number (3, the rule of 24 Dec 2026), and only then. A row saved
+    /// <summary>D35: a saved row is of today's rule when it carries that rule's number (4, the second change of 24 Dec 2026), and only then. A row saved
     /// before migration 018 has none, and so has every row of a read kept before this side asked for it.</summary>
-    internal static bool OfTodaysRule(string[] savedRow) => savedRow.Length > 6 && savedRow[6].Trim() == "3";
+    internal static bool OfTodaysRule(string[] savedRow) => savedRow.Length > 6 && savedRow[6].Trim() == "4";
 
     /// <summary>The saved quarterly grades of a person, from KOR's own rows: those made by today's rule, one a quarter, the
     /// current ID's first.</summary>

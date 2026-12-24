@@ -70,7 +70,7 @@ public sealed class EmployeeProjectHours
     public double RecentDraftHrs { get; init; }
     public double RecentBillableHrs { get; init; }
     public double RecentTotalHrs { get; init; }
-    /// <summary>Leave in the review period (EmployeePerformanceService.LeaveWbs1): not available time, so it is taken
+    /// <summary>Leave in the review period (EmployeePerformanceService.IsLeaveSql: the leave codes and office closures): not available time, so it is taken
     /// out of billable % (row 10365: Jason's 241 h of holiday and vacation counted against him).</summary>
     public double RecentLeaveHrs { get; init; }
     /// <summary>D32 (Codex 20 Dec): leave over the whole history, so the career billable % leaves it out as the period one does.</summary>
@@ -98,6 +98,8 @@ public sealed class QuarterlyEmployeeHours
     public double DraftHrs { get; init; }
     public double BillableHrs { get; init; }
     public double TotalHrs { get; init; }
+    /// <summary>The part of <see cref="TotalHrs"/> that is leave (EmployeePerformanceService.IsLeaveSql): a leave code whole, General Overhead for its closure days.</summary>
+    public double LeaveHrs { get; init; }
 }
 
 /// <summary>Per-employee weekly billable and total hours from tkDetail for the last 12 weeks.</summary>

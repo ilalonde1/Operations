@@ -21,8 +21,10 @@ namespace Kor.Operations.PMTools
         /// <summary>One view card: its name (the view mode) and what it shows.</summary>
         public sealed record ViewCard(string Name, string Description);
 
-        /// <summary>The views, in the dropdown's old order, each with what it shows.</summary>
-        public IReadOnlyList<ViewCard> ViewCards { get; } = new[]
+        /// <summary>The views this user has, in the dropdown's old order, each with what it shows.</summary>
+        public IReadOnlyList<ViewCard> ViewCards { get; }
+
+        private static readonly ViewCard[] AllViewCards = new[]
         {
             new ViewCard("Projects", "Every job, one row each"),
             new ViewCard("PM Summary", "Totals by project manager"),

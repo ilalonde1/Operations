@@ -85,6 +85,25 @@ namespace Kor.Operations.PMTools
         /// Summary rather than Employee Summary"). One constant: the dropdown and every check below use it.</summary>
         public const string PerformanceSummaryView = "Performance Summary";
 
+        /// <summary>Whether this user may see staff grades (security group StaffGrades; Ian 24 Dec 2026, #161023: hidden from the other partners
+        /// for now). Without it there is no Performance Summary view, no grade is worked out or saved, and the PM and DM details leave out the
+        /// jobs managed grade. The window passes the user's own answer.</summary>
+        public bool CanSeeStaffGrades { get; }
+
+        // Help's sentences on scores and on Performance Summary: said only to a user who has them.
+        public string HelpPmScore => (CanSeeStaffGrades ? "The score ranks estimating on closed jobs only (a running job's unspent hours are not an error; no closed job with an estimate scores the neutral 50) and revenue on what is billed per production hour (a manager with nothing billed is not ranked and scores the neutral 50). " : "")
+            + "Shows each PM's total fee managed, total fee per hour" + (CanSeeStaffGrades ? " (not scored)" : "") + ", eng/draft split, AR outstanding. "
+            + "Jobs with no manager in Deltek are the last row, \"No manager named\": counted in the totals" + (CanSeeStaffGrades ? ", not graded." : ".");
+        public string HelpDmScore => CanSeeStaffGrades ? "Drafting managers are scored on drafting hours against the drafting budget; project managers on engineering hours." : "";
+        public string HelpFeePerHr => "Fee ÷ production hours (eng + draft). NOTE: In PM/DM Summary this uses the FULL project fee. "
+            + (CanSeeStaffGrades ? "In Performance Summary it uses PROPORTIONAL fee (based on each person's share of hours). " : "") + "In the portfolio summary bar it's the MEDIAN across all projects.";
+
+        public HistoricalAnalyticsViewModel(bool canSeeStaffGrades = true)
+        {
+            CanSeeStaffGrades = canSeeStaffGrades;
+            ViewCards = canSeeStaffGrades ? AllViewCards : AllViewCards.Where(c => c.Name != PerformanceSummaryView).ToArray();
+        }
+
 
         public ObservableCollection<string> StatusOptions { get; } = new() { "All", "Active", "Closed" };
         public ObservableCollection<string> HoursFilterOptions { get; } = new() { "All", "Has Hours", "Has Fee", DefaultHoursFilter, "Fee ≥ $25K", Fee25KHoursFilter };
@@ -165,7 +184,7 @@ namespace Kor.Operations.PMTools
         public string ViewMode
         {
             get => _viewMode;
-            set { if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(EmptyDetailText)); OnPropertyChanged(nameof(HasSelectedEmployee)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(FilterCountText)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonShown)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
+            set { if (!CanSeeStaffGrades && value == PerformanceSummaryView) return; if (SetField(ref _viewMode, value)) { OnPropertyChanged(nameof(IsProjectView)); OnPropertyChanged(nameof(IsPmSummaryView)); OnPropertyChanged(nameof(IsDmSummaryView)); OnPropertyChanged(nameof(IsPerformanceSummaryView)); OnPropertyChanged(nameof(ShowProjectFilters)); OnPropertyChanged(nameof(EmptyDetailText)); OnPropertyChanged(nameof(HasSelectedEmployee)); OnPropertyChanged(nameof(IsFeeBandView)); OnPropertyChanged(nameof(IsConstructionTypeView)); OnPropertyChanged(nameof(IsYoYTrendView)); OnPropertyChanged(nameof(FilterCountText)); OnPropertyChanged(nameof(MedianFeePerHr)); OnPropertyChanged(nameof(FeePerHrComparisonRate)); OnPropertyChanged(nameof(FeePerHrComparisonShown)); OnPropertyChanged(nameof(FeePerHrComparisonTooltip)); OnPropertyChanged(nameof(P25FeePerHr)); OnPropertyChanged(nameof(P75FeePerHr)); OnPropertyChanged(nameof(KpiCountLabel)); OnPropertyChanged(nameof(KpiCount)); OnPropertyChanged(nameof(KpiCountUnit)); } }
         }
 
         public bool IsProjectView => _viewMode == "Projects";
@@ -179,7 +198,7 @@ namespace Kor.Operations.PMTools
             $"= the middle figure (median) on each measure among the graded engineers (or drafters). Typical scores {PerformanceScoring.TypicalScore:0}.";
         public string GradeLegendMeasuresHead => "Two measures:";
         public string GradeLegendMeasures =>
-            $"utilization (billable % of available hours, leave taken out, BD and marketing hours counted at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour; the A&E industry's standard productivity measure, as in Deltek's Clarity A&E study) " +
+            $"utilization (billable % of available hours, leave and office closures taken out, BD and marketing hours counted at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour; the A&E industry's standard productivity measure, as in Deltek's Clarity A&E study) " +
             "and fee earned per hour against jobs of the same fee size, with each person's own share separated from their teammates' by ridge regression " +
             "(\"adjusted plus-minus\", an established statistical method for crediting individuals on shared work). " +
             $"Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight * PerformanceScoring.Spread:0.0} × (% above or below typical on utilization) + " +
@@ -449,7 +468,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Repeat Rate", row.HasClients ? row.RepeatRate.ToString("P0") : "— (no client on these jobs)", "% of clients who came back: repeat clients ÷ unique clients." + ClientCountRule),
 
                 DetailMetric.Header("BUDGET ACCURACY", "#7C3AED"),
-            }).Concat(budgetAccuracy).Concat(!row.IsNamed ? new[]
+            }).Concat(budgetAccuracy).Concat(!CanSeeStaffGrades ? Array.Empty<DetailMetric>() : !row.IsNamed ? new[]
             {
                 // Round 1, 24: nobody to grade; the line is there so that the managers add up to the jobs shown.
                 DetailMetric.Header("JOBS MANAGED GRADE: not graded", row.PerformanceColor),
@@ -622,7 +641,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Production Hours", (row.TotalEngHrs + row.TotalDraftHrs).ToString("N0"), $"Engineering + checking + drafting hours in the period; under {EmployeePerformanceService.MinGradeProductionHours:N0} there is no grade"),
                 new DetailMetric("Eng / Draft Split", SplitText(row.EngPct, row.DraftPct), "Production time split between engineering and drafting"),
                 new DetailMetric("All Hours (incl. leave)", (row.TotalAllHrs + row.LeaveHrs).ToString("N0"), "Every hour in the period, every labor code, leave included"),
-                new DetailMetric("Available Hours", row.TotalAllHrs.ToString("N0"), $"All hours in the period minus {row.LeaveHrs:N0} h of leave (vacation, statutory holiday, sick, time off, banked OT)"),
+                new DetailMetric("Available Hours", row.TotalAllHrs.ToString("N0"), $"All hours in the period minus {row.LeaveHrs:N0} h of leave (vacation, statutory holiday, sick, time off, banked OT, office closures)"),
                 new DetailMetric("Billable %", Kor.Operations.Financials.PercentText.Share(row.BillablePct, row.TotalAllHrs), $"Hours on real project numbers, plus BD / marketing hours at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} of a project hour, ÷ available hours. The person's own time; other overhead and admin count as not billable, leave does not count at all."),
                 new DetailMetric("Billed Fee Credited", row.AttributedFee.ToString("$#,##0"), "Each project's fee billed (posted + unposted) ÷ its production hours, both over the project's whole life, × this person's hours there in the period, added up. See the working below."),
                 // 3-23 (third review, 23 Dec): it said "÷ production hours" beside all of them, and is over those on jobs with a rate.
@@ -704,7 +723,7 @@ namespace Kor.Operations.PMTools
             metrics.Add(DetailMetric.Explanation(
                 "How the grade works:\n\n" +
                 $"1. Periods: {EmployeePerformanceService.PeriodRule} The person's own whole history is shown for context only.\n" +
-                $"2. Billable % = hours on real project numbers, plus BD / marketing hours (99999-10, 99999-01) at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} weight, ÷ available hours (leave taken out). BD helps, but less than directly billable work.\n" +
+                $"2. Billable % = hours on real project numbers, plus BD / marketing hours (99999-10, 99999-01) at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} weight, ÷ available hours (leave and office closures taken out). BD helps, but less than directly billable work.\n" +
                 "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant. It comes with an 80% range.\n" +
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the middle figure (median) on each measure among the graded engineers (or drafters). No ranking.\n" +
                 $"5. Score = {PerformanceScoring.TypicalScore:0} + {PerformanceScoring.BillableWeight * PerformanceScoring.Spread:0.0}×(billable − 100) + {PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread:0.0}×(value − 100). Typical = {PerformanceScoring.TypicalScore:0} (B).\n" +
@@ -1350,7 +1369,7 @@ namespace Kor.Operations.PMTools
 
         private void RecomputeEmployeeSummary()
         {
-            if (_employeeProjectHours.Count == 0)
+            if (_employeeProjectHours.Count == 0 || !CanSeeStaffGrades)
             {
                 EmployeeSummaryRows.ReplaceAll(Array.Empty<EmployeeSummaryRow>());
                 return;

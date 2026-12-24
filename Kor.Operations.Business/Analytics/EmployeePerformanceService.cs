@@ -14,7 +14,7 @@ namespace Kor.Operations.PMTools;
 ///     beside it, never mixed in.
 ///  2. Billable % = hours on real project numbers, plus BD / marketing hours (<see cref="BdWbs1"/>) at
 ///     <see cref="BdCreditWeight"/>, ÷ AVAILABLE hours (all
-///     hours minus leave: <see cref="LeaveWbs1"/>).
+///     hours minus leave: <see cref="LeaveWbs1"/>, and General Overhead on the days the office was closed, <see cref="OfficeClosures"/>).
 ///     Leave is not performance (Jason Stuart had 241 h of holiday, vacation and time off counted against him).
 ///  3. Value, like with like and teammates held constant: each project's billed fee (posted + unposted) ÷ its
 ///     production hours, divided by the median of that for projects of the same fee size (<see cref="FeeBands"/>;
@@ -40,11 +40,13 @@ public static class EmployeePerformanceService
     /// which jobs are rated, who is in a team. 1 = the rule of 22 Dec 2026 (last 24 months, each job at its whole-life rate,
     /// jobs with labour before 2019 not rated); 2 = the rule of 23 Dec 2026 (the value of work on every job
     /// since 2020, a job's weight halving for every 24 months of its age; the rest as 1); 3 = the rule of 24 Dec 2026
-    /// (every score twice as far from typical, PerformanceScoring.Spread; the rest as 2). A row with no number was saved before versions existed.</summary>
-    public const int GradeRuleVersion = 3;
-    /// <summary>3-5: the day the rule numbered <see cref="GradeRuleVersion"/> last changed (Ian's "make the grade spreads larger", 24 Dec 2026, #161018).
+    /// (every score twice as far from typical, PerformanceScoring.Spread; the rest as 2); 4 = the same day's second change (the hours of an
+    /// office closure are leave, <see cref="OfficeClosures"/>; the rest as 3). A row with no number was saved before versions existed.</summary>
+    public const int GradeRuleVersion = 4;
+    /// <summary>3-5: the day the rule numbered <see cref="GradeRuleVersion"/> last changed (Ian's "make the grade spreads larger", #161018, and
+    /// office closures counted as time off, #161023, both 24 Dec 2026).
     /// GradeTrust may not quote, as measured on the current grade, a test run before this day, unless it says
-    /// what changed since and why the test still holds (the spread moves no one past anyone).</summary>
+    /// what changed since and why the test still holds.</summary>
     public static readonly DateTime GradeRuleDate = new(2026, 12, 24);
     /// <summary>The one text that says which period each part of a grade covers (Ian 23 Dec, #160720; the whole-life rate, 21 Dec,
     /// #157883); shown wherever a grade is explained. It names <see cref="ReviewWindowMonths"/> and <see cref="ContributionModel.HalfLifeMonths"/> in words.</summary>
@@ -60,6 +62,30 @@ public static class EmployeePerformanceService
     /// <summary>Deltek overhead codes that are leave (read 19 Dec 2026): Time Off, Sick Leave, Vacation, Statutory
     /// Holiday, Banked OT (time off taken from banked overtime).</summary>
     public static readonly IReadOnlyList<string> LeaveWbs1 = new[] { "99999-03", "99999-04", "99999-05", "99999-06", "99999-12" };
+
+    /// <summary>The code KOR has staff book an office closure on ("Please use 99999-00 General for Dec 24, 26, 29, 30, 31, and Jan 2").</summary>
+    public const string GeneralOverheadWbs1 = "99999-00";
+    /// <summary>The days the office was closed over Christmas and booked on <see cref="GeneralOverheadWbs1"/>, first and last day (Ian 24 Dec 2026,
+    /// #161023: closures are time off for everyone). By DAY, never by the note: the notes say it some 40 ways, and a few say only "." or "general".
+    /// Read from tkDetail on 24 Dec 2026: on every working day in these spans at least half the staff booked General Overhead, and on the working
+    /// day before and after each span a few did. 2 Jan 2026 was closed and 2 Jan 2025 was not. The closures of 2021 and 2022 were booked
+    /// on other codes. The last span is the notice in KOR's e-mail signatures (back on Monday 4 Jan 2027). A test fails each December
+    /// until that winter's span is added here.</summary>
+    public static readonly IReadOnlyList<(DateTime First, DateTime Last)> OfficeClosures = new[]
+    {
+        (new DateTime(2019, 12, 24), new DateTime(2019, 12, 31)),
+        (new DateTime(2020, 12, 24), new DateTime(2020, 12, 31)),
+        (new DateTime(2023, 12, 25), new DateTime(2023, 12, 29)),
+        (new DateTime(2024, 12, 24), new DateTime(2024, 12, 31)),
+        (new DateTime(2025, 12, 24), new DateTime(2026, 1, 2)),
+        (new DateTime(2026, 12, 24), new DateTime(2027, 1, 1)),
+    };
+
+    /// <summary>The SQL test for a time row that is leave: a leave code, or General Overhead on a day of <see cref="OfficeClosures"/>. The one
+    /// place for it; <paramref name="t"/> is the alias of the rows, with WBS1 and TransDate.</summary>
+    public static string IsLeaveSql(string t)
+        => $"({t}.WBS1 IN ({string.Join(", ", LeaveWbs1.Select(w => $"'{w}'"))}) OR ({t}.WBS1 = '{GeneralOverheadWbs1}' AND (1 = 0" +
+           string.Concat(OfficeClosures.Select(c => FormattableString.Invariant($" OR ({t}.TransDate >= '{c.First:yyyyMMdd}' AND {t}.TransDate < '{c.Last.AddDays(1):yyyyMMdd}')"))) + ")))";
 
     /// <summary>Deltek overhead codes for Business Development (99999-10) and Promotional &amp; Marketing (99999-01). Their
     /// hours count in billable % at <see cref="BdCreditWeight"/> (Ian 19 Dec: "yes" to counting them instead of against the
@@ -189,7 +215,8 @@ public static class EmployeePerformanceService
                 var otherTime = allEntries
                     .Where(e => !IsBd(e.Wbs1) && !LeaveWbs1.Contains(e.Wbs1, StringComparer.OrdinalIgnoreCase))
                     .GroupBy(e => OverheadKey(e.Wbs1, projectLookup.ContainsKey(e.Wbs1), e.Wbs1Name), StringComparer.OrdinalIgnoreCase)
-                    .Select(og => (Code: og.Key, Hours: og.Sum(e => e.RecentTotalHrs - e.RecentBillableHrs)))
+                    .Select(og => (Code: og.Key, Hours: og.Sum(e => e.RecentTotalHrs - e.RecentBillableHrs - e.RecentLeaveHrs)))   // an office closure is leave on an overhead code
+                   
                     .Where(o => o.Hours > 0.5)
                     .OrderByDescending(o => o.Hours)
                     .ToList();

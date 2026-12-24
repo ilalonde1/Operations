@@ -35,7 +35,7 @@ public static class EmployeeTrend
     {
         var l = rows.ToList();
         var leave = EmployeePerformanceService.LeaveWbs1;
-        var available = l.Where(h => !leave.Contains(h.Wbs1, StringComparer.OrdinalIgnoreCase)).Sum(h => h.TotalHrs);
+        var available = l.Where(h => !leave.Contains(h.Wbs1, StringComparer.OrdinalIgnoreCase)).Sum(h => h.TotalHrs - h.LeaveHrs);   // an office closure is leave on an overhead code
         if (available < MinAvailableHours) return null;
         var bd = l.Where(h => EmployeePerformanceService.IsBd(h.Wbs1)).Sum(h => h.TotalHrs);
         return (l.Sum(h => h.BillableHrs) + EmployeePerformanceService.BdCreditWeight * bd) / available;

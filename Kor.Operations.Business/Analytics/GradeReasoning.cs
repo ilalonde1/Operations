@@ -18,7 +18,8 @@ public static class GradeReasoning
     /// <summary>Fewest hours on one job for it to be named.</summary>
     public const double MinJobHours = 40;
 
-    /// <summary>How a part that shows as 0.0 points begins (row 10571, item 3).</summary>
+    /// <summary>How a part begins that shows as 0.0 points (row 10571, item 3), or whose own difference from typical shows as 0% (24 Dec 2026: with the
+    /// spread doubled, a value "the same as the typical engineer" was −0.1 points and read "Weaker on value of their work").</summary>
     private const string AboutTypicalOn = "About typical on ";
 
     public static string Write(EmployeeSummaryRow r, double typicalBillable, double typicalValue)
@@ -32,14 +33,14 @@ public static class GradeReasoning
         var billPts = PerformanceScoring.BillableWeight * PerformanceScoring.Spread * (r.BillableRateScore - 100);
         var valuePts = PerformanceScoring.EfficiencyWeight * PerformanceScoring.Spread * (r.EfficiencyScore - 100);
 
-        var good = new List<(double Pts, string Text)>();
-        var weak = new List<(double Pts, string Text)>();
-        (billPts >= 0 ? good : weak).Add((billPts,
+        var good = new List<(double Pts, bool Same, string Text)>();
+        var weak = new List<(double Pts, bool Same, string Text)>();
+        (billPts >= 0 ? good : weak).Add((billPts, RoundsToZero(r.BillableRateScore - 100),
             $"billable time: {Pct(r.BillablePct)} of available hours, typical {role} {Pct(typicalBillable)} ({Points(billPts)})"));
         var valueVs = r.EfficiencyScore - 100;
         var lowVs = typicalValue > 0 ? r.ValueLow / typicalValue * 100 - 100 : 0;
         var highVs = typicalValue > 0 ? r.ValueHigh / typicalValue * 100 - 100 : 0;
-        (valuePts >= 0 ? good : weak).Add((valuePts,
+        (valuePts >= 0 ? good : weak).Add((valuePts, RoundsToZero(valueVs),
             $"value of their work, their estimated effect on what jobs bill per hour: {(RoundsToZero(valueVs) ? "the same as" : Signed(valueVs) + " against")} the typical {role}, teammates accounted for " +
             $"(likely {Signed(lowVs)} to {Signed(highVs)}; {r.ValueExposure.ToString("N0", Ic)} projects' worth of hours since 2020) ({Points(valuePts)})"));
 
@@ -62,9 +63,9 @@ public static class GradeReasoning
             $"Typical = {PerformanceScoring.TypicalScore:0}, the median graded {role} on each measure.",
         };
         // Row 10571, item 3: a part that shows as 0.0 points is neither strong nor weak; it read "Did well on ... (+0.0 pts)".
-        foreach (var g in good) bullets.Add((Shown(g.Pts) == 0 ? AboutTypicalOn : "Did well on ") + g.Text + ".");
+        foreach (var g in good) bullets.Add((g.Same || Shown(g.Pts) == 0 ? AboutTypicalOn : "Did well on ") + g.Text + ".");
         foreach (var w in weak)
-            bullets.Add((Shown(w.Pts) == 0 ? AboutTypicalOn : good.Count > 0 ? "Not as strong on " : "Weaker on ") + w.Text + ".");
+            bullets.Add((w.Same || Shown(w.Pts) == 0 ? AboutTypicalOn : good.Count > 0 ? "Not as strong on " : "Weaker on ") + w.Text + ".");
         // Round 3, Q2 (21 Dec 2026): the sum uses EVERY point shown, the strong and the weak, each as shown (one decimal, as in
         // the equation on the same panel). It summed the weak points only, rounded to whole points: "+3 pts", "−3 pts", then
         // "brought the overall down by 3 points" at a score of 76 against a typical 75.

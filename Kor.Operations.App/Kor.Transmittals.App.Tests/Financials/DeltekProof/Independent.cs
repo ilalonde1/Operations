@@ -21,6 +21,18 @@ internal sealed partial class Independent
     private static readonly HashSet<string> RevenueAccounts = new() { "4001", "4003", "4210", "4220", "4240" };
     private static readonly HashSet<string> CashAccounts = new() { "1110", "1120", "1170" };
     private static readonly HashSet<string> Leave = new(StringComparer.OrdinalIgnoreCase) { "99999-03", "99999-04", "99999-05", "99999-06", "99999-12" };
+    /// <summary>The Christmas closures, day by day as this side read them in tkDetail (24 Dec 2026): booked on General Overhead, and time off (Ian, #161023).</summary>
+    private static readonly HashSet<string> Closed = new(StringComparer.Ordinal)
+    {
+        "2019-12-24", "2019-12-26", "2019-12-27", "2019-12-30", "2019-12-31",
+        "2020-12-24", "2020-12-28", "2020-12-29", "2020-12-30", "2020-12-31",
+        "2023-12-26", "2023-12-27", "2023-12-28", "2023-12-29",
+        "2024-12-24", "2024-12-26", "2024-12-27", "2024-12-30", "2024-12-31",
+        "2025-12-24", "2025-12-25", "2025-12-26", "2025-12-29", "2025-12-30", "2025-12-31", "2026-01-02",
+        "2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
+    };
+    /// <summary>A time row that is leave: a leave code, or General Overhead on a day the office was closed.</summary>
+    private static bool OnLeave(Time t) => Leave.Contains(t.W1) || (t.W1 == "99999-00" && t.Date is DateTime d && Closed.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
     private static readonly HashSet<string> Bd = new(StringComparer.OrdinalIgnoreCase) { "99999-10", "99999-01" };
     private static readonly Dictionary<string, string> ApprovedLinks = new(StringComparer.OrdinalIgnoreCase) { ["P0011"] = "E0062" };   // Ian 21 Dec, #157891
     private static readonly HashSet<string> NotListed = new(StringComparer.OrdinalIgnoreCase) { "E0036", "E0050", "E0044", "E0003", "C0062", "P0015" };

@@ -6,6 +6,9 @@
         Background="{StaticResource App.Background}"
         Width="720" Height="700" MinWidth="500" MinHeight="400"
         ToolTipService.InitialShowDelay="200">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+    </Window.Resources>
     <Border Style="{StaticResource Card}" Margin="16" Padding="24,20">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
@@ -135,11 +138,13 @@
                     <Run FontWeight="SemiBold">Projects</Run> — every project, one row each. Click to see details. This is where you dig into individual projects.
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
-                    <Run FontWeight="SemiBold">PM Summary</Run> — groups all projects by project manager. The score ranks estimating on closed jobs only (a running job's unspent hours are not an error; no closed job with an estimate scores the neutral 50) and revenue on what is billed per production hour (a manager with nothing billed is not ranked and scores the neutral 50). Shows each PM's total fee managed, total fee per hour (not scored), eng/draft split, AR outstanding. Jobs with no manager in Deltek are the last row, "No manager named": counted in the totals, not graded.
+                    <Run FontWeight="SemiBold">PM Summary</Run> — groups all projects by project manager. <Run Text="{Binding HelpPmScore, Mode=OneWay}"/>
                 </TextBlock>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
-                    <Run FontWeight="SemiBold">DM Summary</Run> — the same columns grouped by drafting manager. Drafting managers are scored on drafting hours against the drafting budget; project managers on engineering hours.
+                    <Run FontWeight="SemiBold">DM Summary</Run> — the same columns grouped by drafting manager. <Run Text="{Binding HelpDmScore, Mode=OneWay}"/>
                 </TextBlock>
+                <!-- Only for a user who may see staff grades (Ian 24 Dec 2026, #161023) -->
+                <StackPanel Visibility="{Binding CanSeeStaffGrades, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Performance Summary</Run> — a grade for each engineer and drafter, built from every job (the project filters do not apply). Click a name for the reasons and the actions to improve.
                 </TextBlock>
@@ -164,6 +169,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                </StackPanel>
                 <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" TextWrapping="Wrap" Margin="0,0,0,4">
                     <Run FontWeight="SemiBold">Fee Bands</Run> — groups projects by fee size ($0-$25K, $25K-$50K, etc). Shows how metrics change with project size. The "Med $/Hr" column shows the median billing rate for each band.
                 </TextBlock>
@@ -205,7 +211,7 @@
                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Net Fee" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="1" Grid.Column="1" Text="Fee minus supplier costs. What the firm actually keeps." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="2" Grid.Column="0" Text="$/Hr, Fee/Hr" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
-                    <TextBlock Grid.Row="2" Grid.Column="1" Text="Fee ÷ production hours (eng + draft). NOTE: In PM/DM Summary this uses the FULL project fee. In Performance Summary it uses PROPORTIONAL fee (based on each person's share of hours). In the portfolio summary bar it's the MEDIAN across all projects." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding HelpFeePerHr, Mode=OneWay}" FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Net $/Hr" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>
                     <TextBlock Grid.Row="3" Grid.Column="1" Text="Net fee ÷ production hours. The rate after suppliers are paid." FontSize="11.5" Foreground="{StaticResource Text.Secondary}" Margin="0,2" TextWrapping="Wrap"/>
                     <TextBlock Grid.Row="4" Grid.Column="0" Text="Eng / Draft" FontWeight="SemiBold" FontSize="11.5" Margin="0,2"/>

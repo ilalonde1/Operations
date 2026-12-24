@@ -59,7 +59,7 @@ namespace Kor.Operations.PMTools
             var evidence = new List<string>
             {
                 $"{r.ProjectCount} projects with this person's engineering or drafting hours in the last {EmployeePerformanceService.ReviewWindowMonths} months; {r.TotalEngHrs + r.TotalDraftHrs:N0} production hours.",
-                $"{available:N0} available hours ({available + leave:N0} in all, {leave:N0} of leave taken out).",
+                $"{available:N0} available hours ({available + leave:N0} in all, {leave:N0} of leave and office closures taken out).",
                 $"Billed fee credited to this person's hours: {r.AttributedFee.ToString("$#,##0", CultureInfo.InvariantCulture)}, over {r.RatedProductionHrs:N0} h on jobs that have a rate"
                     + (r.UnratedProductionHrs > 0 ? $" ({r.UnratedProductionHrs:N0} h are on jobs that have none)." : "."),
             };

@@ -46,7 +46,7 @@ public sealed class EmployeeAnalyticsService
         cmd.CommandTimeout = SqlTimeouts.Batch;
         // The review period the grade is computed on (row 10365); a whole number of months, written into the SQL.
         var recent = $"t.TransDate >= DATEADD(month, -{EmployeePerformanceService.ReviewWindowMonths}, {JobCostSql.Today(DateTime.Today)})";
-        var leave = string.Join(", ", EmployeePerformanceService.LeaveWbs1.Select(w => $"'{w}'"));
+        var isLeave = EmployeePerformanceService.IsLeaveSql("t");
         cmd.CommandText = $@"
 SELECT
     t.Employee,
@@ -70,9 +70,9 @@ SELECT
               AND t.WBS1 NOT LIKE '99%'
              THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentBillableHrs,
     SUM(CASE WHEN {recent} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentTotalHrs,
-    SUM(CASE WHEN {recent} AND t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentLeaveHrs,
+    SUM(CASE WHEN {recent} AND {isLeave} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS RecentLeaveHrs,
     MAX(pr.Name) AS Wbs1Name,
-    SUM(CASE WHEN t.WBS1 IN ({leave}) THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS LeaveHrs,
+    SUM(CASE WHEN {isLeave} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS LeaveHrs,
     MAX(COALESCE(ec.IsActive, -1)) AS IsActive -- 1 active, 0 not, -1 no status in Deltek (3-4a: it was read as active)
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
@@ -329,7 +329,8 @@ SELECT
               AND t.WBS1 NOT LIKE '9[A-Z]%'
               AND t.WBS1 NOT LIKE '99%'
              THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs,
-    SUM(COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS TotalHrs
+    SUM(COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS TotalHrs,
+    SUM(CASE WHEN {EmployeePerformanceService.IsLeaveSql("t")} THEN COALESCE(t.RegHrs,0)+COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0) ELSE 0 END) AS LeaveHrs
 FROM [{_catalog}].dbo.tkDetail t
 LEFT JOIN [{_catalog}].dbo.EMMain e ON e.Employee = t.Employee
 WHERE t.Employee IS NOT NULL
@@ -357,6 +358,7 @@ GROUP BY t.Employee, e.FirstName, e.LastName, t.WBS1,
                 DraftHrs = GetDouble(r, 7),
                 BillableHrs = GetDouble(r, 8),
                 TotalHrs = GetDouble(r, 9),
+                LeaveHrs = GetDouble(r, 10),
             });
         }
 

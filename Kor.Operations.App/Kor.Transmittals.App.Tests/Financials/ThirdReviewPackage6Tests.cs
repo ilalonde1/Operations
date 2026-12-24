@@ -455,12 +455,12 @@ public sealed class ThirdReviewPackage6Tests
     [Fact]
     public void Row3_5_GradeTrust_DateIsNotOlderThanTheRule()
     {
-        // Two dates: the day the tests ran, and the day the spread was doubled, which moves no one past anyone, so the tests still hold. A
+        // Two dates: the day the tests of the whole grade ran, and the day of the tests of the value of work alone. A
         // later change of the rule fails here until the words are looked at again.
         var dates = Regex.Matches(GradeTrust.MeasuredOn, @"\d{1,2} [A-Z][a-z]{2} \d{4}").Select(m => DateTime.ParseExact(m.Value, "d MMM yyyy", CultureInfo.InvariantCulture)).ToList();
-        Assert.Equal(new[] { new DateTime(2026, 12, 23), new DateTime(2026, 12, 24) }, dates);
-        Assert.True(dates[1] >= EmployeePerformanceService.GradeRuleDate, $"the trust text speaks of the rule up to {dates[1]:d MMM yyyy}, and the grading rule changed on {EmployeePerformanceService.GradeRuleDate:d MMM yyyy}: run the live tests again");
-        Assert.EndsWith("The spread was doubled on 24 Dec 2026; before the 0 to 100 limit that leaves the order of people unchanged.", GradeTrust.MeasuredOn, StringComparison.Ordinal);
+        Assert.Equal(new[] { new DateTime(2026, 12, 24), new DateTime(2026, 12, 23) }, dates);
+        Assert.True(dates[0] >= EmployeePerformanceService.GradeRuleDate, $"the trust text speaks of the rule up to {dates[0]:d MMM yyyy}, and the grading rule changed on {EmployeePerformanceService.GradeRuleDate:d MMM yyyy}: run the live tests again");
+        Assert.EndsWith("The value of work over four cut-off dates and by location was tested on 23 Dec 2026; the changes since then do not touch it.", GradeTrust.MeasuredOn, StringComparison.Ordinal);
         // The details' own words quote no figure of the older rule beside it.
         Assert.DoesNotContain("tested 21 Dec 2026", Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsViewModel.cs"), StringComparison.Ordinal);
     }

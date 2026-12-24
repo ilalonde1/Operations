@@ -103,7 +103,7 @@ namespace Kor.Operations.PMTools
         public bool HasGrade { get; set; } = true;
         public string NoGradeReason { get; set; } = "";
 
-        /// <summary>Leave in the review period (vacation, statutory holiday, sick, time off, banked OT), taken out of
+        /// <summary>Leave in the review period (vacation, statutory holiday, sick, time off, banked OT, office closures), taken out of
         /// available hours.</summary>
         public double LeaveHrs { get; init; }
 

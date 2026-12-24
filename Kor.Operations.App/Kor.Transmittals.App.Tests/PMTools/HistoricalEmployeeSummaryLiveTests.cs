@@ -569,7 +569,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         double? Bill(IEnumerable<(string Person, QuarterlyEmployeeHours H)> src, string id)
         {
             var mine = src.Where(x => x.Person.Equals(id, StringComparison.OrdinalIgnoreCase)).Select(x => x.H).ToList();
-            var leave = mine.Where(h => EmployeePerformanceService.LeaveWbs1.Contains(h.Wbs1, StringComparer.OrdinalIgnoreCase)).Sum(h => h.TotalHrs);
+            var leave = mine.Sum(h => h.LeaveHrs);
             var avail = mine.Sum(h => h.TotalHrs) - leave;
             return avail >= 500 ? mine.Sum(h => h.BillableHrs) / avail : null;
         }

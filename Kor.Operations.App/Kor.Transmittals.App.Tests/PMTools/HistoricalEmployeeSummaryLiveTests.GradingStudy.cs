@@ -336,7 +336,7 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
             var first = g.First();
             var p = who.TryGetValue(first.EmployeeId, out var w) ? w : (EmployeeId: first.EmployeeId, EmployeeName: first.EmployeeName, Gradable: false);
             double eng = g.Sum(h => h.EngHrs), draft = g.Sum(h => h.DraftHrs), bill = g.Sum(h => h.BillableHrs), total = g.Sum(h => h.TotalHrs);
-            var leave = EmployeePerformanceService.LeaveWbs1.Contains(first.Wbs1, StringComparer.OrdinalIgnoreCase) ? total : 0;
+            var leave = EmployeePerformanceService.LeaveWbs1.Contains(first.Wbs1, StringComparer.OrdinalIgnoreCase) ? total : g.Sum(h => h.LeaveHrs);   // General Overhead: its closure days
             return new EmployeeProjectHours
             {
                 EmployeeId = p.EmployeeId, SourceEmployeeId = first.EmployeeId, EmployeeName = p.EmployeeName, IsGradable = p.Gradable, Wbs1 = first.Wbs1,
