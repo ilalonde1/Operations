@@ -8,9 +8,10 @@ namespace Kor.Operations.PMTools;
 /// possible so we can actually use it as a tool for reviews"; "We need to be VERY clear on HOW we do that".
 ///
 /// HOW A GRADE IS CALCULATED (the evidence for each step is in HistoricalEmployeeSummaryLiveTests, live 19 Dec):
-///  1. Period (Ian 21 Dec, #157883): which jobs count, each person's hours, their share of the team and their billable
-///     time are the last <see cref="ReviewWindowMonths"/> months of Deltek time; a job's billed $/hr is over its WHOLE
-///     LIFE (billing and production hours to date). Career figures are shown beside it, never mixed in.
+///  1. Periods: billable time, the role and the 500 hours are the last <see cref="ReviewWindowMonths"/> months of Deltek time. Value is
+///     every job worked on since 2020, a job's weight halving for every <see cref="ContributionModel.HalfLifeMonths"/> months of its age
+///     (Ian 23 Dec, "switch", #160720), each job's billed $/hr over its WHOLE LIFE (Ian 21 Dec, #157883). Career figures are shown
+///     beside it, never mixed in.
 ///  2. Billable % = hours on real project numbers, plus BD / marketing hours (<see cref="BdWbs1"/>) at
 ///     <see cref="BdCreditWeight"/>, ÷ AVAILABLE hours (all
 ///     hours minus leave: <see cref="LeaveWbs1"/>).
@@ -19,10 +20,9 @@ namespace Kor.Operations.PMTools;
 ///     production hours, divided by the median of that for projects of the same fee size (<see cref="FeeBands"/>;
 ///     construction type is blank on 9,025 of 10,116 projects, fee size is never blank), capped at
 ///     <see cref="ProjectIndexCap"/>. Fixed-fee work is billed by project (record #157020), so the person's OWN effect
-///     is estimated across the review period's projects and their changing teams (D28, 20 Dec) by <see cref="ContributionModel"/>
-///     (ridge "adjusted plus-minus"; it predicted 2025-26 results on new jobs at 0.65 against 0.46 for the plain
-///     hours-weighted average, record #157026), with an 80% range. The plain review-period average is kept as
-///     RawValueIndex for comparison only.
+///     is estimated across the projects since 2020 and their changing teams by <see cref="ContributionModel"/> (ridge "adjusted
+///     plus-minus"; the evidence for it and its limits are there), with an 80% range. The plain average of the last 24 months'
+///     jobs is kept as RawValueIndex for comparison only.
 ///  4. Each part is compared with the TYPICAL (median) graded person in the same role (Engineering or Drafting, by
 ///     their production hours): 100 = typical. No ranking, no curve: 2% below typical is 2% below.
 ///  5. Score = 75 + 0.40 × (billable part − 100) + 0.60 × (value part − 100), held within 0..100. Typical = 75 (B).
@@ -38,14 +38,15 @@ public static class EmployeePerformanceService
     /// saved grade (EmployeeScoreSnapshots.RuleVersion, migration 018) and read back, so a grade saved under another rule is
     /// never shown as a quarter of this one. RAISE IT whenever the rule changes what a score means: the period, the weights,
     /// which jobs are rated, who is in a team. 1 = the rule of 22 Dec 2026 (last 24 months, each job at its whole-life rate,
-    /// jobs with labour before 2019 not rated). A row with no number was saved before versions existed.</summary>
-    public const int GradeRuleVersion = 1;
-    /// <summary>3-5: the day the rule numbered <see cref="GradeRuleVersion"/> last changed (Ian's yes to the pre-2019 rule, 22 Dec 2026).
+    /// jobs with labour before 2019 not rated); 2 = the rule of 23 Dec 2026 (the value of work on every job
+    /// since 2020, a job's weight halving for every 24 months of its age; the rest as 1). A row with no number was saved before versions existed.</summary>
+    public const int GradeRuleVersion = 2;
+    /// <summary>3-5: the day the rule numbered <see cref="GradeRuleVersion"/> last changed (Ian's "switch", 23 Dec 2026, #160720).
     /// GradeTrust may not quote, as measured on the current grade, a test run before this day.</summary>
-    public static readonly DateTime GradeRuleDate = new(2026, 12, 22);
-    /// <summary>The one sentence that says which period each part of a grade covers (Ian 21 Dec, #157883: "keep the
-    /// whole-job rate"); shown wherever a grade is explained. It names <see cref="ReviewWindowMonths"/> in words.</summary>
-    public const string PeriodRule = "The jobs that count, the person's hours on them, their share of each team and their billable time are from the last 24 months; what each job bills per hour of engineering and drafting is taken over the job's whole life. " + HistoricalProjectRow.HoursIncompleteRule;
+    public static readonly DateTime GradeRuleDate = new(2026, 12, 23);
+    /// <summary>The one text that says which period each part of a grade covers (Ian 23 Dec, #160720; the whole-life rate, 21 Dec,
+    /// #157883); shown wherever a grade is explained. It names <see cref="ReviewWindowMonths"/> and <see cref="ContributionModel.HalfLifeMonths"/> in words.</summary>
+    public const string PeriodRule = "A person's billable time, their role and the 500 hours a grade needs are from the last 24 months. The value of their work is from every job they worked on since 2020, and older jobs count less: a job's weight halves for every 24 months of its age. What each job bills per hour of engineering and drafting is taken over the job's whole life. " + HistoricalProjectRow.HoursIncompleteRule;
     /// <summary>3-24c (third review, 23 Dec): what the project health figure counts, said wherever it is sent.</summary>
     public const string ProjectHealthRule = "Project health counts the hours on a job with no engineering estimate as on track, reads engineering hours only (for a drafter too) and is 100 when there are no hours: assumptions, " + FinancialCaveats.NotConfirmedByPartners + ".";
     public const double MinGradeProductionHours = 500;
@@ -118,18 +119,28 @@ public static class EmployeePerformanceService
     public static double? ProjectIndex(HistoricalProjectRow p, IReadOnlyDictionary<string, double> medians)
         => !p.HoursIncomplete && medians.TryGetValue(FeeBandOf(p), out var m) && m > 0 ? Math.Min(ProjectIndexCap, BilledPerHour(p) / m) : null;
 
+    /// <summary>Deltek ID to person, as the loader combined them (approved earlier IDs only).</summary>
+    public static Dictionary<string, string> PersonOf(IEnumerable<EmployeeProjectHours> hours)
+        => hours.Where(h => !string.IsNullOrWhiteSpace(h.SourceEmployeeId)).GroupBy(h => h.SourceEmployeeId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().EmployeeId, StringComparer.OrdinalIgnoreCase);
+
     /// <param name="allProjects">Every project row (not a filtered view): the fee-band medians and the grade must not
     /// move with the screen's filters.</param>
+    /// <param name="datedHours">Everyone's hours by quarter since 2020 (LoadQuarterlyEmployeeHoursSync): what the value of work is fitted on. Always asked
+    /// for: <paramref name="employeeProjectHours"/> holds no dates, so a caller without them would grade on another rule. Not the billable
+    /// time, the role or the 500 hours, which are the last <see cref="ReviewWindowMonths"/> months.</param>
     public static List<EmployeeSummaryRow> Build(
         IReadOnlyList<HistoricalProjectRow> allProjects,
         IReadOnlyList<EmployeeProjectHours> employeeProjectHours,
+        IReadOnlyList<QuarterlyEmployeeHours> datedHours,
         IReadOnlyCollection<string> excludedEmployeeIds)
-        => Build(allProjects, employeeProjectHours, excludedEmployeeIds, out _);
+        => Build(allProjects, employeeProjectHours, datedHours, excludedEmployeeIds, out _);
 
     /// <param name="leftOut">3-4c: how many people the left-out list took from the rows (they are in no typical figure).</param>
     public static List<EmployeeSummaryRow> Build(
         IReadOnlyList<HistoricalProjectRow> allProjects,
         IReadOnlyList<EmployeeProjectHours> employeeProjectHours,
+        IReadOnlyList<QuarterlyEmployeeHours> datedHours,
         IReadOnlyCollection<string> excludedEmployeeIds,
         out int leftOut)
     {
@@ -138,9 +149,9 @@ public static class EmployeePerformanceService
         foreach (var r in allProjects)
             projectLookup.TryAdd(r.Wbs1, r);
         var medians = BandMedians(projectLookup.Values);
-        // Each person's own effect, teammates held constant, over the jobs worked on in the review period, each at its
-        // whole-life billed $/hr (ContributionModel; Ian 21 Dec, #157883).
-        var contribution = ContributionModel.Fit(projectLookup, employeeProjectHours, medians);
+        // Each person's own effect, teammates held constant, over the jobs worked on since 2020, older ones counting less, each at its
+        // whole-life billed $/hr (ContributionModel; Ian 23 Dec, #160720). An earlier ID is counted with the current one, as in the rows.
+        var contribution = ContributionModel.Fit(projectLookup, datedHours, PersonOf(employeeProjectHours), medians);
 
         var groups = employeeProjectHours
             .GroupBy(ep => ep.EmployeeId, StringComparer.OrdinalIgnoreCase)
@@ -240,7 +251,7 @@ public static class EmployeePerformanceService
                 var role = prod == 0 ? "No recent production" : engHrs >= draftHrs ? "Engineering" : "Drafting";
                 var reason = prod == 0 ? "No engineering or drafting hours in the period"
                     : prod < MinGradeProductionHours ? $"Under {MinGradeProductionHours:N0} production hours in the last {ReviewWindowMonths} months"
-                    : !hasEstimate ? $"No billed job with a team worked on in the last {ReviewWindowMonths} months to measure the value of the work" + (unratedHrs > 0 ? " (jobs with labour before 2019 are not rated: their hours are not in Deltek)" : "")
+                    : !hasEstimate ? $"No billed job with a team worked on since 2020 to measure the value of the work" + (unratedHrs > 0 ? " (jobs with labour before 2019 are not rated: their hours are not in Deltek)" : "")
                     : "";
                 return new EmployeeSummaryRow
                 {

@@ -16,13 +16,15 @@ internal sealed class EmployeePerformanceCalibrator : CalibratorBase
         var employeeSvc = new EmployeeAnalyticsService(Odbc);
         var projectsTask = Task.Run(() => projectSvc.LoadProjectRowsSync(ct), ct);
         var hoursTask = Task.Run(() => employeeSvc.LoadEmployeeProjectHoursSync(ct), ct);
-        await Task.WhenAll(projectsTask, hoursTask).ConfigureAwait(false);
+        var datedTask = Task.Run(() => employeeSvc.LoadQuarterlyEmployeeHoursSync(ct), ct);
+        await Task.WhenAll(projectsTask, hoursTask, datedTask).ConfigureAwait(false);
 
         // Match the tool's exclusion list (McpOptions.EmployeeSummaryExcludedIds)
         // so calibration tracks production behavior when the filter is populated.
         var scored = EmployeePerformanceService.Build(
             projectsTask.Result,
             hoursTask.Result,
+            datedTask.Result,
             Mcp.EmployeeSummaryExcludedIds);
         var top = scored.OrderByDescending(r => r.ProductivityScore).FirstOrDefault();
 

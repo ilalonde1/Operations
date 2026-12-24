@@ -109,7 +109,6 @@ internal static partial class AppFigures
         foreach (var (who, list) in new[] { ("PM Summary", vm.PmSummaryRows.ToList()), ("DM Summary", vm.DmSummaryRows.ToList()) }) ManagerDetails(f, $"9 Analytics / {who} / ", list);
 
         var svc = new HistoricalAnalyticsService(odbc, fin);
-        vm.SetQuarterlyHours(svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None));
         var suggested = await svc.SuggestIdentityLinksAsync(CancellationToken.None);
         // The person's details read the saved grades through the app's own service locator: a reader of the connection only.
         var slot = typeof(AppServices).GetField("_provider", BindingFlags.Static | BindingFlags.NonPublic)!;

@@ -27,7 +27,7 @@ namespace Kor.Operations.PMTools
                 (Kor.Operations.Financials.FinancialCaveats.OwnWorkGrade, r.HasGrade ? $"{r.ProductivityGrade} ({r.ProductivityScore:0})" : "n/a"),
                 ("Likely range", r.HasGrade ? $"{r.ScoreLow:0} to {r.ScoreHigh:0}" : "-"),
                 ("Compared with", r.HasGrade ? $"Typical {(r.GradeRole == "Drafting" ? "drafter" : "engineer")} ({r.RoleGroupSize} graded)" : r.NoGradeReason),
-                ("Period", $"Work done in the last {EmployeePerformanceService.ReviewWindowMonths} months to {asOf:d MMM yyyy}"),
+                ("Period", $"Billable time: the last {EmployeePerformanceService.ReviewWindowMonths} months to {asOf:d MMM yyyy}. Value of work: jobs since 2020, older ones counting less"),
                 // 3-25 (third review, 23 Dec): why there is none; it was a bare dash for a read that failed, was not in, or found too little.
                 ("Trend (not scored)", string.IsNullOrEmpty(r.BillableTrend) ? $"None: {r.NoTrendReason}" : r.BillableTrendDisplay),
             };
@@ -58,7 +58,7 @@ namespace Kor.Operations.PMTools
             var leave = Math.Round(r.LeaveHrs);
             var evidence = new List<string>
             {
-                $"{r.ProjectCount} projects with this person's engineering or drafting hours; {r.TotalEngHrs + r.TotalDraftHrs:N0} production hours.",
+                $"{r.ProjectCount} projects with this person's engineering or drafting hours in the last {EmployeePerformanceService.ReviewWindowMonths} months; {r.TotalEngHrs + r.TotalDraftHrs:N0} production hours.",
                 $"{available:N0} available hours ({available + leave:N0} in all, {leave:N0} of leave taken out).",
                 $"Billed fee credited to this person's hours: {r.AttributedFee.ToString("$#,##0", CultureInfo.InvariantCulture)}, over {r.RatedProductionHrs:N0} h on jobs that have a rate"
                     + (r.UnratedProductionHrs > 0 ? $" ({r.UnratedProductionHrs:N0} h are on jobs that have none)." : "."),
@@ -74,6 +74,7 @@ namespace Kor.Operations.PMTools
             if (worked.Count > 8) evidence.Add($"…and {worked.Count - 8} more projects ({worked.Skip(8).Sum(w => w.Hours):N0} h).");
             if (r.NetCorrectionLines is { Count: > 0 } net)
                 evidence.Add($"Not counted as projects: {net.Count} {(net.Count == 1 ? "job" : "jobs")} whose time corrections net to {net.Sum(w => w.Hours):N0} h (in the hours above).");
+            evidence.Add(HistoricalAnalyticsViewModel.EarlierJobsNote);
             doc.BulletSection("The evidence behind it (largest jobs first)", evidence);
 
             doc.BulletSection(GradeTrust.Heading, GradeTrust.Points.Append(GradeTrust.MeasuredOn));

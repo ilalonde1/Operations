@@ -63,8 +63,9 @@ public sealed class EmployeeProjectHours
     public double TotalHrs { get; init; }
     public DateTime? HireDate { get; init; }
 
-    // The review period (EmployeePerformanceService.ReviewWindowMonths back from today): the grade is computed on
-    // these; the fields above are the whole history (row 10365, Ian 19 Dec).
+    // The review period (EmployeePerformanceService.ReviewWindowMonths back from today): the billable time, the role and
+    // the 500 hours are computed on these (the value of work on the hours by quarter since 2020, #160720); the fields above are the
+    // whole history (row 10365, Ian 19 Dec).
     public double RecentEngHrs { get; init; }
     public double RecentDraftHrs { get; init; }
     public double RecentBillableHrs { get; init; }

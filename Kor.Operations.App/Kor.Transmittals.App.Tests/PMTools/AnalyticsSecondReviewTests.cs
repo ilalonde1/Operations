@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Kor.Operations.App.Tests;
+using Kor.Operations.Mcp.Tests.Analytics;
 using Kor.Operations.PMTools;
 using Xunit;
 
@@ -118,7 +119,7 @@ public sealed class AnalyticsSecondReviewTests
     {
         var projects = new List<HistoricalProjectRow> { Job("1"), Job("2") };   // each bills $100 an hour
         var hours = new List<EmployeeProjectHours> { Hours("A", "A", "1", 600), Hours("A", "A", "2", -100) };
-        var row = Assert.Single(EmployeePerformanceService.Build(projects, hours, new List<string>()));
+        var row = Assert.Single(Dated.Build(projects, hours, new List<string>()));
         Assert.Equal(500, row.TotalEngHrs, 6);
         Assert.Equal(50_000, row.AttributedFee, 6);
         Assert.Equal(100, row.FeePerHr, 6);
@@ -129,7 +130,7 @@ public sealed class AnalyticsSecondReviewTests
     public void ALinkedPerson_ShowsTheNameOnTheirCurrentId()
     {
         var hours = new List<EmployeeProjectHours> { Hours("NEW", "OLD", "1", 300, "Old Name"), Hours("NEW", "NEW", "1", 300, "New Name") };
-        Assert.Equal("New Name", Assert.Single(EmployeePerformanceService.Build(new[] { Job("1") }, hours, new List<string>())).EmployeeName);
+        Assert.Equal("New Name", Assert.Single(Dated.Build(new[] { Job("1") }, hours, new List<string>())).EmployeeName);
     }
 
     /// <summary>Ian 21 Dec (#157883): "keep the whole-job rate". Pins the scores of a fixed team whose jobs have more
@@ -149,19 +150,20 @@ public sealed class AnalyticsSecondReviewTests
             H("A", "1", 400, 2_000), H("A", "2", 400, 400), H("B", "1", 300, 1_000), H("B", "3", 600, 900),
             H("C", "2", 600, 600), H("C", "4", 500, 600), H("C", "3", 100, 600),
         };
-        var rows = EmployeePerformanceService.Build(projects, hours, new List<string>()).OrderBy(r => r.EmployeeId);
+        var rows = Dated.Build(projects, hours, new List<string>()).OrderBy(r => r.EmployeeId);
         var actual = string.Join(" | ", rows.Select(r => FormattableString.Invariant($"{r.EmployeeId} {r.ProductivityScore:0} {r.BillableRateScore:0.0000} {r.EfficiencyScore:0.0000}")));
         // Finding 8 (row 10464): job 1 is billed 300,000 on a fee of 200,000, so its fee band is now the one of 300,000 (A was
         // 100.0000, B 65 / 90.7375, C 76 / 101.7662).
         Assert.True(actual == "A 75 100.0000 100.7698 | B 66 90.0000 91.9392 | C 75 100.0000 100.0000", actual);
     }
 
-    /// <summary>Ian 21 Dec (#157883): the legend, the review sheet and the server's text say one sentence on the period.</summary>
+    /// <summary>Ian 23 Dec (#160720): the legend, the review sheet and the server's text say the periods in one set of words.</summary>
     [Fact]
     public void ThePeriodRule_IsSaidInTheSameWords_EverywhereAGradeIsExplained()
     {
         var rule = EmployeePerformanceService.PeriodRule;
         Assert.Contains($"last {EmployeePerformanceService.ReviewWindowMonths} months", rule, StringComparison.Ordinal);
+        Assert.Contains($"halves for every {ContributionModel.HalfLifeMonths:0} months", rule, StringComparison.Ordinal);
         Assert.Contains("whole life", rule, StringComparison.Ordinal);
         var vm = new HistoricalAnalyticsViewModel();
         Assert.Contains(rule, vm.GradeLegendMeasures, StringComparison.Ordinal);
@@ -172,7 +174,6 @@ public sealed class AnalyticsSecondReviewTests
         // The tool's description and methodology hold the constant itself; the /ask prompt is one literal, so it repeats the words.
         var tool = Source("Kor.Operations.Mcp", "Tools", "EmployeePerformanceTool.cs");
         Assert.Equal(2, Regex.Matches(tool, @"EmployeePerformanceService\.PeriodRule").Count);
-        Assert.DoesNotContain("since 2020", tool, StringComparison.Ordinal);
         Assert.Contains(rule, Source("Kor.Operations.Mcp", "Ai", "AskService.cs"), StringComparison.Ordinal);
     }
 

@@ -60,47 +60,38 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
         static string QName(int q) => $"{(q - 1) / 4} Q{(q - 1) % 4 + 1}";
         _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: {rows.Count} jobs, {quarterly.Count} quarterly rows, last quarter {QName(last)}; KOR_GRADE_LINKS {(linkText.Length == 0 ? "not set" : "set, " + links.Count)}");
 
+        // Every fitted way is the app's one fit, ContributionModel.Fit, on the way's quarters, half-life and lambda.
         Dictionary<string, Est> Value(IEnumerable<Cell> src, int end, Way c, Func<string, double>? yOf = null)
-            => StudyValue(src.Where(x => x.Q <= end && (c.Quarters is not int k || x.Q > end - k)), end, c, Index, job => proj[job].FeeBilledWithUnposted > 0, yOf ?? (job => LnIndex(Index(job)!.Value)), yOf is not null);
+        {
+            var mine = src.Where(x => x.Q <= end && (c.Quarters is not int k || x.Q > end - k)).ToList();
+            return c.Plain ? StudyPlainAverage(mine, Index, yOf)
+                : ContributionModel.Fit(proj, mine.Select(x => new QuarterlyEmployeeHours { EmployeeId = x.Person, Wbs1 = x.Job, Year = (x.Q - 1) / 4, Quarter = (x.Q - 1) % 4 + 1, EngHrs = x.Hours }).ToList(),
+                    new Dictionary<string, string>(), medians, c.HalfLife ?? double.PositiveInfinity, c.Lambda, yOf)
+                    .ToDictionary(kv => kv.Key.ToUpperInvariant(), kv => new Est(kv.Value.Effect, kv.Value.Low, kv.Value.High, kv.Value.Exposure));
+        }
 
         var ways = new List<Way>
         {
-            new("1", "today's rule, 24 months", 8, null, 8, false),
+            new("1", "the rule until 23 Dec, 24 months", 8, null, 8, false),
             new("2", "plain job average, 24 months", 8, null, 8, true),
             new("3", "all years since 2020, equal", null, null, 8, false),
-            new("4", "all years, half-life 24 months", null, 24, 8, false),
+            new("4", "all years, half-life 24 months, the rule since", null, 24, 8, false),
             new("5", "all years, half-life 12 months", null, 12, 8, false),
             new("6", "36 months", 12, null, 8, false),
             new("2b", "reference: plain job average, all years", null, null, 8, true),
         };
 
-        // PROOF: the copy with no decay at lambda 8 is the production fit, on the screen's hours and at every cut.
-        double Gap(IReadOnlyDictionary<string, ContributionEstimate> a, Dictionary<string, Est> b)
-        {
-            Assert.Equal(a.Count, b.Count);
-            return a.Max(kv => { var e = b[kv.Key.ToUpperInvariant()]; var p = kv.Value; return new[] { p.Effect - e.Effect, p.Low - e.Low, p.High - e.High, p.Exposure - e.Exposure }.Max(Math.Abs); });
-        }
         var screenCells = hours.Where(h => h.RecentEngHrs + h.RecentDraftHrs != 0 && proj.ContainsKey(h.Wbs1)).Select(h => new Cell(h.EmployeeId.ToUpperInvariant(), h.Wbs1.ToUpperInvariant(), last, h.RecentEngHrs + h.RecentDraftHrs)).ToList();
-        var gaps = new List<(string What, double Gap, int N)> { ("screen's 24 months", Gap(ContributionModel.Fit(proj, hours, medians), Value(screenCells, last, ways[0])), Value(screenCells, last, ways[0]).Count) };
         var cutEnds = new[] { 2022 * 4 + 4, 2023 * 4 + 4, 2024 * 4 + 4, 2025 * 4 + 2 };
-        foreach (var end in cutEnds.Append(last))
-            foreach (var c in ways.Where(w => !w.Plain && w.HalfLife is null))
-            {
-                var src = cells.Where(x => x.Q <= end && (c.Quarters is not int k || x.Q > end - k)).ToList();
-                var prod = ContributionModel.Fit(proj, src.Select(x => new EmployeeProjectHours { EmployeeId = x.Person, Wbs1 = x.Job, RecentEngHrs = x.Hours }).ToList(), medians);
-                gaps.Add(($"way {c.Key} to {QName(end)}", Gap(prod, Value(cells, end, c)), prod.Count));
-            }
-        _out.WriteLine($"PROOF: the copy against ContributionModel.Fit, {gaps.Count} fits, {gaps.Min(g => g.N)}-{gaps.Max(g => g.N)} people each: largest difference in effect, range or evidence {gaps.Max(g => g.Gap):E1}");
-        Assert.True(gaps.Max(g => g.Gap) < 1e-9, "the study's copy of the fit is not the production fit");
 
-        // The decay: a half-life without end is no decay; and hours all 24 months old at a 24-month half-life weigh half, which is the undecayed fit at twice the lambda.
-        double Same(Dictionary<string, Est> a, Dictionary<string, Est> b) { Assert.Equal(a.Count, b.Count); return a.Max(kv => Math.Abs(kv.Value.Effect - b[kv.Key].Effect)); }
-        var endless = Same(Value(cells, last, ways[3] with { HalfLife = 1e15 }), Value(cells, last, ways[2]));
-        var halved = Same(Value(screenCells, last + 8, ways[3]), Value(screenCells, last + 8, ways[2] with { Lambda = 16 }));
-        _out.WriteLine($"PROOF: the decay, an endless half-life against way 3: largest difference {endless:E1}; every job one half-life old against twice the lambda: {halved:E1}");
-        Assert.True(endless < 1e-9 && halved < 1e-9, "the study's decay is not the weight it says");
-
-        var screen = EmployeePerformanceService.Build(rows, hours, excluded);
+        var screen = EmployeePerformanceService.Build(rows, hours, quarterly, excluded);
+        // The grade in use is way 4: the builder, given the hours as loaded, reaches way 4's values. The fit itself was compared with this study's own
+        // copy on 23 Dec 22:09, 25 fits and the 20 graded people, difference 0, and the copy then taken out (GradeValueSince2020Tests holds its numbers).
+        var studied = Value(cells, last, ways[3]);
+        double Off(EmployeeSummaryRow r) { var e = studied[r.EmployeeId.ToUpperInvariant()]; return new[] { r.ValueIndex - e.Effect, r.ValueLow - e.Low, r.ValueHigh - e.High, r.ValueExposure - e.Exposure }.Max(Math.Abs); }
+        var appGap = screen.Where(r => r.HasGrade).Max(Off);
+        _out.WriteLine($"PROOF: the app's grade against way 4 of the study, {screen.Count(r => r.HasGrade)} graded people: largest difference in value, range or evidence {appGap:E1}");
+        Assert.True(appGap < 1e-9, "the app does not give way 4's values");
         var plainScreen = Value(screenCells, last, ways[1]);
         var plainGap = screen.Where(r => r.HasGrade).Max(r => Math.Abs(r.RawValueIndex - plainScreen[r.EmployeeId.ToUpperInvariant()].Effect));
         _out.WriteLine($"PROOF: the plain average against the builder's RawValueIndex, {screen.Count(r => r.HasGrade)} people: largest difference {plainGap:E1}");
@@ -114,8 +105,9 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
                 .Where(g => g.Sum(x => x.Hours) >= EmployeePerformanceService.BandMedianMinHours && proj[g.Key].FeeBilledWithUnposted > 0).Select(g => g.Key).ToHashSet();
             (List<string> Ids, Dictionary<string, double> Out, Dictionary<string, string> Role, int Graded) Cohort(Dictionary<string, (string, string, bool)> people)
             {
-                var train = GradeOn(rows, people, excluded, quarterly.Where(h => Q(h) <= end && Q(h) > end - 8));
-                var onNew = GradeOn(rows, people, excluded, quarterly.Where(h => Q(h) > end && newJobs.Contains(h.Wbs1.ToUpperInvariant())));
+                var train = GradeOn(rows, people, excluded, quarterly.Where(h => Q(h) <= end && Q(h) > end - 8), quarterly.Where(h => Q(h) <= end));
+                var fresh = quarterly.Where(h => Q(h) > end && newJobs.Contains(h.Wbs1.ToUpperInvariant())).ToList();
+                var onNew = GradeOn(rows, people, excluded, fresh, fresh);
                 var trained = train.Values.Where(r => r.HasGrade).Select(r => r.EmployeeId).ToList();
                 var ids = trained.Where(id => onNew.TryGetValue(id, out var o) && o.TotalEngHrs + o.TotalDraftHrs >= 200).ToList();
                 return (ids.Select(i => i.ToUpperInvariant()).ToList(), ids.ToDictionary(i => i.ToUpperInvariant(), i => onNew[i].RawValueIndex), ids.ToDictionary(i => i.ToUpperInvariant(), i => train[i].GradeRole), trained.Count);
@@ -244,7 +236,8 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
 
         // ── (d) ──
         var now = ways.Select(c => Value(cells, last, c)).ToArray();
-        var row = screen.ToDictionary(r => r.EmployeeId.ToUpperInvariant());
+        var inUse = screen.ToDictionary(r => r.EmployeeId.ToUpperInvariant());
+        var row = inUse;
         var size = graded.ToDictionary(i => i, i => { var m = cells.Where(x => x.Person == i && x.Q > last - 8 && proj[x.Job].TotalFee > 0).ToList(); return m.Sum(x => x.Hours * Math.Log(proj[x.Job].TotalFee)) / m.Sum(x => x.Hours); });
         double Rel(int w, string i) => Math.Log(V(now[w], i) / PerformanceScoring.Median(graded.Where(j => row[j].GradeRole == row[i].GradeRole).Select(j => V(now[w], j)).ToList()));
         var rel = ways.Select((_, w) => graded.ToDictionary(i => i, i => Rel(w, i))).ToArray();
@@ -270,13 +263,18 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
         // ── EFFECT ── the value alone is replaced; billable time, role and the 500-hour gate stay on 24 months.
         List<EmployeeSummaryRow> With(int w)
         {
-            var s = EmployeePerformanceService.Build(rows, hours, excluded);
+            var s = EmployeePerformanceService.Build(rows, hours, quarterly, excluded);
             foreach (var r in s.Where(r => r.HasGrade && now[w].ContainsKey(r.EmployeeId.ToUpperInvariant())))
             { var e = now[w][r.EmployeeId.ToUpperInvariant()]; r.ValueIndex = e.Effect; r.ValueLow = e.Low; r.ValueHigh = e.High; }
             PerformanceScoring.ScoreWithinRole(s);
             return s;
         }
         var results = ways.Select((_, w) => With(w).ToDictionary(r => r.EmployeeId.ToUpperInvariant())).ToArray();
+        // Measured against the rule in use until 23 Dec, way 1; way 4 has been the grade since (#160720).
+        row = results[0];
+        var appMoves = graded.Count(i => results[3][i].ProductivityScore != inUse[i].ProductivityScore || results[3][i].ProductivityGrade != inUse[i].ProductivityGrade);
+        _out.WriteLine($"PROOF: way 4's scores and letters against the app's own: {appMoves} of {graded.Count} differ");
+        Assert.Equal(0, appMoves);
         var yearNow = Value(cells, last, ways[1] with { Quarters = 4 });
         var yearBefore = Value(cells, last - 4, ways[1] with { Quarters = 4 });
         double YearRel(Dictionary<string, Est> t, string i) => V(t, i) / PerformanceScoring.Median(graded.Where(j => row[j].GradeRole == row[i].GradeRole).Select(j => V(t, j)).ToList());
@@ -284,7 +282,7 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
         var improved = both.Where(i => YearRel(yearNow, i) > YearRel(yearBefore, i) * 1.10).ToList();
         var slipped = both.Where(i => YearRel(yearNow, i) < YearRel(yearBefore, i) * 0.90).ToList();
         _out.WriteLine("");
-        _out.WriteLine($"EFFECT on the {graded.Count} graded today, against the grade on the screen. Way 1 here is the same rule by whole quarters: its changes are only the difference between quarters and days.");
+        _out.WriteLine($"EFFECT on the {graded.Count} graded today, against the grade by the rule in use until 23 Dec (way 1).");
         _out.WriteLine($"  In the last 4 quarters against the 4 before, the plain average of a person's jobs (against the typical of the role) rose by over 10% for {improved.Count} and fell by over 10% for {slipped.Count} of {both.Count}.");
         var ungraded = screen.Where(r => !r.HasGrade).Select(r => r.EmployeeId.ToUpperInvariant()).ToList();
         _out.WriteLine($"  Not graded today: {ungraded.Count}, by reason {string.Join("; ", screen.Where(r => !r.HasGrade).GroupBy(r => r.NoGradeReason).Select(g => $"{g.Key} {g.Count()}"))}; most production hours any of them has since 2020: {(ungraded.Count > 0 ? ungraded.Max(i => cells.Where(x => x.Person == i).Sum(x => x.Hours)) : 0):N0}.");
@@ -315,66 +313,24 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
                 + $"        a person 10% better alone: the value shows {always:P0} of it if always so, {late:P0} if it began a year ago ({late * 6:N1} points of score); average move of those whose value rose in the last year {(improved.Count > 0 ? improved.Average(Move) : 0):+0.0;-0.0}, fell {(slipped.Count > 0 ? slipped.Average(Move) : 0):+0.0;-0.0}");
         }
         if (Environment.GetEnvironmentVariable("KOR_GRADE_NAMES_OUT") is { Length: > 0 } path)
-            System.IO.File.WriteAllLines(path, new[] { $"Read from Deltek {DateTime.Now:yyyy-MM-dd HH:mm}. Score and letter today, then by each way (value changed only). NOT for git.", $"{"name",-26}{"role",-13}{"today",-9}" + string.Concat(ways.Select(c => $"{c.Key,-9}")) + "value rose in the last year" }
+            System.IO.File.WriteAllLines(path, new[] { $"Read from Deltek {DateTime.Now:yyyy-MM-dd HH:mm}. Score and letter by the rule until 23 Dec, then by each way; way 4 is the grade now (value changed only). NOT for git.", $"{"name",-26}{"role",-13}{"today",-9}" + string.Concat(ways.Select(c => $"{c.Key,-9}")) + "value rose in the last year" }
                 .Concat(graded.OrderBy(i => row[i].GradeRole).ThenByDescending(i => row[i].ProductivityScore).Select(i => $"{row[i].EmployeeName,-26}{row[i].GradeRole,-13}{row[i].ProductivityScore + " " + row[i].ProductivityGrade,-9}"
                     + string.Concat(results.Select(r => $"{r[i].ProductivityScore + " " + r[i].ProductivityGrade,-9}")) + (improved.Contains(i) ? "rose" : slipped.Contains(i) ? "fell" : ""))));
     }
 
-    /// <summary>The production fit (ContributionModel.Fit) with two things it does not take: lambda, and a weight per job that halves
-    /// with the job's age (hours-weighted, in months before the end quarter). Plain = the hours-weighted average of the jobs' indexes.</summary>
-    private static Dictionary<string, Est> StudyValue(IEnumerable<Cell> cells, int end, Way c, Func<string, double?> index, Func<string, bool> billed, Func<string, double> y, bool yIsMadeUp)
-    {
-        var jobs = cells.Where(x => index(x.Job).HasValue).GroupBy(x => x.Job)
-            .Select(g => (Job: g.Key, Team: g.GroupBy(x => x.Person).Select(p => (Person: p.Key, H: p.Sum(x => x.Hours))).Where(p => p.H > 0).ToList(),
-                Age: 3 * g.Where(x => x.Hours > 0).Sum(x => x.Hours * (end - x.Q)) / Math.Max(1e-9, g.Where(x => x.Hours > 0).Sum(x => x.Hours)))).ToList();
-        if (c.Plain)
-            return jobs.SelectMany(j => j.Team.Select(p => (p.Person, p.H, X: yIsMadeUp ? y(j.Job) : index(j.Job)!.Value))).GroupBy(p => p.Person)
-                .ToDictionary(g => g.Key, g => { var v = g.Sum(p => p.H * p.X) / g.Sum(p => p.H); if (yIsMadeUp) v = Math.Exp(v); return new Est(v, v, v, 0); });
-        jobs = jobs.Where(j => j.Team.Sum(p => p.H) >= ContributionModel.MinTeamHours && billed(j.Job)).ToList();
-        var people = jobs.SelectMany(j => j.Team.Select(p => p.Person)).Distinct().OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
-        var idx = people.Select((p, i) => (p, i)).ToDictionary(x => x.p, x => x.i);
-        var n = people.Count;
-        var m = new double[n, 2 * n + 1];
-        var exposure = new double[n];
-        var lines = new List<(double W, double Y, (int I, double S)[] X)>();
-        foreach (var j in jobs)
-        {
-            var total = j.Team.Sum(p => p.H);
-            var w = Math.Min(total, 1000) / 1000.0 * (c.HalfLife is double hl ? Math.Pow(0.5, j.Age / hl) : 1);
-            var x = j.Team.Select(p => (I: idx[p.Person], S: p.H / total)).ToArray();
-            var yj = y(j.Job);
-            lines.Add((w, yj, x));
-            foreach (var (i, si) in x)
+    /// <summary>Ways 2 and 2b: the hours-weighted average of the jobs' indexes, no fit. With made-up results, of those.</summary>
+    private static Dictionary<string, Est> StudyPlainAverage(IReadOnlyList<Cell> cells, Func<string, double?> index, Func<string, double>? lnResult)
+        => cells.Where(x => index(x.Job).HasValue).GroupBy(x => (x.Person, x.Job)).Select(g => (g.Key.Person, H: g.Sum(x => x.Hours), X: lnResult?.Invoke(g.Key.Job) ?? index(g.Key.Job)!.Value))
+            .Where(p => p.H > 0).GroupBy(p => p.Person).ToDictionary(g => g.Key, g =>
             {
-                exposure[i] += si;
-                m[i, 2 * n] += w * si * yj;
-                foreach (var (k, sk) in x) m[i, k] += w * si * sk;
-            }
-        }
-        for (var i = 0; i < n; i++) { m[i, i] += c.Lambda; m[i, n + i] = 1; }
-        for (var p = 0; p < n; p++)
-        {
-            var piv = m[p, p];
-            for (var k = 0; k <= 2 * n; k++) m[p, k] /= piv;
-            for (var r = 0; r < n; r++)
-            {
-                if (r == p || m[r, p] == 0) continue;
-                var f = m[r, p];
-                for (var k = 0; k <= 2 * n; k++) m[r, k] -= f * m[p, k];
-            }
-        }
-        var sw = lines.Sum(l => l.W);
-        var sigma2 = sw > 0 ? lines.Sum(l => { var e = l.Y - l.X.Sum(v => m[v.I, 2 * n] * v.S); return l.W * e * e; }) / sw : 0;
-        return people.Select((p, i) => (p, i)).ToDictionary(t => t.p, t =>
-        {
-            var b = m[t.i, 2 * n]; var se = Math.Sqrt(Math.Max(0, sigma2 * m[t.i, n + t.i]));
-            return new Est(Math.Exp(b), Math.Exp(b - ContributionModel.Z80 * se), Math.Exp(b + ContributionModel.Z80 * se), exposure[t.i]);
-        });
-    }
+                var v = g.Sum(p => p.H * p.X) / g.Sum(p => p.H);
+                if (lnResult is not null) v = Math.Exp(v);
+                return new Est(v, v, v, 0);
+            });
 
     /// <summary>The grade's own builder on a chosen set of quarters as its review period (shared by the trust test and the study).</summary>
     private static Dictionary<string, EmployeeSummaryRow> GradeOn(IReadOnlyList<HistoricalProjectRow> rows, Dictionary<string, (string EmployeeId, string EmployeeName, bool Gradable)> who,
-        HashSet<string> excluded, IEnumerable<QuarterlyEmployeeHours> period)
+        HashSet<string> excluded, IEnumerable<QuarterlyEmployeeHours> period, IEnumerable<QuarterlyEmployeeHours> since2020)
         => EmployeePerformanceService.Build(rows, period.GroupBy(h => (Id: h.EmployeeId.ToUpperInvariant(), Job: h.Wbs1.ToUpperInvariant())).Select(g =>
         {
             var first = g.First();
@@ -387,7 +343,10 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
                 EngHrs = eng, DraftHrs = draft, BillableHrs = bill, TotalHrs = total, LeaveHrs = leave,
                 RecentEngHrs = eng, RecentDraftHrs = draft, RecentBillableHrs = bill, RecentTotalHrs = total, RecentLeaveHrs = leave,
             };
-        }).ToList(), excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        }).ToList(),
+            // Named by person here: the builder reads who an ID belongs to from the period's rows, and an earlier ID can have none in it.
+            since2020.Select(h => new QuarterlyEmployeeHours { EmployeeId = who.TryGetValue(h.EmployeeId, out var w) ? w.EmployeeId : h.EmployeeId, Wbs1 = h.Wbs1, Year = h.Year, Quarter = h.Quarter, EngHrs = h.EngHrs, DraftHrs = h.DraftHrs }).ToList(),
+            excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A job whose Deltek name holds an Okanagan town (LiveRegionEffect and the study).</summary>
     private static bool OkanaganNamed(HistoricalProjectRow p)

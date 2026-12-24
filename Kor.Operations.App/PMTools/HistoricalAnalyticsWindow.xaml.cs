@@ -128,8 +128,8 @@ namespace Kor.Operations.PMTools
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
                 StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (reread ? " Read again at the new budget rates." : "") + (!links.WasRead ? " " + links.Status + " These grades are not saved." : "") + (_vm.UnknownStatusText.Length > 0 ? " " + _vm.UnknownStatusText : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
-                // The billable-time trend on Performance Summary (Ian 20 Dec #157085): quarterly hours, loaded after the screen
-                // is up so it does not slow the first view; a failure takes the trend down and says so, never a wrong figure.
+                // The hours by quarter since 2020, loaded after the screen is up so they do not slow the first view: the staff grades (their
+                // value of work, #160720) and the billable-time trend (#157085) are built when they are in. A failure says so, never a wrong figure.
                 try
                 {
                     _vm.SetQuarterlyHours(await Task.Run(() => _svc.LoadQuarterlyEmployeeHoursSync(System.Threading.CancellationToken.None)));
@@ -143,8 +143,9 @@ namespace Kor.Operations.PMTools
                 catch (Exception qex)
                 {
                     // D36 (Codex 20 Dec): a failed trend load says so; it used to leave "loading" on screen for good.
-                    Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary trend did not load.");
+                    Serilog.Log.Warning(qex, "Quarterly hours for the Performance Summary grades and trend did not load.");
                     await _vm.SetQuarterlyHoursFailed();
+                    StatusText.Text += " The hours by quarter could not be read, so there are no staff grades.";
                     UpdateDetailVisibility();
                 }
             }

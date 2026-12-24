@@ -14,7 +14,7 @@ public sealed class EmployeePerformanceServiceTests
     [Fact]
     public void Build_EmptyHours_ReturnsEmpty()
     {
-        var rows = EmployeePerformanceService.Build([], [], []);
+        var rows = Dated.Build([], [], []);
 
         Assert.Empty(rows);
     }
@@ -22,7 +22,7 @@ public sealed class EmployeePerformanceServiceTests
     [Fact]
     public void Build_FiltersExcludedEmployeeId()
     {
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 1000, billed: 1000, prodHrs: 10, constructionType: "Tower")],
             [Hours("EX", "P1", engHrs: 10, totalHrs: 10)],
             new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "EX" });
@@ -33,7 +33,7 @@ public sealed class EmployeePerformanceServiceTests
     [Fact]
     public void Build_CreditsBilledFeeByShareOfProductionHours_NotContractFee()
     {
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 5000, billed: 1000, prodHrs: 20, constructionType: "Tower")],
             [
                 Hours("E1", "P1", engHrs: 10, totalHrs: 10),
@@ -49,7 +49,7 @@ public sealed class EmployeePerformanceServiceTests
     [Fact]
     public void Build_PrimaryConstructionTypeUsesMostProductionHoursInThePeriod()
     {
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [
                 Project("P1", fee: 1000, billed: 1000, prodHrs: 10, constructionType: "Tower"),
                 Project("P2", fee: 1000, billed: 1000, prodHrs: 20, constructionType: "Retail"),
@@ -69,7 +69,7 @@ public sealed class EmployeePerformanceServiceTests
     {
         // Both jobs are $200K (one fee band). P1 bills $100/h, P2 $200/h: the band's typical is $150/h.
         // Each person alone on one job of 600 h (weight 0.6): the ridge estimate is ln(index) x 0.6 / (0.6 + 8).
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [
                 Project("P1", fee: 200_000, billed: 60_000, prodHrs: 600, constructionType: ""),
                 Project("P2", fee: 200_000, billed: 120_000, prodHrs: 600, constructionType: ""),
@@ -111,7 +111,7 @@ public sealed class EmployeePerformanceServiceTests
             Hours("A", "P1", engHrs: 300), Hours("B", "P1", engHrs: 300),
             Hours("A", "P2", engHrs: 600), Hours("B", "P3", engHrs: 600),
         };
-        var fit = ContributionModel.Fit(projects, hours, EmployeePerformanceService.BandMedians(projects.Values));
+        var fit = Dated.Fit(projects, hours);
 
         Assert.True(fit["A"].Effect > 1.0);
         Assert.True(fit["B"].Effect < fit["A"].Effect);
@@ -123,7 +123,7 @@ public sealed class EmployeePerformanceServiceTests
     public void Build_LeaveIsNotAvailableTime()
     {
         // 600 h on the project, 200 h of vacation, 200 h of general overhead: billable % = 600 / (1000 - 200) = 75%.
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: "")],
             [
                 Hours("E1", "P1", engHrs: 600, totalHrs: 600),
@@ -145,7 +145,7 @@ public sealed class EmployeePerformanceServiceTests
     {
         // 600 project + 100 BD + 50 marketing + 250 general overhead = 1000 available: billable = (600 + 0.5 x 150) / 1000.
         var w = EmployeePerformanceService.BdCreditWeight;   // derived, not pinned: changing the weight needs no test edit (review 5746)
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 200_000, billed: 90_000, prodHrs: 600, constructionType: "")],
             [
                 Hours("E1", "P1", engHrs: 600, totalHrs: 600),
@@ -175,7 +175,7 @@ public sealed class EmployeePerformanceServiceTests
     public void Build_PartnersAreGradedLikeEveryone_ThinDataIsNotAndSaysWhy()
     {
         // Ian 19 Dec: "I WANT partners included in the grading" / "Why are we grading them differently?" (#157036).
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 200_000, billed: 150_000, prodHrs: 1500, constructionType: "")],
             [
                 Hours("P0006", "P1", engHrs: 700, totalHrs: 700),
@@ -205,7 +205,7 @@ public sealed class EmployeePerformanceServiceTests
     [Fact]
     public void Build_OnlyThePeriodIsGraded_CareerIsShownBeside()
     {
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 200_000, billed: 100_000, prodHrs: 1000, constructionType: "")],
             [new EmployeeProjectHours { EmployeeId = "E1", EmployeeName = "E1", Wbs1 = "P1", EngHrs = 1000, TotalHrs = 1000, RecentEngHrs = 0, RecentTotalHrs = 0 }],
             []);

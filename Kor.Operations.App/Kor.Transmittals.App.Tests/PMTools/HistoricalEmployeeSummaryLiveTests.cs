@@ -42,7 +42,7 @@ public sealed partial class HistoricalEmployeeSummaryLiveTests
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        var summary = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded);
 
         var folded = hours.Where(h => !h.EmployeeId.Equals(h.SourceEmployeeId, StringComparison.OrdinalIgnoreCase))
             .GroupBy(h => (h.SourceEmployeeId, h.EmployeeId))
@@ -142,8 +142,8 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
             EngHrs = recent.GetValueOrDefault(p.Wbs1).Eng, DraftHrs = recent.GetValueOrDefault(p.Wbs1).Draft,
         }).ToList();
 
-        var life = EmployeePerformanceService.Build(rows, hours, excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
-        var window = EmployeePerformanceService.Build(windowRows, hours, excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        var life = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        var window = EmployeePerformanceService.Build(windowRows, hours, QuarterlyOf(odbc, fin), excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
         LiveReport.RequireSample("graded people", life.Values.Count(r => r.HasGrade), 2);
         static string G(EmployeeSummaryRow r) => r.HasGrade
             ? $"{r.ProductivityScore,3:N0} {r.ProductivityGrade,-3} ({r.ScoreLow,3:N0}-{r.ScoreHigh,3:N0}) value {r.ValueIndex:0.00} vs typ {r.EfficiencyScore,3:N0}, {r.ValueProjects,3} jobs" : "n/a " + r.NoGradeReason;
@@ -177,7 +177,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var summary = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToList();
+        var summary = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded).Where(r => r.HasGrade).ToList();
 
         LiveReport.RequireSample("graded people", summary.Count, 2);   // D97
         var firmBd = hours.Where(h => EmployeePerformanceService.IsBd(h.Wbs1)).Sum(h => h.RecentTotalHrs);
@@ -268,7 +268,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        var summary = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded);
         var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         static bool Active(HistoricalProjectRow p) => (p.Status ?? "").Trim().Equals("A", StringComparison.OrdinalIgnoreCase);
 
@@ -327,7 +327,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         // The same people the summary grades, with their folded IDs.
-        var people = EmployeePerformanceService.Build(rows, hours, excluded)
+        var people = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded)
             .Where(r => r.TotalEngHrs + r.TotalDraftHrs >= 500).ToList();
         var idToPerson = people.SelectMany(p => p.DeltekIds.Select(id => (id, p.EmployeeId)))
             .ToDictionary(x => x.id, x => x.EmployeeId, StringComparer.OrdinalIgnoreCase);
@@ -452,7 +452,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        var summary = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded);
         LiveReport.RequireSample("people in the summary", summary.Count(), 2);   // D97
         var names = hours.GroupBy(h => h.EmployeeId, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().EmployeeName, StringComparer.OrdinalIgnoreCase);
         var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -522,7 +522,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
             .ToDictionary(g => g.Key, g => g.First().EmployeeId, StringComparer.OrdinalIgnoreCase);
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var staff = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.GradeRole is "Engineering" or "Drafting").Select(r => r.EmployeeId)
+        var staff = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded).Where(r => r.GradeRole is "Engineering" or "Drafting").Select(r => r.EmployeeId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var medians = EmployeePerformanceService.BandMedians(proj.Values);
@@ -580,8 +580,9 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
 
     /// <summary>
     /// Row 10464 (D28): the trust figures on the CURRENT grade. Every number comes out of the grade's own builder
-    /// (EmployeePerformanceService.Build), fed quarterly hours for a chosen set of quarters as its review period, so there is
-    /// no second copy of the method here (the 19 Dec tests above hold their own, on all years since 2020).
+    /// (EmployeePerformanceService.Build), fed quarterly hours for a chosen set of quarters as its review period and the hours since 2020 up to
+    /// the same day for the value, so there is no second copy of the method here (the 19 Dec tests above hold their own). How this way of
+    /// working out the value compares with others is LiveGradingMethodStudy.
     ///  - STABLE: the last 8 quarters. Billable %: alternate quarters. Value: the person's jobs dealt at random into two
     ///    halves, 200 seeded deals, the median agreement (one deal is luck). People graded on the full 8 quarters, with half the
     ///    grade's minimum hours in each half.
@@ -609,8 +610,8 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
             .ToDictionary(g => g.Key, g => (g.First().EmployeeId, g.First().EmployeeName, Gradable: g.Any(h => h.IsGradable)), StringComparer.OrdinalIgnoreCase);
 
         static int Q(QuarterlyEmployeeHours h) => h.Year * 4 + h.Quarter;
-        Dictionary<string, EmployeeSummaryRow> Grade(IEnumerable<QuarterlyEmployeeHours> period)
-            => GradeOn(rows, who, excluded, period);
+        Dictionary<string, EmployeeSummaryRow> Grade(IEnumerable<QuarterlyEmployeeHours> period, IEnumerable<QuarterlyEmployeeHours> since2020)
+            => GradeOn(rows, who, excluded, period, since2020);
         static double Prod(EmployeeSummaryRow r) => r.TotalEngHrs + r.TotalDraftHrs;
         (double Rho, int N) Agree(IEnumerable<string> ids, Dictionary<string, EmployeeSummaryRow> a, Dictionary<string, EmployeeSummaryRow> b,
             double minA, double minB, Func<EmployeeSummaryRow, double?> fa, Func<EmployeeSummaryRow, double?> fb)
@@ -627,24 +628,25 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
 
         var last = quarterly.Max(Q);
         var window = quarterly.Where(h => Q(h) > last - 8).ToList();
-        var full = Grade(window);
+        var full = Grade(window, quarterly);
         var graded = full.Values.Where(r => r.HasGrade).Select(r => r.EmployeeId).ToList();
-        // The quarters stand in for the screen's 24 months to the day: the two must grade nearly the same.
-        var screen = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+        // The quarters stand in for the screen's 24 months to the day (billable time; the value is by quarter in both): the two must grade nearly the same.
+        var screen = EmployeePerformanceService.Build(rows, hours, quarterly, excluded).Where(r => r.HasGrade).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
         LiveReport.RequireSample("people graded on the last 8 quarters", graded.Count, 10);
         var both = graded.Where(screen.ContainsKey).ToList();
         _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: graded on the last 8 quarters {graded.Count}, on the screen {screen.Count}, in both {both.Count}; largest score difference {both.Max(id => Math.Abs(full[id].ProductivityScore - screen[id].ProductivityScore)):N0}");
 
-        var odd = Grade(window.Where(h => Q(h) % 2 == 1)); var even = Grade(window.Where(h => Q(h) % 2 == 0));
+        var odd = Grade(window.Where(h => Q(h) % 2 == 1), quarterly.Where(h => Q(h) % 2 == 1)); var even = Grade(window.Where(h => Q(h) % 2 == 0), quarterly.Where(h => Q(h) % 2 == 0));
         var b1 = Agree(graded, odd, even, half, half, Billable, Billable);
         var v1 = Agree(graded, odd, even, half, half, Value, Value);
         _out.WriteLine($"STABLE, alternate quarters: billable {b1.Rho:N2} (n {b1.N}); value {v1.Rho:N2} (n {v1.N}; the same jobs sit in both halves)");
-        var jobs = window.Select(h => h.Wbs1.ToUpperInvariant()).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var jobs = quarterly.Select(h => h.Wbs1.ToUpperInvariant()).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
         var deals = Enumerable.Range(0, 200).Select(seed =>
         {
             var rnd = new Random(seed);
             var left = jobs.Where(_ => rnd.Next(2) == 0).ToHashSet(StringComparer.Ordinal);
-            var a = Grade(window.Where(h => left.Contains(h.Wbs1.ToUpperInvariant()))); var b = Grade(window.Where(h => !left.Contains(h.Wbs1.ToUpperInvariant())));
+            bool Left(QuarterlyEmployeeHours h) => left.Contains(h.Wbs1.ToUpperInvariant());
+            var a = Grade(window.Where(Left), quarterly.Where(Left)); var b = Grade(window.Where(h => !Left(h)), quarterly.Where(h => !Left(h)));
             var fit = Agree(graded, a, b, half, half, Value, Value);
             var raw = Agree(graded, a, b, half, half, r => r.RawValueIndex, r => r.RawValueIndex);
             return (Fit: fit.Rho, Raw: raw.Rho, fit.N);
@@ -653,36 +655,19 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         _out.WriteLine($"STABLE, jobs in two halves, 200 deals: value {Spread(deals.Select(d => d.Fit))}; plain job average {Spread(deals.Select(d => d.Raw))}; people {deals.Min(d => d.N)}-{deals.Max(d => d.N)}");
 
         var before2025 = quarterly.Where(h => h.Year < 2025 && h.EngHrs + h.DraftHrs > 0).Select(h => h.Wbs1.ToUpperInvariant()).ToHashSet(StringComparer.Ordinal);
-        var train = Grade(quarterly.Where(h => h.Year is 2023 or 2024));
-        var later = Grade(quarterly.Where(h => h.Year >= 2025));
+        var train = Grade(quarterly.Where(h => h.Year is 2023 or 2024), quarterly.Where(h => h.Year < 2025));
+        var later = Grade(quarterly.Where(h => h.Year >= 2025), quarterly);
         var newJobs = quarterly.Where(h => h.Year >= 2025 && h.EngHrs + h.DraftHrs > 0 && !before2025.Contains(h.Wbs1.ToUpperInvariant()))
             .GroupBy(h => h.Wbs1.ToUpperInvariant()).Where(g => g.Sum(h => h.EngHrs + h.DraftHrs) >= EmployeePerformanceService.BandMedianMinHours
                 && rows.Any(p => p.Wbs1.Equals(g.Key, StringComparison.OrdinalIgnoreCase) && p.FeeBilledWithUnposted > 0)).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
-        var onNew = Grade(quarterly.Where(h => h.Year >= 2025 && newJobs.Contains(h.Wbs1.ToUpperInvariant())));
+        var fresh = quarterly.Where(h => h.Year >= 2025 && newJobs.Contains(h.Wbs1.ToUpperInvariant())).ToList();
+        var onNew = Grade(fresh, fresh);
         var trained = train.Values.Where(r => r.HasGrade).Select(r => r.EmployeeId).ToList();
         LiveReport.RequireSample("people graded on 2023-24", trained.Count, 3);
         var pb = Agree(trained, train, later, 0, half, Billable, Billable);
         var pv = Agree(trained, train, onNew, 0, 200, Value, r => r.RawValueIndex);
         var pr = Agree(trained, train, onNew, 0, 200, r => r.RawValueIndex, r => r.RawValueIndex);
         _out.WriteLine($"PREDICTS, 2023-24 to 2025-26: billable {pb.Rho:N2} (n {pb.N}); value on {newJobs.Count} new jobs {pv.Rho:N2} (n {pv.N}); plain job average {pr.Rho:N2} (n {pr.N}); graded on 2023-24 {trained.Count}");
-
-        // LIKE FOR LIKE: the same people, builder and new jobs, with the value fitted on every year since 2020 instead of 24
-        // months (what the grade did until 20 Dec), and how often the longer period agrees better when the people are redrawn.
-        var trainAll = Grade(quarterly.Where(h => h.Year < 2025));
-        var same = trained.Where(id => trainAll.ContainsKey(id) && onNew.ContainsKey(id) && Prod(onNew[id]) >= 200
-            && Value(train[id]).HasValue && Value(trainAll[id]).HasValue).ToList();
-        double Rho(IReadOnlyList<string> ids, Dictionary<string, EmployeeSummaryRow> t) => Spearman(ids.Select(id => t[id].ValueIndex), ids.Select(id => onNew[id].RawValueIndex));
-        var draw = new Random(1);
-        var gaps = Enumerable.Range(0, 5000).Select(_ => { var ids = same.Select(_ => same[draw.Next(same.Count)]).ToList(); return Rho(ids, trainAll) - Rho(ids, train); }).OrderBy(x => x).ToList();
-        _out.WriteLine($"SAME {same.Count} PEOPLE, value predicts new jobs: 24 months {Rho(same, train):N2}, all years since 2020 {Rho(same, trainAll):N2}; difference, 80% of redraws {gaps[500]:N2} to {gaps[4500]:N2}, longer period better in {gaps.Count(g => g > 0) / 5000.0:P0}");
-        var allJobs = quarterly.Select(h => h.Wbs1.ToUpperInvariant()).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
-        var allDeals = Enumerable.Range(0, 200).Select(seed =>
-        {
-            var rnd = new Random(seed);
-            var left = allJobs.Where(_ => rnd.Next(2) == 0).ToHashSet(StringComparer.Ordinal);
-            return Agree(graded, Grade(quarterly.Where(h => left.Contains(h.Wbs1.ToUpperInvariant()))), Grade(quarterly.Where(h => !left.Contains(h.Wbs1.ToUpperInvariant()))), half, half, Value, Value).Rho;
-        }).ToList();
-        _out.WriteLine($"SAME PEOPLE, jobs in two halves, all years since 2020: value {Spread(allDeals)}");
     }
 
     /// <summary>
@@ -706,7 +691,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        var summary = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded);
         LiveReport.RequireSample("people in the summary", summary.Count(), 2);   // D97
         var known = rows.Select(r => r.Wbs1).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -784,7 +769,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var graded = EmployeePerformanceService.Build(rows, hours, excluded).Where(r => r.HasGrade).ToList();
+        var graded = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded).Where(r => r.HasGrade).ToList();
         var proj = rows.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var medians = EmployeePerformanceService.BandMedians(proj.Values);
         var idToPerson = graded.SelectMany(p => (p.DeltekIds.Count > 0 ? p.DeltekIds : new[] { p.EmployeeId }).Select(id => (id, p.EmployeeId)))
@@ -905,7 +890,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var summary = EmployeePerformanceService.Build(rows, hours, excluded);
+        var summary = EmployeePerformanceService.Build(rows, hours, QuarterlyOf(odbc, fin), excluded);
         EmployeeTrend.Apply(summary, svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None));
         var person = summary.Single(r => r.EmployeeName.Contains(who, StringComparison.OrdinalIgnoreCase));
 
@@ -956,6 +941,9 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var beta = people.Select((p, i) => (p, b: m[i, n])).ToDictionary(x => x.p, x => x.b, StringComparer.OrdinalIgnoreCase);
         return (beta, exposure);
     }
+
+    private static List<QuarterlyEmployeeHours> QuarterlyOf(Kor.Operations.App.Options.DeltekOdbcOptions odbc, Kor.Operations.App.Options.FinancialsOptions? fin)
+        => new HistoricalAnalyticsService(odbc, fin).LoadQuarterlyEmployeeHoursSync(CancellationToken.None);
 
     /// <summary>Ranks from 1, ties at their average.</summary>
     private static double[] Ranks(double[] v)

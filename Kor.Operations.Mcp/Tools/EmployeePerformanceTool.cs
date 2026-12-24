@@ -69,7 +69,7 @@ public sealed class EmployeePerformanceTool
             await Task.WhenAll(projectTask, hoursTask, quarterlyTask).ConfigureAwait(false);
 
             var excluded = _options.Value.EmployeeSummaryExcludedIds;
-            var rows = EmployeePerformanceService.Build(projectTask.Result, hoursTask.Result, excluded, out var leftOut);
+            var rows = EmployeePerformanceService.Build(projectTask.Result, hoursTask.Result, quarterlyTask.Result, excluded, out var leftOut);
             var noStatus = EmployeeAnalyticsService.PeopleWithNoStatus(hoursTask.Result.Where(h => !excluded.Contains(h.EmployeeId)));
             // Billable-time trend, shown not scored, the same EmployeeTrend as the WPF Performance Summary (Ian 20 Dec #157085).
             var trendBand = EmployeeTrend.Apply(rows, quarterlyTask.Result);

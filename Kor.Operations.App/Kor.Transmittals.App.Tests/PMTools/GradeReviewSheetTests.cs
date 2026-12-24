@@ -46,7 +46,7 @@ public sealed class GradeReviewSheetTests
         Assert.Contains(GradeTrust.Heading, html);
         Assert.All(GradeTrust.Points, p => Assert.Contains(System.Net.WebUtility.HtmlEncode(p), html));
         Assert.Contains("…and 2 more projects", html);                    // 8 jobs listed, the rest counted
-        Assert.Contains("Work done in the last 24 months to 20 Dec 2026", html);
+        Assert.Contains("Billable time: the last 24 months to 20 Dec 2026. Value of work: jobs since 2020, older ones counting less", html);
     }
 
     /// <summary>22 Dec 2026: a job with labour before 2019 has no rate; its placeholder index of 1 was printed as "1.00 × the typical rate".</summary>
@@ -143,9 +143,9 @@ public sealed class GradeReviewSheetTests
         Assert.Equal(5, GradeTrust.ShortPoints.Count);
         Assert.Equal(GradeTrust.MeasuredOn, GradeTrust.ShortPoints[4]);
         Assert.Contains("0.90", GradeTrust.Points[0]);   // the measured figures (#157897, #157047)
-        Assert.Contains("0.61", GradeTrust.Points[0]);    // 3-5 (third review): measured again on 23 Dec, on the rule of 22 Dec
+        Assert.Contains("0.73", GradeTrust.Points[0]);    // measured on 23 Dec, on the rule of 23 Dec (#160720)
         Assert.Contains("0.81", GradeTrust.Points[1]);
-        Assert.Contains("0.34", GradeTrust.Points[1]);
+        Assert.Contains("0.52", GradeTrust.Points[1]);
         Assert.Contains("0.84 vs 0.83", GradeTrust.Points[2]);
     }
 }
