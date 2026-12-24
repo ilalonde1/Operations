@@ -629,7 +629,7 @@ namespace Kor.Operations.PMTools
                 new DetailMetric("Billed Fee Per Hour", row.RatedProductionHrs > 0 ? row.FeePerHr.ToString("$#,##0") : "—", $"Billed fee credited ÷ the {row.RatedProductionHrs:N0} production hours on jobs that have a rate; {row.UnratedProductionHrs:N0} h are on jobs that have none (labour before 1 January 2019) and are left out. The grade uses the value index below instead, which compares each job with jobs of the same fee size."),
                 new DetailMetric("Average Project Fee", row.ProjectCount > 0 ? row.AvgProjectFee.ToString("$#,##0") : "—", "Average fee of the projects this person worked on. Higher = they tend to work on bigger projects."),
 
-                DetailMetric.Header("VALUE OF WORK (JOBS SINCE 2020, OLDER ONES COUNTING LESS)", "#2563EB"),
+                DetailMetric.Header("VALUE OF WORK (JOBS SINCE 2020)", "#2563EB"),
                 new DetailMetric("Value (Own Effect)", row.ValueProjects > 0 ? $"{row.ValueIndex:0.00} ({row.ValueLow:0.00}–{row.ValueHigh:0.00})" : "— (not measured)", row.ValueProjects == 0
                     ? $"No billed job with a team worked on since 2020, so there is nothing to measure the value of the work on."
                     : $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, from {row.ValueExposure:N0} projects' worth of hours; 80% range in brackets. {EmployeePerformanceService.PeriodRule} The plain average over the jobs of the last {months} months is {row.RawValueIndex:0.00}."),
@@ -686,7 +686,7 @@ namespace Kor.Operations.PMTools
             metrics.AddRange(trendMetrics);
             // The working behind the value figure (row 10365: answer any challenge line by line).
             var worked = row.WorkedLines;
-            metrics.Add(DetailMetric.Header($"THE WORKING: {worked.Count} PROJECTS IN THE LAST {months} MONTHS, MOST HOURS FIRST", "#0F766E"));
+            metrics.Add(DetailMetric.Header($"THE WORKING: {worked.Count} PROJECTS, LAST {months} MONTHS", "#0F766E"));
             metrics.Add(DetailMetric.Explanation(EarlierJobsNote, "#F0F9FF"));
             foreach (var w in worked.Take(25))
                 metrics.Add(w.HoursIncomplete

@@ -201,7 +201,7 @@ public sealed class GradeValueSince2020Tests
         vm.SetQuarterlyHours(Dated.From(hours).Append(Dated.Row("B", "GOOD", 2023, 1, 750)).ToList());
         vm.SetEmployeeSummaryDetail(vm.EmployeeSummaryRows.Single(r => r.EmployeeId == "B")).GetAwaiter().GetResult();
         Draw("graded");
-        Assert.Contains("VALUE OF WORK (JOBS SINCE 2020, OLDER ONES COUNTING LESS)", vm.DetailMetrics.Select(m => m.Label));
+        Assert.Contains("VALUE OF WORK (JOBS SINCE 2020)", vm.DetailMetrics.Select(m => m.Label));
         Assert.Contains("Person B", Words(), StringComparison.Ordinal);
     });
 }
