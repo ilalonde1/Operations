@@ -682,7 +682,7 @@ public sealed class StandardDetailsWindowUiTests
     {
         // walk 2, 8 Dec: Save layout 12:08:35-12:14:04 (5.5 min), Publish to Master 10:12-10:32 (20 min)
         Assert.Equal("about 5-6 minutes", StandardDetailsWindow.SaveLayoutDuration);
-        Assert.Equal("about 20 minutes", StandardDetailsWindow.PublishDuration);
+        Assert.Equal("about 35 minutes", StandardDetailsWindow.PublishDuration);
     }
 
     /// <summary>Walk 2, 8 Dec: after Find sets, choosing "New set…" left the chosen set's instructions in the box, and Add to

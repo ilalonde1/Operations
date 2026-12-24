@@ -1247,9 +1247,9 @@ public partial class StandardDetailsWindow
     }
 
     // Each timed once (walk 2, 8 Dec): Save layout 12:08:35-12:14:04 = 5.5 min on a freshly opened MASTER (a later run in the
-    // same Revit session may be quicker); Publish to Master 10:12-10:32 = 20 min. Re-time and change here if they drift.
+    // same Revit session may be quicker); Publish to Master 10:12-10:32 = 20 min, but the last two (22 and 23 Dec) took 34 min each by their file stamps. Re-time and change here if they drift.
     internal const string SaveLayoutDuration = "about 5-6 minutes";
-    internal const string PublishDuration = "about 20 minutes";
+    internal const string PublishDuration = "about 35 minutes";
 
     /// <summary>F03 (audit 18 Dec): what the publish checks on the MASTER, exactly. It used to say "any edit made to it in Revit stops the
     /// publish", while only the standard sheets' viewports and titles are compared; every other edit saved into the MASTER is replaced.</summary>
