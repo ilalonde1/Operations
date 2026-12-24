@@ -133,12 +133,6 @@ namespace Kor.Operations.PMTools
                 try
                 {
                     _vm.SetQuarterlyHours(await Task.Run(() => _svc.LoadQuarterlyEmployeeHoursSync(System.Threading.CancellationToken.None)));
-                    // A person's details already open get their trend card now, not on the next click (review 5797).
-                    if (_vm.IsPerformanceSummaryView && EmployeeGrid.SelectedItem is EmployeeSummaryRow open)
-                    {
-                        try { await _vm.SetEmployeeSummaryDetail(open); UpdateDetailVisibility(); }
-                        catch (Exception pex) { Serilog.Log.Warning(pex, "The open person's details did not refresh with the trend (the trend itself loaded)."); }
-                    }
                 }
                 catch (Exception qex)
                 {

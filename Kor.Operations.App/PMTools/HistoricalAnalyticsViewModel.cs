@@ -911,7 +911,9 @@ namespace Kor.Operations.PMTools
         /// the grades are built, and saved, here, once the load's rows are in.</summary>
         public void SetQuarterlyHours(List<QuarterlyEmployeeHours> hours)
         {
-            _quarterlyHours = hours ?? new List<QuarterlyEmployeeHours>();
+            // Nothing read is a failed read: grades built on it would be nobody's, and saving them would take the quarter's saved ones away.
+            if (hours is not { Count: > 0 }) { _ = SetQuarterlyHoursFailed(); return; }
+            _quarterlyHours = hours;
             _quarterlyLoaded = true;
             _quarterlyFailed = false;   // D36 (third review): the last read decides, whichever came before it
             if (_allRows.Count > 0 && !_loadRunning)

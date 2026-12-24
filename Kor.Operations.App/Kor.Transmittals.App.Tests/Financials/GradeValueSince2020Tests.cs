@@ -144,6 +144,7 @@ public sealed class GradeValueSince2020Tests
         Assert.Contains("Value of work: jobs since 2020", html, StringComparison.Ordinal);
         Assert.DoesNotContain("projects' worth of hours in the last", ThirdReviewPackage6Tests.Source("Kor.Operations.Business", "Analytics", "GradeReasoning.cs"), StringComparison.Ordinal);
         Assert.Contains("since 2020", new HistoricalAnalyticsViewModel().GradesUseEveryJobText, StringComparison.Ordinal);
+        Assert.Contains($"last {EmployeePerformanceService.ReviewWindowMonths} months", HistoricalAnalyticsViewModel.EarlierJobsNote, StringComparison.Ordinal);
         Assert.Contains(GradeTrust.Points, p => p.Contains("20 people", StringComparison.Ordinal) && p.Contains("not proven", StringComparison.Ordinal));
     }
 
@@ -166,6 +167,13 @@ public sealed class GradeValueSince2020Tests
         // The next load cannot read them: no grades, and it says so; the last load's quarter is not written over.
         Rows();
         await vm.SetQuarterlyHoursFailed();
+        await vm.GradeSaves;
+        Assert.Empty(vm.EmployeeSummaryRows);
+        Assert.Equal(1, saves);
+        Assert.Contains("no grades", vm.GradePlainTrend, StringComparison.Ordinal);
+        // A read that comes back empty is no better: saving on it would take every saved grade of the quarter away.
+        Rows();
+        vm.SetQuarterlyHours(new List<QuarterlyEmployeeHours>());
         await vm.GradeSaves;
         Assert.Empty(vm.EmployeeSummaryRows);
         Assert.Equal(1, saves);

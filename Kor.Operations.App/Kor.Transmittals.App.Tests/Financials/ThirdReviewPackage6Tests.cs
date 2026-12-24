@@ -385,11 +385,11 @@ public sealed class ThirdReviewPackage6Tests
         await vm.SetQuarterlyHoursFailed();
         Assert.Null(vm.TrendBand);
         Assert.Contains("could not be read", vm.GradePlainTrend, StringComparison.Ordinal);
-        Assert.DoesNotContain(vm.EmployeeSummaryRows, r => r.BillableTrend.Length > 0);
+        Assert.Empty(vm.EmployeeSummaryRows);   // no hours by quarter, no value of work: no grades since 23 Dec (#160720)
         // The reverse: a good read after the failed one, on the same rows.
         vm.SetQuarterlyHours(Quarters());
         Assert.DoesNotContain("could not be read", vm.GradePlainTrend, StringComparison.Ordinal);
-        vm.SetQuarterlyHours(new List<QuarterlyEmployeeHours>());
+        vm.SetQuarterlyHours(Quarters().Take(1).ToList());
         Assert.Contains("not enough quarterly hours", vm.GradePlainTrend, StringComparison.Ordinal);
         Assert.Contains("_vm.BeginLoad();", Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml.cs"), StringComparison.Ordinal);
     }

@@ -245,7 +245,7 @@ public static class EmployeePerformanceService
                 var id = g.Key;
                 var prod = engHrs + draftHrs;
                 // D33 (Codex 20 Dec): no production in the period is "No recent production", not a job title; and a
-                // grade needs a measured value: without a value estimate (no billed job with a team in the period) the
+                // grade needs a measured value: without a value estimate (no billed job with a team since 2020) the
                 // value part used to be an invented 1.00 with a zero-width "likely range".
                 var hasEstimate = contribution.TryGetValue(id, out var est);
                 var role = prod == 0 ? "No recent production" : engHrs >= draftHrs ? "Engineering" : "Drafting";
