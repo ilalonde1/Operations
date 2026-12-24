@@ -98,11 +98,17 @@ GROUP BY Period, {Bucket};";
                 ar -= months[i].Change; // AR at the end of the month before
             }
             var result = new List<ImpactMonth>();
+            // D93 (third review, 23 Dec): the twelve are counted over calendar months only. Period 0 (Deltek's opening lines) took a
+            // place, so "twelve months" was reached a month early and the opening line was billed as one of them.
+            var calendarInvoiced = new List<double>();
             for (var i = 0; i < months.Count; i++)
             {
+                var isMonth = IsMonth(months[i].Period);
+                if (isMonth) calendarInvoiced.Add(months[i].Invoiced);
                 if (months[i].Period > lastClosedPeriod) continue;
-                var year = i >= 11 ? months.Skip(i - 11).Take(12).Sum(m => m.Invoiced) : 0.0;
-                var known = i >= 11 && year > 1.0;
+                var hasTwelveMonths = isMonth && calendarInvoiced.Count >= 12;
+                var year = hasTwelveMonths ? calendarInvoiced.TakeLast(12).Sum() : 0.0;
+                var known = hasTwelveMonths && year > 1.0;   // two reasons for "not known": no year behind it, or nothing invoiced in it to divide by
                 result.Add(new ImpactMonth(months[i].Period, months[i].Invoiced, months[i].Collected, arEnd[i],
                     known ? arEnd[i] / year * 365.0 : 0.0, known));
             }

@@ -110,7 +110,8 @@ namespace Kor.Operations.Financials
             if (client is null || BilledJobsOf(client).Count == 0) return;
             try
             {
-                var text = await _svc.BilledSplitTextAsync(BilledJobsOf(client), CancellationToken.None).ConfigureAwait(true);
+                // Row 2-2 (third review): at the rates the client's figures were converted at, not at whatever the service read last.
+                var text = await _svc.BilledSplitTextAsync(BilledJobsOf(client), CancellationToken.None, LastSnapshot?.Fx).ConfigureAwait(true);
                 if (ReferenceEquals(_selectedClient, client)) SelectedClientFxSplit = text;   // a slower answer for a client no longer open is dropped
             }
             catch (Exception ex)
@@ -159,6 +160,19 @@ namespace Kor.Operations.Financials
         public string ClientsRepeatPercentText => PercentText.Share(ClientsRepeatPercent, ClientsWithValuedJobCount);
         public string TopClientPercentOfTotalText => PercentText.Share(TopClientPercentOfTotal, ClientsLifetimeFee > 0 ? ClientsLifetimeFee : 0);
 
+        /// <summary>Row 2-13 (third review): open invoices that hold neither a due date nor an invoice date, said under the AR
+        /// figure: their age is unknown, so they are in no "over 90 days" figure. Empty when there is none.</summary>
+        public string ClientsUndatedArNote
+        {
+            get
+            {
+                var count = ClientRows.Sum(c => c.UndatedOpenInvoiceCount);
+                return count <= 0 ? "" : string.Format(CultureInfo.CurrentCulture,
+                    "{0:N0} open invoice{1} ({2:C0}) {3} no due date and no invoice date: of unknown age, and in no \"over 90 days\" figure.",
+                    count, count == 1 ? "" : "s", ClientRows.Sum(c => c.UndatedOpenAr), count == 1 ? "has" : "have");
+            }
+        }
+        public Visibility ClientsUndatedArNoteVisibility => ClientsUndatedArNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         public double ClientsLifetimeFee => ClientRows.Sum(c => c.LifetimeFee);
         /// <summary>R5d: unposted invoices included, as in each client's own Billed.</summary>
         public double ClientsLifetimeBilled => ClientRows.Sum(c => c.LifetimeBilledWithUnposted);
@@ -594,7 +608,8 @@ namespace Kor.Operations.Financials
             return ExecutiveSummary.RefreshAsync(
                 forceRefresh: false,
                 existingSnapshot: LastSnapshot,
-                existingTrend: LastSnapshot is null ? null : PortfolioTrend.ToArray(),
+                // D03 (third review): never the series of the scope before (pressed just after a switch put the new rows up).
+                existingTrend: TrendForSummary(),
                 existingUtilRows: LastSnapshot is null ? null : UtilizationRows.ToArray(),
                 ct: CancellationToken.None,
                 trendScope: ShownScopeKey);
@@ -692,7 +707,8 @@ namespace Kor.Operations.Financials
 
         /// <summary>D06 (Codex 20 Dec): hours or labour cost the load found on a labour code no column holds; null when none.</summary>
         public string? LaborCodeNote => LastSnapshot?.LaborCodeNote;
-        public Visibility LaborCodeNoteVisibility => string.IsNullOrEmpty(LaborCodeNote) ? Visibility.Collapsed : Visibility.Visible;
+        // D01 (third review): not under the button of a scope still being read; it is the note of the rows before.
+        public Visibility LaborCodeNoteVisibility => string.IsNullOrEmpty(LaborCodeNote) || IsSwitchingScope ? Visibility.Collapsed : Visibility.Visible;
 
         /// <summary>Row 2-12 (third review): the line on the Overview card, for the scope shown. It read "Every project's" on the hot list.</summary>
         public string OverviewCardLine => (_shownWatchlistOnly ?? _showWatchlistOnly)
@@ -710,7 +726,10 @@ namespace Kor.Operations.Financials
             if (OrgFx.RateConfigProblem("Financials.Cash.UsdToCadRate", options.CashUsdToCadRate) is { } cash) problems.Add(cash);
             OrgFx.ParseUsdToCadRateTable(options.UsdToCadRateByYear, out var rejected);
             if (rejected.Count > 0)
-                problems.Add($"Financials.Billed.UsdToCadRateByYear: {string.Join(", ", rejected.Select(r => $"\"{r}\""))} could not be read (write year:rate, e.g. 2025:1.3985) and is not used.");
+                // D90 (third review, 23 Dec): a decimal comma splits one entry in two ("2025:1,36" reads as "2025:1" and "36"), and
+                // both halves are refused and named, so the year is not given a rate of 1. Which rate is then in use is said too.
+                problems.Add($"Financials.Billed.UsdToCadRateByYear: {string.Join(", ", rejected.Select(r => $"\"{r}\""))} could not be read (write year:rate with a '.' decimal point, e.g. 2025:1.3985; a comma separates two years) and is not used. "
+                    + "A year with no rate here takes the rate named in the US dollar rate note on this page.");
             return problems.Count == 0 ? null : string.Join(" ", problems);
         }
 
@@ -902,9 +921,24 @@ namespace Kor.Operations.Financials
         /// cancelled load left the old rows under the new label. If the newest request fails or is cancelled, the
         /// scope buttons go back to the scope of the rows on screen.
         /// </summary>
-        public async Task RefreshAsync(bool forceRefresh, CancellationToken ct)
+        public Task RefreshAsync(bool forceRefresh, CancellationToken ct) => RefreshAsync(forceRefresh, ct, typedRates: null);
+
+        /// <summary>
+        /// Row 2-4 (third review, 23 Dec): Recalculate. The rates typed in the panel are held here and handed to the load; the
+        /// shared options take them only once that load is the one put on screen. They used to be written to the options before
+        /// the load answered, so a job page or PM Tools opened meanwhile read rates no row on screen was built with (row D87).
+        /// </summary>
+        internal Task RecalculateAsync(CancellationToken ct)
+            => RefreshAsync(forceRefresh: true, ct, typedRates: (EngRate, DraftRate, TargetBilling, IsTargetRateBudgetMode));
+
+        // Row 2-4: the rates of a Recalculate no load has answered yet. A Refresh or a scope click that overtakes it loads with
+        // them too, so what was asked for is not dropped without a word.
+        private (double Eng, double Draft, double Target, bool TargetMode)? _typedPending;
+
+        private async Task RefreshAsync(bool forceRefresh, CancellationToken ct, (double Eng, double Draft, double Target, bool TargetMode)? typedRates)
         {
             var version = ++_requestVersion;
+            typedRates = _typedPending = typedRates ?? _typedPending;
             var watchlistOnly = _showWatchlistOnly;
             var scopeKey = watchlistOnly ? PortfolioSnapshotScope.Watchlist : PortfolioSnapshotScope.AllActive;
 
@@ -917,13 +951,22 @@ namespace Kor.Operations.Financials
 
             try
             {
-                var snap = await _svc.GetSnapshotAsync(forceRefresh, ct, watchlistOnly: watchlistOnly);
+                var snap = await _svc.GetSnapshotAsync(forceRefresh, ct, watchlistOnly: watchlistOnly, rates: typedRates);
                 if (version != _requestVersion) return; // a newer request owns the screen
 
+                // Row 2-4: the typed rates are the shared ones from here on, with the rows built on them.
+                if (typedRates is { } typed && _odbcOptions is not null)
+                {
+                    (_odbcOptions.EngRate, _odbcOptions.DraftRate, _odbcOptions.TargetBillingRate) = (typed.Eng, typed.Draft, typed.Target);
+                    _odbcOptions.UseTargetRateBudget = typed.TargetMode;
+                }
+                _typedPending = null;
                 Rows.Clear();
                 foreach (var r in snap.Rows)
                     Rows.Add(r);
                 UpdateScopeCounts(snap.Rows, watchlistOnly);
+                // D03 (third review): the chart's series is the shown rows' only when their scope has not changed.
+                _trendIsOfShownRows = _trendIsOfShownRows && _shownWatchlistOnly == watchlistOnly;
                 _shownWatchlistOnly = watchlistOnly;
                 _hasLoaded = true;
                 LastSnapshot = snap;
@@ -974,6 +1017,8 @@ namespace Kor.Operations.Financials
                 OnPropertyChanged(nameof(ClientsRepeatPercent));
                 OnPropertyChanged(nameof(ClientsRepeatPercentText));
                 OnPropertyChanged(nameof(TopClientPercentOfTotalText));
+                OnPropertyChanged(nameof(ClientsUndatedArNote));
+                OnPropertyChanged(nameof(ClientsUndatedArNoteVisibility));
                 OnPropertyChanged(nameof(ClientsLifetimeFee));
                 OnPropertyChanged(nameof(ClientsLifetimeBilled));
                 OnPropertyChanged(nameof(ClientsOutstanding));
@@ -998,7 +1043,7 @@ namespace Kor.Operations.Financials
 
                 RecalcPortfolio();
                 NotifyLoadState();   // the new scope's rows are in: its totals show now, not after the summary below
-                await PersistSnapshotAndLoadTrendAsync(scopeKey, version, ct);
+                await PersistSnapshotAndLoadTrendAsync(scopeKey, version, snap.RefreshedAt.UtcDateTime, ct);
                 if (version != _requestVersion) return;
                 BuildUtilizationPmOptions(snap.Rows);
                 UtilizationView.Refresh();
@@ -1009,7 +1054,7 @@ namespace Kor.Operations.Financials
                     forceRefresh,
                     existingSnapshot: snap,
                     // A trend that could not be read is asked for again there, which says so if it fails (not "no history").
-                    existingTrend: _trendRead ? PortfolioTrend.ToArray() : null,
+                    existingTrend: TrendForSummary(),
                     existingUtilRows: UtilizationRows.ToArray(),
                     ct,
                     scopeKey);
@@ -1025,6 +1070,7 @@ namespace Kor.Operations.Financials
                 // Cancelled by the window (a newer request, or closing): the rows of the last finished load stay.
                 if (version == _requestVersion)
                 {
+                    _typedPending = null;
                     RestoreAppliedRates();
                     RevertScopeToShownRows(null);
                 }
@@ -1032,12 +1078,15 @@ namespace Kor.Operations.Financials
             catch (Exception ex)
             {
                 if (version != _requestVersion) return;
+                _typedPending = null;
                 // Row 2-19a (third review, 23 Dec): the exception's type and raw message go to the log, not on the screen.
                 Serilog.Log.Warning(ex, "Financials: the load of {Scope} failed.", scopeKey);
                 ErrorMessage =
                     "Unable to load financial data from Deltek. " +
                     "The window remains responsive; try Refresh. The technical detail is in the log.";
-                if (RestoreAppliedRates())
+                // Row 2-4: rates typed for a Recalculate that failed were never applied; rates written straight to the options are put back.
+                var typedNotApplied = typedRates is { } t && _appliedRates is { } a && ((t.Eng, t.Draft, t.Target) != a || t.TargetMode != _appliedTargetRateBudget);
+                if (RestoreAppliedRates() || typedNotApplied)
                     ErrorMessage += "\n\nThe budgets keep the earlier rates; press Recalculate to try the new ones again.";
                 RevertScopeToShownRows(ErrorMessage);
 
@@ -1048,7 +1097,7 @@ namespace Kor.Operations.Financials
                     await ExecutiveSummary.RefreshAsync(
                         forceRefresh: false,
                         existingSnapshot: LastSnapshot,
-                        existingTrend: LastSnapshot is not null && _trendRead ? PortfolioTrend.ToArray() : null,
+                        existingTrend: TrendForSummary(),
                         existingUtilRows: LastSnapshot is null ? null : UtilizationRows.ToArray(),
                         ct,
                         ShownScopeKey);
@@ -1107,6 +1156,7 @@ namespace Kor.Operations.Financials
             OnPropertyChanged(nameof(DataStateMessage));
             OnPropertyChanged(nameof(DataStateVisibility));
             OnPropertyChanged(nameof(PortfolioVisibility));
+            OnPropertyChanged(nameof(LaborCodeNoteVisibility));
             OnPropertyChanged(nameof(OverviewCardLine));
         }
 
@@ -1215,12 +1265,23 @@ namespace Kor.Operations.Financials
 
         private bool _trendRead = true;
 
-        private async Task PersistSnapshotAndLoadTrendAsync(string scope, int version, CancellationToken ct)
+        // D03 (third review, 23 Dec): true once PortfolioTrend holds the series of the rows on screen. Between the moment a new
+        // scope's rows are put up and the moment its trend has been read, the chart still holds the scope before; the
+        // Executive Summary is not handed that series (TrendForSummary).
+        private bool _trendIsOfShownRows = true;
+
+        /// <summary>The weekly series to hand to the Executive Summary with the rows on screen: null when it could not be read, or is
+        /// still the series of another scope, so the summary reads its own scope's series and never pairs the two.</summary>
+        internal PortfolioTrendPoint[]? TrendForSummary()
+            => LastSnapshot is not null && _trendRead && _trendIsOfShownRows ? PortfolioTrend.ToArray() : null;
+
+        private async Task PersistSnapshotAndLoadTrendAsync(string scope, int version, DateTime capturedUtc, CancellationToken ct)
         {
             _trendRead = true;
             if (UtilizationRows.Count <= 0)
             {
                 PortfolioTrend.Clear();
+                _trendIsOfShownRows = true;
                 return;
             }
 
@@ -1230,16 +1291,22 @@ namespace Kor.Operations.Financials
             try
             {
                 await _portfolioStore.EnsureSchemaAsync(ct);
-                await _portfolioStore.TryInsertSnapshotAsync(DateTime.Today, scope, counts.Healthy, counts.Watch, counts.Critical, counts.Total, ct);
+                // D01 (third review, 23 Dec): a load a newer one has overtaken does not save its counts. It was checked only
+                // after the save, so an older refresh held up here wrote its counts over the newer one's. The store also
+                // refuses a count captured before the one it holds (the time this load finished reading is handed in).
+                if (version != _requestVersion) return;
+                await _portfolioStore.TryInsertSnapshotAsync(DateTime.Today, scope, counts.Healthy, counts.Watch, counts.Critical, counts.Total, ct, capturedUtc);
 
                 var start = DateTime.Today.AddDays(-7 * 12);
                 var rows = await _portfolioStore.LoadSnapshotsAsync(start, scope, ct);
 
                 if (version != _requestVersion) return; // a newer load owns the trend
 
-                // The store returns the last snapshot of each week (D66); the chart shows the last 12.
+                // The store returns the last snapshot of each week, at most SqlFinancialPortfolioSnapshotStore.WeeksShown of them
+                // (D66): one limit, so this chart and the Executive Summary's hold the same weeks.
                 PortfolioTrend.Clear();
-                foreach (var s in rows.TakeLast(12))
+                _trendIsOfShownRows = true;
+                foreach (var s in rows)
                 {
                     PortfolioTrend.Add(new PortfolioTrendPoint(
                         s.SnapshotDate,
@@ -1256,7 +1323,7 @@ namespace Kor.Operations.Financials
                 if (version == _requestVersion) _trendRead = false;
                 // Non-fatal: Financials data can still be displayed without persistence/trend. An overtaken load's failure
                 // or cancellation leaves the newer load's trend alone.
-                if (version == _requestVersion) PortfolioTrend.Clear();
+                if (version == _requestVersion) { PortfolioTrend.Clear(); _trendIsOfShownRows = true; }
             }
         }
 
@@ -1278,6 +1345,11 @@ namespace Kor.Operations.Financials
         private void BuildUtilizationPmOptions(List<FinancialsProjectRow> rows)
             => UtilizationRow.RebuildPmOptions(UtilizationPmOptions, rows, SelectedUtilizationPm, pm => SelectedUtilizationPm = pm);
 
+        /// <summary>Row 2-7 (third review, 23 Dec): what is not posted yet, in words. A pending credit lowers the billed figure and says so.</summary>
+        internal static string PendingWords(double amount)
+            => amount < 0 ? $"a credit of ${-amount:N0} issued but not yet posted" : $"${amount:N0} of invoices issued but not yet posted";
+        private static string SignedDollars(double amount) => $"{(amount < 0 ? "-" : "+")}${Math.Abs(amount):N0}";
+
         // ── IAiContextProvider ──────────────────────────────────────────
 
         string Services.IAiContextProvider.ProviderName => "Financials (Active Projects)";
@@ -1296,7 +1368,7 @@ namespace Kor.Operations.Financials
 
             var sb = new System.Text.StringBuilder();
             var headlineBilled = _headline.HasUnpostedBilling
-                ? $"Billed: ${_headline.TotalFeeBilled:N0} in posted months, ${_headline.TotalFeeBilledWithUnposted:N0} in all, including ${_headline.TotalUnpostedFeeBilled:N0} of invoices issued but not yet posted ({_headline.PercentFeeUnbilled:P0} of the fee unbilled, counting both)"
+                ? $"Billed: ${_headline.TotalFeeBilled:N0} in posted months, ${_headline.TotalFeeBilledWithUnposted:N0} in all, including {PendingWords(_headline.TotalUnpostedFeeBilled)} ({_headline.PercentFeeUnbilled:P0} of the fee unbilled, counting both)"
                 : $"Billed: ${_headline.TotalFeeBilled:N0} ({_headline.PercentFeeUnbilled:P0} unbilled)";
             sb.AppendLine($"Projects shown ({(ShownScopeKey == PortfolioSnapshotScope.Watchlist ? "Hot list: the Deltek hot list only, not every active project" : "all active projects")}): {rowsSnapshot.Length} projects, Total Fee: ${_headline.TotalFees:N0} CAD-equivalent, " +
                 $"{headlineBilled}, " +
@@ -1314,6 +1386,8 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"Total Outstanding AR: ${ClientsOutstanding:N0}");
                 sb.AppendLine($"Total 90+ AR: ${ClientsOutstanding90Plus:N0}");
             }
+            sb.AppendLine(ArWording.Basis.Trim());   // row 2-35d (third review)
+            if (ClientsUndatedArNote.Length > 0) sb.AppendLine(ClientsUndatedArNote);   // row 2-13
             sb.AppendLine($"Delivery Confidence: {PortfolioHighConfidencePct:P0} Healthy, {PortfolioWatchPct:P0} Watch, " +
                 $"{PortfolioAtRiskPct:P0} At Risk, {PortfolioCriticalPct:P0} Critical" +
                 (PortfolioNoBudgetNote.Length > 0 ? $"; {PortfolioNoBudgetNote}" : ""));
@@ -1347,7 +1421,7 @@ namespace Kor.Operations.Financials
             {
                 sb.Append($"  {r.Wbs1} {r.Name} | PM: {r.Pm} | DM: {r.DraftingManager} | ");
                 var rowBilled = r.HasUnpostedBilling
-                    ? $"Billed: {r.PercentBilled:P0} posted, {r.PercentBilledWithUnposted:P0} all-in (+${r.UnpostedFeeBilled * r.Fx:N0} unposted)"
+                    ? $"Billed: {r.PercentBilled:P0} posted, {r.PercentBilledWithUnposted:P0} all-in ({SignedDollars(r.UnpostedFeeBilled * r.Fx)} unposted)"
                     : $"Billed: {r.PercentBilled:P0}";
                 sb.Append($"Fee: ${r.TotalFeeCad:N0} CAD | {rowBilled} | ");
                 sb.Append($"Eng: {r.EngHrs:N0}/{r.EngBudget:N0} ({r.EngPercentText}) | ");   // row 10572: a dash on a job with no budget, as on the grid
@@ -1400,7 +1474,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"  PM: {p.Pm}  Drafting Manager: {p.DraftingManager}  Phase: {p.Phase}");
                 sb.AppendLine($"  Fee: ${p.TotalFeeCad:N0} CAD  (Fixed: ${p.Fee * p.Fx:N0}  Hourly: ${p.HourlyRevenue * p.Fx:N0}; every amount of this project is in CAD, as on the screen)");
                 var rowBilled = p.HasUnpostedBilling
-                    ? $"posted ${p.FeeBilled * p.Fx:N0} ({p.PercentBilled:P0}); all-in ${p.FeeBilledCad:N0} ({p.PercentBilledWithUnposted:P0}) including ${p.UnpostedFeeBilled * p.Fx:N0} unposted in AR"
+                    ? $"posted ${p.FeeBilled * p.Fx:N0} ({p.PercentBilled:P0}); all-in ${p.FeeBilledCad:N0} ({p.PercentBilledWithUnposted:P0}) including {PendingWords(p.UnpostedFeeBilled * p.Fx)}"
                     : $"${p.FeeBilledCad:N0} ({p.PercentBilled:P0})";
                 sb.AppendLine($"  Billed: {rowBilled}");
                 sb.AppendLine($"  Eng Hrs: {p.EngHrs:N0}/{p.EngBudget:N0} ({p.EngPercentText})  Draft Hrs: {p.DraftHrs:N0}/{p.DraftBudget:N0} ({p.DraftPercentText})");
@@ -1422,6 +1496,7 @@ namespace Kor.Operations.Financials
                 sb.AppendLine($"  {FinancialCaveats.AssumeOverheadRateShort}");   // row 10707: Profit rests on it
                 sb.AppendLine($"  {FinancialCaveats.AssumeSupplierCostOnJobs}");   // row 2-35b (third review)
                 sb.AppendLine($"  Outstanding AR: ${c.Outstanding:N0}  90+: ${c.Outstanding90Plus:N0}  Tenure: {c.YearsAsClient:N1} years");
+                sb.AppendLine($"  {ArWording.Basis.Trim()}");   // row 2-35d (third review): what the AR figures hold, as on the Clients page
             }
             return sb.ToString();
         }

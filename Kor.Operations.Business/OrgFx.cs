@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace Kor.Operations.Financials;
 
@@ -53,7 +54,8 @@ public static class OrgFx
     /// <summary>
     /// "2024:~1.3698,2025:1.3985": year:rate entries split on ',' (or ';'), '~' marks a provisional rate, each rate in
     /// the one syntax above. D90: an entry that does not parse is returned in <paramref name="rejected"/> instead of
-    /// being dropped silently (a decimal comma, "2025:1,36", splits into "2025:1" and "36"; "36" is rejected).
+    /// being dropped silently. A decimal comma, "2025:1,36", splits into "2025:1" and "36": the "36" says the year before it was
+    /// broken, so BOTH are rejected (third review, 23 Dec: 2025 kept a rate of 1) and that year has no entry; the others stay.
     /// </summary>
     public static IReadOnlyDictionary<int, (double Rate, bool IsProvisional)> ParseUsdToCadRateTable(string? raw, out IReadOnlyList<string> rejected)
     {
@@ -63,26 +65,41 @@ public static class OrgFx
         if (string.IsNullOrWhiteSpace(raw))
             return result;
 
-        foreach (var entry in raw.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var group in raw.Split(';'))
         {
-            var parts = entry.Split(':', 2, StringSplitOptions.TrimEntries);
-            if (parts.Length != 2
-                || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var year)
-                || year < 1990 || year > 2100)
+            (string Text, int Year)? before = null;   // the entry a ',' separates from this one
+            foreach (var entry in group.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                bad.Add(entry);
-                continue;
+                var parts = entry.Split(':', 2, StringSplitOptions.TrimEntries);
+                if (parts.Length == 1 && before is { } broken && entry.Length > 0 && entry.All(char.IsAsciiDigit))
+                {
+                    if (result.Remove(broken.Year)) bad.Add(broken.Text);
+                    bad.Add(entry);
+                    before = null;
+                    continue;
+                }
+                before = null;
+                if (parts.Length != 2
+                    || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+                    || year < 1990 || year > 2100)
+                {
+                    bad.Add(entry);
+                    continue;
+                }
+
+                var rateRaw = parts[1].Trim();
+                var isProvisional = rateRaw.StartsWith("~", StringComparison.Ordinal);
+                if (isProvisional)
+                    rateRaw = rateRaw.Substring(1).Trim();
+
+                if (TryParseUsdToCadRate(rateRaw, out var rate))
+                {
+                    result[year] = (rate, isProvisional);
+                    before = (entry, year);
+                }
+                else
+                    bad.Add(entry);
             }
-
-            var rateRaw = parts[1].Trim();
-            var isProvisional = rateRaw.StartsWith("~", StringComparison.Ordinal);
-            if (isProvisional)
-                rateRaw = rateRaw.Substring(1).Trim();
-
-            if (TryParseUsdToCadRate(rateRaw, out var rate))
-                result[year] = (rate, isProvisional);
-            else
-                bad.Add(entry);
         }
 
         return result;

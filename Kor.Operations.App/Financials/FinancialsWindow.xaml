@@ -1014,7 +1014,7 @@
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_Fee}"/>
                             <DataGridTextColumn x:Name="ColFeeBilled" Header="Fee Billed"
                                                 Binding="{Binding FeeBilledCad, StringFormat={}{0:C0}}" Width="110"
-                                                ToolTipService.ToolTip="The job's invoices to date. Italic + amber when some are in a month Deltek has not posted yet; they are already in the figure.">
+                                                ToolTipService.ToolTip="{x:Static fin:ArWording.BilledColumnTip}">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource UnpostedBillingCellStyle}"/>
                                 </DataGridTextColumn.ElementStyle>
@@ -1185,7 +1185,7 @@
                                                 ToolTipService.ToolTip="Engineering hours spent as % of engineering budget. A dash: the job has no engineering budget."/>
 
                             <DataGridTextColumn x:Name="ColFeePerHours" Header="Fee/Hours" Binding="{Binding FeePerHoursCad, StringFormat={}{0:$#,##0.00;-$#,##0.00;—}}" Width="110"
-                                                ToolTipService.ToolTip="Fee ÷ engineering and drafting hours. Inspection and other hours are not in it. A dash: no such hours, or a job with labour before 1 January 2019, because its hours from before that date are not in Deltek."/>
+                                                ToolTipService.ToolTip="Fee ÷ engineering (checking included) and drafting hours. Inspection and other hours are not in it; Billed/Hours beside it divides by every hour on the job, and Profit counts the labour of time codes 10 to 60. A dash: no such hours, or a job with labour before 1 January 2019, because its hours from before that date are not in Deltek."/>
                             <DataGridTextColumn x:Name="ColBilledPerHours" Header="Billed/Hours" Binding="{Binding BilledPerHoursCad, StringFormat={}{0:$#,##0.00;-$#,##0.00;—}}" Width="110"
                                                 ToolTipService.ToolTip="{fin:FinancialMetricTooltip Key=PmTools_BilledPerHours}">
                                 <DataGridTextColumn.ElementStyle>
@@ -1709,9 +1709,12 @@
                                            ToolTip="{x:Static fin:ArWording.HeadlineTip}"/>
                                 <TextBlock Text="{Binding ClientsOutstandingRegularDisplay}" FontSize="22" FontWeight="Bold" Foreground="#EA580C" Margin="0,2,0,0"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0">
-                                    <Run Text="Over 90 days since invoiced: "/>
+                                    <Run Text="Over 90 days old: " ToolTip="{x:Static fin:ArWording.AgeRule}"/>
                                     <Run Text="{Binding ClientsOutstanding90PlusRegularDisplay, Mode=OneWay}" FontWeight="SemiBold" Foreground="#DC2626"/>
                                 </TextBlock>
+                                <!-- Row 2-13 (third review): open invoices with no date at all have no age; they are counted here. -->
+                                <TextBlock Text="{Binding ClientsUndatedArNote, Mode=OneWay}" Visibility="{Binding ClientsUndatedArNoteVisibility}"
+                                           Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0" TextWrapping="Wrap"/>
 
                                 <Border BorderBrush="{StaticResource Panel.Border}" BorderThickness="0,1,0,0" Margin="0,6,0,0"
                                         Visibility="{Binding ClientsCollectionsBlockVisible, Converter={StaticResource BoolToVis}}">
@@ -1735,7 +1738,7 @@
                             </Border.Effect>
                             <StackPanel>
                                 <TextBlock Text="AT RISK CLIENTS" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource Text.Secondary}"
-                                           ToolTip="Clients with more than $5K in AR over 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it)."/>
+                                           ToolTip="{x:Static fin:ArWording.AtRiskClientsTip}"/>
                                 <TextBlock Text="{Binding ClientsAtRiskCount, StringFormat={}{0:N0}}" FontSize="22" FontWeight="Bold" Foreground="#DC2626" Margin="0,2,0,0"/>
                                 <TextBlock Text="significant aged AR" Foreground="{StaticResource Text.Secondary}" FontSize="10" Margin="0,1,0,0"/>
                             </StackPanel>
@@ -1838,7 +1841,7 @@
                                                     </TextBlock>
                                                     <Border DockPanel.Dock="Right" Background="#FEE2E2" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"
                                                             Visibility="{Binding HasArRisk, Converter={StaticResource BoolToVis}}"
-                                                            ToolTip="Has more than $5K in AR over 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).">
+                                                            ToolTip="{x:Static fin:ArWording.ArRiskBadgeTip}">
                                                         <TextBlock Text="AR RISK" FontSize="8" FontWeight="Bold" Foreground="#991B1B"/>
                                                     </Border>
                                                     <Border DockPanel.Dock="Right" Background="#F3F4F6" CornerRadius="3" Padding="4,1" Margin="6,0,0,0"

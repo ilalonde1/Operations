@@ -114,11 +114,12 @@ internal static partial class FinancialMetricDefinitions
                 "  • <2.0 (red badge)\n" +
                 "  • 2.0–3.0 (amber badge)\n" +
                 "  • ≥3.0 (green badge)\n" +
-                "This is the per-project version of the Net Multiplier KPI on the Executive Summary; the two definitions reconcile.\n\n" +
+                // D96 (third review, 23 Dec): the formula is the same; the period and the jobs are not, so the two do not add up to each other.
+                "The Net Multiplier on the Executive Summary has the same form and another basis: that one is the firm's invoices over its direct labor in the trailing twelve months, every client job; this one is the job's invoices to date over its direct labor to date. So the projects' multipliers do not average to it.\n\n" +
                 "PAIRS WITH:\n" +
                 "Multiplier is the LABOR lens (does not subtract overhead). The Margin and Profit columns on the same row are the OVERHEAD-INCLUSIVE lens. A project with Multiplier 2.8 (labor-decent) can show a negative Margin once overhead is allocated; both readings are simultaneously true.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Fee Billed (with unposted) divided by Direct Labor Cost. Direct Labor Cost is the sum of staff time charged to the project on time codes 10 to 60 (engineering, drafting, checking, inspection, document preparation, general). Labor before January 2019, when the timesheets begin, is the total Deltek posted. Admin (70) and Non-Billable (80) are firm overhead and excluded so the per-project number reconciles with the firm-wide Net Multiplier.\n" +
+                "Fee Billed (with unposted) divided by Direct Labor Cost. Direct Labor Cost is the sum of staff time charged to the project on time codes 10 to 60 (engineering, drafting, checking, inspection, document preparation, general). Labor before January 2019, when the timesheets begin, is the total Deltek posted. Admin (70) and Non-Billable (80) are firm overhead and excluded, as they are in the firm-wide Net Multiplier.\n" +
                 "Shows '—' (no badge) when the project has no booked labor yet — avoids meaningless infinities on inception-stage projects.",
             Formula = "ProjectMultiplier = FeeBilledWithUnposted ÷ (EngLaborCost + DraftLaborCost + InspLaborCost + DocPrepLaborCost + GenLaborCost + EarlierLaborCost)"
         };
@@ -131,7 +132,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Per-project NET margin percent: bottom-line profit as a fraction of the fee billed, after subtracting direct labor, supplier invoices on the project, and allocated firm overhead.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Unlike Multiplier (which is labor-only and benchmarked against 3.0), this is the actual P&L margin on a project. Industry-typical AEC net margin: 10% healthy, 0-10% mediocre (the project paid its bills but produced little firm profit), <0% loss (the project did not cover its allocated share of overhead).\n\n" +
+                "Unlike Multiplier (which is labor-only and benchmarked against 3.0), this takes every cost off: it is an estimate, not a figure from the P&L, because overhead is not booked to jobs: each job is given a share of it, worked out from its labor cost. Industry-typical AEC net margin: 10% healthy, 0-10% mediocre (the project paid its bills but produced little firm profit), <0% loss (the project did not cover its allocated share of overhead).\n\n" +
                 "Read alongside Multiplier: a Multiplier of exactly the firm's overhead break-even point (1 plus the overhead rate, e.g. 2.65 at a rate of 1.65) corresponds to about 0% Net Margin. That is before supplier costs: a project with those needs a higher Multiplier to have a positive Net Margin.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Profit dollars (see Project Net Profit) divided by the fee billed (invoices not yet posted included). The overhead share is the job's direct labor cost times the firm's overhead rate, one rate for the whole firm (1.65 unless set otherwise).\n\n" + FinancialCaveats.AssumeSupplierCostOnJobs + "\n\n" + FinancialCaveats.AssumeOverheadRate,

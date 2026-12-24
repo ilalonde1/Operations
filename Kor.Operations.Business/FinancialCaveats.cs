@@ -217,4 +217,21 @@ public static class FinancialCaveats
     /// <summary>Question 7 (row 1-46a): the posted P&amp;L, when account 8200 or 8300 has money and is on no line of Deltek's statement.</summary>
     public const string UnmappedExpenseOfThe8000s =
         "Assumption, " + NotConfirmedByPartners + ": account 8200 or 8300, when it is on no line of Deltek's statement, is counted as an expense, as the Billed P&L counts it; any other account in the 8000s on no line is counted as income.";
+
+    /// <summary>Question 6 (row 1-12c): BillingSql.HourlyPerWbs1 keeps a job's hourly billing only above zero. On the help of Total Fees
+    /// and of the job page's Hourly Extras.</summary>
+    public const string NegativeHourlyBillingLeftOut =
+        "Assumption, " + NotConfirmedByPartners + ": a job whose hourly invoices net below zero (credits larger than the invoices) adds nothing for hourly work to the total fee; the negative is left out.";
+
+    /// <summary>Question 13 (rows 1-12a, 2-37): BillingSql.BilledPerWbs1's test of a posted month. On the help of the billed figures.</summary>
+    public const string PostedMeansAnySummaryRow =
+        "Assumption, " + NotConfirmedByPartners + ": a month counts as posted for a job as soon as Deltek has posted anything to the job in that month, labour alone included, so an invoice can read as posted before it is. The total does not depend on it.";
+
+    /// <summary>Rows 2-5b and D18: JobCostSql.NotAfterToday on every read of a job's hours. On the help of Hours Spent (the Overview and the job page).</summary>
+    public const string HoursAheadNotCounted =
+        "Assumption, " + NotConfirmedByPartners + ": time entered under a date after today is not counted until that day, in hours as in cost.";
+
+    /// <summary>Question 13 (row 2-37): the Clients page's cold count and mark (ClientRollupRow.ColdRule, its help).</summary>
+    public const string NoActivityDateIsCold =
+        "Assumption, " + NotConfirmedByPartners + ": a client KOR has billed for which Deltek gives no date of time or invoice counts as cold.";
 }

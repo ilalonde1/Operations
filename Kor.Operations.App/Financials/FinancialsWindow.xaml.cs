@@ -84,16 +84,9 @@ namespace Kor.Operations.Financials
                 return;
             }
 
-            if (_vm._odbcOptions != null)
-            {
-                _vm._odbcOptions.EngRate = _vm.EngRate;
-                _vm._odbcOptions.DraftRate = _vm.DraftRate;
-                _vm._odbcOptions.TargetBillingRate = _vm.TargetBilling;
-                _vm._odbcOptions.UseTargetRateBudget = _vm.IsTargetRateBudgetMode;
-            }
             _cts?.Cancel();
             var cts = _cts = new CancellationTokenSource();
-            await _vm.RefreshAsync(forceRefresh: true, cts.Token);
+            await _vm.RecalculateAsync(cts.Token);   // row 2-4 (third review): the shared options take the rates when the load has answered
             // Item 4 (row 10464): an open Analytics window rereads on its own when the rates settle (BudgetRatesSettled, raised at the
             // end of the refresh above), as PM Tools does; it used to be told to close and reopen.
         }

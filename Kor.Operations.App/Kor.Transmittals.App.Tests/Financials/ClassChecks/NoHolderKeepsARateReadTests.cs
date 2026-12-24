@@ -54,8 +54,8 @@ public sealed class NoHolderKeepsARateReadTests(ITestOutputHelper output)
     {
         ("FinancialsService.cs", "_loadFx", "re-read at the top of every snapshot load", "_loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);"),
         ("FinancialsService.cs", "LoadFx", "the accessor of _loadFx", "_loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);"),
-        ("FinancialsService.cs", "Fx", "FinancialsSnapshot.Fx: the result of one load", "Fx = LoadFx,"),
-        ("FinancialsService.cs", "Rates", "FinancialsProjectRow.Rates: the read the row was converted on, the result of one load", "Rates = LoadFx,"),
+        ("FinancialsService.cs", "Fx", "FinancialsSnapshot.Fx: the result of one load", "Fx = fx,"),
+        ("FinancialsService.cs", "Rates", "FinancialsProjectRow.Rates: the read the row was converted on, the result of one load", "Rates = fx,"),
         ("ProjectFinancialDetailWindow.xaml.cs", "_rates", "the read its job row came with, for the life of that one window", "_rates = project.Rates;"),
         ("ExecutiveSummaryDeltekLoader.cs", "Fx", "ExecutiveSummaryDeltekData.Fx: the result of one load", "Fx = fx,"),
         ("PartnerFinancialsViewModel.cs", "_fx", "re-read each time the rows are loaded", "var fxRead = FxRates.LoadOffThreadAsync(_financialsOptions, ct);"),

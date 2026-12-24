@@ -304,7 +304,7 @@ public sealed class SecondReviewFixesTests
     public void TheBudgetTexts_NameTheFeeTheBudgetIsMadeFrom_NotTheTotalFee()
     {
         const string basis = "the fixed fee plus the work billed by the hour, without anything billed past those two";
-        Assert.Equal(2, Regex.Matches(File.ReadAllText(AppFile("Financials", "FinancialsService.cs")), @"Budget = CalcBudget\(feeBeforeOverage, p\.Org, _odbcOptions\.(Eng|Draft)Rate, u3\);\s+(draftBudget|budgetSource = BudgetSources\.TargetRate)").Count);   // the code
+        Assert.Equal(2, Regex.Matches(File.ReadAllText(AppFile("Financials", "FinancialsService.cs")), @"Budget = CalcBudget\(feeBeforeOverage, p\.Org, rates\.(Eng|Draft), u3, rates\.Target, usdToCad\);\s+(draftBudget|budgetSource = BudgetSources\.TargetRate)").Count);   // the code
         var xaml = File.ReadAllText(AppFile("Financials", "FinancialsWindow.xaml"));
         Assert.Equal(2, Regex.Matches(xaml, "\"Budgets are the fee ÷ the target rate[^\"]*" + basis + "[^\"]*\"").Count);   // the mode button and the badge
         Assert.DoesNotContain("Total Fee ÷ Target", xaml);

@@ -1,0 +1,87 @@
+Third Codex review of Financials, package 3 (the Overview, Clients, Forecast and the job page): the 33 rows open after commit ec95812e.
+Written 23 Dec 2026, branch fin-r38-b3, cut from ec95812e, with package 5's K8 commit f03c39de cherry-picked (UnpostedBilling.Has).
+Deltek was read, SELECT only, by one report test (Live_WhatTheRowsMove, 20:45). The Debug app was not started. The Deltek proof was not run.
+"Rows" is ThirdReviewPackage3Tests, "K2" is ClassChecks/OneLoadOneSelectionTests, "K5" is ClassChecks/OneClockInSqlTests.
+
+FIGURES THAT CHANGE ON THE LIVE SCREENS TODAY (before -> after)
+ Clients, Total Clients: 1,137 -> 1,153, and "not listed" 340 -> 324 (D12). 16 clients were invoiced and credited in full; none is cold, none has a dollar.
+   The note under the tile already says leaving clients out is an assumption. No dollar total moves.
+ Trend chart of the Executive Summary: at most 12 weeks, as on the Overview; it could show 13 (D66b).
+ Job page, person drill: 35 timesheet lines whose category starts with a space now list under their name; the drill found none of them (D89).
+ Every other row, on today's data: no figure moves. Counted live, all active jobs (784):
+   time dated after today on a job shown: 0 jobs (the 142.50 h are on overhead numbers the Overview does not list), so Hours Spent stays 137,980.00;
+   open invoices with no date 0; supplier credits 0; budgets below zero or under 0.005 h 0; jobs with a blank and a null task key 0;
+   extras whose fee is not the sum of their tasks' fees 0 (of every job); periods that name no year: no note.
+
+ROW BY ROW
+ Overlapping loads (class K2)
+  D01, D66a  fixed. An overtaken load does not save; the store keeps the counts READ last, not saved last (@CapturedUtc in both branches, capped at the
+             server's now). K2.AnOvertakenLoad_DoesNotSaveItsCounts; Rows.Snapshot_OlderCapture_DoesNotOverwriteNewer (LocalDB). The labour-code
+             note is hidden while another scope is read (K2.TheLabourCodeNote_..., not seen failing).
+  D03        fixed. The Executive Summary is never given the trend of the scope before. K2.SummaryPressedBeforeTheTrendOfTheNewScope_UsesNoOldTrend.
+             The review's other half (CanCache refusing a trend of another scope) is not built: ExecutiveSummaryService is package 1's.
+  D04        fixed. Only the newest load is kept for reuse, and only on the day it was read. K2.ALateOlderLoad_..., K2.AKeptSnapshot_...
+             A rate changed in the database is picked up within the 15 minutes the snapshot is kept, as before.
+  D10        fixed. A hot-list change still with Deltek is remembered by job number, in both windows with the box. The next click asks the service for
+             the first change before it sends another; if it cannot be asked, the change counts as pending. Left:
+             a change whose wait fails after it was queued, or whose window closes, is forgotten (NEEDS ANOTHER FILE).
+             K2.APendingHotListChange_SurvivesARefresh.
+  2-2        fixed. A load's rates are locals; a client's split by year uses the rates of its own figures. K2.TwoLoads_EachKeepItsOwnRates (text).
+  2-4, D87   fixed. Recalculate holds the typed rates until its load is on screen; a Refresh that overtakes it keeps them; one that fails applies nothing.
+             The job page uses the rate its row was built with. K2.ARecalculateInFlight_..., Rows.TheJobPage_UsesTheRateOfItsRow.
+ Hours dated ahead (class K5)
+  2-5b, D18, 3-10c  fixed. Every read of the timesheets in the folders the check scans (Financials, PMTools, Business, Mcp/Tools) has an upper date:
+             27 of 27. The Overview's hours, charge-out and peers, and the job page's
+             four reads. Marked as an assumption on the help of Hours Spent. K5.EveryReadOfTheTimesheets_HasAnUpperDate.
+ Clients
+  D12, 2-14, 2-35f  fixed. A client is listed for what it has, before netting. Rows.AClientWhoseItemsNetToZero_IsListed.
+  2-13       fixed. The age rule is said in place of a claim about Deltek's data; open invoices with no date are counted and said.
+             Rows.AnInvoiceWithNoDate_..., Rows.TheAgeWords_...
+  2-35d      fixed. The ledger-only assumption and the GST sentence end every receivables tooltip, and are in Ask's text. Rows.TheAgeWords_...
+  2-37       words. No activity date counts as cold, posted means any posting: both marked as assumptions. The forecast's rule for a month still being
+             invoiced already says it is a heuristic (Definitions.Core, Forecast_Trailing12).
+ The job page
+  D86        fixed. An extra whose tasks do not add up to its fee shows the difference on its own line. Rows.AHeaderAboveItsTasks_ShowsTheRest.
+  D89        fixed. Rows.ACategoryWithALeadingSpace_DrillsToItsEntries (the text of the two queries).
+  2-17       fixed, 4 of 4. Rows.ASupplierCredit_IsShown, NullAndBlankTaskKeys_AddTheirHours, TheClosedLine_...
+  2-18       fixed, the job page only: "could not be read". The Inspections screen keeps "n/a". Rows.AnAllowanceThatCouldNotBeRead_...
+ Rates, periods, budgets
+  D90        fixed. "2025:1,36" gives 2025 no rate and names both halves; the other years stay. Rows.ADecimalComma_...
+  D93        fixed. Rows.PeriodZero_IsNotOneOfTheTwelveMonths.
+  2-1        fixed. Rows.AnEmptyScope_CarriesTheRatesItUsed (text: that branch reads Deltek).
+  2-3        (b) fixed: the Forecast's note names a period that is no year and was priced at this year's rate. Rows.APeriodThatNamesNoYear_...
+             (a) is a question for the partners, already marked (row 10650).
+  2-9        fixed. One test, a budget above zero. Rows.ABudgetIsOneTest_AndATinyNegativeReadsZeroPercent.
+  2-7        fixed on package 5's rule. A pending credit is marked, and Ask says "a credit of". Rows.APendingCredit_IsMarkedAndSaid.
+  D66b       fixed. One limit, in the store. Rows.WeeklySeries_SameLengthOnBothScreens.
+ Words (nothing else changed)
+  1-12a, 1-12c  the two billing rules are said, as assumptions, on Total Fee Billed, Fee Billed, Total Fees and Hourly Extras. Rows.TheTwoBillingRules_...
+  D96, 2-35a, 2-6  Rows.TheWords_SayWhatEachFigureRestsOn.
+
+RED, THEN GREEN
+ The new tests call members the old code does not have, so they were not run on ec95812e itself. The old behaviour of every row was put back into the new
+ code (12 files) and the three classes run: 31 of 43 cases fail. Of the 12 that pass, 9 test the checks themselves and 3 are the cases where nothing should show.
+ With the code: 44 of 44 (the labour-code note's test came after). The wide filter (Financials, PM Tools, morning brief), 20:51: 1,658 passed, 3 failed,
+ 52 skipped; the 3 fail on ec95812e too (MERGE STEP). After it D10 got its last lines (a timeout while asking, two clicks at once): 106 of 106 in the
+ classes that touch it and in the class checks, 20:57.
+ Texts read, not run: 2-1, 2-2, D89, and the wiring of D87.
+
+TESTS THAT PINNED THE OLD BEHAVIOUR, CHANGED
+ LedgerClosingTests D01, D04, D89; SecondReviewFixesTests.TheBudgetTexts; ProjectFinancialDetailWindowRenderTests ("n/a"); NoHolderKeepsARateReadTests, two
+ lines (Fx = fx, Rates = fx); OneDefinitionPerMetricTests, the count of literal column texts 92 -> 91 (one is now ArWording.BilledColumnTip).
+ The proof's independent side holds the new rules: hours stop at today, a client is listed for what it has, the difference line of an extra.
+
+MERGE STEP
+ Three tests fail on ec95812e itself, seen there at 20:36, and are not of this package: LayoutAndFormatsRow10707Tests.Look3_Item2 at 1900 x 1032 (the client
+ detail scrolls by 28), LedgerClosingTests.D67 (MetricDetailWindow) and D79 (the P&L's export).
+ OneDefinitionPerMetricTests.KnownOpenK8: the four entries of package 3 can go.
+
+NEEDS ANOTHER FILE
+ "No open invoice in Deltek has a due date" (2-13) is still said in 8 files: ExecutiveSummaryService.cs, MetricDetailWindow.xaml, Definitions.Alerts.cs,
+ Definitions.Executive.cs, Definitions.Historical.cs, HistoricalAnalyticsWindow.xaml (Round3WordsTests pins it), HistoricalAnalyticsHelpWindow.xaml and
+ HistoricalAnalyticsViewModel.cs.
+ Compensation/CompensationService.cs:358 reads the timesheets' charge-out with no upper date (class K5; the check does not scan that folder).
+ WatchlistSyncClient.EnqueueAndWaitAsync gives the number of a queued change only at its end (D10). An on-queued callback there lets HotlistToggle keep
+ the number, so a change is remembered when a status question fails or the window closes (review 6809; tried without that file and refused, 6810).
+ PmToolsViewModel.cs:986 writes a pending credit as "+$-20 unposted" in Ask's text (class K8, package 6).
+ Definitions.PmTools.cs, PmTools_Fee, is the help of the Overview's Total Fee column: it does not carry the 1-12c sentence.
