@@ -7,7 +7,7 @@
   as one family. Render with tools\Format-BdWebPdf.ps1 (headless Edge, which caches file:// URLs -
   that script renders through a fresh name to beat it).
 
-  Counts in the page body are as at 2026-12-22: 572 approved details of 630, and 57 sheets.
+  Counts in the page body are as at 2026-12-23: 572 approved details of 630, and 57 sheets.
 -->
 <style>
   :root {
@@ -97,28 +97,28 @@
     <div class="ey">KOR Structural · Standard Details</div>
     <h1>How it works</h1>
     <p>One governed set of standard details: 630 of them, 572 approved so far, numbered, and the same for
-       everybody. This is what it is, what you do with it as a drafter, and what you do as the
-       person who keeps it right.</p>
+       everybody. This is what it is, what you do with it as a drafter, and what you do as a
+       gatekeeper, who keeps it right.</p>
   </div>
 
   <div class="body">
     <h2>The idea, in three sentences</h2>
     <div class="flow">
       <div class="step"><span class="n">1 · ONE SET</span><h3>One place, not ten jobs</h3><p>Every standard detail lives in one numbered catalogue and one Revit master template. No hunting through old jobs, no copy of a copy with somebody else's project name still on it.</p></div>
-      <div class="step"><span class="n">2 · ONE DECIDER</span><h3>One person says what's in</h3><p>A detail is in the master only if the gatekeeper approved it. That is the whole point: what a drafter can place is what the firm has agreed to stand behind.</p></div>
-      <div class="step"><span class="n">3 · ONE FIX</span><h3>Fixed once, for everyone</h3><p>A detail that is wrong gets corrected once, in the master, by the gatekeeper. Everybody picks it up on their next job. Nobody patches it locally and forgets.</p></div>
+      <div class="step"><span class="n">2 · ONE GATE</span><h3>Gatekeepers say what's in</h3><p>A detail is in the master only if it is approved. That is the whole point: what a drafter can place is what the firm has agreed to stand behind.</p></div>
+      <div class="step"><span class="n">3 · ONE FIX</span><h3>Fixed once, for everyone</h3><p>A detail that is wrong gets corrected once, in the master, by a gatekeeper. Everybody picks it up on their next job. Nobody patches it locally and forgets.</p></div>
     </div>
 
     <h2>Your first hat — drafting</h2>
     <p style="margin:-.2rem 0 .5rem; font-size:8.8pt; color:var(--ink-faint)">The one-page
-       <b style="color:var(--ink-soft)">Drafter Quick Start</b> card covers this on its own, for
+       <b style="color:var(--ink-soft)">Drafter</b> card covers this on its own, for
        anyone who only wears this hat.</p>
     <table>
       <tr><td>Start a job</td><td>Open <b style="color:var(--ink)">KOR-Standard-Details-R24.rvt</b> from <span class="path"><b>I:\KOR-Standards\template\MASTER\</b></span> → <b style="color:var(--ink)">Save As</b> into the job → delete the disciplines the job doesn't need. Don't start from an old job.</td></tr>
-      <tr><td>Use a detail</td><td>It's already in your file — you copied the master. Every one is numbered <b style="color:var(--ink)">KOR-D-#####</b> on the view. Quote that number whenever you talk about one.</td></tr>
-      <tr><td>A detail is wrong</td><td>You're the gatekeeper now, so it's yours to fix — see over the page. Anyone else tells you, with the number.</td></tr>
+      <tr><td>Use a detail</td><td>It's already in your file — you copied the master. Every one has its own <b style="color:var(--ink)">KOR-D-#####</b> number: look at <b style="color:var(--ink)">View Prefix</b> in the view's properties. Quote that number whenever you talk about one, or the view's name if it is blank.</td></tr>
+      <tr><td>A detail is wrong</td><td>You're a gatekeeper now, so it's yours to fix — see over the page. Anyone else tells you, with the number.</td></tr>
       <tr><td>You need one that isn't there</td><td>Draw it in the job as you would today, and carry on. Making it a <i>standard</i> is a separate, deliberate act — and it is now yours to perform. See over the page.</td></tr>
-      <tr><td>The Revit tools</td><td>There's a KOR toolbar that pulls a single approved detail straight into an open job, and places the standard parts. <b style="color:var(--ink)">It is not on your machine and won't be until you ask for it.</b> Say the word and it takes about ten minutes; your existing tools are untouched either way, and it can be taken off again just as cleanly.</td></tr>
+      <tr><td>The Revit tools</td><td>KOR Tools is a tab in Revit. Click <b style="color:var(--ink)">Insert</b>, then <b style="color:var(--ink)">KOR Details</b>, and it places a single approved detail straight into an open job. It places the standard parts too. <b style="color:var(--ink)">If it is not on your machine, ask for it.</b></td></tr>
     </table>
 
     <div class="strip">
@@ -127,8 +127,8 @@
         <div class="live">
           <div><span class="k">Master</span> — the Revit template every job starts from. Approved details only.</div>
           <div><span class="k">KOR-D-#####</span> — a detail's permanent number. It never changes, and a retired one is never reused.</div>
-          <div><span class="k">Approved</span> — the gatekeeper has said it is a KOR standard.</div>
-          <div><span class="k">Gatekeeper</span> — one person decides what is in the master. That is now you.</div>
+          <div><span class="k">Approved</span> — it is a KOR standard. Drafters can place it once it is published.</div>
+          <div><span class="k">Gatekeeper</span> — decides what is in the master. You are one.</div>
           <div><span class="k">The app</span> — KOR Operations → Standard Details. Where the deciding happens.</div>
         </div>
       </div>
@@ -139,7 +139,7 @@
           <div><span class="k">The standards model you edit</span><br><span class="path"><b>I:\KOR-Standards\template\AUTHORING\</b></span> — the only place a detail is ever drawn or changed.</div>
           <div><span class="k">The catalogue + the drawings</span><br>In the KOR Operations app, on the server. Nothing to install, nothing to keep a copy of.</div>
         </div>
-        <p style="margin-top:.4rem">The master is <b style="color:var(--ink)">read-only</b> to everyone but you. Copying it always works.</p>
+        <p style="margin-top:.4rem">The master is <b style="color:var(--ink)">read-only</b> to everyone but the publishers, and you are one. Copying it always works.</p>
       </div>
     </div>
   </div>
@@ -151,26 +151,26 @@
     <h2 style="margin-top:10px">What the job actually is</h2>
     <p style="margin:0 0 12px; font-size:9.6pt; color:var(--ink-soft); max-width:46rem">Engineers
        review the details and tell you what they want changed. You decide, you make the change in
-       Revit, and you publish. Nothing reaches the drafters until you publish. It is a few minutes a
+       Revit, and you publish. No new drawing reaches the drafters until you publish. It is a small job each
        week, not a project.</p>
 
     <h2>How work reaches you, and what you do with it</h2>
     <table>
-      <tr><td>An engineer reviews</td><td>In the app they open a whole set as one PDF and mark it up in Bluebeam — the same way they redline a drawing. You get the marked-up PDF back.</td></tr>
-      <tr><td>A detail is good</td><td>In the app: pick it → <span class="btn">Approve</span>. It becomes placeable and goes into the master at the next publish.</td></tr>
-      <tr><td>A detail is wrong</td><td><span class="btn">Reject</span> it. It drops out of the master and stays out until it's fixed. <b style="color:var(--ink)">Nothing is deleted</b> — it keeps its number and its history.</td></tr>
-      <tr><td>Fixing it</td><td>You fix the drawing in Revit, in the standards model — not in a job. That's the one place a detail is ever edited.</td></tr>
+      <tr><td>An engineer reviews</td><td>In the app they tick the details they want, or a whole group, and click <span class="btn">Make PDF</span>. On the Sheets tab, <span class="btn">Open PDF</span> opens a whole collection. They mark it up in Bluebeam — the same way they redline a drawing — and you get the marked-up PDF back.</td></tr>
+      <tr><td>A detail is good</td><td>In the app: double-click its drawing, check it → <span class="btn">Approve</span>. It goes into the master at the next publish, and then drafters can place it.</td></tr>
+      <tr><td>A detail is wrong</td><td><span class="btn">Reject</span> it, and say why. It drops out of the master at the next publish, and stays out until you approve it. <b style="color:var(--ink)">Nothing is deleted</b> — it keeps its number and its history.</td></tr>
+      <tr><td>Fixing it</td><td>You fix the drawing in Revit, in the standards model — not in a job. That's the one place a detail is ever edited. Save the file, close it, and publish. The publish stops, because the drawing changed: approve the detail again, then publish again.</td></tr>
       <tr><td>Its title is wrong</td><td><span class="btn">Gatekeeper ▾</span> → <span class="btn">Edit title / discipline…</span>. Both are recorded with your name and the reason you give.</td></tr>
-      <tr><td>It should go away</td><td><span class="btn">Gatekeeper ▾</span> → <span class="btn">Retire detail…</span>. It needs a reason — the app won't let you skip it — and it can be restored if you change your mind.</td></tr>
-      <tr><td>Publishing</td><td>In the app: <span class="btn">Gatekeeper ▾</span> → <span class="btn">Publish to Master…</span>. It rebuilds the master from the approved set and keeps the previous one. That's the moment a change reaches the office.</td></tr>
+      <tr><td>It should go away</td><td><span class="btn">Gatekeeper ▾</span> → <span class="btn">Retire detail…</span>. It needs a reason — the app won't let you skip it. It leaves KOR Details at once, and the master at the next publish.</td></tr>
+      <tr><td>Publishing</td><td>In the app: <span class="btn">Gatekeeper ▾</span> → <span class="btn">Publish to Master…</span>. It rebuilds the master from the approved set and keeps the previous one. That's the moment a new or changed drawing reaches the office.</td></tr>
     </table>
 
     <h2>Adding a brand-new detail</h2>
     <table>
-      <tr><td>1 · Draw it</td><td>In the standards model (<span class="path"><b>AUTHORING</b></span>), as an ordinary drafting view. Draw it the way you'd draw anything.</td></tr>
+      <tr><td>1 · Draw it</td><td>In the standards model (<span class="path"><b>AUTHORING</b></span>), as an ordinary drafting view. Draw it the way you'd draw anything, then save the file and close it.</td></tr>
       <tr><td>2 · Add it</td><td>In the app: <span class="btn">+ Add detail</span>. It lists the drawings in the model that aren't standards yet. Pick yours, type a title, choose discipline and type.</td></tr>
-      <tr><td>3 · It gets a number</td><td>The app takes the next <b style="color:var(--ink)">KOR-D-#####</b>, records the detail against that exact Revit view, and writes the number onto the view for you — so the model and the catalogue can't drift apart.</td></tr>
-      <tr><td>4 · Approve and publish</td><td>It starts <i>unverified</i>: it's in the catalogue but no drafter can place it. Capture its drawing, <span class="btn">Approve</span> it, then <span class="btn">Publish to Master…</span>. Now everybody has it.</td></tr>
+      <tr><td>3 · It gets a number</td><td>The app takes the next <b style="color:var(--ink)">KOR-D-#####</b>, and records the detail against that exact Revit view. Nothing in the Revit file changes, so keep the drawing's name as it is from now on.</td></tr>
+      <tr><td>4 · Approve and publish</td><td>It starts as <i>Pending</i>: it's in the catalogue but no drafter can place it. Open its PDF to check the drawing, <span class="btn">Approve</span> it, then <span class="btn">Publish to Master…</span>. Now everybody has it.</td></tr>
     </table>
 
     <div class="strip">
@@ -180,30 +180,30 @@
            <span class="btn">Propose a detail…</span>, attaches the drawing and says why. It waits for you
            under <span class="btn">Gatekeeper ▾</span> → <span class="btn">Proposals…</span>, where you
            <span class="btn">Accept</span> or <span class="btn">Decline</span> it.</p>
-        <p style="margin-top:.35rem">To accept one, bring its drawing into the standards model
-           (<span class="path"><b>AUTHORING</b></span>) first. Then click <span class="btn">Accept</span>:
+        <p style="margin-top:.35rem">To accept one, first bring its drawing into the standards model
+           (<span class="path"><b>AUTHORING</b></span>), and save and close the file. Then click <span class="btn">Accept</span>:
            <span class="btn">+ Add detail</span> opens, filled in from the proposal. Pick the drawing there and it
            gets its number; add nothing and the proposal stays open. Then approve it like any new detail. That
-           is the whole point of one decider: a detail becomes a KOR standard because a person chose
+           is the whole point of a gatekeeper: a detail becomes a KOR standard because a person chose
            to make it one, not because somebody proposed it.</p>
       </div>
       <div class="card">
         <h2 style="margin-bottom:.2rem">What an engineer can do on their own</h2>
         <div class="live">
           <div><span class="k">Find any detail in seconds</span> and open it as a PDF in Bluebeam.</div>
-          <div><span class="k">Open a whole set</span> — all the concrete details, say — as one PDF to mark up.</div>
+          <div><span class="k">Open a whole set</span> — a group they tick, or a collection of sheets — as one PDF to mark up.</div>
           <div><span class="k">Build their own sheet</span> from approved details and get a PDF of it, for their own use. It is stamped an uncontrolled working copy, so it can never be mistaken for the standard.</div>
-          <div><span class="k">Approve or reject</span>, if they're one of the named engineers.</div>
+          <div><span class="k">Propose a detail, or suggest a change</span>, and see how each was decided.</div>
         </div>
       </div>
     </div>
 
     <h2 style="margin-top:13px">What you need, and what you already have</h2>
     <table>
-      <tr><td>To decide</td><td>The KOR Operations app, with your name on the approver and publisher lists. <b style="color:var(--ink)">That's done</b> — it arrives with the next version of the app.</td></tr>
+      <tr><td>To decide</td><td>The KOR Operations app, with your name on the approver and publisher lists. <b style="color:var(--ink)">That's done.</b></td></tr>
       <tr><td>To fix and draw</td><td>Revit with the standards model. You already have Revit.</td></tr>
-      <tr><td>To add and publish</td><td>A small add-in that lets the app drive your Revit for the few seconds an add or a publish takes. It does nothing the rest of the time. <b style="color:var(--ink)">Not on your machine yet</b> — it goes on when you say so.</td></tr>
-      <tr><td>To place details</td><td>The KOR toolbar, only if and when you want it. Nothing here depends on it.</td></tr>
+      <tr><td>To add and publish</td><td>The app does this on the office's Revit computer, not in your Revit. <b style="color:var(--ink)">Your PC has to be able to reach that computer.</b> Allow about 35 minutes for a publish.</td></tr>
+      <tr><td>To place details</td><td>KOR Tools, only if and when you want it. Nothing here depends on it.</td></tr>
     </table>
 
     <div class="card accent">
@@ -213,7 +213,7 @@
          habit is what makes the set worth trusting, and it is the whole reason the job exists.</p>
     </div>
   </div>
-  <div class="foot">KOR Structural · Standard Details · for Lindsay Finnigan · 2026-09-28, menus and counts as of 22 Dec 2026 ·
+  <div class="foot">KOR Structural · Standard Details · for Lindsay Finnigan · 2026-09-28, menus and counts as of 23 Dec 2026 ·
      572 approved details of 630, and 57 sheets</div>
 </div>
 
