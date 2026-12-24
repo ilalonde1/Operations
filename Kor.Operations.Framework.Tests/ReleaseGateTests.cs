@@ -487,10 +487,25 @@ public class ReleaseGateTests
             Assert.True(reuse.Reuses);
             Assert.True(Gate(reuse).Pass);
             Assert.True(File.Exists(fresh.RecordPath));    // a reused package keeps its record
+            Assert.Equal(1, ran);                          // V43, 24 Dec: shipping the package already proved does not prove it again
+            Assert.False(File.Exists(fresh.PassPath));     // and leaves no pass another package could be stamped from
+
+            // a record with no time, a time to come or one more than a day old: Deltek is read again
+            var record = File.ReadAllText(fresh.RecordPath!);
+            string At(DateTimeOffset at) => JsonSerializer.Serialize(new { commit = head, dirty = false, appDllSha256 = ReleaseGate.Sha256(Path.Combine(package, ReleaseGate.AppDll)), stampedAt = at.ToString("o") });
+            foreach (var other in new[] { At(DateTimeOffset.Now.AddHours(-25)), At(DateTimeOffset.Now.AddHours(1)), At(DateTimeOffset.Now).Replace("stampedAt", "noTime") })
+            {
+                var runs = ran;
+                File.WriteAllText(fresh.RecordPath!, other);
+                Assert.True(Gate(reuse).Pass);
+                Assert.Equal(runs + 1, ran);
+            }
+            File.WriteAllText(fresh.RecordPath!, record);
 
             File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "another dll");
             Refuses(Gate(reuse), "in the package folder is not the one");
             Assert.False(File.Exists(fresh.PassPath));     // a refusal takes the pass away
+            Assert.Equal(4, ran);                          // and a package that may not ship is refused before the proof, not after it
             File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "the dll");
             Assert.True(Gate(reuse).Pass);
 

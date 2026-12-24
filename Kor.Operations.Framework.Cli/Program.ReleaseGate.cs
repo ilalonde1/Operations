@@ -20,6 +20,9 @@ namespace Kor.Operations.Framework.Cli;
 /// the proof's two checked-in lists (proof-groups.txt, proof-metrics.txt), and with --skip-publish the package's record.
 /// Deltek is in use all day (Ian, 23 Dec), so a table that moved is printed and is no reason by itself: a case it moved under was read
 /// again until the app equalled one unmoving Deltek figure, and a case that never did is refused by name (the proof's Settlement.cs).
+/// A package already proved is proved once: --skip-publish on a clean tree at the commit of the package's record, with the recorded dll in the
+/// folder and the zip and a record under a day old, passes on that record, and a package that fails its record is refused at once (Ian, 24 Dec:
+/// V43 was staged with the proof and shipped with the same proof again, twelve minutes for nothing).
 /// DOES NOT COVER: what the proof itself does not compare (see DeltekProofLiveTests); a release done by hand without these steps;
 /// a package's other files (the record holds the hash of Kor.Operations.App.dll only).
 /// A same-class fault it would NOT catch: sources edited and put back between the gate and the publish (the stamp sees a clean tree).
@@ -68,6 +71,8 @@ internal static class ReleaseGate
     /// "not reached", which is a comparison that never ran and always refuses.
     /// </summary>
     internal const string NoneOnEitherSide = "none on either side";
+    /// <summary>How old a package's record may be and still stand for the proof. Older: Deltek is read again.</summary>
+    internal static readonly TimeSpan RecordStands = TimeSpan.FromHours(24);
     internal const string AppDll = "Kor.Operations.App.dll", AppExe = "Kor.Operations.App.exe";
     internal const string ProofProject = @"Kor.Operations.App\Kor.Transmittals.App.Tests\Kor.Operations.App.Tests.csproj";
     internal const string ProofFilter = "FullyQualifiedName~Kor.Operations.App.Tests.Financials.DeltekProof.DeltekProofLiveTests";
@@ -413,6 +418,14 @@ internal static class ReleaseGate
         var seam = env(SeamVariable) is { Length: > 0 } s ? s : null;
         output.WriteLine($"kor release-gate: release commit {commit}, worktree {request.Repo}");
 
+        if (seam is null && commit.Length > 0 && dirty.Length == 0 && ReadPackage(request) is { } package
+            && JudgeRecord(new Facts(commit, dirty, live, null, null, package)) is { } onRecord)
+        {
+            foreach (var l in onRecord.Lines) output.WriteLine(l);
+            if (!onRecord.Pass) Refuse(request, onRecord, output);
+            return onRecord;
+        }
+
         ProofOutcome? proof = null;
         if (seam is not null)
         {
@@ -435,13 +448,33 @@ internal static class ReleaseGate
             File.WriteAllText(request.PassPath, JsonSerializer.Serialize(new { commit, at = DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture) }));
             output.WriteLine($"PASSED: every Financials figure is proved against live Deltek for {commit}.");
         }
-        else
-        {
-            if (File.Exists(request.PassPath)) File.Delete(request.PassPath);
-            output.WriteLine($"REFUSED, {verdict.Reasons.Count} reason(s). Nothing may be released from this commit:");
-            foreach (var r in verdict.Reasons) output.WriteLine($"  - {r}");
-        }
+        else Refuse(request, verdict, output);
         return verdict;
+    }
+
+    private static void Refuse(Request request, Verdict verdict, TextWriter output)
+    {
+        if (File.Exists(request.PassPath)) File.Delete(request.PassPath);
+        output.WriteLine($"REFUSED, {verdict.Reasons.Count} reason(s). Nothing may be released from this commit:");
+        foreach (var r in verdict.Reasons) output.WriteLine($"  - {r}");
+    }
+
+    /// <summary>
+    /// The verdict on a package shipped as it is, from its record alone. The record is written only by <see cref="Stamp"/>, after a pass, so it
+    /// is that pass. Refused at once when the package is not the recorded one; null (run the proof) when the record has no time, a time to
+    /// come, or is older than <see cref="RecordStands"/>.
+    /// </summary>
+    private static Verdict? JudgeRecord(Facts f)
+    {
+        var (why, lines) = (new List<string>(), new List<string>());
+        JudgePackage(f, f.Reused!, why, lines);
+        if (why.Count > 0) return new Verdict(false, why, lines, f.Commit);
+        var root = JsonDocument.Parse(f.Reused!.RecordJson!).RootElement;
+        if (!DateTimeOffset.TryParse(Field(root, "stampedAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) return null;
+        var age = DateTimeOffset.Now - at;
+        if (age < TimeSpan.Zero || age > RecordStands) return null;
+        lines.Add($"PASSED on the package's record: this commit and this {AppDll} were proved against live Deltek before the package was stamped, {at:yyyy-MM-dd HH:mm}. The proof is not run again.");
+        return new Verdict(true, why, lines, f.Commit);
     }
 
     /// <summary>The proof's two checked-in lists, from the release worktree; null when either is not there or has a line that is not "x | y".</summary>
