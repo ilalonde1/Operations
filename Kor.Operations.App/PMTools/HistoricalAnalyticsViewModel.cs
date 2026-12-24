@@ -218,7 +218,7 @@ namespace Kor.Operations.PMTools
             : "Click a row in the list to view details here.";
         public string GradePlainNext => "Click a name to see why, and what to do to improve. The full method is under Help (top right).";
         public string GradesUseEveryJobText =>
-            $"Grades use every job worked on in the last {EmployeePerformanceService.ReviewWindowMonths} months, so the project filters don't apply here. Pick another view above to filter projects.";
+            $"Grades use every job: billable time from the last {EmployeePerformanceService.ReviewWindowMonths} months, the value of work from the jobs since 2020. So the project filters don't apply here. Pick another view above to filter projects.";
         public bool IsFeeBandView => _viewMode == "Fee Bands";
         public bool IsConstructionTypeView => _viewMode == "Construction Type";
         public bool IsYoYTrendView => _viewMode == "YoY Trend";
@@ -533,7 +533,7 @@ namespace Kor.Operations.PMTools
                 var arrow = delta > 3 ? "↑ Improving" : delta < -3 ? "↓ Declining" : "→ Stable";
 
                 trendMetrics.Add(new DetailMetric("Latest Quarter", $"{newest.ProductivityScore:N0} ({newest.ProductivityGrade})",
-                    $"Q{((snapshots[snapshots.Count - 1].SnapshotDate.Month - 1) / 3) + 1} {newest.SnapshotDate:yyyy} — the grade as last saved in that quarter, over the {EmployeePerformanceService.ReviewWindowMonths} months up to then"));
+                    $"Q{((snapshots[snapshots.Count - 1].SnapshotDate.Month - 1) / 3) + 1} {newest.SnapshotDate:yyyy} — the grade as last saved in that quarter"));
                 trendMetrics.Add(new DetailMetric("Trajectory", arrow,
                     $"{oldest.ProductivityGrade} → {newest.ProductivityGrade} over {snapshots.Count} quarters ({delta:+0;-0;0} pts)"));
 
@@ -544,8 +544,8 @@ namespace Kor.Operations.PMTools
                     "Grade progression (most recent 8 quarters)"));
 
                 trendMetrics.Add(DetailMetric.Explanation(
-                    $"Each saved grade is the same grade the grid shows, as it stood in that quarter: it covers the {EmployeePerformanceService.ReviewWindowMonths} months up to then, not that quarter alone. " +
-                    "Neighbouring quarters share most of their months, so the saved grades move slowly.", "#F0F9FF"));
+                    $"Each saved grade is the same grade the grid shows, as it stood in that quarter: its billable time covers the {EmployeePerformanceService.ReviewWindowMonths} months up to then and its value of work the jobs since 2020, not that quarter alone. " +
+                    "Neighbouring quarters share most of their time, so the saved grades move slowly.", "#F0F9FF"));
             }
             else
             {
@@ -554,6 +554,9 @@ namespace Kor.Operations.PMTools
             }
             return trendMetrics;
         }
+
+        /// <summary>The job lines are of the review period; the value estimate reads more jobs than they show.</summary>
+        internal const string EarlierJobsNote = "These are the jobs of the last 24 months. The value of work also counts the person's earlier jobs since 2020, at less weight; they are not listed.";
 
         internal const string CollectingData = "Collecting data — trend appears after 2 quarters";
 
@@ -625,9 +628,11 @@ namespace Kor.Operations.PMTools
                 // 3-23 (third review, 23 Dec): it said "÷ production hours" beside all of them, and is over those on jobs with a rate.
                 new DetailMetric("Billed Fee Per Hour", row.RatedProductionHrs > 0 ? row.FeePerHr.ToString("$#,##0") : "—", $"Billed fee credited ÷ the {row.RatedProductionHrs:N0} production hours on jobs that have a rate; {row.UnratedProductionHrs:N0} h are on jobs that have none (labour before 1 January 2019) and are left out. The grade uses the value index below instead, which compares each job with jobs of the same fee size."),
                 new DetailMetric("Average Project Fee", row.ProjectCount > 0 ? row.AvgProjectFee.ToString("$#,##0") : "—", "Average fee of the projects this person worked on. Higher = they tend to work on bigger projects."),
+
+                DetailMetric.Header("VALUE OF WORK (JOBS SINCE 2020, OLDER ONES COUNTING LESS)", "#2563EB"),
                 new DetailMetric("Value (Own Effect)", row.ValueProjects > 0 ? $"{row.ValueIndex:0.00} ({row.ValueLow:0.00}–{row.ValueHigh:0.00})" : "— (not measured)", row.ValueProjects == 0
-                    ? $"No billed job with a team worked on in the last {months} months, so there is nothing to measure the value of the work on."
-                    : $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, from {row.ValueExposure:N0} projects' worth of hours; 80% range in brackets. {EmployeePerformanceService.PeriodRule} The plain average over the same jobs is {row.RawValueIndex:0.00}."),
+                    ? $"No billed job with a team worked on since 2020, so there is nothing to measure the value of the work on."
+                    : $"Teammates held constant: how jobs bill per share of this person's hours against the typical for the job's fee size, from {row.ValueExposure:N0} projects' worth of hours; 80% range in brackets. {EmployeePerformanceService.PeriodRule} The plain average over the jobs of the last {months} months is {row.RawValueIndex:0.00}."),
 
                 DetailMetric.Header("WHOLE HISTORY (FOR CONTEXT, NOT GRADED)", "#64748B"),
                 new DetailMetric("Production Hours", row.CareerProductionHrs.ToString("N0"), "Every engineering + drafting hour in Deltek (time records start on 1 January 2019)"),
@@ -681,7 +686,8 @@ namespace Kor.Operations.PMTools
             metrics.AddRange(trendMetrics);
             // The working behind the value figure (row 10365: answer any challenge line by line).
             var worked = row.WorkedLines;
-            metrics.Add(DetailMetric.Header($"THE WORKING: {worked.Count} PROJECTS, MOST HOURS FIRST", "#0F766E"));
+            metrics.Add(DetailMetric.Header($"THE WORKING: {worked.Count} PROJECTS IN THE LAST {months} MONTHS, MOST HOURS FIRST", "#0F766E"));
+            metrics.Add(DetailMetric.Explanation(EarlierJobsNote, "#F0F9FF"));
             foreach (var w in worked.Take(25))
                 metrics.Add(w.HoursIncomplete
                     ? new DetailMetric($"{w.Wbs1} {w.ProjectName}", $"{w.Hours:N0} h, not rated", HistoricalProjectRow.HoursIncompleteRule)
@@ -697,7 +703,7 @@ namespace Kor.Operations.PMTools
                     $"Jobs whose time corrections net to zero or less in the period: {string.Join(", ", net.Select(w => w.Wbs1))}. Their hours are in the production hours above."));
             metrics.Add(DetailMetric.Explanation(
                 "How the grade works:\n\n" +
-                $"1. Period: {EmployeePerformanceService.PeriodRule} The person's own whole history is shown for context only.\n" +
+                $"1. Periods: {EmployeePerformanceService.PeriodRule} The person's own whole history is shown for context only.\n" +
                 $"2. Billable % = hours on real project numbers, plus BD / marketing hours (99999-10, 99999-01) at {EmployeePerformanceService.BdCreditWeight.ToString("0%", System.Globalization.CultureInfo.InvariantCulture)} weight, ÷ available hours (leave taken out). BD helps, but less than directly billable work.\n" +
                 "3. Value = the person's own effect on how their jobs bill against the typical for jobs of the same fee size, with teammates held constant. It comes with an 80% range.\n" +
                 "4. Both are compared with the typical person in the same role (100 = typical). Typical = the middle figure (median) on each measure among the graded engineers (or drafters). No ranking.\n" +
@@ -806,6 +812,7 @@ namespace Kor.Operations.PMTools
         {
             _employeeProjectHours = hours ?? new List<EmployeeProjectHours>();
             _gradeCache = null; // new data: the grade is rebuilt once (row 10365)
+            OnPropertyChanged(nameof(GradePlainTrend));   // with no grades up, it speaks of them too
             // D35 (third review, 23 Dec): during a load the jobs follow (SetRows). Graded here, the new hours met the earlier load's jobs, and
             // that grade was saved, under the earlier load's quarter.
             if (_allRows.Count > 0 && !_loadRunning)
@@ -822,11 +829,13 @@ namespace Kor.Operations.PMTools
         private bool _quarterlyFailed;
         public string GradePlainTrend => TrendBand is double band
             ? $"Trend (in each person's details): billable time in the last 4 quarters{TrendQuarters} against the 4 before. It says Improving or Slipping only when the change is bigger than the normal wobble (±{band:0.0} points); otherwise Steady. Shown for reviews, not part of the score."
+            : _quarterlyFailed && _gradeCache is null
+                ? "The quarterly hours could not be read from Deltek. The value of work rests on them, so there are no grades and no trend. Close and reopen this window to try again."
             : _quarterlyFailed
                 ? "Trend: the quarterly hours could not be read from Deltek, so no trend is shown. Close and reopen this window to try again."
             : _quarterlyLoaded
                 ? "Trend: not enough quarterly hours on record to tell a real change from the normal wobble, so no trend is shown."
-                : "Trend (in each person's details): billable time in the last 4 quarters against the 4 before - loading.";
+                : _gradeCache is null ? "Grades and trend: the hours since 2020 are loading." : "Trend (in each person's details): billable time in the last 4 quarters against the 4 before - loading.";
 
         /// <summary>D36 (third review, 23 Dec): called at the start of every load of the window. The trend of the load before is
         /// taken down (both flags, the band, the hours and each person's trend), so that if this load's quarterly read fails
@@ -898,13 +907,20 @@ namespace Kor.Operations.PMTools
             _identitySuggestions = suggestions ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
 
-        /// <summary>Per-person hours by quarter since 2020, for the trend, which is set on the grades already built.</summary>
+        /// <summary>Per-person hours by quarter since 2020: the value of work is fitted on them (#160720) and the trend read from them, so
+        /// the grades are built, and saved, here, once the load's rows are in.</summary>
         public void SetQuarterlyHours(List<QuarterlyEmployeeHours> hours)
         {
-            _quarterlyHours = hours ?? new List<QuarterlyEmployeeHours>();
+            // Nothing read is a failed read: grades built on it would be nobody's, and saving them would take the quarter's saved ones away.
+            if (hours is not { Count: > 0 }) { _ = SetQuarterlyHoursFailed(); return; }
+            _quarterlyHours = hours;
             _quarterlyLoaded = true;
             _quarterlyFailed = false;   // D36 (third review): the last read decides, whichever came before it
-            if (_gradeCache is not null) TrendBand = EmployeeTrend.Apply(_gradeCache, _quarterlyHours);
+            if (_allRows.Count > 0 && !_loadRunning)
+            {
+                _gradeCache = null;
+                RecomputeEmployeeSummary();   // not the whole screen: a project picked since the rows came in stays picked
+            }
             OnPropertyChanged(nameof(GradePlainTrend));   // also when the band stays null: "loading" becomes "not enough" (review 5797)
         }
 
@@ -1035,7 +1051,7 @@ namespace Kor.Operations.PMTools
             RecomputeDmSummary(list);
             RecomputeFeeBands(list);
             RecomputeConstructionTypeSummary(list);
-            RecomputeEmployeeSummary(list);
+            RecomputeEmployeeSummary();
             RecomputeYearTrend(list);
             RefreshFilterChips();   // the filter bar's tags and count (HistoricalAnalyticsViewModel.FilterBar.cs)
         }
@@ -1332,7 +1348,7 @@ namespace Kor.Operations.PMTools
             }
         }
 
-        private void RecomputeEmployeeSummary(List<HistoricalProjectRow> visible)
+        private void RecomputeEmployeeSummary()
         {
             if (_employeeProjectHours.Count == 0)
             {
@@ -1343,14 +1359,15 @@ namespace Kor.Operations.PMTools
             // Graded on EVERY project, never the filtered view: a grade must not move with the screen's filters (row 10365).
             // So it is built once per data load (the ContributionModel fit is the costly part) and reused on filter changes.
             var builtNow = false;
-            if (_gradeCache is null)
+            if (_gradeCache is null && _quarterlyLoaded)
             {
                 builtNow = true;
-                _gradeCache = EmployeePerformanceService.Build(_allRows, _employeeProjectHours, _excludedEmployeeIds);
-                // The billable-time trend, shown not scored (Ian 20 Dec #157085), from the quarterly hours once they load.
+                _gradeCache = EmployeePerformanceService.Build(_allRows, _employeeProjectHours, _quarterlyHours, _excludedEmployeeIds);
+                // The billable-time trend, shown not scored (Ian 20 Dec #157085).
                 TrendBand = _quarterlyHours.Count > 0 ? EmployeeTrend.Apply(_gradeCache, _quarterlyHours) : null;
             }
-            var groups = _gradeCache;
+            // Until the hours by quarter are in there is no value of work, so no grade: an empty list, and GradePlainTrend says why.
+            var groups = _gradeCache ?? new List<EmployeeSummaryRow>();
 
             // Employee fee/hr distribution for KPI bar (matches $/Hr column in grid)
             var empFeePerHrs = groups.Where(r => r.FeePerHr > 0).Select(r => r.FeePerHr).OrderBy(v => v).ToList();

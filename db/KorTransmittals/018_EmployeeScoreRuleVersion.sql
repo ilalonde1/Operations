@@ -7,7 +7,8 @@ change of method could be shown to a person as a trend in their work.
 
 CHANGES, in KorTransmittals:
   adds     dbo.EmployeeScoreSnapshots.RuleVersion INT NULL: the number of the grading rule that made the row
-           (EmployeePerformanceService.GradeRuleVersion in the app; 1 = the rule of 22 Dec 2026). NULL = not recorded.
+           (EmployeePerformanceService.GradeRuleVersion in the app; 1 = the rule of 22 Dec 2026, 2 = the rule of 23 Dec 2026:
+           the value of work on every job since 2020, older ones counting less). NULL = not recorded.
 No existing row is changed: every grade saved before this script keeps NULL, because nothing on the row says which rule
 made it, and a guess is the fault this script is for. No default is set, for the same reason: a row written by an app
 that does not know the column must read as "not recorded".

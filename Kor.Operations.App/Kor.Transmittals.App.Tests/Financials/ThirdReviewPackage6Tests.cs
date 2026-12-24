@@ -14,6 +14,7 @@ using Kor.Operations.App.Options;
 using Kor.Operations.App.Tests.PMTools;
 using Kor.Operations.Financials;
 using Kor.Operations.Mcp.Tools;
+using Kor.Operations.Mcp.Tests.Analytics;
 using Kor.Operations.PMTools;
 using Kor.Operations.Tests.Financials;
 
@@ -33,7 +34,7 @@ public sealed class ThirdReviewPackage6Tests
     private readonly Xunit.Abstractions.ITestOutputHelper _out;
     public ThirdReviewPackage6Tests(Xunit.Abstractions.ITestOutputHelper output) => _out = output;
 
-    private static string Source(params string[] parts)
+    internal static string Source(params string[] parts)
         => File.ReadAllText(Path.Combine(new[] { XamlStaticResourceOrderTests.GetRepoRoot() }.Concat(parts).ToArray()));
     private static string Window() => Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml");
     private static string Ask() => Source("Kor.Operations.Mcp", "Ai", "AskService.cs");
@@ -56,7 +57,7 @@ public sealed class ThirdReviewPackage6Tests
     };
 
     private static List<EmployeeSummaryRow> Grade(IReadOnlyList<HistoricalProjectRow> jobs, params EmployeeProjectHours[] hours)
-        => EmployeePerformanceService.Build(jobs, hours, Array.Empty<string>());
+        => Dated.Build(jobs, hours, Array.Empty<string>());
 
     private static DetailMetric Metric(HistoricalAnalyticsViewModel vm, string label) => vm.DetailMetrics.First(m => m.Label == label);
 
@@ -196,7 +197,7 @@ public sealed class ThirdReviewPackage6Tests
         Assert.Equal(3, hours.Count);
         Assert.Equal(new[] { "900" }, hours.Where(h => !h.IsGradable).Select(h => h.EmployeeId));
         var jobs = new Dictionary<string, HistoricalProjectRow> { ["1"] = Job("1") };
-        var fit = ContributionModel.Fit(jobs, hours, EmployeePerformanceService.BandMedians(jobs.Values));
+        var fit = Dated.Fit(jobs, hours);
         Assert.Equal(0.20, fit["100"].Exposure, 9);   // 300 of 1,500, not 300 of 600
         // Two company rows for one ID are made one by the query: the company table is read grouped by ID before it is joined.
         Assert.Matches(new Regex(@"FROM \[\{_catalog\}\]\.dbo\.EMCompany\s+GROUP BY Employee\s+\) ec ON ec\.Employee = t\.Employee"),
@@ -207,12 +208,12 @@ public sealed class ThirdReviewPackage6Tests
     public void D32_Loader_80Billable20Leave_Is100Percent_AndBdCountsHalf()
     {
         var jobs = new[] { Job("1") };
-        var row = Assert.Single(EmployeePerformanceService.Build(jobs, Load(null, new[] { "100" },
+        var row = Assert.Single(Dated.Build(jobs, Load(null, new[] { "100" },
             Line("100", "One", "1", 80, 1), Line("100", "One", "99999-05", 0, 1, billable: 0, leave: 20, total: 20)), Array.Empty<string>()));
         Assert.Equal((1.0, 1.0), (Math.Round(row.BillablePct, 9), Math.Round(row.CareerBillablePct, 9)));
 
         // 60 on the job, 20 of business development at half weight, 20 of leave left out: 70 of 80, in both periods.
-        var bd = Assert.Single(EmployeePerformanceService.Build(jobs, Load(null, new[] { "100" },
+        var bd = Assert.Single(Dated.Build(jobs, Load(null, new[] { "100" },
             Line("100", "One", "1", 60, 1), Line("100", "One", "99999-10", 0, 1, billable: 0, total: 20),
             Line("100", "One", "99999-05", 0, 1, billable: 0, leave: 20, total: 20)), Array.Empty<string>()));
         Assert.Equal((0.875, 0.875), (Math.Round(bd.BillablePct, 9), Math.Round(bd.CareerBillablePct, 9)));
@@ -223,7 +224,7 @@ public sealed class ThirdReviewPackage6Tests
     {
         var list = await EmployeeIdentityLinkStore.LoadAsync(_ => Task.FromResult<IReadOnlyList<(string, string)>>(new[] { ("120", "100") }), CancellationToken.None);
         var hours = Load(list.Links, new[] { "100", "200" }, Line("100", "Same", "1", 300, 1), Line("120", "Same", "1", 250, 0), Line("200", "Same", "1", 700, 1));
-        var rows = EmployeePerformanceService.Build(new[] { Job("1", eng: 2_000) }, hours, Array.Empty<string>());
+        var rows = Dated.Build(new[] { Job("1", eng: 2_000) }, hours, Array.Empty<string>());
         var sent = Json(EmployeePerformanceTool.Answer(rows, list.Status, null, 10, 0, 0, 1)).GetProperty("rows").EnumerateArray()
             .ToDictionary(r => r.GetProperty("employeeId").GetString()!, r => r.GetProperty("totalEngHrs").GetDouble());
         Assert.Equal(new Dictionary<string, double> { ["100"] = 550, ["200"] = 700 }, sent);
@@ -244,7 +245,7 @@ public sealed class ThirdReviewPackage6Tests
 
         // One person, two linked IDs on one job: +60 and -20 is 40 hours, under the 50 a team needs to be in the fit.
         var one = new Dictionary<string, HistoricalProjectRow> { ["1"] = Job("1") };
-        Assert.Empty(ContributionModel.Fit(one, new[] { Hours("A", "1", 60), Hours("A", "1", -20, source: "OLD") }, EmployeePerformanceService.BandMedians(one.Values)));
+        Assert.Empty(Dated.Fit(one, new[] { Hours("A", "1", 60), Hours("A", "1", -20, source: "OLD") }));
     }
 
     // ── D33: a job in a fee band with no typical rate ──
@@ -303,6 +304,7 @@ public sealed class ThirdReviewPackage6Tests
         var vm = Saving((q, _) => { quarters.Add(q); return Task.CompletedTask; });
         vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("A", "1", 600) });
         vm.SetRows(new List<HistoricalProjectRow> { Job("1") }, readAt: new DateTime(2025, 12, 31, 23, 59, 0));
+        vm.SetQuarterlyHours(Dated.From(new[] { Hours("A", "1", 600) }));
         await vm.GradeSaves;
         Assert.Equal(new DateTime(2025, 10, 1), Assert.Single(quarters));
         Assert.Equal(new DateTime(2025, 12, 31, 23, 59, 0), vm.LoadedAt);
@@ -315,7 +317,7 @@ public sealed class ThirdReviewPackage6Tests
         var gate = new TaskCompletionSource();
         var n = 0;
         var vm = Saving(async (_, _) => { var i = ++n; log.Add("start " + i); if (i == 1) await gate.Task; log.Add("end " + i); });
-        void Load() { vm.BeginLoad(); vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("A", "1", 600) }); vm.SetRows(new List<HistoricalProjectRow> { Job("1") }); }
+        void Load() { vm.BeginLoad(); vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("A", "1", 600) }); vm.SetRows(new List<HistoricalProjectRow> { Job("1") }); vm.SetQuarterlyHours(Dated.From(new[] { Hours("A", "1", 600) })); }
         Load();
         Load();   // its hours arrive before its jobs: nothing is graded, or saved, on one load's hours and the other's jobs
         gate.SetResult();
@@ -341,6 +343,7 @@ public sealed class ThirdReviewPackage6Tests
         var vm = Saving((_, _) => throw new InvalidOperationException("no connection to KorTransmittals"));
         vm.SetEmployeeHours(new List<EmployeeProjectHours> { Hours("A", "1", 600) });
         vm.SetRows(new List<HistoricalProjectRow> { Job("1") });
+        vm.SetQuarterlyHours(Dated.From(new[] { Hours("A", "1", 600) }));
         await vm.GradeSaves;
         Assert.StartsWith("This quarter's grades were not saved", vm.GradeSaveStatus, StringComparison.Ordinal);
         Assert.DoesNotContain("KorTransmittals", vm.GradeSaveStatus, StringComparison.Ordinal);
@@ -382,11 +385,11 @@ public sealed class ThirdReviewPackage6Tests
         await vm.SetQuarterlyHoursFailed();
         Assert.Null(vm.TrendBand);
         Assert.Contains("could not be read", vm.GradePlainTrend, StringComparison.Ordinal);
-        Assert.DoesNotContain(vm.EmployeeSummaryRows, r => r.BillableTrend.Length > 0);
+        Assert.Empty(vm.EmployeeSummaryRows);   // no hours by quarter, no value of work: no grades since 23 Dec (#160720)
         // The reverse: a good read after the failed one, on the same rows.
         vm.SetQuarterlyHours(Quarters());
         Assert.DoesNotContain("could not be read", vm.GradePlainTrend, StringComparison.Ordinal);
-        vm.SetQuarterlyHours(new List<QuarterlyEmployeeHours>());
+        vm.SetQuarterlyHours(Quarters().Take(1).ToList());
         Assert.Contains("not enough quarterly hours", vm.GradePlainTrend, StringComparison.Ordinal);
         Assert.Contains("_vm.BeginLoad();", Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsWindow.xaml.cs"), StringComparison.Ordinal);
     }
@@ -796,7 +799,7 @@ public sealed class ThirdReviewPackage6Tests
     [Fact]
     public void Row3_4c_Tool_SaysHowManyAreLeftOut()
     {
-        EmployeePerformanceService.Build(new[] { Job("1") }, new[] { Hours("A", "1", 600), Hours("B", "1", 600), Hours("GONE", "1", 600, gradable: false) }, new[] { "B", "NOTIME", "GONE" }, out var leftOut);
+        Dated.Build(new[] { Job("1") }, new[] { Hours("A", "1", 600), Hours("B", "1", 600), Hours("GONE", "1", 600, gradable: false) }, new[] { "B", "NOTIME", "GONE" }, out var leftOut);
         Assert.Equal(1, leftOut);   // of the three IDs on the list only one person would have had a row
         var sent = Json(EmployeePerformanceTool.Answer(new List<EmployeeSummaryRow>(), "", null, 1, 3, leftOut, 1)).GetProperty("leftOutList");
         Assert.Equal((3, 1), (sent.GetProperty("ids").GetInt32(), sent.GetProperty("peopleLeftOut").GetInt32()));
@@ -852,7 +855,9 @@ public sealed class ThirdReviewPackage6Tests
         using var sp = InspectionsWindowRenderTests.BuiltAppServices();
         var odbc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<DeltekOdbcOptions>(sp);
         var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<FinancialsOptions>(sp);
-        var (all, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
+        var svc = new HistoricalAnalyticsService(odbc, fin);
+        var (all, _, hours, _, _) = await svc.LoadAsync(CancellationToken.None);
+        var dated = svc.LoadQuarterlyEmployeeHoursSync(CancellationToken.None);
         LiveReport.RequireSample("jobs", all.Count, 100);
         LiveReport.RequireSample("hours rows", hours.Count, 100);
         var shown = all.Where(r => r.HasHoursAndFee).ToList();
@@ -860,12 +865,12 @@ public sealed class ThirdReviewPackage6Tests
         Say("LIVE", $"{DateTime.Now:yyyy-MM-dd HH:mm}, {all.Count} jobs, {shown.Count} shown by default, {hours.Count} hours rows");
 
         var excluded = (System.Configuration.ConfigurationManager.AppSettings["EmployeeSummaryExcludedIds"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var now = EmployeePerformanceService.Build(all, hours, excluded, out var leftOut);
+        var now = EmployeePerformanceService.Build(all, hours, dated, excluded, out var leftOut);
         Say("3-4a", $"{EmployeeAnalyticsService.PeopleWithNoStatus(hours)} people with recent time and no status, {hours.Where(h => h.StatusUnknown).Select(h => h.EmployeeId).Distinct().Count()} with any time; {now.Count} rows, {now.Count(r => r.HasGrade)} graded; {leftOut} left out by the list");
         var lookup = all.GroupBy(r => r.Wbs1, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var medians = EmployeePerformanceService.BandMedians(lookup.Values);
-        var after = ContributionModel.Fit(lookup, hours, medians);
-        var before = ContributionModel.Fit(lookup, hours.Where(h => h.RecentEngHrs + h.RecentDraftHrs > 0).ToList(), medians);
+        var after = ContributionModel.Fit(lookup, dated, EmployeePerformanceService.PersonOf(hours), medians);
+        var before = ContributionModel.Fit(lookup, dated.Where(h => h.EngHrs + h.DraftHrs > 0).ToList(), EmployeePerformanceService.PersonOf(hours), medians);
         Say("D31", $"{hours.GroupBy(h => h.EmployeeId).Count(g => g.Sum(h => h.RecentEngHrs) < 0 || g.Sum(h => h.RecentDraftHrs) < 0)} people with a role below zero; {hours.Count(h => h.RecentEngHrs + h.RecentDraftHrs < 0)} negative hours rows; value estimates that move {after.Count(a => !before.TryGetValue(a.Key, out var b) || Math.Abs(a.Value.Effect - b.Effect) > 1e-9)} of {after.Count}, largest {after.Where(a => before.ContainsKey(a.Key)).Select(a => Math.Abs(a.Value.Effect - before[a.Key].Effect)).DefaultIfEmpty().Max():0.0000}");
         var lines = now.SelectMany(r => r.WorkedLines).ToList();
         Say("D33", $"{lines.Count(w => !w.HasIndex && !w.HoursIncomplete)} of {lines.Count} working lines have no typical rate");

@@ -101,7 +101,7 @@ public sealed class EmployeeIdentityTests
     {
         // Mark's shape: years as partner P0011 (hired 1999), months as employee E0062 (hired Aug 2026), one
         // project worked under both IDs. The loader gives the folded rows EmployeeId = E0062, Source = P0011.
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 10_000, engHrs: 300), Project("P2", fee: 4_000, engHrs: 50)],
             [
                 Hours("E0062", "E0062", "P1", engHrs: 50, hire: new DateTime(2026, 8, 3)),
@@ -125,7 +125,7 @@ public sealed class EmployeeIdentityTests
     [Fact]
     public void AnUnfoldedPersonKeepsOneIdAndTheirOwnHireDate()
     {
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 1_000, engHrs: 10)],
             [Hours("P0002", "P0002", "P1", engHrs: 10, hire: new DateTime(1998, 11, 1))],
             []);
@@ -139,7 +139,7 @@ public sealed class EmployeeIdentityTests
     public void APersonIsExcludedWhenAnyOfTheirIdsIsOnTheExcludedList()
     {
         // Review 5701: the list names Deltek IDs; a folded-in old ID on it still excludes the person.
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 1_000, engHrs: 20)],
             [
                 Hours("E1", "E1", "P1", engHrs: 10, hire: new DateTime(2026, 8, 3)),
@@ -156,7 +156,7 @@ public sealed class EmployeeIdentityTests
         // D98 (Codex 20 Dec): the live check asserted one row per NAME, which two real active namesakes would fail. People
         // are Deltek IDs (or an approved pair, which the loader has already given one EmployeeId): two namesakes stay two,
         // with their own hours, and an approved pair is one person with both IDs and the sum of their hours.
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 10_000, engHrs: 300), Project("P2", fee: 5_000, engHrs: 120)],
             [
                 Namesake("E1", "P1", engHrs: 100),
@@ -185,7 +185,7 @@ public sealed class EmployeeIdentityTests
     public void RowsWithNoSourceIdStillCarryTheirOwnId()
     {
         // Callers that build hours without SourceEmployeeId (older tests, the MCP smoke) keep working.
-        var rows = EmployeePerformanceService.Build(
+        var rows = Dated.Build(
             [Project("P1", fee: 1_000, engHrs: 10)],
             [new EmployeeProjectHours { EmployeeId = "E1", EmployeeName = "E1", Wbs1 = "P1", EngHrs = 10, TotalHrs = 10 }],
             []);

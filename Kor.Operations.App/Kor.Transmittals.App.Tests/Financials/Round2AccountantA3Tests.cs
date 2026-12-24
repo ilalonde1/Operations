@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Kor.Operations.Financials;
+using Kor.Operations.Mcp.Tests.Analytics;
 using Kor.Operations.PMTools;
 using Xunit;
 
@@ -55,7 +56,7 @@ public sealed class Round2AccountantA3Tests
     {
         var jobs = new[] { Job("1", 100_000, 1_000), Job("2", 100_000, 100, earlyRows: 1), Job("3", 100_000, 1_000) };
         var hours = new[] { H("A", "1", 600), H("A", "2", 100), H("B", "1", 400), H("B", "3", 1_000) };
-        var a = EmployeePerformanceService.Build(jobs, hours, new List<string>()).Single(r => r.EmployeeId == "A");
+        var a = Dated.Build(jobs, hours, new List<string>()).Single(r => r.EmployeeId == "A");
         Assert.Equal(700, a.TotalEngHrs);                 // the hours stay
         Assert.Equal(100, a.UnratedProductionHrs);
         Assert.Equal(60_000, a.AttributedFee, 3);         // 600 h at 100; 160,000 with job 2 at 1,000 $/h
@@ -71,7 +72,7 @@ public sealed class Round2AccountantA3Tests
     {
         var jobs = new[] { Job("2", 100_000, 2_000, earlyRows: 1), Job("3", 100_000, 1_000) };
         var hours = new[] { H("A", "2", 600), H("C", "2", 600), H("B", "3", 600), H("D", "3", 400) };
-        var a = EmployeePerformanceService.Build(jobs, hours, new List<string>()).Single(r => r.EmployeeId == "A");
+        var a = Dated.Build(jobs, hours, new List<string>()).Single(r => r.EmployeeId == "A");
         Assert.False(a.HasGrade);
         Assert.Contains("labour before 2019", a.NoGradeReason);
         Assert.Equal(0, a.FeePerHr);

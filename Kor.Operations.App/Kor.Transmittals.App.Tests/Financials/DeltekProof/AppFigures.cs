@@ -718,6 +718,7 @@ internal static partial class AppFigures
         vm.SetUtilization(util);
         vm.SetEmployeeHours(hours);
         vm.SetRows(rows);
+        vm.SetQuarterlyHours(new HistoricalAnalyticsService(odbc, fin).LoadQuarterlyEmployeeHoursSync(ct));   // the grades are built on them (#160720)
 
         const string p = "9 Analytics / project totals / ";
         f.One(p + "Projects shown [n]", (double)vm.Rows.Count);

@@ -107,8 +107,8 @@ namespace Kor.Operations.PMTools
         /// available hours.</summary>
         public double LeaveHrs { get; init; }
 
-        /// <summary>Value per hour, teammates held constant (ContributionModel: jobs, hours and shares of the last
-        /// 24 months, each job at its whole-life billed $/hr; Ian 21 Dec, #157883): multiplier on billed $/hr
+        /// <summary>Value per hour, teammates held constant (ContributionModel: every job since 2020, older ones counting less,
+        /// each at its whole-life billed $/hr; Ian 23 Dec, #160720): multiplier on billed $/hr
         /// vs the typical for the job's fee size when this person does the whole job; 1.00 = typical.</summary>
         public double ValueIndex { get; set; } = 1.0;
         /// <summary>The plain review-period figure, for comparison only: the hours-weighted average over the person's
@@ -118,7 +118,7 @@ namespace Kor.Operations.PMTools
         /// <summary>80% range of <see cref="ValueIndex"/> (ContributionModel), and the evidence behind it.</summary>
         public double ValueLow { get; set; } = 1.0;
         public double ValueHigh { get; set; } = 1.0;
-        /// <summary>Projects' worth of evidence in the last 24 months (the sum of the person's shares of each project's hours).</summary>
+        /// <summary>Projects' worth of evidence since 2020, not shrunk by age (the sum of the person's shares of each project's hours).</summary>
         public double ValueExposure { get; set; }
         public int ValueProjects { get; set; }
 
@@ -152,7 +152,8 @@ namespace Kor.Operations.PMTools
         public double CareerAvailableHrs { get; init; }
         public int CareerProjectCount { get; init; }
 
-        /// <summary>The working behind the value figure, one line per project in the review period, most hours first.</summary>
+        /// <summary>The person's jobs in the review period, one line per project, most hours first: the fee credited, and the part of the
+        /// value estimate's jobs that is of the last 24 months (it also reads the jobs since 2020, which are not listed).</summary>
         public IReadOnlyList<GradeWorkingLine> Working { get; init; } = Array.Empty<GradeWorkingLine>();
 
         /// <summary>The jobs in <see cref="Working"/> with hours above zero: the jobs <see cref="ProjectCount"/> counts.</summary>

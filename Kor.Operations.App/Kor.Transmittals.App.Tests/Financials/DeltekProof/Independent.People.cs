@@ -245,6 +245,29 @@ internal sealed partial class Independent
     internal static (double Eng, double Draft) Netted(double eng, double draft)
         => eng < 0 ? (0, Math.Max(0, draft + eng)) : draft < 0 ? (Math.Max(0, eng + draft), 0) : (eng, draft);
 
+    /// <summary>The value half's jobs (Ian 23 Dec, #160720): every job with 50 or more hours by the team since 1 January 2020, each person's hours in it under all
+    /// their IDs, and its weight: its hours up to 1,000, halved for every eight calendar quarters of its age. The age is the average over its hours of how many
+    /// quarters before the newest quarter of any time they were booked, a person's net hours in a quarter counting only when above zero.</summary>
+    private List<(Past X, Dictionary<string, double> Team, double Weight)> ValueTeams(Dictionary<string, Past> past, List<Time> time, Func<Past, double?> index)
+    {
+        static int QuarterNumber(DateTime d) => d.Year * 4 + (d.Month - 1) / 3;
+        var lines = time.Where(t => t.Emp.Length > 0 && t.Date >= new DateTime(2020, 1, 1)).ToList();
+        if (lines.Count == 0) return new();
+        var newest = lines.Max(t => QuarterNumber(t.Date!.Value));
+        var teams = new List<(Past X, Dictionary<string, double> Team, double Weight)>();
+        foreach (var job in lines.Where(t => t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).GroupBy(t => t.W1, Ic))
+        {
+            var x = past[job.Key];
+            var team = job.GroupBy(t => ApprovedLinks.GetValueOrDefault(t.Emp, t.Emp), Ic).Select(p => (p.Key, H: p.Sum(t => t.Hours))).Where(p => p.H > 0).ToDictionary(p => p.Key, p => p.H, Ic);
+            var total = team.Values.Sum();
+            if (total < 50 || x.Billed <= 0 || index(x) is null) continue;
+            var booked = job.GroupBy(t => (Id: t.Emp.ToUpperInvariant(), Back: newest - QuarterNumber(t.Date!.Value))).Select(b => (b.Key.Back, H: b.Sum(t => t.Hours))).Where(b => b.H > 0).ToList();
+            var quartersOld = booked.Sum(b => b.H * b.Back) / booked.Sum(b => b.H);
+            teams.Add((x, team, Math.Min(total, 1000) / 1000 / Math.Pow(2, quartersOld / 8)));
+        }
+        return teams;
+    }
+
     private List<Person> Grade(Dictionary<string, Past> past, List<Time> time)
     {
         var since = _today.AddMonths(-24);
@@ -255,21 +278,16 @@ internal sealed partial class Independent
 
         var recent = time.Where(t => t.Date >= since && t.Emp.Length > 0).ToList();
         var made = recent.Where(t => t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).ToList();
-        // The value half: each job's ln(billed per hour / typical for its size) against each person's share of its hours.
-        // A person's hours on a job count per Deltek ID, only where that ID's net is above zero.
-        var teams = made.GroupBy(t => t.W1, Ic).Select(g => (X: past[g.Key], Team: g.GroupBy(t => t.Emp, Ic).Select(e => (e.Key, H: e.Sum(t => t.Hours))).Where(e => e.H > 0)
-                .GroupBy(e => Who(e.Key), Ic).ToDictionary(e => e.Key, e => e.Sum(v => v.H), Ic)))
-            .Where(t => t.Team.Values.Sum() >= 50 && t.X.Billed > 0 && Index(t.X).HasValue).ToList();
+        var teams = ValueTeams(past, time, Index);
         var people = teams.SelectMany(t => t.Team.Keys).Distinct(Ic).ToList();
         var at = people.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, Ic);
         var n = people.Count;
         var a = new double[n, n];
         var b = new double[n];
         for (var i = 0; i < n; i++) a[i, i] = 8;   // the published ridge strength
-        foreach (var (x, team) in teams)
+        foreach (var (x, team, w) in teams)
         {
             var total = team.Values.Sum();
-            var w = Math.Min(total, 1000) / 1000;
             var y = Math.Log(Math.Clamp(Index(x)!.Value, 1.0 / 3, 3));
             foreach (var (one, h1) in team)
             {

@@ -368,10 +368,8 @@ internal sealed partial class Independent
         var recent = time.Where(t => t.Date >= since && t.Emp.Length > 0).ToList();
 
         // The value estimate's range: 80%, from the weighted spread of the fit's misses and the inverse of its own system.
-        var teams = recent.Where(t => t.Code is 10 or 20 or 30 && past.ContainsKey(t.W1)).GroupBy(t => t.W1, Ic)
-            .Select(g => (X: past[g.Key], Team: g.GroupBy(t => t.Emp, Ic).Select(m => (m.Key, H: m.Sum(t => t.Hours))).Where(m => m.H > 0).GroupBy(m => Who(m.Key), Ic).ToDictionary(m => m.Key, m => m.Sum(v => v.H), Ic)))
-            .Where(t => t.Team.Values.Sum() >= 50 && t.X.Billed > 0 && Index(t.X).HasValue)
-            .Select(t => (W: Math.Min(t.Team.Values.Sum(), 1000) / 1000, Y: Math.Log(Math.Clamp(Index(t.X)!.Value, 1.0 / 3, 3)), Shares: t.Team.ToDictionary(m => m.Key, m => m.Value / t.Team.Values.Sum(), Ic))).ToList();
+        var teams = ValueTeams(past, time, Index)
+            .Select(t => (W: t.Weight, Y: Math.Log(Math.Clamp(Index(t.X)!.Value, 1.0 / 3, 3)), Shares: t.Team.ToDictionary(m => m.Key, m => m.Value / t.Team.Values.Sum(), Ic))).ToList();
         var all = teams.SelectMany(t => t.Shares.Keys).Distinct(Ic).ToList();
         var at = all.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, Ic);
         var system = new double[all.Count, all.Count];
@@ -523,9 +521,9 @@ internal sealed partial class Independent
         _notes.Add($"P1 possible earlier IDs, raw: {_raw.Rows("EM").Count()} EM rows, {given.Count} IDs; {shared.Count} names are held by more than one ID ({string.Join("; ", shared.Select(g => string.Join("+", g.Select(x => x.Key + (Current(x.Key) ? "" : " left")))))}); of their {former.Count} IDs that have left, {former.Count(ApprovedLinks.ContainsKey)} are approved links; possible earlier IDs shown: {(_f.Groups.TryGetValue(e + "Possible earlier ID [n]", out var poss) ? poss.Count : 0)}");
     }
 
-    /// <summary>D35: a saved row is of today's rule when it carries that rule's number (1, the rule of 22 Dec 2026), and only then. A row saved
+    /// <summary>D35: a saved row is of today's rule when it carries that rule's number (2, the rule of 23 Dec 2026), and only then. A row saved
     /// before migration 018 has none, and so has every row of a read kept before this side asked for it.</summary>
-    internal static bool OfTodaysRule(string[] savedRow) => savedRow.Length > 6 && savedRow[6].Trim() == "1";
+    internal static bool OfTodaysRule(string[] savedRow) => savedRow.Length > 6 && savedRow[6].Trim() == "2";
 
     /// <summary>The saved quarterly grades of a person, from KOR's own rows: those made by today's rule, one a quarter, the
     /// current ID's first.</summary>
