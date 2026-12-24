@@ -448,10 +448,10 @@
                             <Button Style="{StaticResource OverviewWindowCard}"
                                     Click="HistoricalAnalyticsBtn_Click"
                                     AutomationProperties.Name="Analytics &amp; Insights"
-                                    ToolTip="Open Analytics &amp; Insights — every past job, and totals by PM, size, type and year.">
+                                    ToolTip="Open Analytics &amp; Insights — every past job, totals by PM, size, type and year, and staff grades.">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource OverviewCardName}" Text="Analytics &amp; Insights ↗"/>
-                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Past jobs, totals and trends"/>
+                                    <TextBlock Style="{StaticResource OverviewCardDesc}" Text="Past jobs, trends and staff grades"/>
                                 </StackPanel>
                             </Button>
                             <Button Style="{StaticResource OverviewWindowCard}" Margin="0"

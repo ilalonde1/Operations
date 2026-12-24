@@ -85,8 +85,8 @@ namespace Kor.Operations.PMTools
         /// Summary rather than Employee Summary"). One constant: the dropdown and every check below use it.</summary>
         public const string PerformanceSummaryView = "Performance Summary";
 
-        /// <summary>Whether this user may see staff grades (security group StaffGrades; Ian 24 Dec 2026, #161023: hidden from the other partners
-        /// for now). Without it there is no Performance Summary view, no grade is worked out or saved, and the PM and DM details leave out the
+        /// <summary>Whether this user may see staff grades (security group StaffGrades; Ian 24 Dec 2026, #161023: a list of its
+        /// own, holding today the three who have Financials). Without it there is no Performance Summary view, no grade is worked out or saved, and the PM and DM details leave out the
         /// jobs managed grade. The window passes the user's own answer.</summary>
         public bool CanSeeStaffGrades { get; }
 

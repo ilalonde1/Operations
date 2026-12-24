@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Kor.Operations.App.Tests.PMTools;
 
-/// <summary>Ian 24 Dec 2026 (#161023): staff grades are hidden from the other partners for now, and Financials stays open to them.
+/// <summary>Ian 24 Dec 2026 (#161023): staff grades have an access list of their own, apart from Financials. Today it holds the same three.
 /// COVERS: the view card, the view set by code, the jobs managed grade in the PM and DM details, working out and saving a grade, the shipped list.
 /// DOES NOT COVER: the MCP server's own grade tools. A same-class fault it would NOT catch: a new screen that shows a grade and does not ask.</summary>
 public sealed class StaffGradesAccessTests
@@ -52,11 +52,11 @@ public sealed class StaffGradesAccessTests
     }
 
     [Fact]
-    public void TheShippedList_IsIanAlone_FinancialsStaysOpen_AndTheWindowAsks()
+    public void TheShippedList_IsIanJimAndJohn_AndTheWindowAsks()
     {
         var keys = XDocument.Parse(Source("App.config")).Descendants("add").Where(a => a.Attribute("key") is not null)
             .ToDictionary(a => (string)a.Attribute("key")!, a => (string?)a.Attribute("value") ?? "");
-        Assert.Equal("ilalonde@korstructural.com", keys["SecurityGroup.StaffGrades.Members"]);
+        Assert.Equal("ilalonde@korstructural.com;jdesroches@korstructural.com;jmarkulin@korstructural.com", keys["SecurityGroup.StaffGrades.Members"]);
         Assert.Equal(3, keys["SecurityGroup.Financials.Members"].Split(';').Length);
         Assert.Contains("?.IsInGroup(KnownRoles.StaffGrades) == true) { }", Source(Path.Combine("PMTools", "HistoricalAnalyticsWindow.xaml.cs")), StringComparison.Ordinal);
 
