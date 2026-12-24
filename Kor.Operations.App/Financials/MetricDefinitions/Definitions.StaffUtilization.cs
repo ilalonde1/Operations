@@ -76,11 +76,11 @@ internal static partial class FinancialMetricDefinitions
         d["StaffUtil_LaborCost"] = new FinancialMetricDefinition
         {
             Key = "StaffUtil_LaborCost", Category = "Staff",
-            DisplayName = "Period Labor Cost",
+            DisplayName = "Period Recorded Labor Cost",
             Description =
-                "WHAT:\nFully-burdened labor cost (regular + overtime + special overtime) over the chosen period (12 weeks unless changed) for this employee.\n\n" +
+                "WHAT:\nRecorded labor cost (regular + overtime + special overtime amounts on the timesheets) over the chosen period (12 weeks unless changed) for this employee.\n\n" +
                 "WHY IT MATTERS:\nThe expense side of the utilization picture. Pair with billable hours and project margin to see whether this person's hours are paying for themselves at current rates.\n\n" +
-                "HOW IT IS CALCULATED:\nAdds up the timesheet cost (regular, overtime and special overtime) on the period's dates ending today (today included, nothing dated after it), excluding rejected timesheet lines. Amounts in the USA org are converted to CAD-equivalent at the US dollar rate of the year each timesheet line is dated in (the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's published daily rates of that year, provisional until the year closes (before the first daily rate of a year is stored, the average of the year before), or the configured rate when no published rate applies); the org named on the project decides which rows are USA.",
+                "HOW IT IS CALCULATED:\nAdds up the timesheet cost (regular, overtime and special overtime) on the period's dates ending today (today included, nothing dated after it), excluding rejected timesheet lines. Amounts in the USA org are converted to CAD-equivalent at the US dollar rate of the year each timesheet line is dated in (the accountants' final rate for a closed year when one is entered, otherwise the average of the Bank of Canada's published daily rates of that year, provisional until the year closes (before the first daily rate of a year is stored, the average of the year before), or the configured rate when no published rate applies); the org named on the project decides which rows are USA.\n\n" + FinancialCaveats.LabourCostAsRecorded,
             Formula = "SUM(RegAmt + OvtAmt + SpecialOvtAmt WHERE TODAY + 1 - PeriodDays <= TransDate < TODAY + 1 AND LineItemApprovalStatus <> 'R'), FX by master PR.Org"
         };
         d["StaffUtil_OvertimeCost"] = new FinancialMetricDefinition
@@ -98,11 +98,11 @@ internal static partial class FinancialMetricDefinitions
             Key = "StaffUtil_CostPerBillableHr", Category = "Staff",
             DisplayName = "Cost per Billable Hour",
             Description =
-                "WHAT:\nFully-loaded labor cost per billable hour for this employee over the chosen period (12 weeks unless changed).\n\n" +
-                "WHY IT MATTERS:\nThe minimum hourly billing rate this person needs to break even on their fully-loaded cost. If this number is above the project rate they bill at, that billing does not cover the cost. The metric absorbs admin / non-billable / leave time as overhead spread across the billable hours, so it answers \"what does an actual billable hour from this person cost the firm?\"\n\n" +
+                "WHAT:\nRecorded labor cost per billable hour for this employee over the chosen period (12 weeks unless changed).\n\n" +
+                "WHY IT MATTERS:\nWhat the timesheets record for each hour of this person's billable time. The cost of admin, non-billable and leave time is spread across the billable hours. If this number is above the rate they bill at, that billing does not cover the recorded cost, and overhead comes on top.\n\n" +
                 "HOW IT IS CALCULATED:\nPeriod Labor Cost / Period Billable Hours.\n" +
                 "Billable hours are timesheet hours on any time code except 70 (Admin) and 80 (Non-Billable), on a real project (its number does not start with a letter, 9 then a letter, or 99).\n" +
-                "A dash when there are no billable hours (e.g., a period of pure admin/leave, or nothing logged).",
+                "A dash when there are no billable hours (e.g., a period of pure admin/leave, or nothing logged).\n\n" + FinancialCaveats.LabourCostAsRecorded,
             Formula = "(SUM RegAmt + OvtAmt + SpecialOvtAmt) / (SUM billable RegHrs + OvtHrs + SpecialOvtHrs)"
         };
         d["StaffUtil_BillablePct"] = new FinancialMetricDefinition
@@ -124,7 +124,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nNumber of distinct real jobs this person logged hours to over the chosen period (12 weeks unless changed). Overhead and leave numbers (starting with a letter, 9 then a letter, or 99) are not jobs and are not counted.\n\n" +
                 "WHY IT MATTERS:\nVery high project counts can indicate excessive context-switching overhead, coordination cost, and diluted focus. Very low counts (1–2) may indicate good focus or narrow specialization.\n\n" +
-                "HOW IT IS CALCULATED:\nCounts each real job number once, from the timesheets on the period's dates ending today (today included, nothing dated after it).",
+                "HOW IT IS CALCULATED:\nCounts each real job number once, from the timesheets on the period's dates ending today (today included, nothing dated after it). A job whose hours net to zero (a correction took them all back) is not counted, as the hours detail does not list it.",
             Formula = "COUNT(DISTINCT WBS1 WHERE WBS1 NOT LIKE '[A-Z]%' AND NOT LIKE '9[A-Z]%' AND NOT LIKE '99%' AND TODAY + 1 - PeriodDays <= TransDate < TODAY + 1)"
         };
         d["StaffUtil_UtilizationPct"] = new FinancialMetricDefinition
@@ -185,7 +185,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nThis project's hours as a share of the employee's total hours in the chosen period.\n\n" +
                 "WHY IT MATTERS:\nHighlights where a person's time is most concentrated. High percentages on a single project can indicate single-project dependency and schedule risk.\n\n" +
-                "HOW IT IS CALCULATED:\n(Project Total Hours) / (Employee's Period Total Hours).",
+                "HOW IT IS CALCULATED:\n(Project Total Hours) / (Employee's Period Total Hours). A dash when the period's hours net to zero or less, so there is no total to be a share of.",
             Formula = "ProjectTotalHrs / EmployeePeriodHrs"
         };
         d["StaffUtil_VsTarget"] = new FinancialMetricDefinition

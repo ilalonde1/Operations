@@ -280,7 +280,7 @@ public sealed class Round2PartnerTests
     {
         var note = FinancialCaveats.BadDebtNote;
         Assert.Equal("Bad debt: KOR books its allowance for doubtful accounts once a year, in a December journal entry (account 7930, Bad Debt Expense, against account 1205), so the months of a year in progress carry none and their Net Income is before it. " +
-                     "The last entry, December 2025: $251,734 plus US$194,166. Account 6930, also named Bad Debt Expense, holds smaller entries in other months.", note);
+                     "The last entry as read on 21 December 2026, December 2025: $251,734 plus US$194,166. Account 6930, also named Bad Debt Expense, holds smaller entries in other months.", note);
         Assert.Contains("{x:Static finb:FinancialCaveats.BadDebtNote}", Src("Kor.Operations.App", "Financials", "GlProfitLossView.xaml"));
         Assert.Contains("new List<string> { FinancialCaveats.BadDebtNote, ", Src("Kor.Operations.App", "Financials", "PnlPresenterParts.cs"));
         // The tile's drill-in says it in its definition (below), and no longer a second time in its caption (row 10707).

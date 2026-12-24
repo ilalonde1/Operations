@@ -31,6 +31,13 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 /// names. Does NOT cover: the table "Bookings" and the bare "PR" and "AR", which are also plain words; a calculation written with
 /// "=" and brackets ("MoM % = (Current - Prior) / Prior": WordsAndLabelsRow10571Tests names those one by one); a subscript in a C#
 /// text (an indexer inside a format hole reads the same). A same-class fault it would NOT catch: another developer's word not in the list.
+///
+/// Third review, class K9 (rows 1-43 and 2-19b, 23 Dec): the names SpecialOvtAmt, LineItemApprovalStatus, PostSeq and BilledFee; a subscript in
+/// any letter case; the Business Development definitions, as a count that may only fall (<see cref="BdDefinitionsNamingOne"/>); and every
+/// place an exception's message or type goes into a text, as a count per file (<see cref="ExceptionTexts"/>). The closed "Technical detail" part
+/// of the KPI Dictionary (a definition's Formula) may keep Deltek's names: an assumption, not yet confirmed by the partners (question 10, row
+/// 3-43), so it is still not read. Does NOT cover what an exception's message SAYS: Deltek's driver can put a table's name in it. A same-class
+/// fault it would NOT catch: an exception's message kept in a variable first and shown from there.
 /// </summary>
 public sealed class InternalCodesAreNotShownTests
 {
@@ -102,13 +109,13 @@ public sealed class InternalCodesAreNotShownTests
 
     private static readonly Regex Name = new(
         @"\b(?:Ledger(?:AR|AP|EX|Misc)|GLSummary|GLTable|GLGroup\w*|GLParent\w+|CFG[A-Z]\w+|Clendor|Cust[A-Z][a-z]\w*|EmployeeScoreSnapshots|Projects_Deadlines|PRSummaryMain|tkDetail|EMCompany|EMMain|ProjectCustomTabFields|EmployeeIdentityLink" +
-        @"|TransType|TransDate|SkipGL|InvBalance\w*|LaborCode|RegHrs|OvtHrs|SpecialOvtHrs|RegAmt|OvtAmt|WBS[123]|KorTransmittals|FxDailyRate|FxYearFinalRate)\b" +
+        @"|TransType|TransDate|SkipGL|InvBalance\w*|LaborCode|RegHrs|OvtHrs|SpecialOvtHrs|RegAmt|OvtAmt|SpecialOvtAmt|LineItemApprovalStatus|PostSeq|BilledFee|WBS[123]|KorTransmittals|FxDailyRate|FxYearFinalRate)\b" +
         @"|\b(?:PR|pr|AR)\.[A-Z]\w*|\bPR table\b|\bApp\.config\b|\bFinancials\.[A-Z]\w*|\bmigration \d+|\b(?:SUM|COUNT|COALESCE|DATEDIFF|MAX|AVG)\s*\(|\bNOT IN\b|\bSSMS\b|\bget_[a-z_]+|\bMCP\b|\bvia ODBC\b",
         RegexOptions.Compiled);
 
     // The second look: words only a developer uses, and (XAML and the definitions only) a subscript written as code.
     private static readonly Regex CodeForm = new(@"seasonal_index|\bYYYYMM\b|\bMarkdown\b|\bUSA-org\b|\bbucketed\b|\bFlip Sign\b", RegexOptions.Compiled);
-    private static readonly Regex Subscript = new(@"\b[a-z_]+\[[a-z_]+\]", RegexOptions.Compiled);
+    private static readonly Regex Subscript = new(@"\b[A-Za-z_]\w*\[[A-Za-z_]\w*\]", RegexOptions.Compiled);
 
     /// <summary>What the check finds in a XAML line or a definition's text: a name, a developer's word, a subscript.</summary>
     private static IEnumerable<Match> InXaml(string text) => Name.Matches(text).Concat(CodeForm.Matches(text)).Concat(Subscript.Matches(text));
@@ -127,7 +134,7 @@ public sealed class InternalCodesAreNotShownTests
         ("FinancialsService.cs", "duplicate WBS1 rows", "a debug build's check"),
         ("RevenueLoader.cs", "Failed to load real-time LedgerAR", "a log line"),
         ("HistoricalAnalyticsViewModel.cs", "no connection to KorTransmittals", "a log line"),
-        ("GlProfitLossService.cs", "has no section mapping", "an error for whoever sets up the Deltek statement table"),
+        ("GlProfitLossService.cs", "has no section mapping", "a log line since 1-42 was fixed; the screen shows NoSectionsShown, which is read here"),
         ("FinancialsViewModel.cs", "Financials.Billed.UsdToCadRateByYear", "a warning that a setting could not be read; it has to name it (reported, row 10707)"),
         ("HotlistToggle.cs", "App.config", "an error that a setting is missing; it has to name it"),
         ("WatchlistSyncClient.cs", "App.config", "an error that a setting is missing; it has to name it"),
@@ -181,6 +188,49 @@ public sealed class InternalCodesAreNotShownTests
         Assert.Empty(caveats.SelectMany(c => Name.Matches(c.Text).Select(m => $"{c.Name}: {m.Value}")));
     }
 
+    /// <summary>Business Development definitions whose name or description names a field, a class or a setting on 23 Dec 2026: row 2-19a, package 3.</summary>
+    private const int BdDefinitionsNamingOne = 17;
+
+    [Fact]
+    public void TheBusinessDevelopmentDefinitions_NameNoMoreThanTheyDid()
+    {
+        var bd = FinancialMetricDefinitions.Definitions.Where(kv => kv.Key.StartsWith("Bd", StringComparison.Ordinal)).ToList();
+        Assert.True(bd.Count >= 15, $"only {bd.Count} Business Development definitions were read");
+        var naming = bd.Where(kv => NamesInDefinition(kv.Value).Count > 0).Select(kv => $"{kv.Key} [{string.Join(", ", NamesInDefinition(kv.Value))}]").ToList();
+        Assert.True(naming.Count <= BdDefinitionsNamingOne, $"{naming.Count} of {bd.Count} name one, {BdDefinitionsNamingOne} did on 23 Dec: {string.Join("; ", naming)}");
+    }
+
+    /// <summary>Every file of Financials and PM Tools that puts an exception's message or type into a text, how many times (it may fall, not
+    /// rise), and why it may. "after": the text says first, in plain words, what could not be read or done, and the program's words come after.</summary>
+    private static readonly IReadOnlyDictionary<string, (int Times, string Why)> ExceptionTexts = new Dictionary<string, (int, string)>(StringComparer.Ordinal)
+    {
+        ["BilledFinancialsPresenter.cs"] = (1, "after"), ["DeltekSchemaValidator.cs"] = (2, "the check of Deltek's tables: one is the log, one the banner of a check that could not run"),
+        ["ExecutiveSummaryDeltekLoader.cs"] = (8, "the list of loads that failed, with the exception's type: open, the same fault as row 3-44"),
+        ["ExecutiveSummaryView.xaml.cs"] = (1, "after"), ["FinancialsService.cs"] = (1, "the type of a failed read in the split by year: open, the same fault as row 3-44"),
+        ["FinancialsWindow.xaml.cs"] = (3, "after"), ["GlProfitLossPresenter.cs"] = (2, "after"), ["GlProfitLossView.xaml.cs"] = (2, "after"),
+        ["HotlistToggle.cs"] = (3, "after"), ["MetricDetailWindow.xaml.cs"] = (2, "after"), ["PartnerFinancialsViewModel.cs"] = (2, "after"),
+        ["PnlPresenterParts.cs"] = (1, "after"), ["ProjectFinancialDetailWindow.xaml.cs"] = (4, "after"),
+        ["CalendarHeatmapPanel.xaml.cs"] = (1, "after"), ["HistoricalAnalyticsViewModel.cs"] = (1, "after"), ["HistoricalAnalyticsWindow.xaml.cs"] = (2, "the message alone in the status line: open, row 3-44, package 6"),
+        ["InspectionsDataService.cs"] = (4, "after"), ["InspectionsPdfDocument.cs"] = (1, "after"), ["InspectionsWindow.xaml.cs"] = (1, "after"),
+        ["MeetingJobNames.cs"] = (1, "after"), ["PmCapacityWindow.xaml.cs"] = (1, "after"), ["PmToolsChooserWindow.xaml.cs"] = (1, "after"),
+        ["PmToolsViewModel.cs"] = (1, "the type and the message after the plain words: open, the same fault as row 3-44"), ["ProjectWeekDrillDownWindow.xaml.cs"] = (1, "after"),
+        ["StaffHoursDetailWindow.xaml.cs"] = (1, "after"), ["StaffUtilizationWindow.xaml.cs"] = (1, "after"), ["WorkloadMeetingWindow.xaml.cs"] = (3, "after"),
+        ["WorkloadMeetingWindowFlow.cs"] = (1, "after"),
+    };
+
+    [Fact]
+    public void AnExceptionsWords_ReachAScreen_OnlyWhereListed()
+    {
+        var put = new Regex(@"\b(?:ex|exception)\.(?:Message\b|GetType\(\)\.Name)", RegexOptions.IgnoreCase);
+        int Listed(string file) => ExceptionTexts.TryGetValue(file, out var known) ? known.Times : 0;
+        var found = ScreenFiles().Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) && !f.Contains("Kor.Operations.Business", StringComparison.Ordinal))
+            .Select(f => (File: Path.GetFileName(f), Times: File.ReadLines(f).Count(l => put.IsMatch(l) && !l.Contains("Log.", StringComparison.Ordinal) && !l.TrimStart().StartsWith("//", StringComparison.Ordinal))))
+            .Where(f => f.Times > 0).ToList();
+        Assert.True(found.Sum(f => f.Times) > 30, $"only {found.Sum(f => f.Times)} found: the scan is broken");
+        var faults = found.Where(f => f.Times > Listed(f.File)).Select(f => $"{f.File}: {f.Times} times, {Listed(f.File)} listed").ToList();
+        Assert.True(faults.Count == 0, "an exception's words put into a text and not listed: " + string.Join("; ", faults));
+    }
+
     [Fact]
     public void NoScreenText_NamesATable_ASetting_OrAPieceOfCode()
     {
@@ -193,6 +243,7 @@ public sealed class InternalCodesAreNotShownTests
     [InlineData("the firmwide rate is configurable in App.config (Financials.PnL.OverheadRate, default 1.65)", 2)]
     [InlineData("(KorTransmittals migration 017)", 2)]
     [InlineData("Hours charged to general labor code (LaborCode 60)", 1)]
+    [InlineData("SUM(RegAmt + OvtAmt + SpecialOvtAmt) where LineItemApprovalStatus is not R, by PostSeq, on BilledFee", 7)]
     [InlineData("The job's invoices in Deltek, AR over 60 days, the P&L and the PR firm", 0)]
     public void TheNameCheck_FindsAName_AndLeavesPlainWords(string text, int found) => Assert.Equal(found, Name.Matches(text).Count);
 
@@ -200,6 +251,7 @@ public sealed class InternalCodesAreNotShownTests
     [InlineData("Toggle the Deltek hot list (the CustWatchlist field)", 1)]
     [InlineData("Client display name from Deltek Clendor table.", 1)]
     [InlineData("forecast[i] = (baseline + slope × i) × seasonal_index[month]", 3)]   // two subscripts and the word
+    [InlineData("cost[Year2] over hours[month]", 2)]
     [InlineData("Accounting period (YYYYMM format). Copy a Markdown snapshot. USA-org rows bucketed as CAD. Flip Sign", 5)]
     [InlineData("Customer bookings by month; the client's custom fields; a group of accounts; the months [Jan to Dec]", 0)]
     public void TheSecondLooksCheck_FindsFieldsTablesAndDevelopersWords_AndLeavesPlainWords(string text, int found) => Assert.Equal(found, InXaml(text).Count());

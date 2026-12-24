@@ -269,8 +269,8 @@
                                     Height="32" Margin="0,0,8,0"
                                     Style="{StaticResource Button.Secondary}"
                                     Click="ExportMeetingBtn_Click"
-                                    IsEnabled="{Binding HasPriorityProjects}"
-                                    ToolTip="Export this meeting to a formatted Excel workbook"/>
+                                    IsEnabled="{Binding CanExportMeeting}"
+                                    ToolTip="Export this meeting to a formatted Excel workbook: its priorities, its notes, or both"/>
                         </StackPanel>
                         <!-- Round 52h: toggle between the simple meeting view and full
                              financial detail. Highlighted while in $-detail to cue
@@ -782,6 +782,9 @@
                                                                 <DataTrigger Binding="{Binding NothingRated}" Value="True">
                                                                     <Setter Property="Background" Value="Transparent"/>
                                                                 </DataTrigger>
+                                                                <DataTrigger Binding="{Binding WatchCount, Converter={StaticResource IsPositiveConverter}}" Value="True">
+                                                                    <Setter Property="Background" Value="{StaticResource Risk.Watch.Background}"/>
+                                                                </DataTrigger>
                                                                 <DataTrigger Binding="{Binding AtRiskOrCriticalCount, Converter={StaticResource IsPositiveConverter}}" Value="True">
                                                                     <Setter Property="Background" Value="{StaticResource Risk.Critical.Background}"/>
                                                                 </DataTrigger>
@@ -797,6 +800,10 @@
                                                                     <DataTrigger Binding="{Binding NothingRated}" Value="True">
                                                                         <Setter Property="Text" Value="No budget"/>
                                                                         <Setter Property="Foreground" Value="{StaticResource Text.Secondary}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding WatchCount, Converter={StaticResource IsPositiveConverter}}" Value="True">
+                                                                        <Setter Property="Text" Value="{Binding WatchCount, StringFormat={}{0} on watch}"/>
+                                                                        <Setter Property="Foreground" Value="{StaticResource Risk.Watch.Foreground}"/>
                                                                     </DataTrigger>
                                                                     <DataTrigger Binding="{Binding AtRiskOrCriticalCount, Converter={StaticResource IsPositiveConverter}}" Value="True">
                                                                         <Setter Property="Text" Value="{Binding AtRiskOrCriticalCount, StringFormat={}{0} at risk}"/>
@@ -1044,9 +1051,9 @@
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
                                                         <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="The hours booked, at each person's charge-out rate (Deltek timesheets). Not earned revenue: KOR has no earned figure in Deltek."/></Style></DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
-                                                    <DataGridTextColumn Header="Cost" Binding="{Binding LaborCost, Mode=OneWay, StringFormat={}{0:$#,##0}}" Width="90" IsReadOnly="True"
+                                                    <DataGridTextColumn Header="Labour (timesheets)" Binding="{Binding LaborCost, Mode=OneWay, StringFormat={}{0:$#,##0}}" Width="135" IsReadOnly="True"
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
-                                                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="Hours at each person's salary rate: what the job has cost KOR."/></Style></DataGridTextColumn.HeaderStyle>
+                                                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="The hours booked on every time code, admin and non-billable included, at each person's salary rate. It holds no supplier cost or overhead, so it is not the Cost column of Analytics."/></Style></DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
                                                     <DataGridTextColumn Header="% of Orig" Binding="{Binding PercentBilledOfOriginalText, Mode=OneWay}" Width="85" IsReadOnly="True"
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
@@ -1058,7 +1065,7 @@
                                                     </DataGridTextColumn>
                                                     <DataGridTextColumn Header="Billed/Cost" Binding="{Binding BilledToCostText, Mode=OneWay}" Width="85" IsReadOnly="True"
                                                                         Visibility="{Binding Data.IsMeetingMode, Source={StaticResource MeetingPanelProxy}, Converter={StaticResource BoolToCollapsed}}">
-                                                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="What has been billed (unposted invoices included) divided by cost: the hours booked, at each person's salary rate. 1.00 means the two are the same; below it, less has been billed than those hours cost. It holds no supplier cost or overhead, so it is not a profit."/></Style></DataGridTextColumn.HeaderStyle>
+                                                        <DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}"><Setter Property="ToolTip" Value="What has been billed (unposted invoices included) divided by Labour (timesheets): the hours booked, at each person's salary rate. A dash: no labour booked. 1.00 means the two are the same; below it, less has been billed than those hours cost. It holds no supplier cost or overhead, so it is not a profit."/></Style></DataGridTextColumn.HeaderStyle>
                                                     </DataGridTextColumn>
                                                     <DataGridTemplateColumn Header="% Billed" Width="80" SortMemberPath="PercentBilledWithUnposted" IsReadOnly="True">
                                                         <DataGridTemplateColumn.HeaderStyle>

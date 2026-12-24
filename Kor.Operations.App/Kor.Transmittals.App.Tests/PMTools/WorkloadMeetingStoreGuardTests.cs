@@ -39,7 +39,8 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         // D100 (Codex 20 Dec): only "LocalDB is not there" makes these tests stand down - the master connection does not
-        // open. It used to be ANY SqlException from CREATE DATABASE, so a real fault (permissions, a bad statement) also
+        // open because no server answered (third review: a login refused, a database that will not open or a timeout is a failure).
+        // It used to be ANY SqlException from CREATE DATABASE, so a real fault (permissions, a bad statement) also
         // passed green. Once LocalDB answers, every failure is a failure. Standing down is reported SKIPPED, not passed
         // ([StandDownFact] + StandDown.Unless, round 2), from what this method found - no second probe.
         try
@@ -47,7 +48,7 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
             await using var probe = new SqlConnection(MasterCs);
             await probe.OpenAsync().ConfigureAwait(false);
         }
-        catch (SqlException)
+        catch (SqlException ex) when (NoServerAnswered(ex))
         {
             _available = false;
             return;
@@ -65,6 +66,12 @@ public sealed class WorkloadMeetingStoreGuardTests : IAsyncLifetime
         await Store.EnsureTablesAsync().ConfigureAwait(false);
         await SweepAbandonedScratchDatabasesAsync().ConfigureAwait(false);
     }
+
+    /// <summary>The client library gives an error it raises itself, with no server on the other end (no LocalDB installed, no such
+    /// instance, an instance that will not start), class 20. A server that answers and refuses uses a lower one: 14 for a login or a
+    /// right, 11 for a database that cannot be opened, and 11 for the client's own timeout. The class is read and not the
+    /// number, because the numbers of a missing LocalDB were not seen here (no LocalDB is started to look).</summary>
+    internal static bool NoServerAnswered(SqlException ex) => ex.Class >= 20;
 
     public async Task DisposeAsync()
     {

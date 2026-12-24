@@ -68,8 +68,9 @@ namespace Kor.Operations.PMTools
         /// than those hours cost. It holds no supplier cost or overhead.</summary>
         public double BilledToCost => LaborCost > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / LaborCost : 0;
 
-        public string BilledToEarnedText => BilledToEarned > 0 ? BilledToEarned.ToString("0.00") : "-";
-        public string BilledToCostText => BilledToCost > 0 ? BilledToCost.ToString("0.00") : "-";
+        // Third review, 3-30c: a dash only when there is nothing to divide by. Nothing billed against real hours is 0.00, not a dash.
+        public string BilledToEarnedText => EarnedFee > AnalyticsThresholds.RoundingDollarFloor ? BilledToEarned.ToString("0.00") : "-";
+        public string BilledToCostText => LaborCost > AnalyticsThresholds.RoundingDollarFloor ? BilledToCost.ToString("0.00") : "-";
         public string PercentBilledOfOriginalText => OriginalFee > AnalyticsThresholds.RoundingDollarFloor ? PercentBilledOfOriginal.ToString("0%") : "-";
         public double FeeRemaining => Fee - FeeBilledWithUnposted;
         public double PercentBilled => Math.Abs(Fee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilled / Fee : 0;
@@ -96,11 +97,11 @@ namespace Kor.Operations.PMTools
         public double PercentBilledBarValue => BarValue(PercentBilled);
         public double PercentBilledWithUnpostedBarValue => BarValue(PercentBilledWithUnposted);
 
-        public string EngPercentText => EngBudget == 0 ? "—" : EngPercent.ToString("P0");
+        public string EngPercentText => EngBudget > 0 ? EngPercent.ToString("P0") : "—";
         public string EngPercentBarColor => PercentColorHex(EngPercent, isBudgetBurn: true);
         public double EngPercentBarValue => BarValue(EngPercent);
 
-        public string DraftPercentText => DraftBudget == 0 ? "—" : DraftPercent.ToString("P0");
+        public string DraftPercentText => DraftBudget > 0 ? DraftPercent.ToString("P0") : "—";
         public string DraftPercentBarColor => PercentColorHex(DraftPercent, isBudgetBurn: true);
         public double DraftPercentBarValue => BarValue(DraftPercent);
 
@@ -122,8 +123,10 @@ namespace Kor.Operations.PMTools
         public bool IsEngOverBudget => EngBudget > 0 && RemainingEngHours < 0;
         public bool IsDraftOverBudget => DraftBudget > 0 && RemainingDraftHours < 0;
 
-        public string EngBudgetDisplay => IsEngBudgetEstimated ? $"{EngBudget:N1} *" : $"{EngBudget:N1}";
-        public string DraftBudgetDisplay => IsDraftBudgetEstimated ? $"{DraftBudget:N1} *" : $"{DraftBudget:N1}";
+        /// <summary>Third review, 3-30a: no budget is a dash, as in the workbook, never 0.0 with a star.</summary>
+        public string EngBudgetDisplay => BudgetText(EngBudget, IsEngBudgetEstimated);
+        public string DraftBudgetDisplay => BudgetText(DraftBudget, IsDraftBudgetEstimated);
+        private static string BudgetText(double budget, bool estimated) => PercentText.BudgetHours(budget) + (estimated && budget > 0 ? " *" : "");
         /// <summary>D08: one tooltip for both estimated budgets (engineering and drafting were two identical copies).</summary>
         public string BudgetTooltip => $"Estimated — KOR does not budget hours in Deltek. {(BudgetPeerCount >= 3 ? $"Peer-based: median of {BudgetPeerCount} similar projects." : Source.BudgetSource == BudgetSources.TargetRate ? "Fee ÷ the target fee per hour, split between engineering and drafting by the two rates." : "Formula, because fewer than 3 similar closed projects were found.")} {BudgetSources.FeeBasis}";
 

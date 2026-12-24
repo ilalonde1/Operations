@@ -70,7 +70,16 @@ namespace Kor.Operations.PMTools
 
         /// <summary>Round 1, 19: the switch to the drafters' grouping. A read that failed is shown as failed (every job under
         /// PmToolsViewModel.DraftersUnreadLabel), never as "no drafting hours".</summary>
-        internal static async Task GroupByDrafterAsync(PmToolsViewModel vm, Func<Task<IReadOnlyDictionary<string, IReadOnlyList<string>>>> read)
+        /// <param name="stillWanted">Third review, 3-32b: false when another grouping was picked while the read ran; the screen then stays
+        /// on that one.</param>
+        internal static async Task GroupByDrafterAsync(PmToolsViewModel vm, Func<Task<IReadOnlyDictionary<string, IReadOnlyList<string>>>> read,
+                                                       Func<bool>? stillWanted = null)
+        {
+            await ShowRecentDraftersAsync(vm, read).ConfigureAwait(true);
+            if (stillWanted?.Invoke() ?? true) vm.GroupByDrafter = true;
+        }
+
+        private static async Task ShowRecentDraftersAsync(PmToolsViewModel vm, Func<Task<IReadOnlyDictionary<string, IReadOnlyList<string>>>> read)
         {
             try
             {
@@ -81,7 +90,81 @@ namespace Kor.Operations.PMTools
                 Serilog.Log.Warning(ex, "Workload Meeting: recent drafters read failed; the group says so.");
                 vm.SetRecentDrafters(null);
             }
-            vm.GroupByDrafter = true;
+        }
+
+        /// <summary>The list of who drafted lately, and the last grouping asked for (third review, 3-32a and 3-32b). Every reload starts
+        /// a new read (it was read once per window, so Refresh kept the first list), and only the newest read reaches the screen.</summary>
+        internal sealed class RecentDrafters
+        {
+            private readonly Func<Task<IReadOnlyDictionary<string, IReadOnlyList<string>>>> _read;
+            private Task<IReadOnlyDictionary<string, IReadOnlyList<string>>>? _newest;
+            private int _grouping;
+
+            internal RecentDrafters(Func<Task<IReadOnlyDictionary<string, IReadOnlyList<string>>>> read) => _read = read;
+
+            /// <summary>Starts a new read; nothing waits for it here.</summary>
+            internal void Read()
+            {
+                async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> Started() => await _read().ConfigureAwait(false);
+                _newest = Started();
+                _ = _newest.ContinueWith(t => Serilog.Log.Warning(t.Exception, "Workload Meeting: background drafters read failed."),
+                    System.Threading.CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            }
+
+            /// <summary>"By PM" or "By drafting manager" was picked: a drafters' read still on its way no longer switches the screen.</summary>
+            internal void AnotherGroupingPicked() => _grouping++;
+
+            /// <summary>"By drafter" was picked.</summary>
+            internal Task GroupAsync(PmToolsViewModel vm)
+            {
+                var pick = ++_grouping;
+                if (_newest is null || _newest.IsFaulted) Read();
+                return GroupByDrafterAsync(vm, NewestAsync, () => pick == _grouping);
+            }
+
+            /// <summary>After a reload: the groups on screen take the list read with it. Nothing to wait for in another grouping.</summary>
+            internal Task AfterReloadAsync(PmToolsViewModel vm)
+                => vm.GroupByDrafter && _newest is not null ? ShowRecentDraftersAsync(vm, NewestAsync) : Task.CompletedTask;
+
+            /// <summary>The newest read's answer: one that a newer read replaced while it ran is not used, and its failure is not the newer one's.</summary>
+            private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> NewestAsync()
+            {
+                while (true)
+                {
+                    var read = _newest!;
+                    try
+                    {
+                        var map = await read.ConfigureAwait(true);
+                        if (ReferenceEquals(read, _newest)) return map;
+                    }
+                    catch (Exception) when (!ReferenceEquals(read, _newest))
+                    {
+                        // Replaced while it ran: wait for the newer one.
+                    }
+                }
+            }
+        }
+
+        /// <summary>The report of one meeting, ready for Outlook. Third review, 3-32c: the jobs, the notes and the weeks are taken before the
+        /// staff directory is waited for; they were read after it, so picking another meeting meanwhile mixed two.</summary>
+        internal static async Task<(IReadOnlyList<string> To, string Subject, string Html)> ComposeReportAsync(DateTime meetingDate, DateTime today,
+            WorkloadMeetingPanelViewModel panel, Func<Task<IReadOnlyDictionary<string, string>>> emailsByName, Action<Exception> directoryFailed)
+        {
+            var draft = WorkloadMeetingReport.Draft.Of(meetingDate, panel);
+            IReadOnlyDictionary<string, string> emails = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var directoryRead = true;
+            try
+            {
+                emails = await emailsByName().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                directoryRead = false;
+                directoryFailed(ex);
+            }
+            var (to, unmatched) = WorkloadMeetingReport.Recipients(draft.Jobs, emails);
+            return (to, WorkloadMeetingReport.Subject(draft.MeetingDate),
+                WorkloadMeetingReport.Html(draft.MeetingDate, today, draft.Weeks, draft.Jobs, draft.Notes, unmatched, directoryRead));
         }
 
         /// <summary>Round 1, 20: the report email is drafted only when what it says about the jobs was read; otherwise

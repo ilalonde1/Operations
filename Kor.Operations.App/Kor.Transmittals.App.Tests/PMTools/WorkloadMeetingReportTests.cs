@@ -43,8 +43,8 @@ public sealed class WorkloadMeetingReportTests
     {
         var html = WorkloadMeetingReport.Html(Meeting, Today, 2, Jobs, "Next meeting: 14 Dec & <later>", new[] { "John Bryson" });
 
-        Assert.Contains("4 prioritised jobs &middot; 2 due in the next 2 weeks &middot; 1 with no deadline in Deltek", html);
-        var dueStart = html.IndexOf("Due in the next 2 weeks</p>", StringComparison.Ordinal);
+        Assert.Contains("4 prioritised jobs &middot; 2 due by December 10, 2026 &middot; 1 with no deadline in Deltek", html);
+        var dueStart = html.IndexOf("Due by December 10, 2026</p>", StringComparison.Ordinal);
         var byPmStart = html.IndexOf("By project manager</p>", StringComparison.Ordinal);
         var noneStart = html.IndexOf("No deadline in Deltek (1)", StringComparison.Ordinal);
         // Row 2435: the entered-data sections (due, by PM) come before "No deadline in Deltek".
@@ -59,7 +59,7 @@ public sealed class WorkloadMeetingReportTests
         Assert.Contains("JB only this week", html);
         Assert.Contains("Rory Beirne <span", html);             // still listed under its PM
         Assert.DoesNotContain("30000-01", html);                 // P0 never in the report
-        Assert.Contains("Not addressed (no email in the staff directory): John Bryson", html);
+        Assert.Contains("Not addressed (no email in the staff directory, or two people there with the name): John Bryson", html);
         Assert.Contains("Next meeting: 14 Dec &amp; &lt;later&gt;", html);   // notes are HTML-encoded
     }
 
@@ -97,7 +97,7 @@ public sealed class WorkloadMeetingReportTests
             Job("31184-01", 2, "Jason Stuart", "", Today.AddDays(-1)),   // read yesterday as tomorrow
         };
         var html = WorkloadMeetingReport.Html(Meeting, Today, 2, jobs, null);
-        var due = html[html.IndexOf("Due in the next 2 weeks</p>", StringComparison.Ordinal)..html.IndexOf("By project manager</p>", StringComparison.Ordinal)];
+        var due = html[html.IndexOf("Due by December 10, 2026</p>", StringComparison.Ordinal)..html.IndexOf("By project manager</p>", StringComparison.Ordinal)];
         var overdue = due.IndexOf("31184-01", StringComparison.Ordinal);
         var later = due.IndexOf("31251-01", StringComparison.Ordinal);
         Assert.True(overdue >= 0 && later > overdue, $"overdue {overdue}, later {later}");
@@ -156,7 +156,7 @@ public sealed class WorkloadMeetingReportTests
         Assert.Equal(new[] { "Pat Leaver" }, unmatched);
 
         var html = WorkloadMeetingReport.Html(Meeting, Today, 2, jobs, null, unmatched);
-        Assert.Contains("Not addressed (no email in the staff directory): Pat Leaver", html);
+        Assert.Contains("Not addressed (no email in the staff directory, or two people there with the name): Pat Leaver", html);
     }
 
     [Fact]

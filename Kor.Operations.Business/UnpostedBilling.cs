@@ -8,8 +8,8 @@ namespace Kor.Operations.Financials;
 /// It was written inline in nine places, each for a positive amount only, so a pending CREDIT lowered a figure while no
 /// mark and no words said so. The amount counts in either direction: the test is on its absolute value, against the
 /// floor every other dollar comparison uses (<see cref="AnalyticsThresholds.RoundingDollarFloor"/>).
-/// OneDefinitionPerMetricTests reads the IL of every member that tests an unposted amount and refuses one that does not
-/// call this.
+/// OneDefinitionPerMetricTests reads the IL of every member named HasUnposted* and refuses one that works the answer out without
+/// this, except the copies it lists as open.
 /// </summary>
 public static class UnpostedBilling
 {

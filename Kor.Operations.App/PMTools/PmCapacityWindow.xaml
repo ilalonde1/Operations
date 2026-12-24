@@ -560,7 +560,7 @@
                                 <DataGridTextColumn Header="Project" Binding="{Binding ProjectName}" Width="260"/>
                                 <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="160"/>
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"/>
-                                <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudget, StringFormat={}{0:N1}}" Width="110">
+                                <DataGridTextColumn Header="Eng Budget" Binding="{Binding EngBudgetText}" SortMemberPath="EngBudget" Width="110">
                                     <DataGridTextColumn.HeaderStyle>
                                         <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                             <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=PmTools_EngBudget}"/>
@@ -707,7 +707,7 @@
                                 <DataGridTextColumn Header="Project" Binding="{Binding ProjectName}" Width="260"/>
                                 <DataGridTextColumn Header="PM" Binding="{Binding Pm}" Width="160"/>
                                 <DataGridTextColumn Header="Phase" Binding="{Binding Phase}" Width="110"/>
-                                <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudget, StringFormat={}{0:N1}}" Width="110">
+                                <DataGridTextColumn Header="Draft Budget" Binding="{Binding DraftBudgetText}" SortMemberPath="DraftBudget" Width="110">
                                     <DataGridTextColumn.HeaderStyle>
                                         <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
                                             <Setter Property="ToolTip" Value="{fin:FinancialMetricTooltip Key=PmTools_DraftBudget}"/>

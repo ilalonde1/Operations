@@ -10,4 +10,78 @@ K8  fixed. UnpostedBilling.Has is the one test for "has unposted billing": the a
     PmProjectRow part), both seen failing on the old PmProjectRow, 20:23.
     Of the 9 copies, 1 is fixed and 8 are listed as open: ExecutiveSummaryService 2 (package 1, 1-12b), FinancialsHeadlineCalculator 1 and
     FinancialsService 3 (package 3, 2-7), AnalyticsModels 1 and PmPerformanceSummaryRow 1 (package 6, 3-16).
-    On screen: a job with a pending credit has its % Billed in italics with the tooltip in the Workload Meeting. The percent does not change.
+    On screen: a job with a pending credit has its % Billed in italics with the tooltip in the Workload Meeting, and in $ Detail its Billed/Hrs in
+    amber italics. No number changes.
+1-3b  no change. 017_FxRates.sql already says in its header that a second run puts the 2025 rate back after a deliberate delete ("with ONE
+    exception to know"); that is the ledger's second choice of fix. No migration was run or edited.
+1-6   fixed. FxDailyRatesTests.Runner_UnknownMode_DoesNotWrite (3 cases, FileSync tests), red. Only "Live" stores and only "Shadow" asks without
+    storing; any other mode asks nothing, stores nothing and fails the run. The job's row in the database says Live (017's text; not read again).
+1-43  fixed. InternalCodesAreNotShownTests, the row "SUM(RegAmt + OvtAmt + SpecialOvtAmt) ... BilledFee" (7 found, 3 before), red. The exemption of
+    1-42's text stays with another reason: since 1-42 was fixed that text is a log line, and the screen's own words are read.
+1-47  fixed (words). TheBadDebtNote_SaysWhenItWasRead, red.
+2-19b fixed. The same test, "cost[Year2] over hours[month]" (2 found, 1 before), red; the Business Development definitions are read as a count that may
+    only fall (17 of 21 name a field or a class: row 2-19a, package 3); every exception's message or type put into a text is counted per file.
+D45   fixed (a test only). Search_TenToOne_OnlyOneInTheAiContext, through the window. NOT seen failing: the window was already right.
+D100  fixed. Probe_PermissionDenied_Fails (5 cases on built errors), 4 of 5 red. The guard tests stand down only on an error the client library raises
+    itself (class 20). LocalDB's own error numbers were not read: office rule, no LocalDB, not even a probe. The guard tests were not run.
+3-13a fixed. PctCells_AreNumbers, red. The four PM workbooks hold the share as a number shown as a whole percent; no share, a dash.
+3-13b fixed. NegativeBudget_NoPercentUsed, red.
+3-26  fixed. ZeroNetPeriod_SharesAreDashes and AJobWhoseHoursNetToZero_IsNotCounted_..., both red. The query's new count was run on KOR-APP01 on rows
+    made in the statement itself (+8 and -8 on one job, 7.5 on another): 1 job, the old count 2. It was not run on Deltek.
+3-27  fixed. HiredThisWeek_WithAnHourOfLeave_IsNewHire and YearToDate_IsNotOfferedInAYoungYear_ByAWindowLeftOpen, both red. The second is the ledger's "not
+    followed" half: over 1 January the year to date became a few days, and the 4-week columns read only those.
+3-28  fixed (words, assumption marked). TheStaffLabourCost_IsCalledRecorded_AndCarriesTheAssumption, red. Rule question 15.
+3-30a fixed. NoBudget_ScreenShowsADash, red.
+3-30b fixed (words). TheMeetingsLabourColumn_IsNotCalledCost, red.
+3-30c fixed. NothingBilled_BilledToCostIsZero, red. Billed/Timesheet beside it had the same fault and is fixed with it.
+3-31a fixed. MeetingExport_ByDrafter_HeadsTheColumnDrafter (3 cases), 2 red. The meeting export is reachable in each grouping (read in the window).
+3-31d fixed. WatchOnlyGroup_IsNotHealthy, red; the workbooks and the badge on the screen.
+3-32a fixed. Refresh_ReadsRecentDraftersAgain, red; AnOldDrafterRead_DoesNotReplaceANewerOne, red. One read with every reload, none at the opening apart
+    from the opening's own reload.
+3-32b fixed. LateDrafterRead_DoesNotSwitchBack, red.
+3-32c fixed. ReportDraft_OneMeetingOnly, red.
+3-32d fixed. TwoStaffOneName_IsNotAddressed, red.
+3-33  fixed. DueCount_SaysOverdue and AMeetingWithNotesAndNoPriorities_CanBeExported, both red. Rule question 20.
+3-39  fixed in FinancialCaveats (words). TheJobsManagedBasis_IsTrueInBothBudgetModes, red. Ask's own copy is under NEEDS ANOTHER FILE.
+3-43  no change to the app (rule question 10): the closed technical part may keep Deltek's names, an assumption said in the test's summary. The test half
+    is 1-43 and 2-19b.
+Class K10: OneDefinitionPerMetricTests.TheSentencesFoundUntrue_AreGone_AndNoNewClaimIsAddedUnread, red. 8 sentences, 1 open in another file. 103 of 232
+    definition and caveat texts hold a word that claims a lot: a baseline that may only fall, none of it read here.
+
+RED, THEN GREEN. K8 on the old code itself, 20:23. The others at 20:44 with the old behaviour put back in 15 files: 29 cases of the App tests failed, and 3 of the
+rate job's. New code with nothing old to fail: UnpostedBilling's own test.
+
+WHAT CHANGES ON A SCREEN (input: before -> after)
+ Staff hours detail, +8 h and -8 h on two jobs: % of Total 800% and -800% -> a dash each. A period whose hours net below zero: a dash too.
+ Staff Utilization, Projects: a job whose hours net to zero is counted -> not counted. Whether anybody has one: not checked.
+ Staff Utilization, Status: hired on Wednesday, read on Friday, 1 h of leave: On leave -> New hire.
+ Staff Utilization left open over 1 January with Year to date picked: a period of a few days -> 12 weeks, and the choice returns on 28 January.
+ Workload Meeting, nothing billed on a job with hours: Billed/Cost and Billed/Timesheet "-" -> 0.00.
+ PM Capacity and Workload Meeting, a job with no budget: 0.0 and "0.0 *" -> a dash.
+ Workload Meeting, a group with jobs on Watch and none worse: Healthy -> "2 on watch", in the Watch colours; the same in the two workbooks.
+ Workbooks: percent text -> a number; a negative budget's % used -> a dash.
+ Report email: "2 due in the next 2 weeks" -> "3 due by January 6, 2027, 1 of them overdue"; two active staff with one name: the first one's mailbox -> "Not
+ addressed".
+ Words: the headings "Recorded Labor Cost" and "Labour (timesheets)"; the bad debt note's "as read on 21 December 2026"; the jobs managed basis.
+
+OLDER TESTS CHANGED WITH THEIR ROW
+ PmToolsExportTests and its four fixtures (3-13a, 3-31d); SmallFaultsRow10707Tests.Look2_Item1 (3-13a); WorkloadMeetingReportTests (3-32d, 3-33); Round2PartnerTests.P10
+ and PnlPresenterGolden gl.txt and billed.txt (1-47); PartnerPlainWordsRow10707Tests.Item5 leaves the bad debt note out, as its comment already said (1-47);
+ OneDefinitionPerMetricTests.NoArText_CallsAnAgePastDue leaves the meeting report out: its "overdue" is a job's deadline (3-33).
+
+NEEDS ANOTHER FILE
+ 3-26  Kor.Operations.App/PMTools/ProjectWeekDrillDownWindow.xaml.cs:69: the heading writes the share and "of total"; with no share it now reads "... of total" with
+       nothing before it. Leave the words out when PctOfTotal is null.
+ 3-39  Kor.Operations.Mcp/Ai/AskService.cs:1019 "against the estimate, which is a formula on the fee": not true with budgets from similar jobs. Listed as open in the check.
+ 3-16  Kor.Operations.App/PMTools/PmToolsViewModel.cs:986 and AnalyticsAiService.cs:62: "(+${...} unposted)" now also runs for a credit and writes "+$-20" to Ask AI.
+
+MERGE STEP (the Deltek proof's own side holds the old rule; its live run differs only if such a person exists)
+ Independent.Details.cs:117 "leave <= 0" -> "weeks < 1" (3-27); Independent.Details.cs:136 "total > 0 ? hours / total : hours" -> null when total is under 0.005 (3-26);
+ Independent.People.cs:59 counts a job whose hours net to zero (3-26).
+ KnownOpenK8 in OneDefinitionPerMetricTests: an entry may be gone without failing; take the eight off when packages 1, 3 and 6 are in.
+
+FOUND, NOT CHANGED
+ PmToolsExportService.WriteGroupRisk: a group's "2 at risk" is filled GREEN in the workbooks (RiskColor knows "At Risk", not "2 at risk"). No row names it.
+ LayoutAndFormatsRow10707Tests.Look3_Item2 at 1900 x 1032 fails ("the detail scrolls by 28"). It fails the same on ec95812e without this package.
+
+GREEN, 20:47: the App tests of the classes touched, 792 passed, 1 failed (Look3_Item2, above), 16 skipped of 809; the rate job's 29 of 29.
