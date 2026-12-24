@@ -23,12 +23,15 @@ ROW BY ROW
   D04        fixed. Only the newest load is kept for reuse, and only on the day it was read. K2.ALateOlderLoad_..., K2.AKeptSnapshot_...
              A rate changed in the database is picked up within the 15 minutes the snapshot is kept, as before.
   D10        fixed. A hot-list change still with Deltek is remembered by job number, in both windows with the box. The next click asks the service for
-             the first change before it sends another; if it cannot be asked, the change counts as pending. K2.APendingHotListChange_SurvivesARefresh.
+             the first change before it sends another; if it cannot be asked, the change counts as pending. Left:
+             a change whose wait fails after it was queued, or whose window closes, is forgotten (NEEDS ANOTHER FILE).
+             K2.APendingHotListChange_SurvivesARefresh.
   2-2        fixed. A load's rates are locals; a client's split by year uses the rates of its own figures. K2.TwoLoads_EachKeepItsOwnRates (text).
   2-4, D87   fixed. Recalculate holds the typed rates until its load is on screen; a Refresh that overtakes it keeps them; one that fails applies nothing.
              The job page uses the rate its row was built with. K2.ARecalculateInFlight_..., Rows.TheJobPage_UsesTheRateOfItsRow.
  Hours dated ahead (class K5)
-  2-5b, D18, 3-10c  fixed. Every read of the timesheets has an upper date: 27 of 27. The Overview's hours, charge-out and peers, and the job page's
+  2-5b, D18, 3-10c  fixed. Every read of the timesheets in the folders the check scans (Financials, PMTools, Business, Mcp/Tools) has an upper date:
+             27 of 27. The Overview's hours, charge-out and peers, and the job page's
              four reads. Marked as an assumption on the help of Hours Spent. K5.EveryReadOfTheTimesheets_HasAnUpperDate.
  Clients
   D12, 2-14, 2-35f  fixed. A client is listed for what it has, before netting. Rows.AClientWhoseItemsNetToZero_IsListed.
@@ -74,5 +77,11 @@ MERGE STEP
  OneDefinitionPerMetricTests.KnownOpenK8: the four entries of package 3 can go.
 
 NEEDS ANOTHER FILE
- HistoricalAnalyticsWindow.xaml still says "no open invoice in Deltek has a due date" (2-13; package 6; Round3WordsTests pins it).
+ "No open invoice in Deltek has a due date" (2-13) is still said in 8 files: ExecutiveSummaryService.cs, MetricDetailWindow.xaml, Definitions.Alerts.cs,
+ Definitions.Executive.cs, Definitions.Historical.cs, HistoricalAnalyticsWindow.xaml (Round3WordsTests pins it), HistoricalAnalyticsHelpWindow.xaml and
+ HistoricalAnalyticsViewModel.cs.
+ Compensation/CompensationService.cs:358 reads the timesheets' charge-out with no upper date (class K5; the check does not scan that folder).
+ WatchlistSyncClient.EnqueueAndWaitAsync gives the number of a queued change only at its end (D10). An on-queued callback there lets HotlistToggle keep
+ the number, so a change is remembered when a status question fails or the window closes (review 6809; tried without that file and refused, 6810).
+ PmToolsViewModel.cs:986 writes a pending credit as "+$-20 unposted" in Ask's text (class K8, package 6).
  Definitions.PmTools.cs, PmTools_Fee, is the help of the Overview's Total Fee column: it does not carry the 1-12c sentence.
