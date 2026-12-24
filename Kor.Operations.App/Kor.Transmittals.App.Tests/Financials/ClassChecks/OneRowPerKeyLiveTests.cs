@@ -100,7 +100,7 @@ ORDER BY Multi DESC, Bal DESC");
         var invoicesChecked = 0;
         foreach (var client in clients)
         {
-            var sql = (string)build!.Invoke(null, new object[] { client })!;
+            var sql = (string)build!.Invoke(null, new object?[] { client, null })!;   // the second is the day ages count to; null = today
             var rows = Rows(factory, InnerOpenQuery(sql));
             var reference = Rows(factory, $@"
 SELECT WBS1, Invoice, ABS(SUM(Amount)) AS Original FROM [{catalog}].dbo.LedgerAR
@@ -118,6 +118,7 @@ GROUP BY WBS1, Invoice").ToDictionary(r => Key(r["WBS1"], r["Invoice"]), r => Db
             }
         }
         _out.WriteLine($"Collections picker: {clients.Count} clients, {invoicesChecked} open invoices checked");
+        LiveReport.RequireSample("open invoices checked on the Collections picker", invoicesChecked, 10);   // D99 (third review): clients alone could bring no row
         Assert.True(failures.Count == 0, $"{failures.Count} picker rows break one-row-per-invoice:\n  " + string.Join("\n  ", failures.Take(30)));
     }
 
@@ -422,4 +423,83 @@ WHERE a.TableNo = {table.TableNo}");
 
     private static List<string> Strings(VpOdbcDsnFactory factory, string sql)
         => Rows(factory, sql).Select(r => Convert.ToString(r.Values.First(), CultureInfo.InvariantCulture)!.Trim()).Where(s => s.Length > 0).ToList();
+}
+
+/// <summary>
+/// Class check K13 (third Codex review, 23 Dec 2026, office rule 11): A LIVE TEST MUST FAIL ON A SAMPLE OF NOTHING. A source scan, run
+/// offline: every test marked [LiveFinancialsFact] says how much it needs to have read (LiveReport.RequireSample or RequireVaried), or
+/// is filed in <see cref="WithoutASample"/>. A new live test with neither fails here.
+/// COMPARES: that the call stands between the test's attribute and the next test's (a helper written after the test is read as part of it).
+/// DOES NOT COMPARE: whether the number asked for is enough, whether it is asked
+/// of the thing the test is about, or the offline tests (each of those needs the change that turns it red shown by hand; the review's
+/// evidence file has them for D30, D32, D98 and 3-1). A same-class fault it would NOT catch: a call on the clients read when it is
+/// their invoices that are compared, which is what D99 was. OPEN IN OTHER PACKAGES of the same review: D59 and D69 (package 1), D45
+/// and D100 (package 5): offline tests, which this scan does not read.
+/// </summary>
+public sealed class LiveTestsRequireASampleTests
+{
+    private const string NotReviewed = "makes no such call; filed as found on 23 Dec 2026, not reviewed by package 6";
+
+    /// <summary>The live tests that call neither: file::test => why it stands.</summary>
+    private static readonly IReadOnlyDictionary<string, string> WithoutASample = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["OneRowPerKeyLiveTests.cs::FirmHealth_BothReadsRun"] = "reads two figures, not a list, and asserts they loaded and are above zero",
+        ["HistoricalEmployeeSummaryLiveTests.cs::LiveTrendAndConsistency"] = "asserts that a noise band exists, which takes 5 or more people",
+        ["HistoricalEmployeeSummaryLiveTests.cs::LiveReviewSheet"] = "writes the sheet of one person named by KOR_GRADE_PERSON, and asserts a file came out",
+        ["CodexDataQuestionsLiveTests.cs::LiveAnswers"] = NotReviewed,
+        ["CodexDataQuestionsLiveTests.cs::LiveScreenFigures"] = NotReviewed,
+        ["Round3WordsTests.cs::Live_Q6_TheGlIncomeAccountsBehindTheRevenueTile_ByAccount"] = NotReviewed,
+        ["DrillSumsToParentTests.cs::LiveGlPnl_AnAccountOnNoStatementLine_EqualsItsDrill"] = NotReviewed,
+        ["DrillSumsToParentTests.cs::LiveGlPnl_TheRunningMonth_EveryCellIsItsLedgerRowsUpToAPostingRun"] = NotReviewed,
+        ["DrillSumsToParentTests.cs::D84_LiveBilledReconciliation_CoversTheMonthsSelected"] = NotReviewed,
+        ["DalerDeckTests.cs::PartnerBillingsAndCash_AgainstTheDeck"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S1_Overview"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S2_ExecutiveSummary"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S3_BilledAndGlProfitAndLoss"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S4_Clients"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S5_Forecast"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S6_PartnerFinancials"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S7_Collections"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S8_StaffAndPmTools"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::S9_Analytics"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::P7_ManagerScoresThreeWays"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::P9_StaffReasonsThatChanged"] = NotReviewed,
+        ["DeltekProofLiveTests.cs::P10_TheBadDebtNote_IsWhatTheLedgerHolds"] = NotReviewed,
+        ["R2LeavingDateProbeTests.cs::ColumnsThatCouldHoldALeavingDate"] = NotReviewed,
+        ["R2LeavingDateProbeTests.cs::LeavingDatesOfThePeopleOnTheList_ComparedWithThePeriods"] = NotReviewed,
+        ["MeetingJobNamesLiveTests.cs::EveryJobSeenWithoutAName_HasOneInDeltek"] = NotReviewed,
+    };
+
+    /// <summary>The live tests in one file's text, each with whether it asks for a sample.</summary>
+    internal static IEnumerable<(string Test, bool Asks)> LiveTests(string source)
+    {
+        var parts = System.Text.RegularExpressions.Regex.Split(source, @"(?=^[ \t]*\[(?:LiveFinancialsFact|Fact|Theory)\b)", System.Text.RegularExpressions.RegexOptions.Multiline);
+        foreach (var part in parts.Where(p => p.TrimStart().StartsWith("[LiveFinancialsFact", StringComparison.Ordinal)))
+        {
+            var name = System.Text.RegularExpressions.Regex.Match(part, @"public\s+(?:async\s+)?[\w\.]+\s+(\w+)\s*\(").Groups[1].Value;
+            yield return (name, part.Contains("LiveReport.RequireSample(", StringComparison.Ordinal) || part.Contains("LiveReport.RequireVaried(", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void EveryLiveTest_AsksForASample_OrIsFiled()
+    {
+        var root = System.IO.Path.Combine(XamlStaticResourceOrderTests.GetRepoRoot(), "Kor.Operations.App", "Kor.Transmittals.App.Tests");
+        var all = System.IO.Directory.EnumerateFiles(root, "*.cs", System.IO.SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{System.IO.Path.DirectorySeparatorChar}obj{System.IO.Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !f.Contains($"{System.IO.Path.DirectorySeparatorChar}bin{System.IO.Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .SelectMany(f => LiveTests(System.IO.File.ReadAllText(f)).Select(t => (Key: System.IO.Path.GetFileName(f) + "::" + t.Test, t.Asks))).ToList();
+        Assert.True(all.Count >= 40, $"only {all.Count} live tests found: the scan no longer reads them");
+        var silent = all.Where(t => !t.Asks).Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+        var unfiled = silent.Where(k => !WithoutASample.ContainsKey(k)).ToList();
+        var stale = WithoutASample.Keys.Where(k => !silent.Contains(k)).ToList();
+        Assert.True(unfiled.Count == 0 && stale.Count == 0,
+            $"{all.Count} live tests, {silent.Count} without a sample check.\nNOT FILED: {string.Join(", ", unfiled)}\nFILED BUT GONE OR FIXED: {string.Join(", ", stale)}");
+    }
+
+    [Fact]
+    public void TheScan_SeesALiveTestWithoutASample()
+    {
+        const string source = "class X {\n    [LiveFinancialsFact]\n    public async Task A() { Assert.Empty(rows); }\n    [LiveFinancialsFact]\n    public void B() { LiveReport.RequireSample(\"r\", n, 3); }\n    [Fact]\n    public void C() { }\n}";
+        Assert.Equal(new[] { ("A", false), ("B", true) }, LiveTests(source));
+    }
 }

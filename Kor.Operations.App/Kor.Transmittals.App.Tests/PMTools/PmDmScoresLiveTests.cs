@@ -34,7 +34,9 @@ public sealed class PmDmScoresLiveTests
         _out.WriteLine($"LIVE {DateTime.Now:yyyy-MM-dd HH:mm}: {all.Count} jobs, {rows.Count} with hours and a fee");
         foreach (var (role, list) in new (string, List<PmPerformanceSummaryRow>)[] { ("PM", PmPerformanceService.Build(rows)), ("DM", DmPerformanceService.Build(rows)) })
         {
-            LiveReport.RequireSample($"{role} managers scored", list.Count, 2);
+            // D97 (third review, 23 Dec): people, not the line for jobs with no manager; and scores that differ.
+            var named = list.Where(r => r.IsNamed).ToList();
+            LiveReport.RequireVaried($"{role} managers scored ({named.Count} named)", named.Select(r => r.PerformanceScore), named.Select(r => r.TotalFee));
             foreach (var r in list.OrderByDescending(r => r.PerformanceScore))
                 _out.WriteLine($"{role}|{r.Pm}|{r.ProjectCount}|{r.PerformanceScore:N0}|{r.PerformanceGrade}|{r.DeliveryHealthScore:N1}|{r.EstimationAccuracyScore:N1}|{r.RevenueEfficiencyScore:N1}|{r.ArManagementScore:N1}");
         }

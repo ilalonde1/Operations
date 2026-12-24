@@ -410,10 +410,10 @@ public sealed class SecondReviewFixesTests
         vm.SelectedPm = "Lee";
         // One job is shown and it is undated; of all eight, three are.
         Assert.StartsWith("1 of 8 projects shown (1 of the projects shown has no open date and is in no year row) ", vm.FilterCountText);
-        Assert.Contains("it is empty on 3 of all 8 client jobs, ", vm.FilterCountText);
+        Assert.Contains("The opening date is empty on 3 of all 8 client jobs, ", vm.FilterCountText);
         vm.SelectedPm = "Pat";
         Assert.StartsWith("7 of 8 projects shown (2 of the projects shown have no open date and are in no year row) ", vm.FilterCountText);
-        Assert.Contains("it is empty on 3 of all 8 client jobs, ", vm.FilterCountText);
+        Assert.Contains("The opening date is empty on 3 of all 8 client jobs, ", vm.FilterCountText);
     }
 
     // ── 22 Dec, seen on the screens (row 10464) ─────────────────────────────────────────────────────────────────────────

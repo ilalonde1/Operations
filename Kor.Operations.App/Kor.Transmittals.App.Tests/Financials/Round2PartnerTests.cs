@@ -90,7 +90,7 @@ public sealed class Round2PartnerTests
     public void P9_TheGradeBuildsTheFlagFromTheJob_AndTheScoreDoesNotReadIt()
     {
         var svc = Src("Kor.Operations.Business", "Analytics", "EmployeePerformanceService.cs");
-        Assert.Contains("p.HoursIncomplete, InTypicalPool(p));", svc);
+        Assert.Contains("p.HoursIncomplete, InTypicalPool(p),", svc);
         Assert.Equal(2, svc.Split("InTypicalPool(").Length - 1);   // its definition and the working line: no score reads it
         Assert.DoesNotContain("InTypicalPool", Src("Kor.Operations.Business", "Analytics", "ContributionModel.cs"));
     }
