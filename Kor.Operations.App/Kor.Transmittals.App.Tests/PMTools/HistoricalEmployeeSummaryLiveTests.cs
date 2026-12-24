@@ -25,7 +25,7 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// fault it would NOT catch: one person whose name is spelled differently on two IDs (two rows, by the rule's design).
 /// </summary>
 [Trait("Speed", "Slow")]
-public sealed class HistoricalEmployeeSummaryLiveTests
+public sealed partial class HistoricalEmployeeSummaryLiveTests
 {
     private readonly ITestOutputHelper _out;
     public HistoricalEmployeeSummaryLiveTests(ITestOutputHelper output) => _out = output;
@@ -211,8 +211,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         var fin = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<Kor.Operations.App.Options.FinancialsOptions>(sp);
         var (rows, _, hours, _, _) = await new HistoricalAnalyticsService(odbc, fin).LoadAsync(CancellationToken.None);
 
-        var towns = new[] { "Kelowna", "Vernon", "Penticton", "Okanagan", "Lake Country", "Peachland", "Summerland", "Salmon Arm", "Kamloops" };
-        bool Okanagan(HistoricalProjectRow p) => towns.Any(t => (p.Name ?? "").Contains(t, StringComparison.OrdinalIgnoreCase));
+        bool Okanagan(HistoricalProjectRow p) => OkanaganNamed(p);
         var medians = EmployeePerformanceService.BandMedians(rows);
         var scored = rows.Where(p => p.TotalEngDraft >= 50 && int.TryParse((p.Wbs1 ?? "").Split('-')[0], out _))
             .Select(p => (P: p, Idx: EmployeePerformanceService.ProjectIndex(p, medians)))
@@ -611,19 +610,7 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
 
         static int Q(QuarterlyEmployeeHours h) => h.Year * 4 + h.Quarter;
         Dictionary<string, EmployeeSummaryRow> Grade(IEnumerable<QuarterlyEmployeeHours> period)
-            => EmployeePerformanceService.Build(rows, period.GroupBy(h => (Id: h.EmployeeId.ToUpperInvariant(), Job: h.Wbs1.ToUpperInvariant())).Select(g =>
-            {
-                var first = g.First();
-                var p = who.TryGetValue(first.EmployeeId, out var w) ? w : (EmployeeId: first.EmployeeId, EmployeeName: first.EmployeeName, Gradable: false);
-                double eng = g.Sum(h => h.EngHrs), draft = g.Sum(h => h.DraftHrs), bill = g.Sum(h => h.BillableHrs), total = g.Sum(h => h.TotalHrs);
-                var leave = EmployeePerformanceService.LeaveWbs1.Contains(first.Wbs1, StringComparer.OrdinalIgnoreCase) ? total : 0;
-                return new EmployeeProjectHours
-                {
-                    EmployeeId = p.EmployeeId, SourceEmployeeId = first.EmployeeId, EmployeeName = p.EmployeeName, IsGradable = p.Gradable, Wbs1 = first.Wbs1,
-                    EngHrs = eng, DraftHrs = draft, BillableHrs = bill, TotalHrs = total, LeaveHrs = leave,
-                    RecentEngHrs = eng, RecentDraftHrs = draft, RecentBillableHrs = bill, RecentTotalHrs = total, RecentLeaveHrs = leave,
-                };
-            }).ToList(), excluded).ToDictionary(r => r.EmployeeId, StringComparer.OrdinalIgnoreCase);
+            => GradeOn(rows, who, excluded, period);
         static double Prod(EmployeeSummaryRow r) => r.TotalEngHrs + r.TotalDraftHrs;
         (double Rho, int N) Agree(IEnumerable<string> ids, Dictionary<string, EmployeeSummaryRow> a, Dictionary<string, EmployeeSummaryRow> b,
             double minA, double minB, Func<EmployeeSummaryRow, double?> fa, Func<EmployeeSummaryRow, double?> fb)
@@ -970,21 +957,23 @@ WHERE TransType = 'IN' AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ('4001
         return (beta, exposure);
     }
 
+    /// <summary>Ranks from 1, ties at their average.</summary>
+    private static double[] Ranks(double[] v)
+    {
+        var order = v.Select((x, i) => (x, i)).OrderBy(t => t.x).ToArray();
+        var r = new double[v.Length];
+        for (var k = 0; k < order.Length;)
+        {
+            var j = k;
+            while (j + 1 < order.Length && order[j + 1].x == order[k].x) j++;
+            for (var m = k; m <= j; m++) r[order[m].i] = (k + j) / 2.0 + 1;
+            k = j + 1;
+        }
+        return r;
+    }
+
     private static double Spearman(IEnumerable<double> a, IEnumerable<double> b)
     {
-        static double[] Ranks(double[] v)
-        {
-            var order = v.Select((x, i) => (x, i)).OrderBy(t => t.x).ToArray();
-            var r = new double[v.Length];
-            for (var k = 0; k < order.Length;)
-            {
-                var j = k;
-                while (j + 1 < order.Length && order[j + 1].x == order[k].x) j++;
-                for (var m = k; m <= j; m++) r[order[m].i] = (k + j) / 2.0 + 1;
-                k = j + 1;
-            }
-            return r;
-        }
         var ra = Ranks(a.ToArray()); var rb = Ranks(b.ToArray());
         var n = ra.Length; if (n < 3) return 0;
         double ma = ra.Average(), mb = rb.Average();

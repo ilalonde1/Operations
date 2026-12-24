@@ -1,0 +1,175 @@
+Which way of working out the value half of the own work grade predicts best? A study, 23 Dec 2026. No rule, screen or saved grade changed.
+Branch fin-r40-grades, cut from 8c4a0946. Asked for by Ian, 23 Dec ("yes i want better grading"). The period is his ruling (#157824, #157883).
+
+ANSWER
+  The data does not separate the six ways. In every measure against today's rule, the 95% range of the difference includes no difference
+  at all, on 20 people. The lean is to a longer period: all years since 2020 (way 3), or all years with older jobs counting less (way 4), came out
+  ahead of today's rule in 88% of redraws on the harness's own test, 91 to 94% on the second test, and 74 to 78% once people who have left are
+  counted. That is a lean, not a proof. (The nearest to a proof is way 6 on the second test: 96%, range just touching zero; on the first, 73%.)
+  So, by the terms set for the study: keep today's rule, unless Ian prefers the lean.
+  The comparison that started this (value 0.34, plain average 0.43, all years 0.55) is right but is ONE of four cuts. Over the four cuts
+  today's rule and the plain average are level (0.60 and 0.59), and with people who have since left today's rule is ahead (0.58 and 0.48).
+
+METHOD
+  Test: HistoricalEmployeeSummaryLiveTests.LiveGradingMethodStudy (file ...LiveTests.GradingStudy.cs), beside LiveTrustOnTheCurrentGrade, whose
+  period builder it shares (GradeOn). Live Deltek, SELECT only. To run it again: KOR_FINANCIALS_RENDER_LIVE=1, KOR_GRADE_LINKS = the one pair of
+  IDs Ian has approved (#157891; the app applies it), filter FullyQualifiedName~LiveGradingMethodStudy. Run four times: 21:36 without the
+  approved ID (one person's two IDs apart, so set aside; today's rule 0.32, all years 0.53 on 19 people), 21:41, 21:43 and 21:49 with it. Those
+  three gave the same figures in every line they share; the region column and the not-graded line came at 21:43, the decay proof at 21:49.
+  Same run, the old harness: value 0.34, plain average 0.43, all years 0.55, two halves 0.61, as GradeTrust.cs says.
+  The ways: 1 today's rule, 24 months. 2 the plain hours-weighted job average, 24 months. 3 the same fit on all quarters since 2020. 4 and 5 the same,
+  each job's WEIGHT halved for every 24 or 12 months of its age (age = the hours-weighted age of its hours at the end of the period; hours, shares, the
+  50-hour minimum and the 1,000-hour cap are not touched). 6 the same fit on 36 months. 2b, not a candidate: the plain average over all years, to
+  tell the length of the period from the method. Lambda is 8; 4 and 16 are tried on the highest way only (3).
+  Whole quarters stand for months. Way 1 by quarters gives the same 20 scores as the screen.
+  The fit takes no weights or lambda, so the test holds a copy; it matched ContributionModel.Fit in 16 of 16 fits (difference 0).
+  The decay is held by two more: an endless half-life gives way 3, and jobs all one half-life old give the undecayed fit at twice the lambda (difference 0).
+  Cuts: trained to the end of 2022, 2023, 2024 and to mid 2025; tested on jobs nobody had production hours on before the cut (since 2020), 50+ hours, billed.
+  People: graded on the 24 months before the cut, 200+ hours on the new jobs; the same people for every way.
+  Outcome a1: the person's plain average on the new jobs (today's harness). It is the same measure as way 2, so it can favour way 2.
+  Outcome a2: each new job's own result, foretold from its team's shares and each member's value; half or more of its hours by people measured before the cut;
+  someone not measured counts as typical.
+  Numbers are rank agreement: 1 the same order, 0 no relation. Ranges: 95% of 5,000 redraws of the people (1,000 for halves and fairness). One redraw serves
+  every way and all four cuts, so differences are paired. In a2 a job counts as often as its team is drawn, by share.
+  EFFECT: only the value is replaced on the rows of the screen's own builder; billable time, role and the 500 hours stay on 24 months; the role's typical is
+  worked out again by the production scoring.
+
+WHAT IT CANNOT SHOW
+  - A job's rate is its whole-life rate as it is today, so later billing is in every training period, for every way. Real prediction is weaker than shown.
+  - The four cuts overlap: the jobs tested after mid 2025 are also in the test after 2022, and the people are nearly the same. They are not four confirmations.
+  - To the end of 2022, ways 3 and 6 are the same three years, so they tie there by construction.
+  - Way 3 was picked as the highest of five on the same data, which flatters it. There are many comparisons here; a few near 95% are expected by luck.
+  - Lambda stays 8 for ways 4 and 5, though decay leaves them less weight, so they are pulled harder to typical. Lambda 4 and 16 were not tried on them.
+  - Office: Deltek holds none (EMCompany.Org is CAD for 80 of 80 people, EMMain.Location is empty for 80 of 80). The share of a person's hours on
+    Okanagan-named jobs stands in; only 2 of the 20 have over a tenth of their hours there, so it says little.
+  - Role: each person is scored against the typical of their own role, so a role's level cannot help or hurt anyone, by any way. The medians are printed.
+  - The plain average (2, 2b) has no likely range, so its above/typical/below marks and its range width in EFFECT mean nothing.
+  - Only 2 of 20 people's plain average rose by over 10% in the last year, so the average move of "those who rose" is two people.
+
+READ FROM THE TABLES
+  - Lambda: 4, 8 and 16 cannot be told apart on way 3. No reason to change it.
+  - Halves: the longer period agrees with itself more (0.78 against 0.62), range of the difference -0.04 to 0.42.
+  - Fairness: no way depends measurably more than today's on job size, time at KOR or Okanagan jobs; every range includes zero. Way 3 leans most to big jobs (0.31
+    against 0.15), way 4 less (0.24).
+  - 500 hours: 0 people gain or lose a grade by any way, even were the hours counted over the longer period: everyone in the summary is already graded.
+  - Improving: the value half moves little by ANY of the fitted ways. A person who alone became 10% better a year ago would see about 0.3 points of score today,
+    0.2 by ways 3 and 4, 1.2 by the plain average. That is the pull to typical, the price of not reading luck as skill.
+  - Way 4 moves few people (3 letters, 3 points at most). Way 3 moves many (10 letters, 10 points at most, 5 of them by two or more steps).
+
+THE RUN'S OWN OUTPUT (21:49; way 1 = today's rule)
+ LIVE 2026-12-23 21:49: 10021 jobs, 29173 quarterly rows, last quarter 2026 Q4; KOR_GRADE_LINKS set, 1
+ PROOF: the copy against ContributionModel.Fit, 16 fits, 30-48 people each: largest difference in effect, range or evidence 0.0E+000
+ PROOF: the decay, an endless half-life against way 3: largest difference 5.3E-015; every job one half-life old against twice the lambda: 0.0E+000
+ PROOF: the plain average against the builder's RawValueIndex, 20 people: largest difference 1.3E-015
+ CUT to 2022 Q4: 201 new jobs (200 with a rate); graded then and still here 19, with 200+ hours on new jobs 19; with people who have left 37, 27; new jobs with half or more of the hours by people measured before the cut 195
+ CUT to 2023 Q4: 128 new jobs (128 with a rate); graded then and still here 19, with 200+ hours on new jobs 19; with people who have left 34, 23; new jobs with half or more of the hours by people measured before the cut 127
+ CUT to 2024 Q4: 78 new jobs (78 with a rate); graded then and still here 20, with 200+ hours on new jobs 20; with people who have left 33, 24; new jobs with half or more of the hours by people measured before the cut 78
+ CUT to 2025 Q2: 52 new jobs (52 with a rate); graded then and still here 20, with 200+ hours on new jobs 19; with people who have left 31, 20; new jobs with half or more of the hours by people measured before the cut 52
+ HIGHEST of the five model ways, average of both outcomes over the four cuts: way 3 (all years since 2020, equal); lambda 4 and 16 are tried on it
+
+ (a1) PREDICTS A PERSON'S PLAIN AVERAGE ON NEW JOBS, current staff (today's harness); people 19, 19, 20, 19 (20 different)
+   way   2022 Q4                2023 Q4                2024 Q4                2025 Q2                mean of the 4 cuts     less way 1, same redraws       better than 1 in
+   1      0.84 ( 0.62 to  0.94)   0.83 ( 0.58 to  0.94)   0.34 (-0.14 to  0.74)   0.37 (-0.14 to  0.72)   0.60 ( 0.33 to  0.78)  0.00 ( 0.00 to  0.00)  0%
+   2      0.73 ( 0.37 to  0.92)   0.79 ( 0.51 to  0.91)   0.43 (-0.03 to  0.75)   0.40 (-0.14 to  0.74)   0.59 ( 0.27 to  0.78)  -0.01 (-0.19 to  0.16)  46%
+   3      0.84 ( 0.61 to  0.93)   0.79 ( 0.49 to  0.93)   0.55 ( 0.11 to  0.80)   0.55 ( 0.14 to  0.80)   0.68 ( 0.44 to  0.80)  +0.08 (-0.05 to  0.22)  88%
+   4      0.84 ( 0.63 to  0.93)   0.79 ( 0.50 to  0.93)   0.52 ( 0.06 to  0.80)   0.52 ( 0.10 to  0.81)   0.67 ( 0.42 to  0.80)  +0.07 (-0.05 to  0.20)  88%
+   5      0.84 ( 0.62 to  0.94)   0.82 ( 0.56 to  0.93)   0.41 (-0.07 to  0.76)   0.50 ( 0.07 to  0.80)   0.64 ( 0.38 to  0.79)  +0.05 (-0.07 to  0.17)  78%
+   6      0.84 ( 0.61 to  0.93)   0.80 ( 0.50 to  0.93)   0.46 (-0.03 to  0.80)   0.40 (-0.08 to  0.75)   0.62 ( 0.36 to  0.79)  +0.03 (-0.06 to  0.12)  73%
+   2b     0.75 ( 0.39 to  0.94)   0.69 ( 0.33 to  0.90)   0.43 (-0.02 to  0.73)   0.42 (-0.05 to  0.72)   0.57 ( 0.23 to  0.77)  -0.02 (-0.27 to  0.20)  43%
+   3/L4   0.85 ( 0.62 to  0.93)   0.78 ( 0.48 to  0.93)   0.50 ( 0.05 to  0.78)   0.51 ( 0.08 to  0.78)   0.66 ( 0.41 to  0.79)  +0.06 (-0.07 to  0.19)  82%
+   3/L16  0.83 ( 0.60 to  0.93)   0.78 ( 0.49 to  0.93)   0.56 ( 0.12 to  0.82)   0.56 ( 0.17 to  0.79)   0.68 ( 0.45 to  0.80)  +0.09 (-0.05 to  0.22)  90%
+   pairs, mean of the 4 cuts, first less second: 3-2 +0.09 (-0.09 to  0.32), 83%; 3-6 +0.06 (-0.02 to  0.14), 90%; 3-4 +0.01 (-0.04 to  0.08), 61%; 4-2 +0.08 (-0.12 to  0.32), 78%; 4-5 +0.02 (-0.04 to  0.12), 69%; 4-6 +0.05 (-0.02 to  0.12), 91%; 3-2b +0.11 (-0.08 to  0.36), 82%; 4-2b +0.10 (-0.12 to  0.38), 77%
+
+ (a1, check) the same with the people who have since left; people 27, 23, 24, 20 (28 different)
+   way   2022 Q4                2023 Q4                2024 Q4                2025 Q2                mean of the 4 cuts     less way 1, same redraws       better than 1 in
+   1      0.65 ( 0.32 to  0.87)   0.74 ( 0.42 to  0.89)   0.52 ( 0.13 to  0.78)   0.40 (-0.07 to  0.73)   0.58 ( 0.33 to  0.73)  0.00 ( 0.00 to  0.00)  0%
+   2      0.50 ( 0.12 to  0.78)   0.60 ( 0.21 to  0.83)   0.46 ( 0.09 to  0.72)   0.38 (-0.12 to  0.70)   0.48 ( 0.19 to  0.68)  -0.09 (-0.29 to  0.08)  15%
+   3      0.64 ( 0.30 to  0.85)   0.75 ( 0.46 to  0.89)   0.57 ( 0.23 to  0.77)   0.53 ( 0.16 to  0.77)   0.62 ( 0.40 to  0.75)  +0.04 (-0.07 to  0.16)  77%
+   4      0.65 ( 0.33 to  0.86)   0.73 ( 0.42 to  0.88)   0.56 ( 0.20 to  0.78)   0.53 ( 0.12 to  0.79)   0.62 ( 0.39 to  0.75)  +0.04 (-0.06 to  0.16)  78%
+   5      0.65 ( 0.32 to  0.87)   0.74 ( 0.44 to  0.89)   0.54 ( 0.16 to  0.78)   0.52 ( 0.09 to  0.81)   0.61 ( 0.38 to  0.76)  +0.03 (-0.05 to  0.13)  78%
+   6      0.64 ( 0.30 to  0.85)   0.76 ( 0.46 to  0.90)   0.50 ( 0.11 to  0.76)   0.42 (-0.03 to  0.74)   0.58 ( 0.33 to  0.73)  0.00 (-0.08 to  0.09)  51%
+   2b     0.49 ( 0.12 to  0.78)   0.56 ( 0.18 to  0.81)   0.40 ( 0.03 to  0.66)   0.38 (-0.04 to  0.67)   0.46 ( 0.16 to  0.66)  -0.12 (-0.34 to  0.09)  14%
+   3/L4   0.65 ( 0.32 to  0.88)   0.72 ( 0.43 to  0.88)   0.51 ( 0.16 to  0.73)   0.50 ( 0.11 to  0.75)   0.60 ( 0.37 to  0.73)  +0.02 (-0.09 to  0.14)  62%
+   3/L16  0.63 ( 0.31 to  0.84)   0.75 ( 0.47 to  0.90)   0.60 ( 0.25 to  0.79)   0.56 ( 0.20 to  0.78)   0.64 ( 0.42 to  0.76)  +0.06 (-0.06 to  0.17)  84%
+   pairs, mean of the 4 cuts, first less second: 3-2 +0.14 (-0.04 to  0.35), 93%; 3-6 +0.04 (-0.02 to  0.12), 90%; 3-4 0.00 (-0.04 to  0.06), 50%; 4-2 +0.14 (-0.07 to  0.36), 90%; 4-5 +0.01 (-0.07 to  0.09), 55%; 4-6 +0.04 (-0.02 to  0.11), 91%; 3-2b +0.16 (-0.02 to  0.40), 96%; 4-2b +0.16 (-0.05 to  0.41), 93%
+
+ (a1, check) with the people who have left, each side against the typical of the role, as the grade does; people 27, 23, 24, 20 (28 different)
+   way   2022 Q4                2023 Q4                2024 Q4                2025 Q2                mean of the 4 cuts     less way 1, same redraws       better than 1 in
+   1      0.64 ( 0.29 to  0.86)   0.73 ( 0.40 to  0.89)   0.49 ( 0.11 to  0.76)   0.46 (-0.00 to  0.76)   0.58 ( 0.33 to  0.73)  0.00 ( 0.00 to  0.00)  0%
+   2      0.47 ( 0.07 to  0.77)   0.63 ( 0.25 to  0.85)   0.50 ( 0.12 to  0.77)   0.36 (-0.12 to  0.68)   0.49 ( 0.19 to  0.69)  -0.09 (-0.27 to  0.08)  17%
+   3      0.65 ( 0.33 to  0.85)   0.75 ( 0.45 to  0.90)   0.60 ( 0.25 to  0.82)   0.48 ( 0.06 to  0.77)   0.62 ( 0.39 to  0.76)  +0.04 (-0.09 to  0.19)  74%
+   4      0.65 ( 0.31 to  0.86)   0.75 ( 0.42 to  0.90)   0.58 ( 0.23 to  0.79)   0.50 ( 0.07 to  0.77)   0.62 ( 0.38 to  0.76)  +0.04 (-0.08 to  0.16)  77%
+   5      0.63 ( 0.28 to  0.86)   0.76 ( 0.45 to  0.90)   0.50 ( 0.13 to  0.74)   0.49 ( 0.05 to  0.81)   0.60 ( 0.35 to  0.74)  +0.02 (-0.07 to  0.11)  68%
+   6      0.65 ( 0.33 to  0.85)   0.77 ( 0.45 to  0.91)   0.53 ( 0.15 to  0.81)   0.42 (-0.03 to  0.76)   0.59 ( 0.34 to  0.75)  +0.01 (-0.10 to  0.12)  62%
+   2b     0.50 ( 0.11 to  0.79)   0.54 ( 0.12 to  0.81)   0.40 ( 0.01 to  0.68)   0.38 (-0.07 to  0.67)   0.45 ( 0.14 to  0.67)  -0.12 (-0.36 to  0.09)  14%
+   3/L4   0.63 ( 0.28 to  0.86)   0.73 ( 0.42 to  0.88)   0.50 ( 0.15 to  0.74)   0.47 ( 0.05 to  0.76)   0.58 ( 0.33 to  0.74)  0.00 (-0.11 to  0.13)  52%
+   3/L16  0.64 ( 0.32 to  0.84)   0.76 ( 0.44 to  0.90)   0.62 ( 0.25 to  0.84)   0.52 ( 0.13 to  0.78)   0.64 ( 0.40 to  0.77)  +0.06 (-0.08 to  0.20)  79%
+   pairs, mean of the 4 cuts, first less second: 3-2 +0.13 (-0.06 to  0.34), 91%; 3-6 +0.03 (-0.04 to  0.10), 79%; 3-4 0.00 (-0.07 to  0.07), 54%; 4-2 +0.13 (-0.08 to  0.35), 89%; 4-5 +0.02 (-0.07 to  0.12), 67%; 4-6 +0.03 (-0.04 to  0.10), 77%; 3-2b +0.17 (-0.03 to  0.41), 94%; 4-2b +0.17 (-0.06 to  0.44), 91%
+
+ (a2) PREDICTS A NEW JOB'S RESULT FROM ITS TEAM'S SHARES AND VALUES; jobs 195, 127, 78, 52 (36 people)
+   way   2022 Q4                2023 Q4                2024 Q4                2025 Q2                mean of the 4 cuts     less way 1, same redraws       better than 1 in
+   1      0.38 ( 0.30 to  0.45)   0.37 ( 0.28 to  0.45)   0.21 ( 0.08 to  0.34)   0.12 (-0.04 to  0.30)   0.27 ( 0.17 to  0.37)  0.00 ( 0.00 to  0.00)  0%
+   2      0.38 ( 0.30 to  0.44)   0.39 ( 0.29 to  0.47)   0.21 ( 0.10 to  0.32)   0.08 (-0.09 to  0.24)   0.26 ( 0.17 to  0.35)  0.00 (-0.06 to  0.04)  40%
+   3      0.39 ( 0.32 to  0.46)   0.37 ( 0.28 to  0.45)   0.26 ( 0.13 to  0.40)   0.17 ( 0.03 to  0.34)   0.30 ( 0.20 to  0.40)  +0.03 (-0.01 to  0.07)  94%
+   4      0.39 ( 0.31 to  0.46)   0.36 ( 0.27 to  0.44)   0.24 ( 0.11 to  0.38)   0.16 ( 0.01 to  0.34)   0.29 ( 0.19 to  0.39)  +0.02 (-0.01 to  0.05)  91%
+   5      0.38 ( 0.30 to  0.45)   0.35 ( 0.25 to  0.44)   0.22 ( 0.08 to  0.35)   0.18 ( 0.03 to  0.36)   0.28 ( 0.18 to  0.39)  +0.01 (-0.00 to  0.03)  94%
+   6      0.39 ( 0.32 to  0.46)   0.36 ( 0.27 to  0.45)   0.25 ( 0.11 to  0.38)   0.16 ( 0.02 to  0.33)   0.29 ( 0.20 to  0.39)  +0.02 (-0.00 to  0.05)  96%
+   2b     0.37 ( 0.29 to  0.43)   0.37 ( 0.28 to  0.46)   0.21 ( 0.10 to  0.32)   0.09 (-0.07 to  0.24)   0.26 ( 0.17 to  0.35)  -0.01 (-0.07 to  0.05)  38%
+   3/L4   0.39 ( 0.32 to  0.46)   0.36 ( 0.27 to  0.45)   0.26 ( 0.12 to  0.39)   0.16 ( 0.02 to  0.33)   0.29 ( 0.20 to  0.39)  +0.02 (-0.01 to  0.07)  89%
+   3/L16  0.39 ( 0.32 to  0.46)   0.36 ( 0.27 to  0.45)   0.27 ( 0.14 to  0.40)   0.18 ( 0.04 to  0.34)   0.30 ( 0.21 to  0.40)  +0.03 (-0.01 to  0.08)  95%
+   pairs, mean of the 4 cuts, first less second: 3-2 +0.03 (-0.01 to  0.10), 94%; 3-6 +0.01 (-0.01 to  0.02), 84%; 3-4 +0.01 (-0.00 to  0.02), 93%; 4-2 +0.02 (-0.02 to  0.08), 88%; 4-5 +0.01 (-0.01 to  0.03), 75%; 4-6 0.00 (-0.01 to  0.01), 30%; 3-2b +0.04 (-0.01 to  0.10), 95%; 4-2b +0.03 (-0.02 to  0.09), 87%
+
+ (c) TWO HALVES OF THE SAME PERIOD: jobs dealt in two at random, 200 deals, the median agreement; people 19-20 of 20, 250+ hours of the last 24 months in each half for every way; range from 1,000 redraws of people
+   1      0.62 ( 0.35 to  0.78)   less way 1 0.00 ( 0.00 to  0.00), higher in 0%
+   2      0.73 ( 0.52 to  0.83)   less way 1 +0.12 (-0.02 to  0.31), higher in 94%
+   3      0.78 ( 0.59 to  0.88)   less way 1 +0.16 (-0.04 to  0.42), higher in 93%
+   4      0.72 ( 0.49 to  0.85)   less way 1 +0.10 (-0.07 to  0.33), higher in 87%
+   5      0.62 ( 0.34 to  0.78)   less way 1 0.00 (-0.15 to  0.23), higher in 54%
+   6      0.61 ( 0.29 to  0.78)   less way 1 -0.01 (-0.26 to  0.17), higher in 42%
+   2b     0.78 ( 0.51 to  0.91)   less way 1 +0.17 (-0.14 to  0.47), higher in 88%
+   3/L4   0.77 ( 0.57 to  0.88)   less way 1 +0.16 (-0.06 to  0.42), higher in 92%
+   3/L16  0.78 ( 0.59 to  0.88)   less way 1 +0.16 (-0.05 to  0.42), higher in 94%
+
+ (d) FAIRNESS on today's 20 graded people (value against the typical of the role). People with any hours on Okanagan-named jobs 16, over a tenth of their hours 2; hire date known 20; roles Engineering 13, Drafting 7
+   way   engineers' median value / drafters' | rank relation with job size (95%), less way 1 | with time at KOR (95%), less way 1 | with the share of hours on Okanagan-named jobs (95%), less way 1 | spread of value (middle half)
+   1     0.96 / 0.95 |  0.15 (-0.39 to  0.61), 0.00 ( 0.00 to  0.00) |  0.03 (-0.47 to  0.54), 0.00 ( 0.00 to  0.00) | -0.06 (-0.58 to  0.46), 0.00 ( 0.00 to  0.00) | 0.96 to 1.06
+   2     0.99 / 0.92 |  0.13 (-0.39 to  0.62), -0.02 (-0.22 to  0.18) |  0.16 (-0.38 to  0.62), +0.13 (-0.03 to  0.28) | -0.12 (-0.59 to  0.43), -0.06 (-0.28 to  0.11) | 0.87 to 1.24
+   3     0.93 / 0.91 |  0.31 (-0.22 to  0.76), +0.15 (-0.14 to  0.49) |  0.07 (-0.47 to  0.56), +0.04 (-0.28 to  0.28) | -0.23 (-0.67 to  0.33), -0.17 (-0.46 to  0.14) | 0.91 to 1.07
+   4     0.95 / 0.96 |  0.24 (-0.28 to  0.72), +0.08 (-0.17 to  0.36) |  0.06 (-0.48 to  0.55), +0.03 (-0.21 to  0.23) | -0.18 (-0.64 to  0.38), -0.12 (-0.35 to  0.15) | 0.96 to 1.06
+   5     0.98 / 0.97 |  0.20 (-0.35 to  0.68), +0.05 (-0.12 to  0.26) |  0.06 (-0.46 to  0.57), +0.03 (-0.14 to  0.17) | -0.16 (-0.63 to  0.36), -0.10 (-0.29 to  0.07) | 0.99 to 1.03
+   6     0.95 / 0.97 |  0.19 (-0.38 to  0.68), +0.03 (-0.21 to  0.29) |  0.06 (-0.50 to  0.57), +0.03 (-0.23 to  0.23) | -0.18 (-0.63 to  0.36), -0.12 (-0.35 to  0.12) | 0.95 to 1.02
+   2b    0.95 / 0.89 |  0.13 (-0.33 to  0.54), -0.02 (-0.40 to  0.38) |  0.20 (-0.36 to  0.64), +0.17 (-0.23 to  0.51) | -0.09 (-0.58 to  0.49), -0.03 (-0.33 to  0.31) | 0.85 to 1.08
+   3/L4  0.91 / 0.89 |  0.28 (-0.23 to  0.72), +0.12 (-0.20 to  0.48) |  0.10 (-0.46 to  0.59), +0.07 (-0.30 to  0.38) | -0.24 (-0.67 to  0.32), -0.18 (-0.48 to  0.16) | 0.86 to 1.11
+   3/L16 0.95 / 0.94 |  0.30 (-0.21 to  0.74), +0.15 (-0.14 to  0.49) |  0.07 (-0.47 to  0.54), +0.04 (-0.26 to  0.26) | -0.20 (-0.68 to  0.36), -0.14 (-0.47 to  0.16) | 0.95 to 1.05
+
+ EFFECT on the 20 graded today, against the grade on the screen. Way 1 here is the same rule by whole quarters: its changes are only the difference between quarters and days.
+   In the last 4 quarters against the 4 before, the plain average of a person's jobs (against the typical of the role) rose by over 10% for 2 and fell by over 10% for 8 of 20.
+   Not graded today: 0, by reason ; most production hours any of them has since 2020: 0.
+   1     letter changes 0 (up 0, down 0, two or more steps 0); score up 0, down 0, largest rise 0, largest fall 0, median size 0.0; above/typical/below mark changes 0; typical range width 25 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 10% of it if always so, 5% if it began a year ago (0.3 points of score); average move of those whose value rose in the last year +0.0, fell +0.0
+   2     letter changes 15 (up 6, down 9, two or more steps 11); score up 8, down 11, largest rise +20, largest fall -13, median size 7.5; above/typical/below mark changes 18; typical range width 0 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 38% of it if always so, 20% if it began a year ago (1.2 points of score); average move of those whose value rose in the last year +1.0, fell +4.9
+   3     letter changes 10 (up 5, down 5, two or more steps 5); score up 9, down 8, largest rise +10, largest fall -10, median size 2.0; above/typical/below mark changes 4; typical range width 23 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 17% of it if always so, 4% if it began a year ago (0.2 points of score); average move of those whose value rose in the last year +0.0, fell +1.4
+   4     letter changes 3 (up 1, down 2, two or more steps 0); score up 7, down 6, largest rise +3, largest fall -3, median size 1.0; above/typical/below mark changes 0; typical range width 26 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 9% of it if always so, 3% if it began a year ago (0.2 points of score); average move of those whose value rose in the last year +1.0, fell -0.1
+   5     letter changes 9 (up 5, down 4, two or more steps 0); score up 7, down 9, largest rise +3, largest fall -4, median size 1.0; above/typical/below mark changes 0; typical range width 26 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 6% of it if always so, 3% if it began a year ago (0.2 points of score); average move of those whose value rose in the last year +1.0, fell -0.9
+   6     letter changes 4 (up 1, down 3, two or more steps 1); score up 4, down 11, largest rise +3, largest fall -4, median size 1.5; above/typical/below mark changes 0; typical range width 24 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 12% of it if always so, 4% if it began a year ago (0.2 points of score); average move of those whose value rose in the last year -1.0, fell -0.8
+   2b    letter changes 15 (up 5, down 10, two or more steps 9); score up 7, down 13, largest rise +20, largest fall -22, median size 5.5; above/typical/below mark changes 19; typical range width 0 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 28% of it if always so, 6% if it began a year ago (0.4 points of score); average move of those whose value rose in the last year -5.5, fell +1.4
+   3/L4  letter changes 13 (up 7, down 6, two or more steps 7); score up 8, down 9, largest rise +19, largest fall -16, median size 5.5; above/typical/below mark changes 4; typical range width 28 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 28% of it if always so, 6% if it began a year ago (0.3 points of score); average move of those whose value rose in the last year -1.0, fell +2.9
+   3/L16 letter changes 9 (up 4, down 5, two or more steps 1); score up 8, down 9, largest rise +3, largest fall -5, median size 1.5; above/typical/below mark changes 2; typical range width 18 points; no value by this way 0
+        if the 500 hours were ALSO counted over this way's period: 0 gain a grade, 0 lose one
+        a person 10% better alone: the value shows 9% of it if always so, 2% if it began a year ago (0.1 points of score); average move of those whose value rose in the last year +0.5, fell +0.0
+
