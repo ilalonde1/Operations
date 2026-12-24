@@ -3,6 +3,8 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using Kor.Operations.App.Options;
+using Kor.Operations.App.Services;
+using Kor.Operations.Core;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Kor.Operations.PMTools
@@ -14,7 +16,10 @@ namespace Kor.Operations.PMTools
         /// <summary>The Deltek read behind the screen. Tests put a held one here.</summary>
         internal Func<System.Collections.Generic.IReadOnlyDictionary<string, string>?, Task<(System.Collections.Generic.List<HistoricalProjectRow> Rows, FirmUtilizationStats Utilization, System.Collections.Generic.List<EmployeeProjectHours> EmployeeHours, System.Collections.Generic.List<EmployeeWeeklyHours> WeeklyUtilization, System.Collections.Generic.List<EmployeeRate> EmployeeRates)>> ReadDeltek { get; set; }
 
-        public HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions) : this(odbcOptions, StaffGradesAccess.CurrentUserHas()) { }
+        /// <summary>Staff grades are for the members of SecurityGroup.StaffGrades.Members (Ian 24 Dec 2026, #161023), apart from who may open
+        /// Financials; with no list, or no service to ask, nobody sees one.</summary>
+        public HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions)
+            : this(odbcOptions, Kor.Operations.Services.AppServices.GetOptional<IAuthorizationService>()?.IsInGroup(KnownRoles.StaffGrades) == true) { }
 
         internal HistoricalAnalyticsWindow(DeltekOdbcOptions odbcOptions, bool canSeeStaffGrades)
         {
@@ -130,7 +135,7 @@ namespace Kor.Operations.PMTools
                 HistGrid.ItemsSource = _vm.Rows;
                 // D26 (Codex 20 Dec): the visible count is the filter bar's live line; this one-off text no longer
                 // carries a "visible" number that later filters would leave stale.
-                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (reread ? " Read again at the new budget rates." : "") + (!links.WasRead ? " " + links.Status + " These grades are not saved." : "") + (_vm.UnknownStatusText.Length > 0 ? " " + _vm.UnknownStatusText : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
+                StatusText.Text = $"Loaded {rows.Count:N0} projects from Deltek." + (reread ? " Read again at the new budget rates." : "") + (!links.WasRead && _vm.CanSeeStaffGrades ? " " + links.Status + " These grades are not saved." : "") + (_vm.CanSeeStaffGrades && _vm.UnknownStatusText.Length > 0 ? " " + _vm.UnknownStatusText : "") + (_vm.GradeSaveStatus.Length > 0 ? " " + _vm.GradeSaveStatus : "");
                 // The hours by quarter since 2020, loaded after the screen is up so they do not slow the first view: the staff grades (their
                 // value of work, #160720) and the billable-time trend (#157085) are built when they are in. A failure says so, never a wrong figure.
                 if (_vm.CanSeeStaffGrades) try

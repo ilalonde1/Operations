@@ -58,11 +58,10 @@ public sealed class StaffGradesAccessTests
             .ToDictionary(a => (string)a.Attribute("key")!, a => (string?)a.Attribute("value") ?? "");
         Assert.Equal("ilalonde@korstructural.com", keys["SecurityGroup.StaffGrades.Members"]);
         Assert.Equal(3, keys["SecurityGroup.Financials.Members"].Split(';').Length);
-        Assert.Contains(": this(odbcOptions, StaffGradesAccess.CurrentUserHas()) { }", Source(Path.Combine("PMTools", "HistoricalAnalyticsWindow.xaml.cs")), StringComparison.Ordinal);
+        Assert.Contains("?.IsInGroup(KnownRoles.StaffGrades) == true) { }", Source(Path.Combine("PMTools", "HistoricalAnalyticsWindow.xaml.cs")), StringComparison.Ordinal);
 
         // The test host has no such list: then nobody sees a grade.
-        Assert.False(StaffGradesAccess.Has("ilalonde@korstructural.com"));
-        Assert.False(StaffGradesAccess.Has(null));
+        Assert.False(Kor.Operations.Services.SecurityGroupAccess.IsUserInGroup(Kor.Operations.App.Services.KnownRoles.StaffGrades, "ilalonde@korstructural.com"));
     }
 
     /// <summary>The window and its Help as a partner without access gets them, drawn to be looked at (%TEMP%\kor-grade2), and their words read.</summary>

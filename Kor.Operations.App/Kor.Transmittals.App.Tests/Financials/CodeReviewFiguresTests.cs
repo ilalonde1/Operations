@@ -113,7 +113,8 @@ public sealed class CodeReviewFiguresTests
     {
         var help = Source("Kor.Operations.App", "PMTools", "HistoricalAnalyticsHelpWindow.xaml");
         Assert.Contains("Text=\"$/Hr, Fee/Hr\"", help, StringComparison.Ordinal);
-        Assert.Contains("nothing billed", help, StringComparison.Ordinal);
+        Assert.Contains("{Binding HelpPmScore, Mode=OneWay}", help, StringComparison.Ordinal);
+        Assert.Contains("nothing billed", new Kor.Operations.PMTools.HistoricalAnalyticsViewModel().HelpPmScore, StringComparison.Ordinal);
     }
 
     /// <summary>A field a tool's text names must be one it returns: the ranked and the shown rate of both manager tools.</summary>

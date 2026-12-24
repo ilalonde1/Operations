@@ -101,7 +101,6 @@ public sealed class GradeSynopsisTests
         Assert.Contains("• Together the points shown come to −36.4 on the typical 75: a score of 39.", lines);   // round 3, Q2: every point shown, to one decimal, as in the equation beside it
     }
 
-    /// <summary>Round 3, Q2: a strong point and a weak one. It read "+3 pts", "−3 pts" and "brought the overall down by 3 points" at a score of 76.</summary>
     /// <summary>24 Dec 2026, on a real sheet: "Weaker on value of their work ...: the same as the typical engineer ... (−0.1 pts)".</summary>
     [Theory]
     [InlineData(99.9, 80)]
@@ -115,6 +114,7 @@ public sealed class GradeSynopsisTests
         Assert.Contains(lines, l => l.StartsWith("• Weaker on billable time", StringComparison.Ordinal) || l.StartsWith("• Not as strong on billable time", StringComparison.Ordinal));
     }
 
+    /// <summary>Round 3, Q2: a strong point and a weak one. It read "+3 pts", "−3 pts" and "brought the overall down by 3 points" at a score of 76.</summary>
     [Fact]
     public void Reasoning_TheSumUsesEveryPointShown_GoodAndWeak()
     {

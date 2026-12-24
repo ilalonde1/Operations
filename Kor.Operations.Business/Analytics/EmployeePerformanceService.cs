@@ -216,7 +216,6 @@ public static class EmployeePerformanceService
                     .Where(e => !IsBd(e.Wbs1) && !LeaveWbs1.Contains(e.Wbs1, StringComparer.OrdinalIgnoreCase))
                     .GroupBy(e => OverheadKey(e.Wbs1, projectLookup.ContainsKey(e.Wbs1), e.Wbs1Name), StringComparer.OrdinalIgnoreCase)
                     .Select(og => (Code: og.Key, Hours: og.Sum(e => e.RecentTotalHrs - e.RecentBillableHrs - e.RecentLeaveHrs)))   // an office closure is leave on an overhead code
-                   
                     .Where(o => o.Hours > 0.5)
                     .OrderByDescending(o => o.Hours)
                     .ToList();
