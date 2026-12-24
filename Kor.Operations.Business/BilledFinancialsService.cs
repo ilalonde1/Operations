@@ -121,7 +121,10 @@ namespace Kor.Operations.Financials
                 var lines = BuildLines(periods, revenueRows, expenseRows, otherIncomeRows, convertUsaToCad, fx, accountNames);
                 // Findings 4 and 5: the trends end at a complete month (a range of the current month alone has only itself).
                 var lastComplete = PrSummaryPeriod.LastComplete(DateTime.Today);
-                var trendPeriods = periods.Any(p => p <= lastComplete) ? periods.Where(p => p <= lastComplete).ToList() : periods;
+                // Third review D77 (rule question Q3, an assumption): with no finished month in the range the unfinished months are
+                // charted, as before, and the result says so for the words under the chart.
+                var trendIsOfUnfinishedMonths = !periods.Any(p => p <= lastComplete);
+                var trendPeriods = trendIsOfUnfinishedMonths ? periods : periods.Where(p => p <= lastComplete).ToList();
                 var revenueTrend = TrendFor(lines, "Total Revenue", trendPeriods);
                 var expenseTrend = TrendFor(lines, "Total Expenses", trendPeriods);
                 var otherIncomeTrend = TrendFor(lines, "Total Other Income", trendPeriods);
@@ -156,6 +159,12 @@ namespace Kor.Operations.Financials
                     reconciliation)
                 {
                     Fx = fx,
+                    // Third review D84b: a row is there for every (account, month, org) with an invoice line, also when the lines
+                    // net to zero (an invoice and its reversal), so the last month invoiced is read off the rows, not the sums.
+                    LastInvoicedPeriodInRange = revenueRows.Count == 0 ? null : revenueRows.Max(r => r.Period),
+                    TrendIsOfUnfinishedMonths = trendIsOfUnfinishedMonths,
+                    // Third review 1-36: all orgs is said to be CAD + USA + BCC; a row of another org is named. D77: and what the trend charts.
+                    Notes = NotesFor(convertUsaToCad ? revenueRows.Concat(expenseRows).Concat(otherIncomeRows).Where(r => r.Amount != 0m).Select(r => (string?)r.Org) : Array.Empty<string?>(), trendIsOfUnfinishedMonths),
                 };
             }, ct).ConfigureAwait(false);
         }
@@ -496,6 +505,16 @@ GROUP BY Account, Period, Org;";
             return rows;
         }
 
+        /// <summary>What a reader of a Billed result must be told: rows of an org outside the three (1-36; <paramref name="orgsAddedTogether"/>
+        /// is empty under one org), and that the trend is of unfinished months (D77, an assumption).</summary>
+        public static IReadOnlyList<string> NotesFor(IEnumerable<string?> orgsAddedTogether, bool trendIsOfUnfinishedMonths)
+        {
+            var notes = new List<string>();
+            if (GlProfitLossService.OtherOrgsNote(orgsAddedTogether) is { Length: > 0 } others) notes.Add(others);
+            if (trendIsOfUnfinishedMonths) notes.Add(FinancialCaveats.UnfinishedMonthsCharted);
+            return notes;
+        }
+
         // Sections must match the canonical strings produced by BilledFinancialsService
         // ("Revenue", "Expenses", "Other Income"). When section == "Revenue", the drilldown
         // restricts to LedgerAR + TransType='IN' so it ties out to LoadLedgerArInvoiced
@@ -532,7 +551,11 @@ GROUP BY Account, Period, Org;";
             int period,
             string? orgFilter,
             string? section,
-            CancellationToken ct)
+            CancellationToken ct,
+            // Third review D75: the rates of the result the drill opens from. The drill read the rates again, so a rate that
+            // changed (the 15:00 daily job) or a read that failed between the grid and the drill made it miss its parent.
+            // Null (a caller with no result: the proofs) reads them now.
+            FxRates? parentFx = null)
         {
             if (string.IsNullOrWhiteSpace(account))
                 return Array.Empty<BilledLedgerTransaction>();
@@ -554,7 +577,7 @@ GROUP BY Account, Period, Org;";
                 //  - the org is trimmed ("USA " was missed).
                 var whereOrg = " AND " + OrgPredicateSql("l.Org") + " ";
                 var isRevenue = string.Equals(section?.Trim(), "Revenue", StringComparison.OrdinalIgnoreCase);
-                var fx = DrillCurrencyFactorSql(orgFilter, FxRates.Load(_financialsOptions), period);
+                var fx = DrillCurrencyFactorSql(orgFilter, parentFx ?? FxRates.Load(_financialsOptions), period);
                 var signed = DrillSignedAmountSql(section);
 
                 var sourceSql = isRevenue
@@ -602,7 +625,7 @@ LEFT JOIN
 ) arx
   ON arx.Invoice = l.Invoice AND arx.WBS1 = l.WBS1 AND arx.rn = 1
 LEFT JOIN [{_catalog}].dbo.Clendor cc ON cc.ClientID = arx.ClientID
-LEFT JOIN [{_catalog}].dbo.Clendor cv ON cv.Vendor = l.Vendor
+LEFT JOIN {GlProfitLossService.OneNamePerVendorSql(_catalog)} cv ON cv.Vendor = l.Vendor
 LEFT JOIN [{_catalog}].dbo.EMMain em ON em.Employee = l.Employee
 GROUP BY
     l.Source, l.Period,
@@ -895,6 +918,16 @@ WHERE {CanonicalLedgerArRevenuePredicate("Account", "TransType", prefixes.Count)
         /// <summary>The one read of the US dollar rule this result was converted on (FxRates): the words beside the figures
         /// come from it, so they name the rates the figures used. Null for a result built without one (tests).</summary>
         public FxRates? Fx { get; init; }
+
+        /// <summary>Third review D84b: the last month of the range with an invoice line on the billing accounts, also when the
+        /// month's lines net to zero. Null when the range has none, or for a result built without it (tests).</summary>
+        public int? LastInvoicedPeriodInRange { get; init; }
+
+        /// <summary>Third review D77: true when no month of the range is finished, so the trend charts are of unfinished months.</summary>
+        public bool TrendIsOfUnfinishedMonths { get; init; }
+
+        /// <summary>What a reader of these figures must be told, as whole sentences (third review 1-36: an org outside the three).</summary>
+        public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
     }
 
     public sealed record BilledLine(

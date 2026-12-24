@@ -301,8 +301,18 @@ ORDER BY pr.Fee DESC;";
             if (OrgFx.IsUsaOrg(row.Org))
             {
                 var fx = Fx;
+                var position = fx.PositionRate();
                 row.RevenueTimeline = periods
-                    .Select(p => new PeriodRevenue(p.Period, p.Billed * fx.RateForPeriod(p.Period)))
+                    .Select(p =>
+                    {
+                        // 3-8: the rate with its reason; a period of no year says that it has none.
+                        var rate = fx.ForPeriod(p.Period);
+                        return new PeriodRevenue(p.Period, p.Billed * rate.RateAsDouble)
+                        {
+                            BilledAtFeeRate = p.Billed * position,
+                            RateNote = rate.Basis == FxRateBasis.CurrentYearForNoYear ? FinancialCaveats.NoYearInvoicesNote : "",
+                        };
+                    })
                     .ToList();
             }
             else

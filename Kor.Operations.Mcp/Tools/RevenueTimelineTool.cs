@@ -50,32 +50,9 @@ public sealed class RevenueTimelineTool
             var timeline = await Task.Run(() => _projects.LoadRevenueTimelineSync(cancellationToken), cancellationToken).ConfigureAwait(false);
             var projectRows = await rowsTask.ConfigureAwait(false);
             _projects.AttachRevenueTimelines(projectRows, timeline);
-            var lastComplete = PrSummaryPeriod.LastComplete(DateTime.Today).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-            var firmwide = ProjectAnalyticsService.ClientBillingByPeriod(projectRows)
-                .Select(p => new
-                {
-                    period = PeriodRevenue.IsOpeningPeriod(p.Period) ? PeriodRevenue.OpeningPeriodLabel : p.Period,   // row 10571, item 5: Deltek's period 0 is no month
-                    billed = p.Billed,
-                    projectCount = p.Projects,
-                    complete = string.CompareOrdinal(p.Period, lastComplete) <= 0,
-                })
-                .ToList();
-
-            var payload = new
-            {
-                periodCount = firmwide.Count,
-                rows = firmwide.Take(n),
-                methodology =
-                    "Canonical KOR firmwide revenue timeline aggregated from " +
-                    "ProjectAnalyticsService.LoadRevenueTimelineSync. Source: LedgerAR invoices (accounts 4001, 4003, 4210, 4220 and 4240) of " +
-                    "client jobs by WBS1 + Period (intercompany, staff, partner and overhead jobs are left out), USA jobs converted to CAD, each month at the average US dollar rate of its own year. It is billing, not earned revenue: KOR has no earned figure. Periods are yyyymm strings; sort descending = most recent first. " +
-                    "A period named \"" + PeriodRevenue.OpeningPeriodLabel + "\" is Deltek's period 0: invoices carried in when the ledger began, which belong to no month. On a US dollar job, " + Kor.Operations.Financials.FxRates.NoYearWhy + ". " +
-                    "The same rule as the per-project timeline returned by get_project_detail.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(projectRows, n, DateTime.Today, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -103,4 +80,33 @@ public sealed class RevenueTimelineTool
         }
     }
 
+    /// <summary>The answer for the jobs given, their invoice months attached (its own method so a test can read what is sent).</summary>
+    public static string Answer(IReadOnlyList<HistoricalProjectRow> projectRows, int n, DateTime today, int durationMs)
+    {
+        var lastComplete = PrSummaryPeriod.LastComplete(today).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var firmwide = ProjectAnalyticsService.ClientBillingByPeriod(projectRows)
+            .Select(p => new
+            {
+                period = PeriodRevenue.IsOpeningPeriod(p.Period) ? PeriodRevenue.OpeningPeriodLabel : p.Period,   // row 10571, item 5: Deltek's period 0 is no month
+                billed = p.Billed,
+                projectCount = p.Projects,
+                complete = PeriodRevenue.IsOpeningPeriod(p.Period) ? (bool?)null : string.CompareOrdinal(p.Period, lastComplete) <= 0,   // 1-7: period 0 is no month, so neither
+            })
+            .ToList();
+
+        var payload = new
+        {
+            periodCount = firmwide.Count,
+            rows = firmwide.Take(n),
+            methodology =
+                "Canonical KOR firmwide revenue timeline aggregated from " +
+                "ProjectAnalyticsService.LoadRevenueTimelineSync. Source: LedgerAR invoices (accounts 4001, 4003, 4210, 4220 and 4240) of " +
+                "client jobs by WBS1 + Period (intercompany, staff, partner and overhead jobs are left out), USA jobs converted to CAD, each month at the average US dollar rate of its own year. It is billing, not earned revenue: KOR has no earned figure. Periods are yyyymm strings; sort descending = most recent first. " +
+                "A period named \"" + PeriodRevenue.OpeningPeriodLabel + "\" is Deltek's period 0: invoices carried in when the ledger began, which belong to no month. On a US dollar job, " + Kor.Operations.Financials.FxRates.NoYearWhy + ". " +
+                "The same rule as the per-project timeline returned by get_project_detail.",
+            durationMs = durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }

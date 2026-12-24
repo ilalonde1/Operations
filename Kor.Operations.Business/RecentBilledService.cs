@@ -101,7 +101,8 @@ namespace Kor.Operations.Financials
                 Earned30: earned30,
                 Earned90: earned90)
             {
-                FxNote = fx.RatesNote(FxRates.YearOfPeriod(periods[^1]) ?? fx.Today.Year, FxRates.YearOfPeriod(periods[0]) ?? fx.Today.Year),
+                // 3-8: a period that is no month took this year's rate with nothing said.
+                FxNote = string.Join(" ", new[] { fx.RatesNote(FxRates.YearOfPeriod(periods[^1]) ?? fx.Today.Year, FxRates.YearOfPeriod(periods[0]) ?? fx.Today.Year), fx.PeriodsNotReadNote() }.Where(n => n.Length > 0)),
             };
         }
 

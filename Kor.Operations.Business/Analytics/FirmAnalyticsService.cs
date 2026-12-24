@@ -22,11 +22,31 @@ public sealed class FirmAnalyticsService
     public FirmUtilizationStats LoadFirmUtilizationSync(CancellationToken ct)
         => LoadFirmUtilizationSync(null, null, ct);
 
-    /// <summary>The same firmwide definition, restricted to [from, until) when both dates are supplied.</summary>
+    /// <summary>3-29 (third review, 23 Dec): the dates read when a caller gives none: everything up to the end of <paramref name="today"/>.
+    /// Hours dated later (booked leave, on 23 Dec 135 hours of 2026 and 7.5 of 2027) are not worked yet and were counted.</summary>
+    public static (DateTime? From, DateTime Until) Window(DateTime? from, DateTime? until, DateTime today)
+        => (from, until ?? today.Date.AddDays(1));
+
+    /// <summary>The stats of the hours read, one row a year. A share of no hours is null, never 0%.</summary>
+    public static FirmUtilizationStats Compose(IEnumerable<(int Year, double Total, double Billable)> years)
+    {
+        var rows = years.ToList();
+        var (total, billable) = (rows.Sum(y => y.Total), rows.Sum(y => y.Billable));
+        return new FirmUtilizationStats
+        {
+            TotalHrs = total,
+            BillableHrs = billable,
+            BillablePct = FirmUtilizationStats.Share(billable, total),
+            ByYear = rows.Where(y => y.Year > 0).ToDictionary(y => y.Year, y => (y.Total, y.Billable)),
+        };
+    }
+
+    /// <summary>The same firmwide definition, restricted to [from, until) when both dates are supplied; up to today when neither is.</summary>
     public FirmUtilizationStats LoadFirmUtilizationSync(DateTime? from, DateTime? until, CancellationToken ct)
     {
         if (from.HasValue != until.HasValue || (from.HasValue && from.Value >= until!.Value))
             throw new ArgumentException("Supply an increasing pair of dates, or neither date.");
+        var window = Window(from, until, DateTime.Today);
         using var cn = CreateConnection();
         cn.Open();
         using var cmd = cn.CreateCommand();
@@ -42,41 +62,26 @@ SELECT
              THEN COALESCE(RegHrs,0)+COALESCE(OvtHrs,0)+COALESCE(SpecialOvtHrs,0) ELSE 0 END) AS BillableHrs
 FROM [{_catalog}].dbo.tkDetail
 WHERE TransDate IS NOT NULL
-  {(from.HasValue ? "AND TransDate >= ? AND TransDate < ?" : "")}
+  {(window.From.HasValue ? "AND TransDate >= ?" : "")}
+  AND TransDate < ?
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
 GROUP BY YEAR(TransDate)
 ORDER BY YEAR(TransDate);";
 
-        if (from.HasValue)
-        {
-            cmd.Parameters.Add("from", OdbcType.DateTime).Value = from.Value;
-            cmd.Parameters.Add("until", OdbcType.DateTime).Value = until!.Value;
-        }
+        if (window.From.HasValue)
+            cmd.Parameters.Add("from", OdbcType.DateTime).Value = window.From.Value;
+        cmd.Parameters.Add("until", OdbcType.DateTime).Value = window.Until;
 
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
-        var byYear = new Dictionary<int, (double Total, double Billable)>();
-        var totalAll = 0.0;
-        var billableAll = 0.0;
+        var years = new List<(int Year, double Total, double Billable)>();
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
             ct.ThrowIfCancellationRequested();
-            var yr = (int)GetDouble(r, 0);
-            var total = GetDouble(r, 1);
-            var billable = GetDouble(r, 2);
-            if (yr > 0)
-                byYear[yr] = (total, billable);
-            totalAll += total;
-            billableAll += billable;
+            years.Add(((int)GetDouble(r, 0), GetDouble(r, 1), GetDouble(r, 2)));
         }
 
-        return new FirmUtilizationStats
-        {
-            TotalHrs = totalAll,
-            BillableHrs = billableAll,
-            BillablePct = totalAll > 0 ? billableAll / totalAll : 0,
-            ByYear = byYear,
-        };
+        return Compose(years);
     }
 
     private OdbcConnection CreateConnection()

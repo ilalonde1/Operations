@@ -178,6 +178,7 @@ public sealed class GlPnLTool
                 // Row 10652: what these figures assume that accounting has not confirmed; say it with a figure it touches.
                 assumptionsNotConfirmed = FinancialCaveats.PostedPnlAssumptions,
                 ownDividend,
+                notes = result.Notes,   // D81 (third review): what a reader of these figures must be told; empty when there is nothing
                 topExpenseAccounts = TopDetails(IsExpenseSection, n, spend: true),
                 topRevenueAccounts = TopDetails(IsRevenueSection, n),
                 leftOut = TopDetails(s => string.Equals(s, GlProfitLossService.LeftOutSection, StringComparison.Ordinal), n),

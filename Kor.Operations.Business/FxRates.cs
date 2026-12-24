@@ -19,11 +19,15 @@ namespace Kor.Operations.Financials;
 //
 // FxRates is one read of the two tables, held unchanged: a screen takes one FxRates for a load and asks it for every
 // year it shows, so one screen never mixes two reads. FxRates.ForYear is the rule. The cases, in the order tried:
-//   a. a final rate is entered for the year                          -> that rate, final.
+//   a. a final rate is entered for the year, AND THE YEAR IS OVER     -> that rate, final.
+//      (a final entered for a year that is not over is NOT used: rule 3 says the current year is provisional until it
+//       closes. An ASSUMPTION of the third review, row 1-3a, not yet confirmed by Ian: FinancialCaveats.FinalRateOfARunningYearIgnored.)
 //   b. the year is not over yet, and has published days              -> their average so far, PROVISIONAL.
 //   c. the year is over, and its published days are all stored       -> their average, final.
-//      (over but the stored days stop before the year's last business day and no later day is stored: the average of what is stored,
-//       PROVISIONAL, with the date they stop.)
+//      "All stored" (third review, row 1-2) is BOTH: the stored days reach the year's last business day, AND there are at
+//      least MinDaysOfACompleteYear of them. Otherwise: the average of what is stored, PROVISIONAL, saying where the days
+//      stop or how few there are. A later year's day being stored proves nothing about this year's days: the fetch asks
+//      only from the last stored day on, so a hole is never filled.
 //   d. the year has started but no day of it is stored yet           -> the previous year's average of stored days, PROVISIONAL
 //      (the previous year needs stored days for this: with only a final rate entered for it, the year falls to case f).
 //   e. the year has not started                                      -> the current year's rate (by this rule), PROVISIONAL.
@@ -35,6 +39,10 @@ namespace Kor.Operations.Financials;
 //      Tried FIRST, before case a. An ASSUMPTION made for Ian by the Operations lead on 23 Dec 2026 (row 10707), not yet confirmed
 //      by him: such an amount cannot be split by year, the to-date totals it is part of convert at this year's rate, and case e
 //      already sends a year that has not started there. A real year before the published series (2015, say) is still case f.
+//   A PERIOD (Deltek's yyyymm) is read by ONE parser, ReadPeriod, whether it is held as a number or as text (third review,
+//   row 1-1): six digits whose year is 1900 to 2100 and whose month is 01 to 12 is a real period of that year; 0 is Deltek's
+//   period 0 (case g); anything else (202513 and 2025xx among them, row 3-8) is no real period: case g too, AND counted and
+//   named on this read (PeriodsNotRead), never priced in silence.
 // A year's average is the plain mean of its published daily rates, rounded to 6 decimal places (half away from
 // zero): the precision of the accountants' own figures (1.378457), and a figure another reader can reproduce.
 
@@ -98,6 +106,10 @@ public sealed record FxYearRate(int Year, decimal Rate, bool IsProvisional, FxRa
         => $"{RateText} CAD per USD ({(IsProvisional ? "provisional" : "final")}). {Reason}";
 }
 
+/// <summary>A Deltek period as the one parser read it (FxRates.ReadPeriod): the year it belongs to (FxRates.NoYear for
+/// Deltek's period 0 and for anything that is no period), whether it is a real period, and the text it was written as.</summary>
+public readonly record struct FxPeriod(int Year, bool IsReal, string Text);
+
 /// <summary>
 /// The rates in App.config / appsettings from before the rule. Read for conversion HERE and nowhere else (EveryConversionGoesThroughTheRuleTests; the Financials window also parses
 /// them to say when one could not be read): they are used only in the
@@ -130,7 +142,7 @@ public sealed class FxRates
     /// business day there unless it falls on a weekend).</summary>
     public static DateOnly LastBusinessDay(int year)
     {
-        var d = new DateOnly(year, 12, 31);
+        var d = new DateOnly(Math.Clamp(year, 1, 9999), 12, 31);   // a year no calendar holds is clamped, never thrown on (class K7)
         while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
         return d;
     }
@@ -224,10 +236,10 @@ public sealed class FxRates
     public const int NoYear = 0;
 
     /// <summary>Case g in plain words, as a rate's reason starts.</summary>
-    public const string NoYearReason = "An opening balance belongs to no year: it is converted at this year's rate.";
+    public const string NoYearReason = FinancialCaveats.NoYearAtThisYearsRate;
 
     /// <summary>The same reason as it stands inside a line or a tooltip.</summary>
-    public const string NoYearWhy = "an opening balance belongs to no year, so it is converted at this year's rate";
+    public const string NoYearWhy = FinancialCaveats.NoYearAtThisYearsRateShort;
 
     /// <summary>The rule. <paramref name="configuredUse"/> matters only when no published rate applies (case f).</summary>
     public FxYearRate ForYear(int year, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
@@ -245,7 +257,14 @@ public sealed class FxRates
             };
         }
 
-        // a. the accountants' final rate
+        // Row 1-3a: a final entered for a year that is not over is not used; the words of whatever case gives the rate say so.
+        if (year >= Today.Year && _finals.ContainsKey(year))
+        {
+            var running = ForYearWithoutItsFinal(year, configuredUse);
+            return running with { Reason = $"{running.Reason} {FinancialCaveats.FinalRateOfARunningYearIgnored}" };
+        }
+
+        // a. the accountants' final rate, for a year that is over
         if (_finals.TryGetValue(year, out var final))
         {
             _years.TryGetValue(year, out var finalDays);
@@ -257,6 +276,16 @@ public sealed class FxRates
                     : $"The accountants' final rate for {year}.");
         }
 
+        return ForYearWithoutItsFinal(year, configuredUse);
+    }
+
+    /// <summary>The fewest stored days a whole year can have: the Bank of Canada published 248 to 251 rates in each of 2017
+    /// to 2025 (FxRatesTests), so fewer than 240 means at least eight days are missing (row 1-2).</summary>
+    public const int MinDaysOfACompleteYear = 240;
+
+    /// <summary>Cases b to f: the rule for a year with no final rate in use.</summary>
+    private FxYearRate ForYearWithoutItsFinal(int year, FxConfiguredUse configuredUse)
+    {
         // e. a year that has not started
         //    (when the current year itself has no published rate, this year falls to case f on its own configured
         //    value, as it did before the rule, and not on the current year's)
@@ -283,13 +312,16 @@ public sealed class FxRates
             }
 
             // c. a closed year
-            var complete = LastDate is { } last && last.Year > year
-                           || days.Last >= LastBusinessDay(year);   // every published day of the year is stored (code review 22 Dec, M4)
-            return complete
-                ? new FxYearRate(year, average, false, FxRateBasis.YearAverage, days.Count, days.Last,
-                    $"The average of the {days.Count} published daily rates of {year} (Bank of Canada).")
-                : new FxYearRate(year, average, true, FxRateBasis.YearAverageSoFar, days.Count, days.Last,
-                    $"The average of the {days.Count} published daily rates of {year} stored so far: they stop at {Day(days.Last)}, so the year's average is not complete.");
+            // Row 1-2: complete only when the stored days reach the year's last business day AND there are a year's worth.
+            // (Before: "or a later year's day is stored", which called a year with one stored day final.)
+            var reachesTheEnd = days.Last >= LastBusinessDay(year);
+            if (reachesTheEnd && days.Count >= MinDaysOfACompleteYear)
+                return new FxYearRate(year, average, false, FxRateBasis.YearAverage, days.Count, days.Last,
+                    $"The average of the {days.Count} published daily rates of {year} (Bank of Canada).");
+            return new FxYearRate(year, average, true, FxRateBasis.YearAverageSoFar, days.Count, days.Last,
+                reachesTheEnd
+                    ? $"The average of the {days.Count} published daily rates of {year} that are stored: fewer than a year's ({MinDaysOfACompleteYear} or more), so the year's average is not complete."
+                    : $"The average of the {days.Count} published daily rates of {year} stored so far: they stop at {Day(days.Last)}, so the year's average is not complete.");
         }
 
         // d. the first days of the current year
@@ -370,18 +402,77 @@ public sealed class FxRates
 
     /// <summary>The rate of an amount in a Deltek period (yyyymm): its year's rate.</summary>
     public double RateForPeriod(int period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
-        => Rate(period / 100, configuredUse);
+        => ForPeriod(period, configuredUse).RateAsDouble;
 
-    /// <summary>The same for a period held as text ("202612"); text that holds no year ("0", the opening balance) is an amount of
-    /// no year, case g: the current year's rate, through the same door as the integer paths.</summary>
+    /// <summary>The same for a period held as text ("202612"), through the SAME parser as the number (row 1-1): "0" is Deltek's
+    /// period 0, an amount of no year (case g); text that is no real period is case g too, and is counted and named on this read.</summary>
     public double RateForPeriod(string? period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
-        => Rate(YearOfPeriod(period) ?? NoYear, configuredUse);
+        => ForPeriod(period, configuredUse).RateAsDouble;
 
-    public static int? YearOfPeriod(string? period)
+    /// <summary>The rate of an amount in a Deltek period, with its basis, whether it is provisional and why: for a caller
+    /// that shows them (a bare number drops the reason of case g).</summary>
+    public FxYearRate ForPeriod(int period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => ForPeriod(ReadPeriod(period), configuredUse);
+
+    /// <summary>The same for a period held as text.</summary>
+    public FxYearRate ForPeriod(string? period, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
+        => ForPeriod(ReadPeriod(period), configuredUse);
+
+    private FxYearRate ForPeriod(FxPeriod read, FxConfiguredUse configuredUse)
+    {
+        if (!read.IsReal)
+            _periodsNotRead.AddOrUpdate(read.Text, 1, (_, n) => n + 1);
+        return ForYear(read.Year, configuredUse);
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _periodsNotRead = new(StringComparer.Ordinal);
+
+    /// <summary>The periods this read was asked to price that are no real period (not a month of a year 1900 to 2100, and
+    /// not Deltek's period 0), each as it was written ("(blank)" for none). Each was priced at this year's rate (case g).
+    /// The one thing about a read that grows after it is built: a count of what it was asked, never a rate.</summary>
+    public IReadOnlyCollection<string> PeriodsNotRead => _periodsNotRead.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+
+    /// <summary>How many amounts those periods carried (one per ask).</summary>
+    public int PeriodsNotReadCount => _periodsNotRead.Values.Sum();
+
+    /// <summary>The sentence for a screen or a tool; empty when every period asked was a real one.</summary>
+    public string PeriodsNotReadNote()
+    {
+        var names = PeriodsNotRead;
+        if (names.Count == 0) return "";
+        var shown = string.Join(", ", names.Take(5).Select(n => $"\"{n}\""));
+        return $"{PeriodsNotReadCount} amount(s) are in a period that cannot be read as a year ({shown}{(names.Count > 5 ? $" and {names.Count - 5} more" : "")}): each is converted at this year's rate.";
+    }
+
+    /// <summary>The first and last year a period can name. Outside them a number is not a period (a date written as a number,
+    /// a typing slip), and is not priced as if it were.</summary>
+    public const int FirstPeriodYear = 1900, LastPeriodYear = 2100;
+
+    /// <summary>THE ONE PERIOD PARSER (rows 1-1 and 3-8). A number: 0 is Deltek's period 0 (no year, real); a year 1900 to 2100
+    /// followed by a month 01 to 12 is a period of that year; anything else is not a period.</summary>
+    public static FxPeriod ReadPeriod(int period)
+    {
+        if (period == 0) return new FxPeriod(NoYear, true, "0");
+        var year = period / 100;
+        return period > 0 && year is >= FirstPeriodYear and <= LastPeriodYear && period % 100 is >= 1 and <= 12
+            ? new FxPeriod(year, true, period.ToString(CultureInfo.InvariantCulture))
+            : new FxPeriod(NoYear, false, period.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The same parser for text: trimmed, one to six ASCII digits read as the number they write ("000000" and "0" are
+    /// period 0). Blank, text with anything but digits ("2025junk", "2025-12") and longer numbers are not a period.</summary>
+    public static FxPeriod ReadPeriod(string? period)
     {
         var p = (period ?? string.Empty).Trim();
-        return p.Length >= 4 && int.TryParse(p.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y is >= 1990 and <= 2100 ? y : null;
+        if (p.Length == 0) return new FxPeriod(NoYear, false, "(blank)");
+        if (p.Length > 6 || !p.All(c => c is >= '0' and <= '9')) return new FxPeriod(NoYear, false, p);
+        var read = ReadPeriod(int.Parse(p, NumberStyles.None, CultureInfo.InvariantCulture));
+        return read.IsReal ? read : read with { Text = p };
     }
+
+    /// <summary>The year of a real period that has one; null for Deltek's period 0 and for text that is no real period.</summary>
+    public static int? YearOfPeriod(string? period)
+        => ReadPeriod(period) is { IsReal: true, Year: > NoYear } read ? read.Year : null;
 
     /// <summary>
     /// The rate of a BALANCE or a to-date position as it stands at <see cref="Today"/> (receivables, cash, backlog, a
@@ -403,7 +494,8 @@ public sealed class FxRates
     public string RateByYearSql(string yearSql, int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
     {
         if (toYear < fromYear) (fromYear, toYear) = (toYear, fromYear);
-        if (toYear - fromYear > 60) throw new ArgumentOutOfRangeException(nameof(fromYear), "More than 60 years in one conversion.");
+        // The span as a long: int.MaxValue less int.MinValue wraps to -1 and passed this test (class K7).
+        if ((long)toYear - fromYear > MaxYearsInOneSpan) throw new ArgumentOutOfRangeException(nameof(fromYear), "More than 60 years in one conversion.");
         string Lit(int y) => ForYear(y, configuredUse).Rate.ToString(CultureInfo.InvariantCulture);
         if (fromYear == toYear)
             return Lit(fromYear);
@@ -427,19 +519,35 @@ public sealed class FxRates
     public string RatesNote(int fromYear, int toYear, FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
     {
         if (toYear < fromYear) (fromYear, toYear) = (toYear, fromYear);
+        // Class K7: a span no screen has (more than 60 years, or a year no calendar holds) is not looped over. The note
+        // names the last 61 years of it and says where the list starts.
+        var earlier = "";
+        if ((long)toYear - fromYear > MaxYearsInOneSpan)
+        {
+            earlier = $" Years before {toYear - MaxYearsInOneSpan} are not listed.";
+            fromYear = toYear - MaxYearsInOneSpan;
+        }
         var rates = new List<FxYearRate>();
-        for (var y = fromYear; y <= toYear; y++)
-            rates.Add(ForYear(y, configuredUse));
+        for (long y = fromYear; y <= toYear; y++)
+            rates.Add(ForYear((int)y, configuredUse));
         // Several years on the configured rates for one reason: the reason is said once, after the rates (row 10707).
         if (rates.Count > 1 && rates.All(r => r.Basis == FxRateBasis.Configured) && rates.Select(r => r.Reason).Distinct().Count() == 1)
-            return $"US dollars at each year's rate: {string.Join("; ", rates.Select(r => $"{r.Year:0000} {r.RateText}"))} (the configured rates, provisional: {FirstSentence(rates[0].Reason)}).";
-        // "average" only when every year named is one: a configured rate is not an average (code review 22 Dec, M5).
-        var average = rates.All(r => r.Basis != FxRateBasis.Configured) ? "average " : "";
+            return $"US dollars at each year's rate: {string.Join("; ", rates.Select(r => $"{r.Year:0000} {r.RateText}"))} (the configured rates, provisional: {FirstSentence(rates[0].Reason)}).{earlier}";
+        // "average" only when every year named rests on an average of published days: a configured rate is not one (code
+        // review 22 Dec, M5), and neither is a final rate that was entered (third review, row 1-4a).
+        var average = rates.All(r => r.Basis is not (FxRateBasis.Configured or FxRateBasis.FinalEntered)) ? "average " : "";
         var parts = rates.Select(YearNote).ToList();
+        if (fromYear == toYear && fromYear <= NoYear) return $"US dollars of no year at {parts[0][(YearName(NoYear).Length + 1)..]}.";
         return fromYear == toYear
-            ? $"US dollars at the {fromYear} {average}rate: {parts[0].Substring(5)}."
-            : $"US dollars at each year's {average}rate: {string.Join("; ", parts)}.";
+            ? $"US dollars at the {YearName(fromYear)} {average}rate: {parts[0].Substring(YearName(rates[0].Year).Length + 1)}.{earlier}"
+            : $"US dollars at each year's {average}rate: {string.Join("; ", parts)}.{earlier}";
     }
+
+    /// <summary>The most years one note or one SQL CASE spans.</summary>
+    public const int MaxYearsInOneSpan = 60;
+
+    /// <summary>A year as a note names it: four digits, or "No year" for an amount of no year (case g).</summary>
+    private static string YearName(int year) => year <= NoYear ? "No year" : year.ToString("0000", CultureInfo.InvariantCulture);
 
     /// <summary>The words beside a balance or a to-date position: the rate of today's year.</summary>
     public string PositionNote(FxConfiguredUse configuredUse = FxConfiguredUse.Billed)
@@ -453,14 +561,41 @@ public sealed class FxRates
     /// "2026 1.36 (the configured rate, provisional: the US dollar rate tables are not set up yet ...)".</summary>
     public static string YearNote(FxYearRate r)
     {
-        var text = $"{r.Year:0000} {r.RateText}";
-        if (r.Basis == FxRateBasis.Configured)
-            return $"{text} (the configured rate, provisional: {FirstSentence(r.Reason)})";
-        if (!r.IsProvisional)
-            return EnteredFinalAwaitsConfirmation(r) ? $"{text} ({FinancialCaveats.UsRateAwaitingShort})" : text;
-        return r.Days > 0 && r.LastDate is { } last
-            ? $"{text} (provisional: {r.Days} daily rates to {Day(last)})"
-            : $"{text} (provisional)";
+        var text = $"{YearName(r.Year)} {r.RateText}";
+        var basis = BasisWords(r);
+        return basis.Length == 0 ? text : $"{text} ({basis})";
+    }
+
+    /// <summary>
+    /// What a year's rate rests on, in the words that go in brackets beside it: each basis in its own words (third review,
+    /// rows 1-4b and 1-4c). Empty for a final rate with nothing to add. Before, every provisional rate read "provisional: N
+    /// daily rates to (date)", so a 2027 rate resting on 2026's days, a year that has not started and an amount of no year
+    /// all read as if the days were their own.
+    ///   Configured                 "the configured rate, provisional: (why)"
+    ///   FinalEntered               "" or the not-confirmed mark of the 2025 rate
+    ///   YearAverage                ""
+    ///   YearAverageSoFar           "provisional: 243 daily rates to 21 Dec 2026" (a closed year with too few days says so)
+    ///   PreviousYearAverage        "provisional: no daily rate is stored for 2027 yet, so the average of the 243 ... of 2026 is used, to ..."
+    ///   CurrentYearForLaterYear    "provisional: 2028 has not started, so the 2026 rate is used"
+    ///   CurrentYearForNoYear       "provisional: an amount of no year is converted at this year's rate: an assumption, ..."
+    /// A final rate entered for the running year and not used (row 1-3a) adds its own words.
+    /// </summary>
+    public static string BasisWords(FxYearRate r)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        var words = r.Basis switch
+        {
+            FxRateBasis.Configured => $"the configured rate, provisional: {FirstSentence(r.Reason)}",
+            _ when !r.IsProvisional => EnteredFinalAwaitsConfirmation(r) ? FinancialCaveats.UsRateAwaitingShort : "",
+            FxRateBasis.CurrentYearForNoYear => $"provisional: {NoYearWhy}",
+            FxRateBasis.PreviousYearAverage or FxRateBasis.CurrentYearForLaterYear => $"provisional: {FirstSentence(r.Reason)}",
+            FxRateBasis.YearAverageSoFar when r.Reason.Contains("fewer than a year's", StringComparison.Ordinal) && r.LastDate is { } to
+                => $"provisional: {r.Days} daily rates stored to {Day(to)}, fewer than a year's",
+            _ => r.Days > 0 && r.LastDate is { } last ? $"provisional: {r.Days} daily rates to {Day(last)}" : "provisional",
+        };
+        return r.Reason.EndsWith(FinancialCaveats.FinalRateOfARunningYearIgnored, StringComparison.Ordinal)
+            ? $"{words}; {FinancialCaveats.FinalRateOfARunningYearIgnoredShort}"
+            : words;
     }
 
     /// <summary>The one condition of the mark, for every text that names a year's rate (YearNote, FxYearSplit.Lines): the rate in use

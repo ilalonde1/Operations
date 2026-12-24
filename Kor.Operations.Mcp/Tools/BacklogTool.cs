@@ -48,48 +48,8 @@ public sealed class BacklogTool
         {
             var result = await _svc.LoadAsync(cancellationToken).ConfigureAwait(false);
 
-            var payload = new
-            {
-                activeProjectCount = result.ActiveProjectCount,
-                dataLoaded = result.DataLoaded,
-                firmwide = new
-                {
-                    totalFee = result.FirmwideTotalFee,
-                    feeBilled = result.FirmwideFeeBilled,
-                    unpostedFeeBilled = result.FirmwideUnpostedFeeBilled,
-                    backlog = result.FirmwideBacklog,
-                    percentBilled = result.FirmwidePercentBilled,
-                },
-                topProjects = result.TopProjects.Take(50).Select(r => new
-                {
-                    wbs1 = r.Wbs1,
-                    projectName = r.ProjectName,
-                    clientId = r.ClientId,
-                    clientName = r.ClientName,
-                    pm = r.Pm,
-                    org = r.Org,
-                    totalFee = r.TotalFee,
-                    feeBilled = r.FeeBilled,
-                    unpostedFeeBilled = r.UnpostedFeeBilled,
-                    backlog = r.Backlog,
-                    percentBilled = r.PercentBilled,
-                }),
-                methodology =
-                    "Canonical KOR Backlog per BacklogService. Scope: all active projects " +
-                    "(PR.Status='A', master rows only). TotalFee = PR.Fee + HourlyRevenue (the invoices on " +
-                    "tasks, WBS2 and WBS3, where pr.Fee=0), or Billed when that is higher: billing past the fee is part of the " +
-                    "total fee, so backlog is never below 0. " +
-                    "Billed = every invoice of the job: SUM(-LedgerAR.Amount), TransType='IN', Account prefix in " +
-                    "{4001,4003,4210,4220,4240}. feeBilled is the part in months Deltek has posted for the job, " +
-                    "unpostedFeeBilled the part in months it has not (information only); Billed is their sum. " +
-                    "Backlog = TotalFee - Billed. FX: USA-org projects " +
-                    "converted to CAD-equivalent before summing, at the US dollar rate of the current year (backlog is a position as of today). " +
-                    "PercentBilled denominator is TotalFee. Drilldown rows JOIN PR + Clendor + EMMain " +
-                    "for resolved names - surface clientName, NEVER raw clientId.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(result, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -117,4 +77,55 @@ public sealed class BacklogTool
         }
     }
 
+
+    /// <summary>The tool's JSON for one result, apart from the read so it can be tested. Third review, 23 Dec: a result that
+    /// was not read used to be sent as five zeros beside dataLoaded false, with no reason; the figures are now null and the
+    /// reason is given. 1-32c: the billed share of a job with no fee is null, not 0.</summary>
+    public static string Answer(BacklogResult result, int durationMs)
+    {
+        var read = result.DataLoaded;
+        var payload = new
+        {
+            activeProjectCount = read ? result.ActiveProjectCount : (int?)null,
+            dataLoaded = read,
+            // Null when the backlog was read. When it is set, say it: there is no backlog figure to give, and it is not zero.
+            notLoaded = read ? null : "The backlog could not be read from Deltek, so every figure is null (not zero). " + (result.Failure ?? "") + " Try again.",
+            firmwide = !read ? null : new
+            {
+                totalFee = result.FirmwideTotalFee,
+                feeBilled = result.FirmwideFeeBilled,
+                unpostedFeeBilled = result.FirmwideUnpostedFeeBilled,
+                backlog = result.FirmwideBacklog,
+                percentBilled = result.FirmwidePercentBilled,
+            },
+            topProjects = !read ? null : result.TopProjects.Take(50).Select(r => new
+            {
+                wbs1 = r.Wbs1,
+                projectName = r.ProjectName,
+                clientId = r.ClientId,
+                clientName = r.ClientName,
+                pm = r.Pm,
+                org = r.Org,
+                totalFee = r.TotalFee,
+                feeBilled = r.FeeBilled,
+                unpostedFeeBilled = r.UnpostedFeeBilled,
+                backlog = r.Backlog,
+                percentBilled = r.PercentBilled,
+            }),
+            methodology =
+                "Canonical KOR Backlog per BacklogService. Scope: all active projects " +
+                "(PR.Status='A', master rows only). TotalFee = PR.Fee + HourlyRevenue (the invoices on " +
+                "tasks, WBS2 and WBS3, where pr.Fee=0), or Billed when that is higher: billing past the fee is part of the " +
+                "total fee, so backlog is never below 0. " +
+                "Billed = every invoice of the job: SUM(-LedgerAR.Amount), TransType='IN', Account prefix in " +
+                "{4001,4003,4210,4220,4240}. feeBilled is the part in months Deltek has posted for the job, " +
+                "unpostedFeeBilled the part in months it has not (information only); Billed is their sum. " +
+                "Backlog = TotalFee - Billed. FX: USA-org projects " +
+                "converted to CAD-equivalent before summing, at the US dollar rate of the current year (backlog is a position as of today). " +
+                "PercentBilled denominator is TotalFee; it is null for a job with no fee. Drilldown rows JOIN PR + Clendor + EMMain " +
+                "for resolved names - surface clientName, NEVER raw clientId.",
+            durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }

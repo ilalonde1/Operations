@@ -19,12 +19,16 @@ namespace Kor.Operations.Financials;
 
 /// <summary>One year of a split: the US dollars invoiced in it, the year's rate under the rule, and their Canadian amount.
 /// <paramref name="AwaitsConfirmation"/> (row 10707, the last look): the rate is the one entered as final that accounting has not
-/// confirmed (FxRates.EnteredFinalAwaitsConfirmation, the condition FxRates.YearNote marks by). Words only: no amount reads it.</summary>
-public sealed record FxSplitYear(int Year, decimal Usd, decimal Rate, bool IsProvisional, decimal Cad, bool AwaitsConfirmation = false);
+/// confirmed (FxRates.EnteredFinalAwaitsConfirmation, the condition FxRates.YearNote marks by). Words only: no amount reads it.
+/// <paramref name="Basis"/>: what a provisional rate rests on, in FxRates.BasisWords' words (third review, row 1-4c).</summary>
+public sealed record FxSplitYear(int Year, decimal Usd, decimal Rate, bool IsProvisional, decimal Cad, bool AwaitsConfirmation = false, string Basis = "");
 
 /// <summary>A to-date total's US dollars by year, and the line that ties the years to the total as shown.</summary>
 public sealed record FxYearSplit(IReadOnlyList<FxSplitYear> Years, int PositionYear, decimal PositionRate, bool PositionIsProvisional)
 {
+    /// <summary>What the rate of the total shown rests on, when it is provisional (row 1-4c).</summary>
+    public string PositionBasis { get; init; } = "";
+
     /// <summary>The name of the closing line, as every screen writes it.</summary>
     public const string ClosingLineName = "Difference from converting the whole at this year's rate";
 
@@ -54,29 +58,30 @@ public sealed record FxYearSplit(IReadOnlyList<FxSplitYear> Years, int PositionY
             .Select(y =>
             {
                 var rate = fx.ForYear(y.Year, configuredUse);
-                return new FxSplitYear(y.Year, y.Usd, rate.Rate, rate.IsProvisional, y.Usd * rate.Rate, FxRates.EnteredFinalAwaitsConfirmation(rate));
+                return new FxSplitYear(y.Year, y.Usd, rate.Rate, rate.IsProvisional, y.Usd * rate.Rate, FxRates.EnteredFinalAwaitsConfirmation(rate), FxRates.BasisWords(rate));
             }).ToList();
         if (years.Count == 0) return null;
         var position = fx.Position(configuredUse);
-        return new FxYearSplit(years, position.Year, position.Rate, position.IsProvisional);
+        return new FxYearSplit(years, position.Year, position.Rate, position.IsProvisional) { PositionBasis = FxRates.BasisWords(position) };
     }
 
     /// <summary>The lines a detail shows, in order: the heading, one per year, the sum, the closing line, the total as shown.</summary>
     public IReadOnlyList<string> Lines()
     {
         static string M(decimal v) => v.ToString("#,0.00", CultureInfo.InvariantCulture);
-        static string Kind(bool provisional) => provisional ? "provisional" : "final";
+        // Row 1-4c: a provisional rate says what it rests on; it read "provisional" and nothing more.
+        static string Kind(bool provisional, string basis) => !provisional ? "final" : basis.Length > 0 ? basis : "provisional";
         // Row 10707, the last look: a year whose entered final rate accounting has not confirmed says so here, as the rate notes do.
-        static string YearKind(FxSplitYear y) => y.AwaitsConfirmation ? $"{Kind(y.IsProvisional)}, {FinancialCaveats.UsRateAwaitingShort}" : Kind(y.IsProvisional);
-        // Row 10707, item 3: US dollars of no year (Deltek's period 0) stand on a line that says so and why they are at this year's rate.
+        static string YearKind(FxSplitYear y) => y.AwaitsConfirmation ? $"{Kind(y.IsProvisional, y.Basis)}, {FinancialCaveats.UsRateAwaitingShort}" : Kind(y.IsProvisional, y.Basis);
+        // Row 10707, item 3: US dollars of no year (Deltek's period 0, or a period that cannot be read) stand on a line that says so and why they are at this year's rate.
         string YearLine(FxSplitYear y) => y.Year <= FxRates.NoYear
-            ? $"No year (opening balance): USD {M(y.Usd)} x {FxRates.RateText(y.Rate)} ({Kind(y.IsProvisional)}: {FxRates.NoYearWhy}) = CAD {M(y.Cad)}"
+            ? $"No year: USD {M(y.Usd)} x {FxRates.RateText(y.Rate)} (provisional: {FxRates.NoYearWhy}) = CAD {M(y.Cad)}"
             : $"{y.Year}: USD {M(y.Usd)} x {FxRates.RateText(y.Rate)} ({YearKind(y)}) = CAD {M(y.Cad)}";
         var lines = new List<string> { Heading + ":" };
         lines.AddRange(Years.Select(YearLine));
         lines.Add($"Sum of the years: USD {M(UsdTotal)} = CAD {M(CadByYear)}");
         lines.Add($"{ClosingLineName}: CAD {M(Difference)}");
-        lines.Add($"In the total shown: USD {M(UsdTotal)} x {FxRates.RateText(PositionRate)}, the {PositionYear} rate ({Kind(PositionIsProvisional)}) = CAD {M(CadAsShown)}");
+        lines.Add($"In the total shown: USD {M(UsdTotal)} x {FxRates.RateText(PositionRate)}, the {PositionYear} rate ({Kind(PositionIsProvisional, PositionBasis)}) = CAD {M(CadAsShown)}");
         return lines;
     }
 

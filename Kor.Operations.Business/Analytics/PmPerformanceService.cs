@@ -142,10 +142,12 @@ public static class PmPerformanceService
 
             var cutoffPeriod = $"{sixMonthCutoff.Year}{sixMonthCutoff.Month:D2}";
             // D21: signed, so a credit in those months nets off what was billed (it used to be skipped).
+            // 3-7 (third review, 23 Dec): at the rate the fee stands at. The months were at each year's rate over a fee at this year's, so a
+            // US dollar job invoiced in full read under or over 100%.
             billedIn6 += r.RevenueTimeline
                 .Where(p => string.CompareOrdinal(p.Period, openPeriod) >= 0
                             && string.CompareOrdinal(p.Period, cutoffPeriod) < 0)
-                .Sum(p => p.Billed);
+                .Sum(p => p.BilledAtFeeRate ?? p.Billed);
         }
 
         // D21: null = no job has billed yet (shown as a dash); 0 = billed in the opening month (it used to show a dash).

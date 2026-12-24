@@ -134,6 +134,7 @@ namespace Kor.Operations.Financials
             HashSet<short> incomeGroupTypes,
             HashSet<short> expenseGroupTypes)
         {
+            RefuseOverlappingGroupTypes(incomeGroupTypes, expenseGroupTypes);
             decimal income = 0m, expense = 0m;
             var any = false;
             foreach (var section in shownSections)
@@ -147,8 +148,26 @@ namespace Kor.Operations.Financials
             return any ? (income, expense) : throw new InvalidOperationException(NoSectionsText("The GL table"));
         }
 
-        private static string NoSectionsText(string table) =>
-            $"{table} has no section mapping (GLParentDetail / GLParentGroup), so its lines cannot be classified as revenue or expense. Pick another table or set up the mapping in Deltek.";
+        /// <summary>Third review 1-42: what the screen says is in plain words; Deltek's table names go to the log.</summary>
+        public const string NoSectionsShown =
+            "Deltek's layout of this income statement does not say which of its lines are revenue and which are expense, so the P&L cannot be totalled. Ask accounting to set up the statement's sections in Deltek.";
+
+        private static string NoSectionsText(string table)
+        {
+            Serilog.Log.Warning("{Table} has no section mapping (GLParentHeading / GLParentGroup / GLParentDetail): its lines cannot be classified as revenue or expense.", table);
+            return NoSectionsShown;
+        }
+
+        /// <summary>Third review 1-19b: a group type in both the income and the expense setting put its lines in Net Income twice.
+        /// Refused where the totals are added (the grid's and the tile's), in plain words; the setting names go to the log.</summary>
+        public static void RefuseOverlappingGroupTypes(HashSet<short> incomeGroupTypes, HashSet<short> expenseGroupTypes)
+        {
+            var both = incomeGroupTypes.Intersect(expenseGroupTypes).OrderBy(t => t).ToList();
+            if (both.Count == 0) return;
+            Serilog.Log.Warning("PnLIncomeGroupTypes and PnLExpenseGroupTypes both hold {Types}.", string.Join(", ", both));
+            throw new InvalidOperationException(
+                $"The P&L settings count Deltek group type {string.Join(" and ", both)} as income and as expense at once, so its lines would be in Net Income twice. The P&L is not shown until whoever keeps the app's settings corrects them.");
+        }
 
         public sealed record BuildResult(
             DataTable Table,
@@ -164,6 +183,19 @@ namespace Kor.Operations.Financials
         {
             /// <summary>The one read of the US dollar rule this result was converted on (FxRates). Null for a result built without one (tests).</summary>
             public FxRates? Fx { get; init; }
+
+            /// <summary>Third review 1-37: the revenue and expense trends signed as the grid holds them. The two arrays above are sizes
+            /// (what the stacked bars draw); a loss of revenue growing from -10 to -20 was told to Ask as 10, 20, "rising".</summary>
+            public decimal[] RevenueTrendSigned { get; init; } = Array.Empty<decimal>();
+            public decimal[] ExpenseTrendSigned { get; init; } = Array.Empty<decimal>();
+
+            /// <summary>Third review 1-16a: every shown statement line of every month beside its ledger rows, on the grid's own read.
+            /// Null for a result built without the check (tests).</summary>
+            public PostedTieCheck? TieCheck { get; init; }
+
+            /// <summary>What a reader of these figures must be told, as whole sentences: an account on two lines (D81), an org outside
+            /// the three (1-36), the lines their ledger rows do not explain (1-16a). The screen, the workbook, Ask and get_gl_pnl show them.</summary>
+            public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
         }
 
         /// <summary>
@@ -194,6 +226,10 @@ namespace Kor.Operations.Financials
             decimal Amount,
             [property: System.ComponentModel.DisplayName("Entries")] int EntryCount)
         {
+            /// <summary>The line group of a row of the batch read of every line (1-16a); 0 for a row of one line's drill.</summary>
+            [System.ComponentModel.Browsable(false)]
+            public short LineGroupCode { get; init; }
+
             /// <summary>Deltek's posting run of the row (ledger PostSeq), in the order it posts.</summary>
             [System.ComponentModel.Browsable(false)]
             public int PostSeq { get; init; }
@@ -210,10 +246,12 @@ namespace Kor.Operations.Financials
         {
             /// <summary>The words under the drill's title: the posted line, the ledger rows, and the named difference.</summary>
             public string Summary => NotYetPostedRows == 0 && Explained
-                ? $"{Rows.Count:N0} grouped entries | Total {LedgerTotal:C0}"
+                ? $"{Rows.Count:N0} grouped entries add up to the posted GL line | Total {LedgerTotal:C0}"
                 : Explained
-                    ? $"Posted GL line {PostedLine:C0} = {Rows.Count - NotYetPostedRows:N0} grouped entries in it | {NotYetInPostedGl}: {NotYetPosted:C0} in {NotYetPostedRows:N0} entries, marked in the Posted column (Deltek has not yet added these posting runs to its GL summary) | All ledger rows {LedgerTotal:C0}"
-                    : $"Posted GL line {PostedLine:C0} | Ledger rows {LedgerTotal:C0} in {Rows.Count:N0} grouped entries | Difference {PostedLine - LedgerTotal:C0} NOT EXPLAINED by posting order: the rows below are not the rows of the line";
+                    // Third review 1-16c: the rows ADD UP TO the line; that they are its rows is not checked (DOES NOT CHECK, below).
+                    ? $"Posted GL line {PostedLine:C0}: the first {Rows.Count - NotYetPostedRows:N0} grouped entries add up to it | {NotYetInPostedGl}: {NotYetPosted:C0} in {NotYetPostedRows:N0} entries, marked in the Posted column (Deltek has not yet added these posting runs to its GL summary) | All ledger rows {LedgerTotal:C0}"
+                    // Third review 1-16b: to the cent. A difference of 31 cents read "Difference $0 NOT EXPLAINED".
+                    : $"Posted GL line {PostedLine:C2} | Ledger rows {LedgerTotal:C2} in {Rows.Count:N0} grouped entries | Difference {PostedLine - LedgerTotal:C2} NOT EXPLAINED by posting order: the rows below do not add up to the line";
         }
 
         /// <summary>
@@ -293,7 +331,8 @@ namespace Kor.Operations.Financials
                 // When org filter is blank we consolidate USA-org rows to CAD using the configured FX rate.
                 var convertUsaToCad = string.IsNullOrWhiteSpace(orgFilter);
                 var fx = FxRates.Load(_financialsOptions);
-                var amounts = LoadAmountsByGroupAndPeriod(catalog, cn, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, fx, cancelToken);
+                var seen = new List<(short Group, string Account, string Org)>();
+                var amounts = LoadAmountsByGroupAndPeriod(catalog, cn, tableNo, minP, maxP, orgFilter, flipSign, convertUsaToCad, fx, cancelToken, seen);
 
                 // Build output table.
                 var dt = new DataTable("PnL");
@@ -358,6 +397,15 @@ namespace Kor.Operations.Financials
                     incomeTypes,
                     expenseTypes);
                 AddOwnDividendNet(dt, periodColumnNames, colByPeriod, offStatement);
+                // Third review D81, 1-36, 1-16a: what the reader must be told of these figures, from the grid's own read.
+                var notes = new List<string>();
+                var shownPlacements = sections.SelectMany(sec => lines.Where(l => l.ParentSectionId == sec.Code)
+                    .Select(l => (l.Code, l.Description, sec.Description))).ToList();
+                if (AccountsOnTwoShownLines(seen.Select(s => (s.Group, s.Account)), shownPlacements) is { Length: > 0 } twice) notes.Add(twice);
+                if (convertUsaToCad && OtherOrgsNote(seen.Select(s => s.Org)) is { Length: > 0 } otherOrgs) notes.Add(otherOrgs);
+                // Before the months not begun are blanked, so every cell checked is a figure.
+                var tieCheck = CheckEveryLineAgainstItsLedgerRows(dt, periods.ToArray(), periodColumnNames, tableNo, minP, maxP, orgFilter, flipSign, fx, cancelToken);
+                if (tieCheck.Note.Length > 0) notes.Add(tieCheck.Note);
                 // Findings 4 and 5: Current, the comparisons, TTM and the trends end at a complete month.
                 // Item 3 (row 10464, 21 Dec): a month that has not begun and holds no amount on any line is blank (a dash on screen and
                 // in the workbook), not $0, as on the Billed P&L (B9). After the totals, so they add the same.
@@ -368,18 +416,184 @@ namespace Kor.Operations.Financials
                  var trendMonths = TrendMonths(periods, lastComplete);
                  var trendColumns = periodColumnNames[trendMonths];
                  var netTrend = GetTrend(dt, "Net Income", trendColumns);
-                 var revTrend = GetTrend(dt, "Total Revenue", trendColumns).Select(Math.Abs).ToArray();
-                 var expTrend = GetTrend(dt, "Total Expenses", trendColumns).Select(Math.Abs).ToArray();
+                 var revSigned = GetTrend(dt, "Total Revenue", trendColumns);
+                 var expSigned = GetTrend(dt, "Total Expenses", trendColumns);
+                 var revTrend = revSigned.Select(Math.Abs).ToArray();
+                 var expTrend = expSigned.Select(Math.Abs).ToArray();
                  var trendLabels = periods.ToArray()[trendMonths].Select(PeriodChartLabel).ToArray();
 
                  return new BuildResult(dt, periods.ToArray(), periodColumnNames, netTrend, revTrend, expTrend, trendLabels, maxPostedPeriod, flipSign)
                 {
                     Fx = fx,
+                    RevenueTrendSigned = revSigned,
+                    ExpenseTrendSigned = expSigned,
+                    TieCheck = tieCheck,
+                    Notes = notes,
                 };
              }, cancelToken).ConfigureAwait(false);
          }
 
         private static int ToPeriod(DateTime d) => (d.Year * 100) + d.Month;
+
+        // ── third review: an account on two lines (D81), an org outside the three (1-36) ─────────────────────────────────
+
+        /// <summary>
+        /// Third review D81: Deltek's statement layout can put one account inside two shown lines (two line groups whose account
+        /// ranges overlap, or one line group under two sections). Each line then holds the account's money, and a total that adds
+        /// both holds it twice. The figures are Deltek's own layout and are left as they are; this is the sentence that says so, naming
+        /// the accounts and their lines. Empty when no account with money in the range is on two shown lines.
+        /// <paramref name="accountGroups"/>: each (line group, account) the grid's read returned.
+        /// <paramref name="shownPlacements"/>: each (line group, line name, section name) the grid shows.
+        /// </summary>
+        public static string AccountsOnTwoShownLines(
+            IEnumerable<(short Group, string Account)> accountGroups,
+            IReadOnlyList<(short Group, string Line, string Section)> shownPlacements)
+        {
+            var twice = accountGroups.Select(a => (a.Group, Account: (a.Account ?? "").Trim())).Distinct()
+                .GroupBy(a => a.Account, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (Account: g.Key, Lines: shownPlacements.Where(p => g.Any(a => a.Group == p.Group))
+                    .Select(p => $"{p.Line} under {p.Section}").Distinct().ToList()))
+                .Where(a => a.Lines.Count > 1)
+                .ToList();
+            if (twice.Count == 0) return "";
+            // The accounts of one pair of lines are named together, so the two lines are said once.
+            var pairs = twice.GroupBy(a => string.Join(" and ", a.Lines), StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g =>
+                {
+                    var accounts = g.Select(a => a.Account).OrderBy(a => a, StringComparer.Ordinal).ToList();
+                    return $"{g.Key} ({string.Join(", ", accounts.Take(12))}{(accounts.Count > 12 ? $" and {accounts.Count - 12:N0} more" : "")})";
+                }).ToList();
+            return $"Deltek's layout of this statement puts {twice.Count:N0} account{(twice.Count == 1 ? "" : "s")} on more than one line, so each of those lines holds the same money and a total that adds them holds it more than once: "
+                   + string.Join("; ", pairs) + ". The figures are left as Deltek lays them out; whether the statement means it so is not known.";
+        }
+
+        /// <summary>Ian 21 Dec (#157864): all orgs is CAD + USA + BCC.</summary>
+        public static readonly IReadOnlyList<string> TheThreeOrgs = new[] { "CAD", "USA", "BCC" };
+
+        /// <summary>Third review 1-36: "All" is said to be CAD + USA + BCC, and the read takes every org. A row of any other org is
+        /// added at face value; this is the sentence that names it. Empty when every row is of the three.</summary>
+        public static string OtherOrgsNote(IEnumerable<string?> orgs)
+        {
+            var others = orgs.Select(o => (o ?? "").Trim()).Where(o => !TheThreeOrgs.Contains(o, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(o => o, StringComparer.Ordinal).ToList();
+            return others.Count == 0 ? ""
+                : $"All orgs also holds rows of {string.Join(", ", others.Select(o => o.Length == 0 ? "no org" : "org " + o))}, added as they are stored: they are in none of CAD, USA or BCC.";
+        }
+
+        // ── third review 1-16a: every shown line beside its ledger rows ───────────────────────────────────────────────────
+
+        /// <summary>One posted figure its ledger rows do not explain.</summary>
+        public sealed record PostedTieCell(string Section, string LineItem, int Period, decimal PostedLine, decimal LedgerTotal);
+
+        /// <summary>The check of a whole grid: whether it ran, how many figures it compared, and the ones not explained.</summary>
+        public sealed record PostedTieCheck(bool Ran, string WhyNot, int Compared, IReadOnlyList<PostedTieCell> NotExplained)
+        {
+            /// <summary>The sentence for the screen, the workbook, Ask and the tool; empty when the check ran and every figure is explained.</summary>
+            public string Note => !Ran
+                ? $"The posted figures were NOT compared with their ledger rows ({WhyNot}), so no line is marked. A month's own comparison still runs when it is opened."
+                : NotExplained.Count == 0 ? ""
+                : $"{NotExplained.Count:N0} of {Compared:N0} posted figures are NOT EXPLAINED by their ledger rows (marked in the grid; which side is wrong is not known): "
+                  + string.Join("; ", NotExplained.Take(6).Select(c => $"{c.LineItem} {PrSummaryPeriod.Label(c.Period.ToString(CultureInfo.InvariantCulture))}: posted {c.PostedLine:C2}, ledger rows {c.LedgerTotal:C2}"))
+                  + (NotExplained.Count > 6 ? $"; and {NotExplained.Count - 6:N0} more" : "") + ".";
+        }
+
+        /// <summary>The grid shows whole dollars, so a gap under a dollar (4 cents on 23 Dec 2026) marks no figure and no total. The month's own list still says it to the cent.</summary>
+        public const decimal SmallestMarkedGap = 1m;
+
+        /// <summary>The hidden column holding what a row's name is marked with (ShownLineItem adds it).</summary>
+        public const string TieNoteColumn = "TieNote";
+
+        /// <summary>The hidden column holding the mark of one month's cell: null when the figure is explained or was not compared.</summary>
+        public static string TieColumn(string periodColumn) => periodColumn + " tie";
+
+        private static string TieMark(DataRow row)
+            => row.Table.Columns.Contains(TieNoteColumn) && row[TieNoteColumn] is string { Length: > 0 } note ? " [" + note + "]" : "";
+
+        /// <summary>
+        /// Third review 1-16a: <see cref="TieToPostedLine"/> ran only when one month of one line was opened, so the cell, the line,
+        /// the totals, the cards, the workbook, Ask and get_gl_pnl never said that a posted figure was not its ledger rows. Here it
+        /// runs for every statement line of every month of a built grid, on the ledger rows of one batch read
+        /// (<paramref name="ledger"/>: line group, month, posting run, amount signed and converted as the grid's), and marks
+        /// the cell (<see cref="TieColumn"/>), the line and every total that adds the line (<see cref="TieNoteColumn"/>).
+        /// COMPARES: the detail rows with a line group of 0 or more. DOES NOT COMPARE: an account on no statement line and the
+        /// dividend's own line (negative codes; their month's comparison runs when opened); what TieToPostedLine does not (later
+        /// rows that net to zero). Would not catch: a posted figure and ledger rows that are both wrong by the same amount.
+        /// </summary>
+        public static PostedTieCheck ApplyTieCheck(DataTable dt, int[] periods, string[] periodColumnNames,
+            IEnumerable<(short Group, int Period, int PostSeq, decimal Amount)> ledger)
+        {
+            if (!dt.Columns.Contains(TieNoteColumn)) dt.Columns.Add(TieNoteColumn, typeof(string));
+            foreach (var col in periodColumnNames)
+                if (!dt.Columns.Contains(TieColumn(col))) dt.Columns.Add(TieColumn(col), typeof(string));
+            var byCell = ledger.GroupBy(l => (l.Group, l.Period)).ToDictionary(g => g.Key, g => (IReadOnlyList<LedgerTransactionDrilldownRow>)g
+                .Select(x => new LedgerTransactionDrilldownRow("", x.Period, null, "", "", "", "", "", x.Amount, 1) { PostSeq = x.PostSeq }).ToList());
+            static bool Is(DataRow r, string kind) => string.Equals(Convert.ToString(r["RowKind"]), kind, StringComparison.OrdinalIgnoreCase);
+            var details = dt.Rows.Cast<DataRow>().Where(r => Is(r, "Detail")).ToList();
+            var notExplained = new List<PostedTieCell>();
+            var compared = 0;
+            foreach (var row in details)
+            {
+                if (row["LineGroupCode"] is not short code || code < 0) continue;
+                var months = new List<string>();
+                for (var i = 0; i < periodColumnNames.Length && i < periods.Length; i++)
+                {
+                    if (row[periodColumnNames[i]] is not decimal posted) continue;
+                    var rows = byCell.TryGetValue((code, periods[i]), out var found) ? found : Array.Empty<LedgerTransactionDrilldownRow>();
+                    if (posted == 0m && rows.Count == 0) continue;
+                    compared++;
+                    var tie = TieToPostedLine(rows, posted);
+                    if (tie.Explained || Math.Abs(posted - tie.LedgerTotal) < SmallestMarkedGap) continue;
+                    row[TieColumn(periodColumnNames[i])] = $"Posted {posted:C2}; its ledger rows add up to {tie.LedgerTotal:C2}. The difference of {posted - tie.LedgerTotal:C2} is NOT EXPLAINED by posting order. Which side is wrong is not known.";
+                    months.Add(PrSummaryPeriod.Label(periods[i].ToString(CultureInfo.InvariantCulture)));
+                    notExplained.Add(new PostedTieCell(Convert.ToString(row["Section"]) ?? "", Convert.ToString(row["LineItem"]) ?? "", periods[i], posted, tie.LedgerTotal));
+                }
+                if (months.Count > 0) row[TieNoteColumn] = "ledger rows do not explain " + string.Join(", ", months);
+            }
+
+            // Every total that adds a marked line is marked in the same months.
+            string Bucket(DataRow r) => dt.Columns.Contains(TotalBucketColumn) ? Convert.ToString(r[TotalBucketColumn]) ?? "" : "";
+            foreach (var total in dt.Rows.Cast<DataRow>().Where(r => Is(r, "SectionTotal") || Is(r, "GrandTotal")).ToList())
+            {
+                var line = Convert.ToString(total["LineItem"]) ?? "";
+                var adds = Is(total, "SectionTotal")
+                    ? details.Where(d => Equals(d["Section"], total["Section"]) && Equals(d["SectionSort"], total["SectionSort"]))
+                    : line == "Total Revenue" ? details.Where(d => Bucket(d) == "Income")
+                    : line == "Total Expenses" ? details.Where(d => Bucket(d) == "Expense")
+                    : details.Where(d => Bucket(d) is "Income" or "Expense");
+                var marked = 0;
+                foreach (var col in periodColumnNames)
+                {
+                    var lines = adds.Where(d => d[TieColumn(col)] is string).Select(d => Convert.ToString(d["LineItem"]) ?? "").Distinct().ToList();
+                    if (lines.Count == 0) continue;
+                    marked = Math.Max(marked, lines.Count);
+                    total[TieColumn(col)] = $"Adds {lines.Count:N0} figure{(lines.Count == 1 ? "" : "s")} NOT EXPLAINED by the ledger rows: {string.Join("; ", lines)}.";
+                }
+                if (marked > 0) total[TieNoteColumn] = "adds a line its ledger rows do not explain";
+            }
+            return new PostedTieCheck(true, "", compared, notExplained);
+        }
+
+        /// <summary>The seconds the batch read of the ledger rows may take before the grid is shown without the comparison (and says so).</summary>
+        public const int TieCheckSeconds = SqlTimeouts.UiFacing;
+
+        /// <summary>1-16a: the batch read and <see cref="ApplyTieCheck"/>. A read that fails or runs out of time does not stop the grid:
+        /// the result says the comparison did not run.</summary>
+        private PostedTieCheck CheckEveryLineAgainstItsLedgerRows(DataTable dt, int[] periods, string[] periodColumnNames, short tableNo,
+            int minPeriod, int maxPeriod, string? orgFilter, bool flipSign, FxRates fx, CancellationToken cancelToken)
+        {
+            try
+            {
+                var rows = LoadLineItemTransactionsAsync(tableNo, 0, minPeriod, orgFilter, flipSign, cancelToken, fx, toPeriod: maxPeriod, everyLine: true)
+                    .GetAwaiter().GetResult();
+                return ApplyTieCheck(dt, periods, periodColumnNames, rows.Select(r => (r.LineGroupCode, r.Period, r.PostSeq, r.Amount)));
+            }
+            catch (OperationCanceledException) when (cancelToken.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "GL P&L: the batch read of the ledger rows for table {TableNo}, {From}-{To} failed; the grid is shown without the comparison.", tableNo, minPeriod, maxPeriod);
+                return new PostedTieCheck(false, $"the read of the ledger rows failed or took longer than {TieCheckSeconds} seconds", 0, Array.Empty<PostedTieCell>());
+            }
+        }
 
         /// <summary>Item 3: blanks each month after <paramref name="today"/>'s in which no detail line has an amount. Returns the months blanked.</summary>
         public static List<int> BlankMonthsNotBegun(DataTable dt, int[] periods, string[] periodColumnNames, DateTime today)
@@ -491,16 +705,26 @@ namespace Kor.Operations.Financials
                 var section = Convert.ToString(row["Section"]) ?? "";
                 // Second look, new 5: the total of the lines named again read only "Total", under totals that already hold them.
                 if (line == "Total" && section == OwnDividendInTotalsSection) return OwnDividendTotalShown;
-                // A section named by a whole sentence (the dividend left out) is named above its lines already.
-                return line != "Total" || section.Length is 0 or > 40 ? line : section + " section total";
+                if (line != "Total" || section.Length == 0) return line + TieMark(row);
+                // Third review 1-39: a section named in more than 40 characters had a total called only "Total", under totals of
+                // other names. Its name is shortened at a word, and kept.
+                return (section.Length > 40 ? ShortSection(section) : section) + " section total" + TieMark(row);
             }
-            if (!string.Equals(kind, "GrandTotal", StringComparison.OrdinalIgnoreCase)) return line;
+            if (!string.Equals(kind, "GrandTotal", StringComparison.OrdinalIgnoreCase)) return line + TieMark(row);
             var bucket = line switch { "Total Revenue" => "Income", "Total Expenses" => "Expense", _ => "" };
-            if (bucket.Length == 0) return line;
+            if (bucket.Length == 0) return line + TieMark(row);
             var sections = table.Rows.Cast<DataRow>()
                 .Where(r => Convert.ToString(r["RowKind"]) == "Detail" && Convert.ToString(r[TotalBucketColumn]) == bucket)
                 .Select(r => Convert.ToString(r["Section"]) ?? "").Distinct().ToList();
-            return sections.Count > 1 ? $"{line} ({string.Join(" + ", sections)})" : line;
+            return (sections.Count > 1 ? $"{line} ({string.Join(" + ", sections)})" : line) + TieMark(row);
+        }
+
+        /// <summary>1-39: the first 40 characters of a section's name, cut back to a whole word, with "..." for the rest.</summary>
+        internal static string ShortSection(string section)
+        {
+            var cut = section[..40];
+            var space = cut.LastIndexOf(' ');
+            return (space > 20 ? cut[..space] : cut).TrimEnd(' ', '(', ',') + "...";
         }
 
         /// <summary>D81: the column naming the grand total a detail line is counted in ("Income", "Expense" or blank).</summary>
@@ -514,6 +738,7 @@ namespace Kor.Operations.Financials
         {
             static short GtOf(DataRow r) => r["SectionGroupType"] is short s ? s : (short)0;
 
+            RefuseOverlappingGroupTypes(incomeGroupTypes, expenseGroupTypes);
             var detailRows = dt.Rows.Cast<DataRow>()
                 .Where(r => string.Equals(Convert.ToString(r["RowKind"]), "Detail", StringComparison.OrdinalIgnoreCase))
                 .ToList();
@@ -938,7 +1163,9 @@ ORDER BY gh.SortOrder, g.Description;";
             bool flipSign,
             bool convertUsaToCad,
             FxRates fx,
-            CancellationToken cancelToken)
+            CancellationToken cancelToken,
+            // Third review D81 and 1-36: each (line group, account, org) the read returned, for the notes of the result.
+            List<(short Group, string Account, string Org)>? seen = null)
         {
             // Join GLGroupDetail ranges to GLSummary and roll up per group + period.
             // Org is included in the GROUP BY so we can FX-convert USA rows to CAD before
@@ -956,7 +1183,8 @@ ORDER BY gh.SortOrder, g.Description;";
 SELECT gd.GLGroup,
        s.Period,
        s.Org,
-       SUM(s.Amount) AS Amount
+       SUM(s.Amount) AS Amount,
+       s.Account
 FROM [{catalog}].dbo.GLSummary s
 -- D81 (Codex 20 Dec): one row per (account, group) however many of the group's ranges overlap, the same EXISTS
 -- membership the line drill uses. A plain JOIN on the ranges counted an account once per overlapping range.
@@ -967,7 +1195,9 @@ JOIN (SELECT DISTINCT TableNo, GLGroup FROM [{catalog}].dbo.GLGroupDetail WHERE 
                AND RIGHT(REPLICATE('0', 13) + s.Account, 13) <= RIGHT(REPLICATE('0', 13) + rg.EndAccount, 13))
 WHERE s.Period >= ? AND s.Period <= ?
 {whereOrg}{(convertUsaToCad ? $" AND {IsNotOwnDividend("s.Account")}" : "")}
-GROUP BY gd.GLGroup, s.Period, s.Org;";
+GROUP BY gd.GLGroup, s.Period, s.Org, s.Account;";
+            // By account as well (third review D81): the rows add up to the same (line group, month) figures as before, and say
+            // which accounts each line holds, so an account on two shown lines can be named.
 
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = minPeriod });
@@ -989,6 +1219,8 @@ GROUP BY gd.GLGroup, s.Period, s.Org;";
                 var period = Convert.ToInt32(r.GetValue(1), CultureInfo.InvariantCulture);
                 var org = r.IsDBNull(2) ? "" : (Convert.ToString(r.GetValue(2), CultureInfo.InvariantCulture) ?? "").Trim();
                 var amt = Convert.ToDecimal(r.GetValue(3), CultureInfo.InvariantCulture);
+                if (amt != 0m)
+                    seen?.Add((group, r.IsDBNull(4) ? "" : (Convert.ToString(r.GetValue(4), CultureInfo.InvariantCulture) ?? "").Trim(), org));
 
                 if (convertUsaToCad && string.Equals(org, "USA", StringComparison.OrdinalIgnoreCase))
                     amt *= fx.ForYear(period / 100).Rate;
@@ -1263,13 +1495,29 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
       AND RIGHT(REPLICATE('0', 13) + l.Account, 13) <= RIGHT(REPLICATE('0', 13) + gd.EndAccount, 13)
 )";
 
+        /// <summary>
+        /// Third review 1-18b: the vendor's name for a drill, one row per vendor. The drills joined Clendor on Vendor before they
+        /// added, so two Clendor rows of one vendor doubled every entry of that vendor. One name per key (the last by name), for the
+        /// Billed and the GL drill alike. A blank vendor has no name here.
+        /// </summary>
+        public static string OneNamePerVendorSql(string catalog)
+            => $"(SELECT Vendor, MAX(Name) AS Name FROM [{catalog}].dbo.Clendor WHERE Vendor IS NOT NULL AND LTRIM(RTRIM(Vendor)) <> '' GROUP BY Vendor)";
+
         public async Task<IReadOnlyList<LedgerTransactionDrilldownRow>> LoadLineItemTransactionsAsync(
             short tableNo,
             short glGroup,
             int period,
             string? orgFilter,
             bool flipSign,
-            CancellationToken cancelToken)
+            CancellationToken cancelToken,
+            // Third review D75: the rates of the result the drill opens from. The drill read the rates again, so a rate that
+            // changed (the 15:00 daily job) or a read that failed between the grid and the drill made it miss its parent.
+            // Null (a caller with no result: the proofs) reads them now.
+            FxRates? parentFx = null,
+            // Third review 1-16a: with everyLine, the ledger rows of EVERY statement line of the table from period to toPeriod,
+            // one row per (line group, month, org, posting run), for the comparison of the whole grid; glGroup is not read.
+            int? toPeriod = null,
+            bool everyLine = false)
         {
             return await Task.Run(() =>
             {
@@ -1281,12 +1529,70 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
 
+                if (everyLine)
+                {
+                    var allOrgs = string.IsNullOrWhiteSpace(orgFilter);
+                    var rates = parentFx ?? FxRates.Load(_financialsOptions);
+                    cmd.CommandTimeout = TieCheckSeconds;
+                    // The ledger lines are added up by account first, so the line groups' account ranges are tested once per
+                    // account and month, not once per ledger line.
+                    cmd.CommandText = $@"
+SELECT g.GLGroup, l.Period, l.Org, l.PostSeq, SUM(l.Amount) AS Amount, SUM(l.EntryCount) AS EntryCount
+FROM
+(
+    SELECT x.Account, x.Period, x.Org, x.PostSeq, SUM(x.Amount) AS Amount, COUNT(*) AS EntryCount
+    FROM
+    (
+{LedgerSql.AllPostingLines(catalog, "l.Account, l.Period, l.Org, l.Amount, l.PostSeq", "l.Period >= ? AND l.Period <= ?" + (allOrgs ? "" : " AND l.Org = ? "))}
+    ) x
+    GROUP BY x.Account, x.Period, x.Org, x.PostSeq
+) l
+JOIN (SELECT DISTINCT TableNo, GLGroup FROM [{catalog}].dbo.GLGroupDetail WHERE TableNo = ?) g
+  ON EXISTS (SELECT 1 FROM [{catalog}].dbo.GLGroupDetail rg
+             WHERE rg.TableNo = g.TableNo AND rg.GLGroup = g.GLGroup
+               AND RIGHT(REPLICATE('0', 13) + l.Account, 13) >= RIGHT(REPLICATE('0', 13) + rg.StartAccount, 13)
+               AND RIGHT(REPLICATE('0', 13) + l.Account, 13) <= RIGHT(REPLICATE('0', 13) + rg.EndAccount, 13))
+{(allOrgs ? "WHERE " + IsNotOwnDividend("l.Account") : "")}
+GROUP BY g.GLGroup, l.Period, l.Org, l.PostSeq;";
+                    for (var i = 0; i < LedgerSql.SubLedgers.Count; i++)
+                    {
+                        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = period });
+                        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.Int, Value = toPeriod ?? period });
+                        if (!allOrgs)
+                            cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = orgFilter!.Trim() });
+                    }
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.SmallInt, Value = tableNo });
+
+                    var all = new List<LedgerTransactionDrilldownRow>(4096);
+                    using var regAll = cancelToken.Register(() => { try { cmd.Cancel(); } catch { } });
+                    using var ra = cmd.ExecuteReader();
+                    while (ra.Read())
+                    {
+                        cancelToken.ThrowIfCancellationRequested();
+                        if (ra.IsDBNull(0) || ra.IsDBNull(1) || ra.IsDBNull(4)) continue;
+                        var rowPeriod = Convert.ToInt32(ra.GetValue(1), CultureInfo.InvariantCulture);
+                        var org = ra.IsDBNull(2) ? "" : (Convert.ToString(ra.GetValue(2), CultureInfo.InvariantCulture) ?? "").Trim();
+                        var amount = Convert.ToDecimal(ra.GetValue(4), CultureInfo.InvariantCulture);
+                        if (allOrgs && string.Equals(org, "USA", StringComparison.OrdinalIgnoreCase))
+                            amount *= rates.ForYear(rowPeriod / 100).Rate;
+                        if (flipSign)
+                            amount = -amount;
+                        all.Add(new LedgerTransactionDrilldownRow("", rowPeriod, null, "", "", "", "", "", amount,
+                            ra.IsDBNull(5) ? 0 : Convert.ToInt32(ra.GetValue(5), CultureInfo.InvariantCulture))
+                        {
+                            PostSeq = ra.IsDBNull(3) ? 0 : Convert.ToInt32(ra.GetValue(3), CultureInfo.InvariantCulture),
+                            LineGroupCode = Convert.ToInt16(ra.GetValue(0), CultureInfo.InvariantCulture),
+                        });
+                    }
+                    return (IReadOnlyList<LedgerTransactionDrilldownRow>)all;
+                }
+
                 // The line is GLSummary, so the drill reads the ledger lines Deltek posts to it (LedgerSql). The lines it does
                 // not post, all the Org-NULL payroll rows among them, doubled Salaries & Benefits for 202611 (line 154,749.95,
                 // drill 309,499.90; N1, row 10464, 21 Dec 2026).
                 var whereOrg = string.IsNullOrWhiteSpace(orgFilter) ? "" : " AND l.Org = ? ";
                 var convertUsaToCad = string.IsNullOrWhiteSpace(orgFilter);
-                var fx = FxRates.Load(_financialsOptions);
+                var fx = parentFx ?? FxRates.Load(_financialsOptions);
                 // An off-statement line (LoadOffStatement) has the negative of its account number as its code; so has the
                 // dividend line of All orgs, whose account IS on a statement line (that line's own drill leaves it out there).
                 // Q6 (round 3): under one org the dividend line is named too (its account stays in its statement line there).
@@ -1334,7 +1640,7 @@ LEFT JOIN
  AND arx.rn = 1
 LEFT JOIN [{catalog}].dbo.Clendor cc
   ON cc.ClientID = arx.ClientID
-LEFT JOIN [{catalog}].dbo.Clendor cv
+LEFT JOIN {OneNamePerVendorSql(catalog)} cv
   ON cv.Vendor = l.Vendor
 LEFT JOIN [{catalog}].dbo.EMMain em
   ON em.Employee = l.Employee

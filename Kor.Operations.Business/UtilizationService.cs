@@ -51,8 +51,11 @@ namespace Kor.Operations.Financials
         {
             // D56 (Codex 20 Dec): a failed read is "not loaded" (Empty has DataLoaded false), a failed breakdown says
             // so (ProjectRowsLoaded false) instead of looking like no rows, and a cancellation is rethrown.
+            // 1-13c (third review, 23 Dec): today is read once, for both queries. Each used to read it, so a load across
+            // midnight gave totals and project rows of two different windows.
+            var window = Last30DaysWindow(DateTime.Today);
             UtilAgg util30;
-            try { util30 = LoadUtilization30Firmwide(cn, ct); }
+            try { util30 = LoadUtilization30Firmwide(cn, window, ct); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -62,7 +65,7 @@ namespace Kor.Operations.Financials
 
             IReadOnlyList<UtilizationProjectRow> utilByProject;
             var rowsLoaded = true;
-            try { utilByProject = LoadUtilization30ProjectRows(cn, wbs1: null, ct); }
+            try { utilByProject = LoadUtilization30ProjectRows(cn, wbs1: null, window, ct); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -100,9 +103,9 @@ namespace Kor.Operations.Financials
         // filter, so PTO/holiday/admin land in the denominator. Billable matches Staff Util
         // (LaborCode NOT IN Admin/NonBill, WBS not in overhead prefixes); Staff Util's
         // BillablePct column averages to this number, so the two surfaces tie out.
-        private UtilAgg LoadUtilization30Firmwide(OdbcConnection cn, CancellationToken ct)
+        private UtilAgg LoadUtilization30Firmwide(OdbcConnection cn, (DateTime Start, DateTime EndExclusive) window, CancellationToken ct)
         {
-            var (start, endExclusive) = Last30DaysWindow(DateTime.Today);
+            var (start, endExclusive) = window;
 
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
@@ -138,9 +141,9 @@ WHERE t.TransDate >= ?
             return new UtilAgg(0, 0);
         }
 
-        private List<UtilizationProjectRow> LoadUtilization30ProjectRows(OdbcConnection cn, List<string>? wbs1, CancellationToken ct)
+        private List<UtilizationProjectRow> LoadUtilization30ProjectRows(OdbcConnection cn, List<string>? wbs1, (DateTime Start, DateTime EndExclusive) window, CancellationToken ct)
         {
-            var (start, endExclusive) = Last30DaysWindow(DateTime.Today);
+            var (start, endExclusive) = window;
             var byWbs = new Dictionary<string, UtilizationProjectRow>(StringComparer.OrdinalIgnoreCase);
 
             var chunks = (wbs1 == null || wbs1.Count == 0)

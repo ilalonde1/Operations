@@ -43,34 +43,9 @@ public sealed class FirmUtilizationByYearTool
         {
             var stats = await Task.Run(() => _firm.LoadFirmUtilizationSync(cancellationToken), cancellationToken).ConfigureAwait(false);
 
-            var years = stats.ByYear
-                .OrderByDescending(kvp => kvp.Key)
-                .Select(kvp => new
-                {
-                    year = kvp.Key,
-                    totalHrs = kvp.Value.Total,
-                    billableHrs = kvp.Value.Billable,
-                    billablePct = kvp.Value.Total > 0 ? kvp.Value.Billable / kvp.Value.Total : 0,
-                })
-                .ToList();
 
-            var payload = new
-            {
-                allTimeTotalHrs = stats.TotalHrs,
-                allTimeBillableHrs = stats.BillableHrs,
-                allTimeBillablePct = stats.BillablePct,
-                yearCount = years.Count,
-                rows = years,
-                methodology =
-                    "Canonical KOR firmwide utilization per FirmAnalyticsService. Aggregates tkDetail RegHrs + " +
-                    "OvtHrs + SpecialOvtHrs by YEAR(TransDate). Billable excludes LaborCode 70 (Admin) and 80 " +
-                    "(NonBillable) and overhead WBS prefixes ([A-Z]%, 9[A-Z]%, 99%). Every timesheet line counts except " +
-                    "a rejected one (LineItemApprovalStatus != 'R'): time not yet approved is included. Same calculation as the WPF YoY Trend tab's " +
-                    "FirmBillablePct column.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(stats, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -98,4 +73,36 @@ public sealed class FirmUtilizationByYearTool
         }
     }
 
+    /// <summary>The answer for the hours read (its own method so a test can read what is sent).</summary>
+    public static string Answer(FirmUtilizationStats stats, int durationMs)
+    {
+        var years = stats.ByYear
+            .OrderByDescending(kvp => kvp.Key)
+            .Select(kvp => new
+            {
+                year = kvp.Key,
+                totalHrs = kvp.Value.Total,
+                billableHrs = kvp.Value.Billable,
+                billablePct = FirmUtilizationStats.Share(kvp.Value.Billable, kvp.Value.Total),   // 3-29: null for a year with no hours, not 0
+            })
+            .ToList();
+
+        var payload = new
+        {
+            allTimeTotalHrs = stats.TotalHrs,
+            allTimeBillableHrs = stats.BillableHrs,
+            allTimeBillablePct = stats.BillablePct,
+            yearCount = years.Count,
+            rows = years,
+            methodology =
+                "Canonical KOR firmwide utilization per FirmAnalyticsService. Aggregates tkDetail RegHrs + " +
+                "OvtHrs + SpecialOvtHrs by YEAR(TransDate). Billable excludes LaborCode 70 (Admin) and 80 " +
+                "(NonBillable) and overhead WBS prefixes ([A-Z]%, 9[A-Z]%, 99%). Every timesheet line counts except " +
+                "a rejected one (LineItemApprovalStatus != 'R'): time not yet approved is included. Same calculation as the WPF YoY Trend tab's " +
+                "FirmBillablePct column. Time dated after today is not counted, so the running year stops at today. " +
+                "A billablePct of null means there are no hours to take a share of; it is not 0%.",
+            durationMs = durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }

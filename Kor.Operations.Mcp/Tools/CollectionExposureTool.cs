@@ -57,39 +57,8 @@ public sealed class CollectionExposureTool
             var ar = arTask.Result;
             var rb = recentBilledTask.Result;
 
-            var arOutstanding = ar.FirmwideOutstandingCadEquiv;
-            var billed90 = rb.Billed90;
-            var ratio = billed90 > 0.004 ? arOutstanding / billed90 : 0.0;
-
-            var payload = new
-            {
-                scope = "firm-wide: every job with open AR, active or closed, over the billing of every client job; the Executive Summary's figure counts active jobs in its scope only and reads lower",
-                ratio = ratio,
-                arOutstandingCadEquiv = arOutstanding,
-                // Row 10652: what the receivables assume that accounting has not confirmed.
-                assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed },
-                billed90CadEquiv = billed90,
-                billed30CadEquiv = rb.Billed30,
-                latestPeriod = rb.LatestPeriod,
-                periodsUsed = rb.Periods,
-                arUsdToCadRate = ar.UsdToCadRate,
-                arUsdToCadRateNote = ar.FxNote,
-                billedUsdToCadRate = rb.UsdToCadRate,
-                billedUsdToCadRateNote = rb.FxNote,
-                arDataLoaded = ar.UsdToCadRate > 0,
-                billedDataLoaded = rb.DataLoaded,
-                methodology =
-                    "FIRM-WIDE collection exposure. Numerator = ArFinancialsService firmwideOutstandingCadEquiv: AR on every job " +
-                    "with an open balance, ACTIVE OR CLOSED (CAD-equiv, USA bucket FX-converted). Denominator = RecentBilledService " +
-                    "Billed90: the billing of every client job over the latest 3 closed periods (period-anchored: whole accounting periods, not a 90-day calendar window; Org-bucketed, " +
-                    "USA -> CAD, each month at the average rate of its own year); the intercompany, staff, partner and overhead jobs are left out of the billing. " +
-                    "It is not the Executive Summary's collection exposure, which counts only the active jobs in its scope and reads lower " +
-                    "(21 Dec 2026: 1.85 here, 1.22 on All active, 0.94 on the hot list; 830,551 of the AR was on 37 jobs no longer active). " +
-                    "Ratio: 1.0 = AR equals 3 periods of billing; higher = receivables are large against recent billing.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(ar, rb, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -117,4 +86,46 @@ public sealed class CollectionExposureTool
         }
     }
 
+    /// <summary>The tool's JSON for the two results, apart from the reads so it can be tested. 1-14b (third review, 23 Dec):
+    /// the ratio used to be 0 when the recent billing was zero or could not be read, which reads as "no exposure". It is
+    /// now null with the reason, and the billing figures are null when their read failed.</summary>
+    public static string Answer(ArFinancialsResult ar, RecentBilledResult rb, int durationMs)
+    {
+        var arOutstanding = ar.FirmwideOutstandingCadEquiv;
+        var billed90 = rb.Billed90;
+        double? ratio = rb.DataLoaded && billed90 > 0.004 ? arOutstanding / billed90 : null;
+
+        var payload = new
+        {
+            scope = "firm-wide: every job with open AR, active or closed, over the billing of every client job; the Executive Summary's figure counts active jobs in its scope only and reads lower",
+            ratio,
+            // Null when there is a ratio. When it is set, say it: a ratio that is not given is not an exposure of zero.
+            ratioNote = ratio is not null ? null
+                : !rb.DataLoaded ? "not known: the read of the recent billing failed, so there is nothing to divide by"
+                : "not measurable: there is no positive billing in the last 3 closed periods to divide by",
+            arOutstandingCadEquiv = arOutstanding,
+            // Row 10652: what the receivables assume that accounting has not confirmed.
+            assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeLedgerOnlyInvoicesNotOwed },
+            billed90CadEquiv = rb.DataLoaded ? billed90 : (double?)null,
+            billed30CadEquiv = rb.DataLoaded ? rb.Billed30 : (double?)null,
+            latestPeriod = rb.LatestPeriod,
+            periodsUsed = rb.Periods,
+            arUsdToCadRate = ar.UsdToCadRate,
+            arUsdToCadRateNote = ar.FxNote,
+            billedUsdToCadRate = rb.UsdToCadRate,
+            billedUsdToCadRateNote = rb.FxNote,
+            arDataLoaded = ar.UsdToCadRate > 0,
+            billedDataLoaded = rb.DataLoaded,
+            methodology =
+                "FIRM-WIDE collection exposure. Numerator = ArFinancialsService firmwideOutstandingCadEquiv: AR on every job " +
+                "with an open balance, ACTIVE OR CLOSED (CAD-equiv, USA bucket FX-converted). Denominator = RecentBilledService " +
+                "Billed90: the billing of every client job over the latest 3 closed periods (period-anchored: whole accounting periods, not a 90-day calendar window; Org-bucketed, " +
+                "USA -> CAD, each month at the average rate of its own year); the intercompany, staff, partner and overhead jobs are left out of the billing. " +
+                "It is not the Executive Summary's collection exposure, which counts only the active jobs in its scope and reads lower " +
+                "(21 Dec 2026: 1.85 here, 1.22 on All active, 0.94 on the hot list; 830,551 of the AR was on 37 jobs no longer active). " +
+                "Ratio: 1.0 = AR equals 3 periods of billing; higher = receivables are large against recent billing; null = not known or not measurable (see ratioNote), never zero.",
+            durationMs,
+        };
+        return JsonSerializer.Serialize(payload);
+    }
 }

@@ -46,34 +46,8 @@ public sealed class FirmHealthTool
         try
         {
             var result = await _svc.LoadAsync(cancellationToken).ConfigureAwait(false);
-
-            var payload = new
-            {
-                netServiceRevenue12Mo = result.NetServiceRevenue12Mo,
-                directLaborCost12Mo = result.DirectLaborCost12Mo,
-                netMultiplier = result.NetMultiplier,
-                laborMargin12Mo = result.NetProfit12Mo,
-                dataLoaded = result.DataLoaded,
-                benchmarks = new
-                {
-                    netMultiplierHealthy = 3.0,
-                    netMultiplierStrong = 3.5,
-                    netMultiplierMarginCompressed = 2.5,
-                    source = "ZweigGroup AEC industry benchmarks",
-                },
-                methodology =
-                    "Canonical KOR firm-health per FirmHealthService. " +
-                    "NSR = SUM(-LedgerAR.Amount) trailing 12mo where TransType='IN' and Account prefix in " +
-                    "{4001, 4003, 4210, 4220, 4240} (the accounting team's canonical revenue accounts), bucketed by Org " +
-                    "(USA -> CAD, each month at the average rate of its own year). DLC = SUM(tkDetail.RegAmt + OvtAmt + " +
-                    "SpecialOvtAmt) trailing 12mo on direct projects (LaborCode NOT IN (70 Admin, 80 NonBillable); " +
-                    "WBS1 NOT LIKE '[A-Z]%' or '9[A-Z]%' or '99%'; LineItemApprovalStatus <> 'R'), " +
-                    "bucketed by pr.Org; every employee's hours count, leavers included. NetMultiplier = NSR / DLC. LaborMargin = NSR - DLC (pre-overhead, NOT " +
-                    "bottom-line profit). DSO is NOT returned here - compose with get_ar.",
-                durationMs = (int)sw.ElapsedMilliseconds,
-            };
             sw.Stop();
-            return JsonSerializer.Serialize(payload);
+            return Answer(result, (int)sw.ElapsedMilliseconds);
         }
         catch (OperationCanceledException)
         {
@@ -98,6 +72,50 @@ public sealed class FirmHealthTool
                 ResultStatus: errorMessage == null ? "Ok" : "Error",
                 DurationMs: (int)sw.ElapsedMilliseconds,
                 ErrorMessage: errorMessage), CancellationToken.None);
+        }
+    }
+
+    /// <summary>The tool's JSON for one result, apart from the read so it can be tested. 1-15b (third review, 23 Dec): a figure
+    /// whose read failed is null with the reason, never 0, and the 12 months measured are named. D57c: the multiplier is null
+    /// when there is no labour cost to divide by.</summary>
+    public static string Answer(FirmHealthResult result, int durationMs)
+    {
+        {
+            var payload = new
+            {
+                netServiceRevenue12Mo = result.BilledLoaded ? result.NetServiceRevenue12Mo : (double?)null,
+                directLaborCost12Mo = result.LabourLoaded ? result.DirectLaborCost12Mo : (double?)null,
+                netMultiplier = result.DataLoaded ? result.NetMultiplier : null,
+                netMultiplierNote = !result.DataLoaded ? "not known: a read failed"
+                    : result.NetMultiplier is null ? "no direct labor cost in the 12 months, so there is nothing to divide by" : null,
+                laborMargin12Mo = result.DataLoaded ? result.NetProfit12Mo : (double?)null,
+                dataLoaded = result.DataLoaded,
+                billedLoaded = result.BilledLoaded,
+                labourLoaded = result.LabourLoaded,
+                // Null when everything was read. When it is set, say it and give no figure for the part that failed.
+                notLoaded = result.DataLoaded ? null : result.NotLoadedReason + ", so the figures that need it are null (not zero). Try again.",
+                // The 12 whole months measured, yyyyMM, both included.
+                fromPeriod = result.FromPeriod > 0 ? result.FromPeriod : (int?)null,
+                toPeriod = result.ToPeriod > 0 ? result.ToPeriod : (int?)null,
+                benchmarks = new
+                {
+                    netMultiplierHealthy = 3.0,
+                    netMultiplierStrong = 3.5,
+                    netMultiplierMarginCompressed = 2.5,
+                    source = "ZweigGroup AEC industry benchmarks",
+                },
+                methodology =
+                    "Canonical KOR firm-health per FirmHealthService. " +
+                    "NSR = SUM(-LedgerAR.Amount) trailing 12mo where TransType='IN' and Account prefix in " +
+                    "{4001, 4003, 4210, 4220, 4240} (the accounting team's canonical revenue accounts), bucketed by Org " +
+                    "(USA -> CAD, each month at the average rate of its own year). DLC = SUM(tkDetail.RegAmt + OvtAmt + " +
+                    "SpecialOvtAmt) trailing 12mo on direct projects (LaborCode NOT IN (70 Admin, 80 NonBillable); " +
+                    "WBS1 NOT LIKE '[A-Z]%' or '9[A-Z]%' or '99%'; LineItemApprovalStatus <> 'R'), " +
+                    "bucketed by pr.Org; every employee's hours count, leavers included. NetMultiplier = NSR / DLC. LaborMargin = NSR - DLC (pre-overhead, NOT " +
+                    "bottom-line profit). The window is the 12 whole calendar months fromPeriod to toPeriod. DSO is NOT returned here - compose with get_ar.",
+                durationMs,
+            };
+            return JsonSerializer.Serialize(payload);
         }
     }
 

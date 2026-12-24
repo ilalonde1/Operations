@@ -18,7 +18,7 @@ public sealed class CashAndArAnswerTests
     [InlineData(0, 0)]
     public void Cash_StatesUnmatchedLedgerLines_WhenThereAreAny(double cad, double usd)
     {
-        using var json = JsonDocument.Parse(CashTool.Answer(CashFinancialsResult.Empty with { UnmatchedCad = cad, UnmatchedUsd = usd }, 1));
+        using var json = JsonDocument.Parse(CashTool.Answer(CashFinancialsResult.Empty with { DataLoaded = true, UnmatchedCad = cad, UnmatchedUsd = usd }, 1));
         Assert.True(json.RootElement.TryGetProperty("ledgerLinesNotMatchedToABankAccount", out var lines));
         if (cad == 0 && usd == 0) { Assert.Equal(JsonValueKind.Null, lines.ValueKind); return; }
         Assert.Equal((cad, usd), (lines.GetProperty("cad").GetDouble(), lines.GetProperty("usd").GetDouble()));
@@ -31,7 +31,7 @@ public sealed class CashAndArAnswerTests
     [InlineData(false)]
     public void Cash_SaysWhenTheLedgersCouldNotBeRead(bool read)
     {
-        using var json = JsonDocument.Parse(CashTool.Answer(CashFinancialsResult.Empty with { OverlayLoaded = read }, 1));
+        using var json = JsonDocument.Parse(CashTool.Answer(CashFinancialsResult.Empty with { DataLoaded = true, OverlayLoaded = read }, 1));
         var root = json.RootElement;
         Assert.True(root.TryGetProperty("ledgersRead", out var said));
         Assert.Equal(read, said.GetBoolean());

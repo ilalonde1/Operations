@@ -160,4 +160,35 @@ public static class FinancialCaveats
     public const string PartnerShownByAnotherName =
         PartnerShownAs + " is shown here by the name he goes by; Deltek, and the other Financials screens, list him as " + PartnerInDeltek + ". They are one person. " +
         "(An assumption: which name to use on every screen is not yet decided.)";
+
+    // ── The rule questions of the third review (23 Dec 2026; the groundwork of package 5, tag fin-r36-ground) ──
+    // Ian's standing ruling: build the best assumption, mark it on screen, put the question to him. Each sentence below is
+    // one of those assumptions, said once here; the package that builds the behaviour puts it on its screen. They are the
+    // partners' to answer, so they say "not yet confirmed by the partners". WORDS ONLY: no figure reads these.
+
+    /// <summary>The words of a mark whose question is the partners' and not accounting's.</summary>
+    public const string NotConfirmedByPartners = "not yet confirmed by the partners";
+
+    /// <summary>Question 1 (rows 2-36, 1-45): the rule's case g. The reason of a rate, and the tools' assumptions lists.</summary>
+    public const string NoYearAtThisYearsRate =
+        "Assumption, " + NotConfirmedByPartners + ": a US dollar amount that belongs to no year (Deltek's period 0, or a period that cannot be read as a year) is converted at this year's rate.";
+    /// <summary>Question 1, inside a line or a tooltip (the "No year" line of a split by year).</summary>
+    public const string NoYearAtThisYearsRateShort =
+        "an amount of no year is converted at this year's rate: an assumption, " + NotConfirmedByPartners;
+
+    /// <summary>Question 1, on the row of a job's invoices that belong to no year (row 3-8).</summary>
+    public const string NoYearInvoicesNote =
+        "These US dollar invoices belong to no year, so they are converted at this year's rate: an assumption, " + NotConfirmedByPartners + ".";
+
+    /// <summary>Question 2 (row 1-3a): a final rate entered for a year that is not over is not used (FxRates.ForYear, case a).</summary>
+    public const string FinalRateOfARunningYearIgnored =
+        "Assumption, " + NotConfirmedByPartners + ": a final rate entered for a year that is not over is not used; until the year closes its rate is the average of its published daily rates so far, provisional.";
+
+    /// <summary>Question 2, inside a rate note (FxRates.YearNote), beside the running year's rate when a final is entered for it.</summary>
+    public const string FinalRateOfARunningYearIgnoredShort =
+        "the final rate entered for the year is not used until the year closes: an assumption, " + NotConfirmedByPartners;
+
+    /// <summary>Question 3 (row D77): the Billed P&amp;L trend, when the range chosen has no finished month.</summary>
+    public const string UnfinishedMonthsCharted =
+        "Assumption, " + NotConfirmedByPartners + ": when the range chosen has no finished month, the trend charts its unfinished months; their figures will still move.";
 }

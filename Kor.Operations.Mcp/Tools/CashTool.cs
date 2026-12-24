@@ -78,10 +78,22 @@ public sealed class CashTool
     /// <summary>The tool's JSON for one result, apart from the read so it can be tested.</summary>
     public static string Answer(CashFinancialsResult result, int durationMs)
     {
+        // 1-9a (third review, 23 Dec): a result that was not read (no bank account found in Deltek) used to be sent as period
+        // "n/a" and four zeros. It is now said in words, with no figure.
+        if (!result.DataLoaded)
+            return JsonSerializer.Serialize(new
+            {
+                dataLoaded = false,
+                notLoaded = result.NotLoadedReason + " There is no cash figure to give: do not report a balance of zero.",
+                buckets = (object?)null,
+                durationMs,
+            });
+
         // Keep the LLM-facing JSON contract stable while the backing
         // Business records are CashAccountBalanceRow / CashHistoryPoint.
         var payload = new
         {
+            dataLoaded = true,
             period = result.Period,
             buckets = new
             {
@@ -106,6 +118,13 @@ public sealed class CashTool
                 usd = result.UnmatchedUsd,
                 note = "Not in any bucket above. CAD and USD are separate amounts; do not add them together.",
             },
+            // 1-8c (third review): null when there is none. When it is set, say it with the balance: these amounts are not in any bucket above.
+            postedButDatedAfterToday = result.PostedAhead.Note() is { Length: > 0 } aheadNote ? new
+            {
+                cad = result.PostedAhead.Read ? result.PostedAhead.Cad : (double?)null,
+                usd = result.PostedAhead.Read ? result.PostedAhead.Usd : (double?)null,
+                note = aheadNote,
+            } : null,
             usdToCadRate = result.UsdToCadRate,
             usdToCadRateNote = result.FxNote,
             // Row 10652: what the cash figure assumes that accounting has not confirmed.

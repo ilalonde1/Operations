@@ -17,6 +17,6 @@ internal sealed class CashCalibrator : CalibratorBase
         return new CalibratedExpectation(
             "Current cash position",
             [new ExpectedToolCall("get_cash_position", [])],
-            [new ExpectedAnswerValue("combined cash", (decimal)result.CombinedCadEquivalent)]);
+            result.DataLoaded ? [new ExpectedAnswerValue("combined cash", (decimal)result.CombinedCadEquivalent)] : []);   // 1-9a: no bank account is no figure, not 0
     }
 }

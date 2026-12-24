@@ -73,41 +73,42 @@ namespace Kor.Operations.Financials
             // any future-dated entry.
             var window = Trailing12MonthWindow(DateTime.Today);
 
-            double nsr;
+            // D57a (third review, 23 Dec): each read is tried on its own. A failed labour read used to return Empty, so DSO,
+            // which needs only the billing and the receivables, was withheld with the other two.
+            double? nsr = null;
             try { nsr = LoadTrailing12MoBilled(cn, window.FromPeriod, window.ToPeriod, fx, ct); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load trailing-12mo billed in {Loader}.", nameof(FirmHealthService));
-                return FirmHealthResult.Empty;
             }
 
-            double dlc;
+            double? dlc = null;
             try { dlc = LoadTrailing12MoDirectLaborCost(cn, window.Start, window.EndExclusive, fx, ct); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to load trailing-12mo direct labor cost in {Loader}.", nameof(FirmHealthService));
-                return FirmHealthResult.Empty;
             }
 
-            // Net Multiplier: undefined when DLC is zero - display as 0 (caller can
-            // hide / show "n/a" based on DataLoaded flag) rather than divide-by-zero.
-            var netMultiplier = dlc > AnalyticsThresholds.RoundingDollarFloor ? nsr / dlc : 0.0;
+            return Compose(nsr, dlc, arOutstandingCadEquiv, window.FromPeriod, window.ToPeriod);
+        }
 
-            // Net Profit (T12mo) = NSR - DLC. The dollar version of Net Multiplier.
-            // NOT true bottom-line profit - overhead (rent, software, admin staff,
-            // IT) is NOT subtracted, so this is closer to "labor margin." The KPI
-            // description and dictionary entry are explicit about that.
-            var netProfit = nsr - dlc;
-
-            // DSO: also undefined without a billing run rate. Same pattern.
-            var dso = nsr > AnalyticsThresholds.RoundingDollarFloor
-                ? (arOutstandingCadEquiv / nsr) * 365.0
-                : 0.0;
-
-            return new FirmHealthResult(nsr, dlc, netMultiplier, netProfit, dso, DataLoaded: true,
-                FromPeriod: window.FromPeriod, ToPeriod: window.ToPeriod);
+        /// <summary>
+        /// The result of the two reads; null for a read that failed (D57a). Net Multiplier = billed / labour cost, and DSO =
+        /// receivables / billed x 365. Each is null, never 0, when its read failed or it has no base to divide by (D57c):
+        /// a zero labour cost used to give a multiplier of 0. Labor Margin (billed less labour cost) is 0 unless both were read.
+        /// </summary>
+        public static FirmHealthResult Compose(double? billed, double? labourCost, double arOutstandingCadEquiv, int fromPeriod, int toPeriod)
+        {
+            double? netMultiplier = billed is { } b && labourCost is { } l && l > AnalyticsThresholds.RoundingDollarFloor ? b / l : null;
+            // NOT bottom-line profit: overhead (rent, software, admin staff, IT) is not subtracted; the dictionary says so.
+            var netProfit = billed is { } nb && labourCost is { } nl ? nb - nl : 0.0;
+            double? dso = billed is { } run && run > AnalyticsThresholds.RoundingDollarFloor ? (arOutstandingCadEquiv / run) * 365.0 : null;
+            return new FirmHealthResult(billed ?? 0.0, labourCost ?? 0.0, netMultiplier, netProfit, dso,
+                DataLoaded: billed is not null && labourCost is not null,
+                FromPeriod: fromPeriod, ToPeriod: toPeriod,
+                BilledLoaded: billed is not null, LabourLoaded: labourCost is not null);
         }
 
         /// <summary>
@@ -246,14 +247,32 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' E
     public sealed record FirmHealthResult(
         double NetServiceRevenue12Mo,
         double DirectLaborCost12Mo,
-        double NetMultiplier,
+        // D57c (third review): null when there is no base to divide by, or a read failed; never 0.
+        double? NetMultiplier,
         double NetProfit12Mo,
-        double DaysSalesOutstanding,
+        double? DaysSalesOutstanding,
+        // True when both reads worked.
         bool DataLoaded,
         // D57 (Codex 20 Dec): the window measured, yyyyMM inclusive.
         int FromPeriod = 0,
-        int ToPeriod = 0)
+        int ToPeriod = 0,
+        // D57a (third review): which of the two reads worked. DSO needs only the billing.
+        bool BilledLoaded = false,
+        bool LabourLoaded = false)
     {
-        public static readonly FirmHealthResult Empty = new(0.0, 0.0, 0.0, 0.0, 0.0, false);
+        public static readonly FirmHealthResult Empty = new(0.0, 0.0, null, 0.0, null, false);
+
+        /// <summary>Which read failed, in words a tile or a tool can show (1-25); empty when both worked.</summary>
+        public string NotLoadedReason => (BilledLoaded, LabourLoaded) switch
+        {
+            (true, true) => "",
+            (false, true) => FailedBilled,
+            (true, false) => FailedLabour,
+            _ => DataLoaded ? "" : FailedBoth,
+        };
+
+        public const string FailedBilled = "The read of the last 12 months' invoices from Deltek failed";
+        public const string FailedLabour = "The read of the last 12 months' timesheet labour cost from Deltek failed";
+        public const string FailedBoth = "The reads of the last 12 months' invoices and timesheet labour cost from Deltek failed";
     }
 }

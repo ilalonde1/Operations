@@ -10,6 +10,14 @@ namespace Kor.Operations.PMTools;
 /// <summary>A job's invoices in one accounting month (finding 9: it held Deltek's posted "earned" beside its posted Billed).</summary>
 public sealed record PeriodRevenue(string Period, double Billed)
 {
+    /// <summary>3-7 (third review, 23 Dec): the same invoices at the rate the job's fee and totals stand at (this year's), for a share of the
+    /// fee. Null on a Canadian dollar job, whose <see cref="Billed"/> is that already.</summary>
+    public double? BilledAtFeeRate { get; init; }
+
+    /// <summary>3-8: what a reader must be told of this row's rate: the invoices belong to no year. Empty for any other row.</summary>
+    public string RateNote { get; init; } = "";
+    public bool HasRateNote => RateNote.Length > 0;
+
     /// <summary>What Deltek's period 0 is called where a period is shown or returned (row 10571, item 5).</summary>
     public const string OpeningPeriodLabel = "Opening balance";
 
@@ -29,8 +37,12 @@ public sealed class FirmUtilizationStats
 {
     public double TotalHrs { get; init; }
     public double BillableHrs { get; init; }
-    public double BillablePct { get; init; }
+    /// <summary>Null when there are no hours to take a share of (3-29, third review: it was 0).</summary>
+    public double? BillablePct { get; init; }
     public Dictionary<int, (double Total, double Billable)> ByYear { get; init; } = new();
+
+    /// <summary>The billable share of some hours; null when there are none (or a net correction leaves none).</summary>
+    public static double? Share(double billable, double total) => total > 0 ? billable / total : null;
 }
 
 /// <summary>
@@ -261,4 +273,10 @@ public sealed class HistoricalProjectRow
     public double DraftBudgetDelta => EstDraftBudget > 0 ? EstDraftBudget - DraftHrs : 0;
 
     public List<PeriodRevenue>? RevenueTimeline { get; set; }
+
+    /// <summary>1-7 and 3-7 (third review, 23 Dec): how the invoice months stand to the job's Billed. The screen and get_project_detail said
+    /// the months add up to Billed on every job; on a US dollar job each month is at its own year's rate and Billed at this year's.</summary>
+    public string MonthsNote => OrgFx.IsUsaOrg(Org)
+        ? "In Canadian dollars. On this US dollar job each month is at its own year's rate and Billed is at this year's rate, so the months do not add up to Billed when an earlier year has invoices."
+        : "In Canadian dollars. The months add up to Billed.";
 }

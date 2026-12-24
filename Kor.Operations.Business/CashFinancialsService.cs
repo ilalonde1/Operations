@@ -56,10 +56,10 @@ namespace Kor.Operations.Financials
             var whitelist = ParseAccountSet(_financialsOptions.CashAccountWhitelist);
 
             var banks = LoadBankAccounts(cn, whitelist, ct);
+            // 1-9a (third review, 23 Dec): no bank account is not a balance of zero. It used to come back as a good read of
+            // "n/a" and 0, which the tile showed as $0.
             if (banks.Count == 0)
-                return new CashFinancialsResult("n/a", 0, 0, 0, 0, fxRate,
-                    Array.Empty<CashAccountBalanceRow>(), Array.Empty<CashHistoryPoint>(),
-                    CashUnpostedOverlay.Zero);
+                return NoBankAccounts(fxRate);
 
             var todayPeriod = DateTime.Today.ToString("yyyyMM", CultureInfo.InvariantCulture);
             var targetPeriod = FindLatestGlPeriodForAccounts(cn, banks, todayPeriod, ct);
@@ -98,6 +98,19 @@ namespace Kor.Operations.Financials
                 overlayLoaded = false;
             }
 
+            // 1-8c (third review, 23 Dec): the figure is cash as of today, so what Deltek has posted under a later date is not in it. It is said.
+            var postedAhead = CashPostedAhead.None;
+            if (overlayLoaded)
+            {
+                try { postedAhead = LoadPostedAhead(cn, banks, targetPeriod, usdAccounts, ct); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "CashFinancialsService: the read of posted lines dated after today failed.");
+                    postedAhead = CashPostedAhead.NotRead;
+                }
+            }
+
             (perAccount, var overlayBuckets) = ApplyOverlay(perAccount, overlay, usdAccounts);
 
             history = history.Select(h => h with { UsdToCadRate = fx.RateForPeriod(h.Period, FxConfiguredUse.Cash) }).ToList();
@@ -105,7 +118,10 @@ namespace Kor.Operations.Financials
             {
                 var combinedNoHistory = overlayBuckets.Cad + (overlayBuckets.Usa * fxRate) + overlayBuckets.Bcc;
                 return new CashFinancialsResult(targetPeriod, overlayBuckets.Cad, overlayBuckets.Usa, overlayBuckets.Bcc,
-                    combinedNoHistory, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatchedCad, UnmatchedUsd: unmatchedUsd);
+                    combinedNoHistory, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatchedCad, UnmatchedUsd: unmatchedUsd)
+                {
+                    PostedAhead = postedAhead,
+                };
             }
 
             var latestPosted = history[^1];
@@ -116,9 +132,19 @@ namespace Kor.Operations.Financials
             var combined = cad + (usa * fxRate) + bcc;
             return new CashFinancialsResult(latestPosted.Period, cad, usa, bcc, combined, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatchedCad, UnmatchedUsd: unmatchedUsd)
             {
-                FxNote = "US dollars at the rate of the year of the balance date: " + FxRates.YearNote(fx.ForYear(FxRates.YearOfPeriod(latestPosted.Period) ?? fx.Today.Year, FxConfiguredUse.Cash)) + ".",
+                // 3-8: a balance month that cannot be read as a period says it has no year; it used to pass as this year's.
+                FxNote = "US dollars at the rate of the year of the balance date: " + FxRates.YearNote(fx.ForPeriod(latestPosted.Period, FxConfiguredUse.Cash)) + ".",
+                PostedAhead = postedAhead,
             };
         }
+
+        /// <summary>1-9a: the result when Deltek's bank list gives no account to count: not loaded, with the reason in words.</summary>
+        public static CashFinancialsResult NoBankAccounts(double usdToCadRate)
+            => CashFinancialsResult.Empty with
+            {
+                UsdToCadRate = usdToCadRate,
+                NotLoadedReason = "No bank account was found in Deltek: its bank list is empty, or none of the accounts set to count is in it. No cash figure is shown.",
+            };
 
         /// <summary>
         /// D60 (Codex 20 Dec): the bank account a sub-ledger line belongs to. The full account and org first; a 4-character
@@ -244,6 +270,94 @@ GROUP BY LTRIM(RTRIM(COALESCE(Account,''))), COALESCE(Org,'');";
                 Log.Information("CashFinancialsService overlay {Ledger}: rowsRead={Read}, nonZero={Kept}", ledger, rowsRead, lines.Count);
             }
             return (UnpostedCash(result, LoadPostedCash(cn, banks, fromPeriod, targetPeriod, ct)), unmatchedCad, unmatchedUsd);
+        }
+
+        /// <summary>1-8c: the ledger lines of the periods the overlay compares, by account, period and posting run, with the part dated
+        /// after today apart, and what the GL summary holds for the same accounts and periods; the split is <see cref="PostedAheadOf"/>.</summary>
+        private CashPostedAhead LoadPostedAhead(OdbcConnection cn, List<BankAcct> banks, string targetPeriod, HashSet<string> usdAccounts, CancellationToken ct)
+        {
+            var fromPeriod = OverlayFromPeriod(targetPeriod);
+            var prefixes = banks.Select(b => ExtractAccountPrefix(b.Account)).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (fromPeriod.Length == 0 || prefixes.Count == 0) return CashPostedAhead.None;
+
+            var lines = new List<CashLedgerRun>();
+            using (var cmd = cn.CreateCommand())
+            {
+                cmd.CommandTimeout = SqlTimeouts.Batch;
+                cmd.CommandText = $@"
+SELECT z.Account, z.Org, z.Period, z.PostSeq, SUM(z.ToDate) AS ToDate, SUM(z.Ahead) AS Ahead
+FROM (
+{LedgerSql.AllPostingLines(_catalog, "l.Account, l.Org, l.Period, l.PostSeq, CASE WHEN l.TransDate >= ? THEN 0 ELSE COALESCE(l.Amount,0) END AS ToDate, CASE WHEN l.TransDate >= ? THEN COALESCE(l.Amount,0) ELSE 0 END AS Ahead",
+    $"l.Period >= ? AND l.Period <= ? AND LEFT(LTRIM(RTRIM(COALESCE(l.Account,''))), 4) IN ({string.Join(",", Enumerable.Repeat("?", prefixes.Count))})")}
+) z
+GROUP BY z.Account, z.Org, z.Period, z.PostSeq;";
+                foreach (var _ in LedgerSql.SubLedgers)
+                {
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = fromPeriod });
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = targetPeriod });
+                    foreach (var p in prefixes)
+                        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = p });
+                }
+                using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    lines.Add(new CashLedgerRun(GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), (int)GetDouble(r, 3), GetDouble(r, 4), GetDouble(r, 5)));
+                }
+            }
+            if (lines.All(l => l.Ahead == 0.0)) return CashPostedAhead.None;
+
+            var posted = new List<(string Account, string Org, string Period, double Amount)>();
+            using (var cmd = cn.CreateCommand())
+            {
+                cmd.CommandTimeout = SqlTimeouts.Batch;
+                cmd.CommandText = $"SELECT Account, Org, Period, SUM(COALESCE(Amount,0)) AS Amt FROM [{_catalog}].dbo.GLSummary WHERE Period >= ? AND Period <= ? GROUP BY Account, Org, Period;";
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = fromPeriod });
+                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = targetPeriod });
+                using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    posted.Add((GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), GetDouble(r, 3)));
+                }
+            }
+            return PostedAheadOf(banks.Select(b => (b.Account, b.Org)).ToList(), lines, posted, usdAccounts);
+        }
+
+        /// <summary>One posting run's lines on one account in one period: the part dated to today, and the part dated after it.</summary>
+        public sealed record CashLedgerRun(string Account, string Org, string Period, int PostSeq, double ToDate, double Ahead);
+
+        /// <summary>
+        /// 1-8c: how much of the cash lines dated after today Deltek's GL summary already holds. Which lines it holds is read as on the
+        /// P&amp;L drill (<see cref="GlProfitLossService.TieToPostedLine"/>): the posting runs up to which the ledger lines of an account and
+        /// month add up to the summary. An account and month with lines dated ahead that no run explains is not guessed at: it is told apart.
+        /// </summary>
+        public static CashPostedAhead PostedAheadOf(IReadOnlyCollection<(string Account, string Org)> banks, IEnumerable<CashLedgerRun> lines,
+            IReadOnlyCollection<(string Account, string Org, string Period, double Amount)> posted, HashSet<string> usdAccounts)
+        {
+            var (cad, usd, unknownCad, unknownUsd) = (0m, 0m, 0m, 0m);
+            foreach (var month in lines.Select(l => (Bank: MatchOverlayAccount(banks, l.Account, l.Org), Line: l)).Where(x => x.Bank is not null)
+                         .GroupBy(x => (Bank: x.Bank!.Value, x.Line.Period)))
+            {
+                if (month.All(x => x.Line.Ahead == 0.0)) continue;
+                var (account, org) = month.Key.Bank;
+                var line = (decimal)posted.Where(p => p.Period == month.Key.Period && string.Equals(p.Account, account, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(p.Org, org, StringComparison.OrdinalIgnoreCase)).Sum(p => p.Amount);
+                static GlProfitLossService.LedgerTransactionDrilldownRow Row(int seq, string part, double amount)
+                    => new("", 0, null, "", "", "", "", part, (decimal)amount, 1) { PostSeq = seq };
+                var tie = GlProfitLossService.TieToPostedLine(
+                    month.SelectMany(x => new[] { Row(x.Line.PostSeq, "to today", x.Line.ToDate), Row(x.Line.PostSeq, "ahead", x.Line.Ahead) }).ToList(), line);
+                var ahead = tie.Rows.Where(r => r.Description == "ahead" && r.Posted.Length == 0).Sum(r => r.Amount);
+                var isUsd = OrgFx.IsUsaOrg(org) || MatchesAccountSet(account, usdAccounts);
+                if (!tie.Explained) { if (isUsd) unknownUsd += ahead; else unknownCad += ahead; }
+                else if (isUsd) usd += ahead;
+                else cad += ahead;
+            }
+            return new CashPostedAhead((double)Math.Round(cad, 2), (double)Math.Round(usd, 2), (double)Math.Round(unknownCad, 2), (double)Math.Round(unknownUsd, 2));
         }
 
         /// <summary>How many summary periods, ending at the latest, are compared with the ledgers: the newest month is
@@ -572,11 +686,24 @@ WHERE Period <= ? AND ({clauses});";
         // The rate in words (FxRates): the year, the rate and, for a provisional one, the days it rests on and the last date.
         public string FxNote { get; init; } = "";
 
+        /// <summary>False when no cash figure was read (1-9a, third review): the read failed, or Deltek gave no bank account.
+        /// The amounts are then zeros that stand for nothing; <see cref="NotLoadedReason"/> says why.</summary>
+        public bool DataLoaded { get; init; } = true;
+
+        public string NotLoadedReason { get; init; } = "";
+
+        /// <summary>1-8c (third review): cash lines Deltek has posted under a date after today. They are not in any figure here.</summary>
+        public CashPostedAhead PostedAhead { get; init; } = CashPostedAhead.None;
+
         public static readonly CashFinancialsResult Empty = new(
             "n/a", 0.0, 0.0, 0.0, 0.0, FxRates.UnloadedRate,
             Array.Empty<CashAccountBalanceRow>(),
             Array.Empty<CashHistoryPoint>(),
-            CashUnpostedOverlay.Zero);
+            CashUnpostedOverlay.Zero)
+        {
+            DataLoaded = false,
+            NotLoadedReason = "The cash read from Deltek failed.",
+        };
     }
 
     /// <summary>
@@ -590,6 +717,30 @@ WHERE Period <= ? AND ({clauses});";
     {
         public double Total => Cad + Usa + Bcc;
         public static readonly CashUnpostedOverlay Zero = new(0.0, 0.0, 0.0);
+    }
+
+    /// <summary>
+    /// 1-8c (third review, 23 Dec): the net of the cash lines dated after today that Deltek has already posted, Canadian and US dollars
+    /// apart (negative = payments). The unknown pair is of accounts where it could not be told whether they are posted.
+    /// </summary>
+    public sealed record CashPostedAhead(double Cad, double Usd, double UnknownCad = 0.0, double UnknownUsd = 0.0, bool Read = true)
+    {
+        public static readonly CashPostedAhead None = new(0.0, 0.0);
+        public static readonly CashPostedAhead NotRead = new(0.0, 0.0, Read: false);
+
+        /// <summary>The sentence for the Cash tile, Liquidity and get_cash_position; empty when there is nothing to say.</summary>
+        public string Note()
+        {
+            if (!Read) return "Whether Deltek holds posted receipts or payments dated after today could not be read; any there are is not in this figure.";
+            var said = new List<string>();
+            if (Amounts(Cad, Usd) is { Length: > 0 } known) said.Add($"Already posted in Deltek but dated after today, so not in this figure: {known}.");
+            if (Amounts(UnknownCad, UnknownUsd) is { Length: > 0 } unknown) said.Add($"Also dated after today and not in this figure, and not known to be posted: {unknown}.");
+            return string.Join(" ", said);
+        }
+
+        private static string Amounts(double cad, double usd)
+            => string.Join(" and ", new[] { ("CAD", cad), ("USD", usd) }.Where(a => Math.Abs(a.Item2) > AnalyticsThresholds.RoundingDollarFloor)
+                .Select(a => string.Format(CultureInfo.CurrentCulture, "{0} {1:N0} of {2}", a.Item1, Math.Abs(a.Item2), a.Item2 < 0 ? "payments, net" : "receipts, net")));
     }
 
     public sealed record CashAccountBalanceRow(string Company, string Account, string Org, string Currency, double Balance);

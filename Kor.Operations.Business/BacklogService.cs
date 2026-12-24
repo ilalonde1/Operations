@@ -70,6 +70,20 @@ namespace Kor.Operations.Financials
                 return BacklogResult.Empty with { Failure = $"The {part} read failed: {ex.GetType().Name}: {ex.Message}" };
             }
 
+            return Compose(activeProjects, feeBilled, hourlyRevenue, usdToCadRate, ct);
+        }
+
+        /// <summary>
+        /// The backlog of the jobs read, apart from the reads so it can be tested. Third review, 23 Dec:
+        /// 1-32c: the billed share of a job with no fee is null, not 0: there is nothing to take a share of.
+        /// </summary>
+        public static BacklogResult Compose(
+            IEnumerable<ActiveProjectRow> activeProjects,
+            IReadOnlyDictionary<string, (double Posted, double Unposted)> feeBilled,
+            IReadOnlyDictionary<string, double> hourlyRevenue,
+            double usdToCadRate,
+            CancellationToken ct = default)
+        {
             var rows = new List<BacklogProjectRow>();
             double totalFeeSum = 0.0;
             double feeBilledSum = 0.0;
@@ -115,7 +129,7 @@ namespace Kor.Operations.Financials
                 FirmwideUnpostedFeeBilled: unpostedFeeBilledSum,
                 FirmwideBacklog: backlogSum,
                 FirmwidePercentBilled: SafeDiv(feeBilledSum + unpostedFeeBilledSum, totalFeeSum),
-                ActiveProjectCount: activeProjects.Count,
+                ActiveProjectCount: rows.Count,
                 TopProjects: rows.OrderByDescending(r => r.Backlog).Take(50).ToList(),
                 DataLoaded: true);
         }
@@ -213,8 +227,9 @@ WHERE UPPER(COALESCE(pr.Status,'')) = 'A'
         private static double GetDouble(OdbcDataReader r, int ordinal)
             => r.IsDBNull(ordinal) ? 0.0 : Convert.ToDouble(r.GetValue(ordinal), CultureInfo.InvariantCulture);
 
-        private static double SafeDiv(double n, double d)
-            => d > AnalyticsThresholds.RoundingDollarFloor ? n / d : 0.0;
+        /// <summary>A share, or null when there is nothing to take a share of (1-32c: it was 0).</summary>
+        private static double? SafeDiv(double n, double d)
+            => d > AnalyticsThresholds.RoundingDollarFloor ? n / d : null;
     }
 
     public sealed record BacklogProjectRow(
@@ -228,14 +243,15 @@ WHERE UPPER(COALESCE(pr.Status,'')) = 'A'
         double FeeBilled,
         double UnpostedFeeBilled,
         double Backlog,
-        double PercentBilled);
+        // Null for a job with no fee (1-32c, third review): there is nothing to take a share of.
+        double? PercentBilled);
 
     public sealed record BacklogResult(
         double FirmwideTotalFee,
         double FirmwideFeeBilled,
         double FirmwideUnpostedFeeBilled,
         double FirmwideBacklog,
-        double FirmwidePercentBilled,
+        double? FirmwidePercentBilled,
         int ActiveProjectCount,
         IReadOnlyList<BacklogProjectRow> TopProjects,
         bool DataLoaded,
@@ -243,12 +259,12 @@ WHERE UPPER(COALESCE(pr.Status,'')) = 'A'
         string? Failure = null)
     {
         public static readonly BacklogResult Empty = new(
-            0.0, 0.0, 0.0, 0.0, 0.0, 0,
+            0.0, 0.0, 0.0, 0.0, null, 0,
             Array.Empty<BacklogProjectRow>(),
             DataLoaded: false);
     }
 
-    internal sealed record ActiveProjectRow(
+    public sealed record ActiveProjectRow(
         string Wbs1,
         string Org,
         double Fee,
