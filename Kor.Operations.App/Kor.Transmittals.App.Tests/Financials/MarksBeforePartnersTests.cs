@@ -201,7 +201,7 @@ public sealed class MarksBeforePartnersTests
     {
         var data = SyntheticDeltekData.Default() with { GlPnlDataLoaded = true, GlPnlFromPeriod = 202512, GlPnlToPeriod = 202611 };
         var kpi = T.Kpi(T.Build(deltek: data), "Net Income (T12mo)");
-        Assert.StartsWith("12 complete months", kpi.SubText, StringComparison.Ordinal);
+        Assert.StartsWith("The 12 months ", kpi.SubText, StringComparison.Ordinal);   // third review 1-26: "complete" was not checked by the code
         var drill = new MetricDetailVm(MetricKind.Kpi, kpi.Title, kpi.ValueText, kpi.SubText, kpi.StatusMessage, "").ToClipboardText();
         foreach (var a in FinancialCaveats.PostedPnlAssumptions)
             Assert.Equal(1, Count(drill, a));

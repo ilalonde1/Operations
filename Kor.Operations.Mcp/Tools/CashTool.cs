@@ -112,12 +112,23 @@ public sealed class CashTool
             },
             // Row 10464: ledger lines on a cash account that match no single bank account; null when there are none.
             ledgerLinesNotMatchedToABankAccount = !result.OverlayLoaded ? (object)"not known: the ledgers could not be read"
-                : result.UnmatchedCad == 0.0 && result.UnmatchedUsd == 0.0 ? null : new
+                : result.UnmatchedCad == 0.0 && result.UnmatchedUsd == 0.0 && result.Unmatched.Lines == 0 ? null : new
             {
                 cad = result.UnmatchedCad,
                 usd = result.UnmatchedUsd,
-                note = "Not in any bucket above. CAD and USD are separate amounts; do not add them together.",
+                // 1-9d (third review): the net can be 0 while lines are left out; how many, and their size whatever the sign.
+                lines = result.Unmatched.Lines,
+                sizeCad = result.Unmatched.GrossCad,
+                sizeUsd = result.Unmatched.GrossUsd,
+                note = "Not in any bucket above. CAD and USD are separate amounts; do not add them together. cad and usd are nets; sizeCad and sizeUsd add the lines whatever their sign.",
             },
+            // 1-8a (third review): cash that is in the buckets as posted, with no ledger line behind it; null when there is none.
+            postedWithNoLedgerLine = result.PostedNoLedgerLineNote() is { Length: > 0 } noLineNote ? new
+            {
+                cad = result.PostedNoLedgerLineCad,
+                usd = result.PostedNoLedgerLineUsd,
+                note = noLineNote,
+            } : null,
             // 1-8c (third review): null when there is none. When it is set, say it with the balance: these amounts are not in any bucket above.
             postedButDatedAfterToday = result.PostedAhead.Note() is { Length: > 0 } aheadNote ? new
             {
@@ -126,7 +137,7 @@ public sealed class CashTool
                 note = aheadNote,
             } : null,
             usdToCadRate = result.UsdToCadRate,
-            usdToCadRateNote = result.FxNote,
+            usdToCadRateNote = (result.FxNote + " " + FinancialCaveats.CashBalanceDateAssumed).Trim(),   // 1-9f
             // Row 10652: what the cash figure assumes that accounting has not confirmed.
             assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeCashIncludes1120 },
             perAccount = result.PerAccount
@@ -160,7 +171,7 @@ public sealed class CashTool
                 "account's GLSummary amount in its home-org functional currency, so the only per-account FX " +
                 "reclassification is of an account listed in the settings as a US dollar account, " +
                 "which is counted as USA whatever its org (the list is empty by default). " +
-                "History array is the last 12 GL-only cumulative monthly periods (overlay applies only to the " +
+                "History array is the last 12 months that have an entry in GLSummary, GL-only and cumulative (a month with no entry has no row; overlay applies only to the " +
                 "headline). The unpostedOverlay field surfaces the overlay amounts so the LLM can explain " +
                 "the gap between posted-only and real-time numbers.",
             durationMs,

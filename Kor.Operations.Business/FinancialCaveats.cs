@@ -191,4 +191,21 @@ public static class FinancialCaveats
     /// <summary>Question 3 (row D77): the Billed P&amp;L trend, when the range chosen has no finished month.</summary>
     public const string UnfinishedMonthsCharted =
         "Assumption, " + NotConfirmedByPartners + ": when the range chosen has no finished month, the trend charts its unfinished months; their figures will still move.";
+
+    // ── Third review, package 1 (23 Dec 2026): the Executive Summary's cash and invoices ──
+    /// <summary>Question 4 (row 1-9f): on the Cash tile and in get_cash_position, beside the rate.</summary>
+    public const string CashBalanceDateAssumed =
+        "Assumption, " + NotConfirmedByPartners + ": all US dollar cash is converted at the rate of the year of the last month Deltek's GL summary holds, also the ledger lines of a new year added to it.";
+
+    /// <summary>Question 5 (row 1-11d): on the Billings trend, beside "Invoices since".</summary>
+    public const string FuturePeriodInvoicesCounted =
+        "Assumption, " + NotConfirmedByPartners + ": \"Invoices since\" counts every invoice in a period after the last closed month, one entered for a month still to come included.";
+
+    /// <summary>Row 1-8a: said only when there is such cash (CashFinancialsResult.PostedNoLedgerLineNote).</summary>
+    public const string PostedCashNoLedgerLineCounted =
+        "Counting it is an assumption, " + NotConfirmed + ".";
+
+    /// <summary>Row 1-12d: in get_backlog, whose jobs are client jobs only.</summary>
+    public const string BacklogClientJobsOnly =
+        "Assumption, " + NotConfirmedByPartners + ": the backlog counts client jobs only; the overhead, staff, partner and intercompany numbers are left out, as they are from billings.";
 }

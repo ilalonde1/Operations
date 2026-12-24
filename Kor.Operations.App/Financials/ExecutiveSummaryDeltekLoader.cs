@@ -16,7 +16,6 @@ using Serilog;
 namespace Kor.Operations.Financials;
 
 public sealed record ExecutiveSummaryDeltekData(
-    double CashTotal,
     double CashCombinedCadEquivalent,
     double CashCad,
     double CashUsa,
@@ -77,6 +76,12 @@ public sealed record ExecutiveSummaryDeltekData(
     // Ledger lines on a cash account that match no single bank account, CAD and USD apart (row 10464).
     double CashUnmatchedCad = 0.0,
     double CashUnmatchedUsd = 0.0,
+    // 1-9d (third review, 23 Dec): how many such lines, and their size whatever the sign: two that cancel out are still said.
+    int CashUnmatchedLines = 0,
+    double CashUnmatchedGrossCad = 0.0,
+    double CashUnmatchedGrossUsd = 0.0,
+    // 1-8a: cash in the figures as posted, with no ledger line behind it. Empty when none.
+    string CashNoLedgerLineNote = "",
     // 1-8c (third review, 23 Dec): what Deltek has posted on the cash accounts under a date after today; not in the cash figures. Empty when none.
     string CashPostedAheadNote = "",
     // D57 (Codex 20 Dec): the 12 whole months the Net Multiplier / DSO / labor margin cover (yyyyMM, inclusive).
@@ -103,6 +108,8 @@ public sealed record ExecutiveSummaryDeltekData(
     string? CollectionsSplitUnknownReason = null,
     // Finding 6 (row 10464): the allowance for doubtful accounts (GL account 1205), CAD-equivalent; null = not read.
     double? ArDoubtfulAllowance = null,
+    // 1-23b (third review, 23 Dec): true when that read worked. With no amount beside it, the account has no entry.
+    bool ArDoubtfulAllowanceRead = false,
     // Finding 1: the dividend from KOR's own US company, left out of the three GL figures above.
     double GlOwnDividend12Mo = 0.0,
     // Third review, 23 Dec. D57a: which of the two firm-health reads worked (FirmHealthDataLoaded is both together).
@@ -283,7 +290,8 @@ public sealed class ExecutiveSummaryDeltekLoader
             }
 
             double? allowance = null;
-            try { allowance = LoadDoubtfulAllowance(cn, billedFxRate, ct); }
+            var allowanceRead = false;
+            try { allowance = LoadDoubtfulAllowance(cn, billedFxRate, ct); allowanceRead = true; }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
@@ -314,22 +322,32 @@ public sealed class ExecutiveSummaryDeltekLoader
             // Third review, 23 Dec (class K1): every flag a read leaves false is named on the banner and carried to the tiles
             // by Assemble, which needs no connection, so one check can fail every part (FailedReadPartsClassTests).
             return Assemble(cash, utilization, ar, revenue, firmHealth, glPnl, wbs1, schemaDrift, loaderFailures, cashOk, arOk)
-                with { Fx = fx, ArDoubtfulAllowance = allowance };
+                with { Fx = fx, ArDoubtfulAllowance = allowance, ArDoubtfulAllowanceRead = allowanceRead };
         }, ct);
     }
 
-    /// <summary>The balance of account 1205, the allowance for doubtful accounts (a credit, returned positive), CAD-equivalent.</summary>
-    private double LoadDoubtfulAllowance(OdbcConnection cn, double usdToCadRate, CancellationToken ct)
+    /// <summary>1-23a (third review, 23 Dec): the allowance's read, up to this month: an entry already posted to a month still to come
+    /// used to be in it.</summary>
+    internal string AllowanceSql => $"SELECT Org, SUM(-Amount) FROM [{_catalog}].dbo.GLSummary WHERE LEFT(LTRIM(Account), 4) = '1205' AND Period <= ? GROUP BY Org;";
+
+    /// <summary>1-23b: the allowance from the rows read, CAD-equivalent; null when there is no row, which used to be shown as "an
+    /// allowance of $0".</summary>
+    internal static double? SumAllowance(IReadOnlyCollection<(string Org, double Amount)> rows, double usdToCadRate)
+        => rows.Count == 0 ? null : rows.Sum(r => r.Amount * (OrgFx.IsUsaOrg(r.Org) ? usdToCadRate : 1.0));
+
+    /// <summary>The balance of account 1205, the allowance for doubtful accounts (a credit, returned positive), CAD-equivalent; null when it has no entry.</summary>
+    private double? LoadDoubtfulAllowance(OdbcConnection cn, double usdToCadRate, CancellationToken ct)
     {
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
-        cmd.CommandText = $"SELECT Org, SUM(-Amount) FROM [{_catalog}].dbo.GLSummary WHERE LEFT(LTRIM(Account), 4) = '1205' GROUP BY Org;";
+        cmd.CommandText = AllowanceSql;
+        cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = DateTime.Today.ToString("yyyyMM", CultureInfo.InvariantCulture) });
         using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
         using var r = cmd.ExecuteReader();
-        var total = 0.0;
+        var rows = new List<(string Org, double Amount)>();
         while (r.Read())
-            total += ExecutiveSummaryLoaderSupport.GetDouble(r, 1) * (OrgFx.IsUsaOrg(ExecutiveSummaryLoaderSupport.GetTrimmed(r, 0)) ? usdToCadRate : 1.0);
-        return total;
+            rows.Add((ExecutiveSummaryLoaderSupport.GetTrimmed(r, 0), ExecutiveSummaryLoaderSupport.GetDouble(r, 1)));
+        return SumAllowance(rows, usdToCadRate);
     }
 
     private OdbcConnection OpenConnection()
@@ -412,9 +430,9 @@ public sealed class ExecutiveSummaryDeltekLoader
 
         // Each of the two reads on its own (D57a): a zero is only suspicious for a read that worked.
         if ((firmHealth.DataLoaded || firmHealth.BilledLoaded) && firmHealth.NetServiceRevenue12Mo <= zeroThreshold)
-            issues.Add("Trailing-12mo billed is $0 — the read left every invoice line out (typically the accounts are written differently in Deltek, or the account list is wrong).");
+            issues.Add("Trailing-12mo billed is zero or less — the read left every invoice line out (typically the accounts are written differently in Deltek, or the account list is wrong).");
         if ((firmHealth.DataLoaded || firmHealth.LabourLoaded) && firmHealth.DirectLaborCost12Mo <= zeroThreshold)
-            issues.Add("Trailing-12mo Direct Labor Cost is $0 — the read left every timesheet line out (check the time codes and the overhead project numbers).");
+            issues.Add("Trailing-12mo Direct Labor Cost is zero or less — the read left every timesheet line out (check the time codes and the overhead project numbers).");
 
         return issues;
     }
@@ -480,6 +498,10 @@ public sealed class ExecutiveSummaryDeltekLoader
             CashOverlayLoaded = cash.OverlayLoaded,
             CashUnmatchedCad = cash.UnmatchedCad,
             CashUnmatchedUsd = cash.UnmatchedUsd,
+            CashUnmatchedLines = cash.Unmatched.Lines,
+            CashUnmatchedGrossCad = cash.Unmatched.GrossCad,
+            CashUnmatchedGrossUsd = cash.Unmatched.GrossUsd,
+            CashNoLedgerLineNote = cash.PostedNoLedgerLineNote(),
             CashPostedAheadNote = cash.PostedAhead.Note(),
             // D57 (Codex 20 Dec), D57a (third review)
             FirmHealthFromPeriod = firmHealth.FromPeriod,
@@ -489,7 +511,7 @@ public sealed class ExecutiveSummaryDeltekLoader
         };
 
         ExecutiveSummaryDeltekData Data() => new ExecutiveSummaryDeltekData(
-            cash.Total, cash.CombinedCadEquivalent, cash.Cad, cash.Usa, cash.Bcc, cash.UsdToCadRate, cash.Period, cash.History, cash.PerAccount,
+            cash.CombinedCadEquivalent, cash.Cad, cash.Usa, cash.Bcc, cash.UsdToCadRate, cash.Period, cash.History, cash.PerAccount,
             utilization.Pct, utilization.BillableHours, utilization.TotalHours, utilization.ProjectRows,
             ar.Outstanding, scopedArOutstanding, ar.Over60,
             ar.FirmwideOutstandingCadEquiv, ar.FirmwideOver60CadEquiv,

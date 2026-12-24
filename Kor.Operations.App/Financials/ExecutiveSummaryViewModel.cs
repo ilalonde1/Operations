@@ -294,6 +294,9 @@ namespace Kor.Operations.Financials
             }
             if (_lastUpdated.HasValue)
                 sb.AppendLine($"Last updated: {_lastUpdated.Value.LocalDateTime:yyyy-MM-dd HH:mm:ss}");
+            // 1-31b (third review, 23 Dec): the scope the scoped figures are for, as the copied text has it.
+            if (!string.IsNullOrEmpty(ScopeLabel))
+                sb.AppendLine($"{ScopeEcho} (the figures marked for the current scope; the firm-wide ones say so)");
             if (MaxPostedPeriod.HasValue)
                 sb.AppendLine($"Max posted period: {MaxPostedPeriod.Value:yyyy-MM-dd}");
 
@@ -461,6 +464,9 @@ namespace Kor.Operations.Financials
                 {
                     var scope = string.IsNullOrEmpty(k.ScopeBadgeText) ? "" : $" _({k.ScopeBadgeText})_";
                     sb.AppendLine($"- **{k.Title}:** {k.ValueText}{scope}");
+                    // 1-31a (third review): what the figure is made of, its rate and its assumptions; the copy had the value only.
+                    if (!string.IsNullOrWhiteSpace(k.SubText))
+                        sb.AppendLine($"  - {k.SubText.Trim()}");
                     if (!string.IsNullOrWhiteSpace(k.StatusMessage))
                         sb.AppendLine($"  - {k.StatusMessage}");
                 }

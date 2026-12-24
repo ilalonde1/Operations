@@ -236,9 +236,6 @@ GROUP BY ar.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
                 while (r.Read())
                 {
                     var wbs1Key = GetTrimmed(r, 0);
-                    if (wbs1Key.Length == 0)
-                        continue;
-
                     var bucket = GetTrimmed(r, 1);
                     var fx = string.Equals(bucket, "USA", StringComparison.OrdinalIgnoreCase) ? usdToCadRate : 1.0;
 
@@ -260,35 +257,8 @@ GROUP BY ar.WBS1, CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THE
                     if (HasNoOpenAmount(total, current, aged31, aged61, aged90, undated))
                         continue;
 
-                    if (byWbs.TryGetValue(wbs1Key, out var existing))
-                    {
-                        byWbs[wbs1Key] = existing with
-                        {
-                            ProjectName = string.IsNullOrWhiteSpace(existing.ProjectName) ? projectName : existing.ProjectName,
-                            Pm = string.IsNullOrWhiteSpace(existing.Pm) ? pm : existing.Pm,
-                            Total = existing.Total + total,
-                            Current = existing.Current + current,
-                            Aged31To60 = existing.Aged31To60 + aged31,
-                            Aged61To90 = existing.Aged61To90 + aged61,
-                            Aged90Plus = existing.Aged90Plus + aged90,
-                            OldestInvoiceDate = MergeOldest(existing.OldestInvoiceDate, oldest),
-                            Undated = existing.Undated + undated
-                        };
-                    }
-                    else
-                    {
-                        byWbs[wbs1Key] = new ArProjectOutstandingRow(
-                            wbs1Key,
-                            projectName,
-                            pm,
-                            total,
-                            current,
-                            aged31,
-                            aged61,
-                            aged90,
-                            oldest,
-                            undated);
-                    }
+                    AddProjectRow(byWbs, new ArProjectOutstandingRow(
+                        wbs1Key, projectName, pm, total, current, aged31, aged61, aged90, oldest, undated));
                 }
 
                 using var cmdDetail = cn.CreateCommand();
@@ -325,8 +295,7 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
                 using var rd = cmdDetail.ExecuteReader();
                 while (rd.Read())
                 {
-                    var w = GetTrimmed(rd, 0);
-                    if (w.Length == 0) continue;
+                    var w = JobOrNone(GetTrimmed(rd, 0));
                     var invoice = GetTrimmed(rd, 1);
                     var clientId = GetTrimmed(rd, 2);
                     var clientName = GetTrimmed(rd, 3);
@@ -356,6 +325,33 @@ LEFT JOIN [{_catalog}].dbo.Clendor cc
             var outstanding = rows.Sum(x => x.Total);
             var over60 = rows.Sum(x => x.Aged61To90 + x.Aged90Plus);
             return (outstanding, over60, rows, detail);
+        }
+
+        /// <summary>1-10a (third review, 23 Dec): the job shown for open AR on a line with no job number. Such a line is in the
+        /// firm-wide total; it used to be left out of the project list and of the invoice list, so neither added up to it and
+        /// the alert could say there was no old AR.</summary>
+        public const string NoJobWbs1 = "(no job)";
+
+        /// <summary>The job number, or the words for none.</summary>
+        public static string JobOrNone(string? wbs1) => string.IsNullOrWhiteSpace(wbs1) ? NoJobWbs1 : wbs1.Trim();
+
+        /// <summary>Adds one read row to the project list: a job already there is added up, a line with no job goes under
+        /// <see cref="NoJobWbs1"/>.</summary>
+        public static void AddProjectRow(IDictionary<string, ArProjectOutstandingRow> byWbs, ArProjectOutstandingRow row)
+        {
+            var key = JobOrNone(row.Wbs1);
+            byWbs[key] = !byWbs.TryGetValue(key, out var existing) ? row with { Wbs1 = key } : existing with
+            {
+                ProjectName = string.IsNullOrWhiteSpace(existing.ProjectName) ? row.ProjectName : existing.ProjectName,
+                Pm = string.IsNullOrWhiteSpace(existing.Pm) ? row.Pm : existing.Pm,
+                Total = existing.Total + row.Total,
+                Current = existing.Current + row.Current,
+                Aged31To60 = existing.Aged31To60 + row.Aged31To60,
+                Aged61To90 = existing.Aged61To90 + row.Aged61To90,
+                Aged90Plus = existing.Aged90Plus + row.Aged90Plus,
+                OldestInvoiceDate = MergeOldest(existing.OldestInvoiceDate, row.OldestInvoiceDate),
+                Undated = existing.Undated + row.Undated,
+            };
         }
 
         /// <summary>Second review 21 Dec, E6: a project is left out only when its total and every age bucket are zero. +100 at 91

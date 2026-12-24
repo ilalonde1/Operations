@@ -490,7 +490,8 @@ public sealed class MetricDetailVm : ObservableObject
                 r.PercentBilled,
                 r.PercentBilledWithUnposted,
                 r.ContributionPercent,
-                r.HasUnpostedBilling),
+                r.HasUnpostedBilling,
+                r.HasContribution),
             OnPropertyChanged,
             () =>
             {
@@ -526,7 +527,8 @@ public sealed class MetricDetailVm : ObservableObject
             nameof(BudgetBurnPageText));
         _utilizationGrid = new PaginatedGrid<KpiUtilizationRow, UtilizationRowVm>(
             UtilizationPageSize,
-            rows => rows.OrderByDescending(r => r.UtilizationPct).ThenByDescending(r => r.TotalHours),
+            // 1-28 (third review): a job with corrections only has no share; it sorts last, not among the zeros.
+            rows => rows.OrderByDescending(r => r.TotalHours > 0.0).ThenByDescending(r => r.UtilizationPct).ThenByDescending(r => r.TotalHours),
             r => new UtilizationRowVm(
                 r.Wbs1,
                 r.ProjectName,
@@ -674,6 +676,8 @@ public sealed class MetricDetailVm : ObservableObject
             lines.Add(ValueText.Trim());
         if (TrendStatusVisibility == Visibility.Visible)
             lines.Add(StatusMessage.Trim());
+        if (FxSplitVisibility == Visibility.Visible)
+            lines.Add(FxSplitText.Trim());   // D68a (third review, 23 Dec): the US dollars by year were on the window and not in the copied text
         lines.Add("");
         lines.Add("Definition:");
         lines.Add(Definition.Trim());
@@ -806,7 +810,7 @@ public sealed class MetricDetailVm : ObservableObject
                     CultureInfo.CurrentCulture,
                     "- {0} {1} | PM {2} | Billed incl. unposted {3:C0} | Fee {4:C0} | % billed {5} | % of total billed {6}",
                     row.Wbs1, row.ProjectName, row.Pm,
-                    row.FeeBilledWithUnposted, row.Fee, PercentText.Share(row.PercentBilledWithUnposted, row.Fee, "P1"), PercentText.Of(row.ContributionPercent, "P1")));
+                    row.FeeBilledWithUnposted, row.Fee, PercentText.Share(row.PercentBilledWithUnposted, row.Fee, "P1"), row.HasContribution ? PercentText.Of(row.ContributionPercent, "P1") : PercentText.None));
             }
         }
         if (_budgetBurnGrid.RowCount > 0)

@@ -210,7 +210,8 @@ public sealed class AdversarialRound1FiguresTests
     public void F5_TheTile_SaysTwelveCompleteMonths()
     {
         var d = SyntheticDeltekData.Default() with { GlPnlDataLoaded = true, GlPnlFromPeriod = 202512, GlPnlToPeriod = 202611 };
-        Assert.StartsWith("12 complete months (Dec 2025 - Nov 2026)", T.Kpi(T.Build(deltek: d), "Net Income (T12mo)").SubText, StringComparison.Ordinal);
+        // Third review 1-26: the months are those before the current one, as posted; whether each is complete is not checked, so it is not said.
+        Assert.StartsWith("The 12 months Dec 2025 - Nov 2026, as posted:", T.Kpi(T.Build(deltek: d), "Net Income (T12mo)").SubText, StringComparison.Ordinal);
     }
 
     // ---- 6 and 16: what the tiles say ----

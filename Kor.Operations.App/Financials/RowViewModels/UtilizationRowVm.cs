@@ -29,6 +29,6 @@ public sealed class UtilizationRowVm
         NonBillableHoursText = nonBillableHours.ToString("N1", CultureInfo.CurrentCulture);
         TotalHoursText = totalHours.ToString("N1", CultureInfo.CurrentCulture);
         // Only corrections (no hours, or less than none) have no percentage; it used to read 0%.
-        UtilizationPctText = totalHours > 0 ? utilizationPct.ToString("P1", CultureInfo.CurrentCulture) : "—";
+        UtilizationPctText = totalHours > 0 ? PercentText.Of(utilizationPct, "P1") : "—";
     }
 }

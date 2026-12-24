@@ -34,7 +34,6 @@ internal static class SyntheticDeltekData
         cashAccountRows ??= BuildCashRows(cashCad, cashUsa, cashBcc);
 
         return new AppFin.ExecutiveSummaryDeltekData(
-            CashTotal: cashCad + cashUsa + cashBcc,
             CashCombinedCadEquivalent: combinedCash,
             CashCad: cashCad,
             CashUsa: cashUsa,

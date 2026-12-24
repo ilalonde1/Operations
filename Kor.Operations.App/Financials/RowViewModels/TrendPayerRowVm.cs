@@ -40,6 +40,6 @@ public sealed class TrendPayerRowVm
     /// <summary>E1/E8: a share of a positive amount only; with nothing (or a credit) to divide by it is "n/a", never 0%.</summary>
     internal static string Ratio(double? part, double? whole)
         => part is null || whole is null ? "—"
-            : whole > AnalyticsThresholds.RoundingDollarFloor ? (part.Value / whole.Value).ToString("P1", CultureInfo.CurrentCulture)
+            : whole > AnalyticsThresholds.RoundingDollarFloor ? PercentText.Of(part.Value / whole.Value, "P1")   // 1-32b: no "-0.0%"
             : "n/a";
 }

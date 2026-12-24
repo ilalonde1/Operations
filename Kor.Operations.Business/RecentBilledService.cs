@@ -112,8 +112,9 @@ namespace Kor.Operations.Financials
             cmd.CommandTimeout = SqlTimeouts.Batch;
             // D62 (Codex 20 Dec): only CLOSED periods (before this calendar month), the same rule the Executive series
             // uses (period end on or before today). TOP 3 used to take an open or future-dated period as "latest".
+            // D62b (third review, 23 Dec): only the latest is read; the two before it are months of the calendar (LastThreeMonths).
             cmd.CommandText = $@"
-SELECT TOP 3 Period
+SELECT TOP 1 Period
 FROM [{_catalog}].dbo.PRSummaryMain
 WHERE Period IS NOT NULL AND LTRIM(RTRIM(Period)) <> ''
   AND LTRIM(RTRIM(Period)) < ?
@@ -123,16 +124,20 @@ ORDER BY Period DESC;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = DateTime.Today.ToString("yyyyMM", CultureInfo.InvariantCulture) });
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
             using var r = cmd.ExecuteReader();
-            var periods = new List<string>();
-            while (r.Read())
-            {
-                ct.ThrowIfCancellationRequested();
-                var period = GetTrimmed(r, 0);
-                if (period.Length == 6 && period.All(char.IsDigit))
-                    periods.Add(period);
-            }
-            return periods;
+            var latest = r.Read() ? GetTrimmed(r, 0) : string.Empty;
+            return LastThreeMonths(latest).ToList();
         }
+
+        /// <summary>
+        /// D62b (third review, 23 Dec): the latest closed month that has a client row, and the two calendar months before it, newest
+        /// first. They used to be the newest three months that HAVE a row, so a month in which nothing was billed was skipped
+        /// and an older one stood in for it. A month with no row is a month of zero, as on the Executive trend. Empty when
+        /// <paramref name="latest"/> is not a month.
+        /// </summary>
+        public static IReadOnlyList<string> LastThreeMonths(string latest)
+            => DateTime.TryParseExact(latest, "yyyyMM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month) && month.Year > 1
+                ? Enumerable.Range(0, 3).Select(back => month.AddMonths(-back).ToString("yyyyMM", CultureInfo.InvariantCulture)).ToList()
+                : Array.Empty<string>();
 
         private Dictionary<(string Period, string Bucket), (double Billed, double Earned)> LoadPerPeriodFirmwide(
             OdbcConnection cn, IReadOnlyList<string> periods, CancellationToken ct)
