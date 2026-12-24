@@ -74,7 +74,7 @@ namespace Kor.Operations.PMTools
         public double FeeRemaining => Fee - FeeBilledWithUnposted;
         public double PercentBilled => Math.Abs(Fee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilled / Fee : 0;
         public double PercentBilledWithUnposted => Math.Abs(Fee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / Fee : 0;
-        public bool   HasUnpostedBilling => UnpostedFeeBilled > 0.004;
+        public bool   HasUnpostedBilling => UnpostedBilling.Has(UnpostedFeeBilled);
         public string PercentBilledText => Math.Abs(Fee) <= AnalyticsThresholds.RoundingDollarFloor ? "—" : PercentBilled.ToString("P0");
         public string PercentBilledWithUnpostedText => Math.Abs(Fee) <= AnalyticsThresholds.RoundingDollarFloor ? "—" : PercentBilledWithUnposted.ToString("P0");
         /// <summary>D08 (row 2451): the ONE percent-to-colour rule, for the grid bars and the Excel cells
