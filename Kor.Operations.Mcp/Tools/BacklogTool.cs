@@ -11,7 +11,7 @@ namespace Kor.Operations.Mcp.Tools;
 /// <summary>
 /// Structured KOR-canonical Backlog snapshot. Wraps BacklogService:
 /// firmwide TotalFee / FeeBilled (the invoices) / Backlog /
-/// %Billed across all active projects, with project + client + PM
+/// %Billed across all active client jobs, with project + client + PM
 /// resolved server-side. TotalFee includes T&amp;M HourlyRevenue extras; the
 /// Billed side is the jobs' invoices (LedgerAR), current whether or not Deltek has posted the month.
 /// </summary>
@@ -31,7 +31,7 @@ public sealed class BacklogTool
 
     [McpServerTool(Name = "get_backlog")]
     [Description(
-        "Get KOR-canonical Backlog firmwide across all active projects: TotalFee (PR.Fee + T&M " +
+        "Get KOR-canonical Backlog firmwide across all active client jobs: TotalFee (PR.Fee + T&M " +
         "HourlyRevenue, or Billed when that is higher), Billed (the jobs' invoices, LedgerAR), " +
         "Backlog = TotalFee - Billed, and percentBilled. Plus per-project drilldown (50 max) " +
         "with resolved projectName / clientName / pm, sorted by backlog desc. Wraps BacklogService " +
@@ -98,6 +98,9 @@ public sealed class BacklogTool
                 backlog = result.FirmwideBacklog,
                 percentBilled = result.FirmwidePercentBilled,
             },
+            // 1-12d (third review): active jobs that are not client jobs; not in any figure above.
+            otherJobsLeftOut = !read ? null : new { count = result.OtherJobsLeftOut, backlog = result.OtherJobsBacklog },
+            assumptionsNotConfirmed = new[] { FinancialCaveats.BacklogClientJobsOnly },
             topProjects = !read ? null : result.TopProjects.Take(50).Select(r => new
             {
                 wbs1 = r.Wbs1,
@@ -113,8 +116,8 @@ public sealed class BacklogTool
                 percentBilled = r.PercentBilled,
             }),
             methodology =
-                "Canonical KOR Backlog per BacklogService. Scope: all active projects " +
-                "(PR.Status='A', master rows only). TotalFee = PR.Fee + HourlyRevenue (the invoices on " +
+                "Canonical KOR Backlog per BacklogService. Scope: all active client jobs " +
+                "(PR.Status='A', master rows only; job numbers that start with a letter, with 9 then a letter, or with 99 are left out). TotalFee = PR.Fee + HourlyRevenue (the invoices on " +
                 "tasks, WBS2 and WBS3, where pr.Fee=0), or Billed when that is higher: billing past the fee is part of the " +
                 "total fee, so backlog is never below 0. " +
                 "Billed = every invoice of the job: SUM(-LedgerAR.Amount), TransType='IN', Account prefix in " +

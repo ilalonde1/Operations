@@ -76,6 +76,9 @@ namespace Kor.Operations.Financials
         /// <summary>
         /// The backlog of the jobs read, apart from the reads so it can be tested. Third review, 23 Dec:
         /// 1-32c: the billed share of a job with no fee is null, not 0: there is nothing to take a share of.
+        /// 1-12d: client jobs only (<see cref="PrSummaryPeriod.IsClientJob"/>, the test the billing reads use). Every active
+        /// master job used to count, the overhead, staff and partner numbers included. What is left out is counted in
+        /// <see cref="BacklogResult.OtherJobsLeftOut"/> and <see cref="BacklogResult.OtherJobsBacklog"/>.
         /// </summary>
         public static BacklogResult Compose(
             IEnumerable<ActiveProjectRow> activeProjects,
@@ -89,6 +92,7 @@ namespace Kor.Operations.Financials
             double feeBilledSum = 0.0;
             double unpostedFeeBilledSum = 0.0;
             double backlogSum = 0.0;
+            var (otherJobs, otherBacklog) = (0, 0.0);
 
             foreach (var project in activeProjects)
             {
@@ -103,6 +107,13 @@ namespace Kor.Operations.Financials
                 var totalFee = JobFee.Total((project.Fee + hourly) * fx, billedTotal);
                 var backlog = totalFee - billedTotal;
                 var percentBilled = SafeDiv(billedTotal, totalFee);
+
+                if (!PrSummaryPeriod.IsClientJob(project.Wbs1))
+                {
+                    otherJobs++;
+                    otherBacklog += backlog;
+                    continue;
+                }
 
                 totalFeeSum += totalFee;
                 feeBilledSum += postedFeeBilled;
@@ -131,7 +142,11 @@ namespace Kor.Operations.Financials
                 FirmwidePercentBilled: SafeDiv(feeBilledSum + unpostedFeeBilledSum, totalFeeSum),
                 ActiveProjectCount: rows.Count,
                 TopProjects: rows.OrderByDescending(r => r.Backlog).Take(50).ToList(),
-                DataLoaded: true);
+                DataLoaded: true)
+            {
+                OtherJobsLeftOut = otherJobs,
+                OtherJobsBacklog = otherBacklog,
+            };
         }
 
         private List<ActiveProjectRow> LoadActiveProjectsFirmwide(OdbcConnection cn, CancellationToken ct)
@@ -258,6 +273,10 @@ WHERE UPPER(COALESCE(pr.Status,'')) = 'A'
         // D56 (Codex 20 Dec): which read failed when DataLoaded is false.
         string? Failure = null)
     {
+        /// <summary>1-12d: the active jobs that are not client jobs, and the backlog they would add. In no figure here.</summary>
+        public int OtherJobsLeftOut { get; init; }
+        public double OtherJobsBacklog { get; init; }
+
         public static readonly BacklogResult Empty = new(
             0.0, 0.0, 0.0, 0.0, null, 0,
             Array.Empty<BacklogProjectRow>(),

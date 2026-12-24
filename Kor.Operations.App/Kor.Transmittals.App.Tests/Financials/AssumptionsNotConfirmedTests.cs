@@ -180,7 +180,7 @@ public sealed class AssumptionsNotConfirmedTests
     {
         var a = FinancialCaveats.AssumeCashIncludes1120;
         Assert.Contains(a, Def("Exec_CashPosition"));
-        Assert.Contains("the newest month may be unfinished. \" + FinancialCaveats.AssumeCashIncludes1120,", Exec);
+        Assert.Contains("the newest month may be unfinished. \" + CashCaveats(deltek),", Exec);   // third review 1-21b: Liquidity says it too (ThirdReviewPackage1Tests)
         Assert.Contains("assumptionsNotConfirmed = new[] { FinancialCaveats.AssumeCashIncludes1120 }", Tool("CashTool.cs"));
         // The sentence names the accounts the app is set to count: if the setting changes, the sentence must.
         Assert.Contains("<add key=\"Financials.Cash.AccountWhitelist\" value=\"1110.00,1120.00,1170.00\"/>", Src("Kor.Operations.App", "App.config"));

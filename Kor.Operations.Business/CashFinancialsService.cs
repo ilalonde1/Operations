@@ -77,10 +77,11 @@ namespace Kor.Operations.Financials
             Dictionary<(string Account, string Org), double> overlay;
             // D60 (Codex 20 Dec): a failed overlay read is reported (OverlayLoaded false), not shown as "no activity".
             var overlayLoaded = true;
-            var (unmatchedCad, unmatchedUsd) = (0.0, 0.0);
+            var unmatched = CashUnmatched.None;
+            var noLedgerLine = (Cad: 0.0, Usd: 0.0);
             try
             {
-                (overlay, unmatchedCad, unmatchedUsd) = LoadUnpostedCashOverlay(cn, banks, targetPeriod, ct);
+                (overlay, unmatched, noLedgerLine) = LoadUnpostedCashOverlay(cn, banks, targetPeriod, usdAccounts, ct);
                 Log.Information(
                     "CashFinancialsService overlay: banks={Banks}, targetPeriod={Period}, rows={Rows}, total={Total}",
                     banks.Count, targetPeriod, overlay.Count, overlay.Values.Sum());
@@ -118,9 +119,12 @@ namespace Kor.Operations.Financials
             {
                 var combinedNoHistory = overlayBuckets.Cad + (overlayBuckets.Usa * fxRate) + overlayBuckets.Bcc;
                 return new CashFinancialsResult(targetPeriod, overlayBuckets.Cad, overlayBuckets.Usa, overlayBuckets.Bcc,
-                    combinedNoHistory, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatchedCad, UnmatchedUsd: unmatchedUsd)
+                    combinedNoHistory, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatched.Cad, UnmatchedUsd: unmatched.Usd)
                 {
                     PostedAhead = postedAhead,
+                    Unmatched = unmatched,
+                    PostedNoLedgerLineCad = noLedgerLine.Cad,
+                    PostedNoLedgerLineUsd = noLedgerLine.Usd,
                 };
             }
 
@@ -130,8 +134,11 @@ namespace Kor.Operations.Financials
             var usa = latestPosted.Usa + overlayBuckets.Usa;
             var bcc = latestPosted.Bcc + overlayBuckets.Bcc;
             var combined = cad + (usa * fxRate) + bcc;
-            return new CashFinancialsResult(latestPosted.Period, cad, usa, bcc, combined, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatchedCad, UnmatchedUsd: unmatchedUsd)
+            return new CashFinancialsResult(latestPosted.Period, cad, usa, bcc, combined, fxRate, perAccount, history, overlayBuckets, OverlayLoaded: overlayLoaded, UnmatchedCad: unmatched.Cad, UnmatchedUsd: unmatched.Usd)
             {
+                Unmatched = unmatched,
+                PostedNoLedgerLineCad = noLedgerLine.Cad,
+                PostedNoLedgerLineUsd = noLedgerLine.Usd,
                 // 3-8: a balance month that cannot be read as a period says it has no year; it used to pass as this year's.
                 FxNote = "US dollars at the rate of the year of the balance date: " + FxRates.YearNote(fx.ForPeriod(latestPosted.Period, FxConfiguredUse.Cash)) + ".",
                 PostedAhead = postedAhead,
@@ -150,6 +157,9 @@ namespace Kor.Operations.Financials
         /// D60 (Codex 20 Dec): the bank account a sub-ledger line belongs to. The full account and org first; a 4-character
         /// prefix only when exactly one bank account of that org has it. Two accounts sharing the prefix used to send the
         /// whole overlay to the first; now an ambiguous line goes to neither (null) and is reported.
+        /// 1-9c (third review, 23 Dec): the prefix only joins the short and the long way of writing ONE account ("1110" and
+        /// "1110.00"). A line on 1110.10 used to be added to bank account 1110.00, though the GL summary side matches the full
+        /// account, so it was added and could never be taken off.
         /// </summary>
         public static (string Account, string Org)? MatchOverlayAccount(
             IEnumerable<(string Account, string Org)> banks, string ledgerAccount, string ledgerOrg)
@@ -160,42 +170,77 @@ namespace Kor.Operations.Financials
             var exact = sameOrg.Where(b => string.Equals((b.Account ?? string.Empty).Trim(), acct, StringComparison.OrdinalIgnoreCase)).ToList();
             if (exact.Count == 1) return exact[0];
             var prefix = ExtractAccountPrefix(acct);
-            var byPrefix = sameOrg.Where(b => string.Equals(ExtractAccountPrefix(b.Account), prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            var byPrefix = sameOrg.Where(b => string.Equals(ExtractAccountPrefix(b.Account), prefix, StringComparison.OrdinalIgnoreCase)
+                && (IsShortForm(acct) || IsShortForm((b.Account ?? string.Empty).Trim()))).ToList();
             return byPrefix.Count == 1 ? byPrefix[0] : null;
         }
 
-        /// <summary>One ledger's cash lines onto the bank accounts: adds each matched line to <paramref name="matched"/> and
-        /// returns the net of the lines that match no single bank account (D60), CAD and USD apart, by the line's org.</summary>
-        public static (double Cad, double Usd) MatchLedgerLines(
+        private static bool IsShortForm(string account) => account.Length > 0 && account.Length <= 4;
+
+        /// <summary>The currency group of a cash account, one rule for a balance and for a ledger line (1-9e, third review, 23 Dec):
+        /// an account listed as a US dollar account is USA whatever its org; else its org, else its company. A line that matched
+        /// no account went by its org alone, so one on a listed US dollar account was named CAD.</summary>
+        public static string CurrencyGroup(string account, string? org, string? company, HashSet<string> usdAccounts)
+            => MatchesAccountSet(account, usdAccounts)
+                ? "USA"
+                : (!string.IsNullOrWhiteSpace(org) ? org : company ?? string.Empty).Trim().ToUpperInvariant();
+
+        /// <summary>One ledger's cash amounts onto the bank accounts by period: adds each matched one to <paramref name="matched"/> and
+        /// returns those that match no single bank account (D60), CAD and USD apart. 1-9d (third review, 23 Dec): with how many
+        /// there are and their size whatever the sign, so +100 and -100 no longer read as nothing to report.</summary>
+        public static CashUnmatched MatchLedgerLines(
             IReadOnlyCollection<(string Account, string Org)> banks,
-            IEnumerable<(string Account, string Org, double Amount)> lines,
-            Dictionary<(string Account, string Org), double> matched)
+            IEnumerable<CashLedgerAmount> lines,
+            Dictionary<(string Account, string Org, string Period), CashLedgerSum> matched,
+            HashSet<string> usdAccounts)
         {
-            var (cad, usd) = (0.0, 0.0);
-            foreach (var (account, org, amount) in lines)
+            var left = CashUnmatched.None;
+            foreach (var line in lines)
             {
-                if (MatchOverlayAccount(banks, account, org) is { } bank)
+                if (MatchOverlayAccount(banks, line.Account, line.Org) is { } bank)
                 {
-                    matched[bank] = matched.GetValueOrDefault(bank) + amount;
+                    var key = (bank.Account, bank.Org, line.Period);
+                    matched.TryGetValue(key, out var sum);
+                    matched[key] = new CashLedgerSum(sum.ToDate + line.Amount, sum.Lines + line.Lines);
                     continue;
                 }
-                Log.Warning("CashFinancialsService overlay: ledger line {Account}/{Org} ({Amount}) matched no single bank account.", account, org, amount);
-                if (OrgFx.IsUsaOrg(org))
-                    usd += amount;
-                else
-                    cad += amount;
+                if (line.LinesToDate == 0 || line.Size == 0.0) continue;   // dated after today only: they are in no figure
+                Log.Warning("CashFinancialsService overlay: ledger line {Account}/{Org} ({Amount}) matched no single bank account.", line.Account, line.Org, line.Amount);
+                left += CurrencyGroup(line.Account, line.Org, null, usdAccounts) == "USA"
+                    ? new CashUnmatched(0.0, line.Amount, 0.0, line.Size, line.LinesToDate)
+                    : new CashUnmatched(line.Amount, 0.0, line.Size, 0.0, line.LinesToDate);
             }
-            return (Math.Round(cad, 2), Math.Round(usd, 2));
+            return left;
         }
 
-        private (Dictionary<(string Account, string Org), double> Overlay, double UnmatchedCad, double UnmatchedUsd) LoadUnpostedCashOverlay(
-            OdbcConnection cn, List<BankAcct> banks, string targetPeriod, CancellationToken ct)
+        /// <summary>
+        /// The ledger amounts of one ledger's cash accounts, by account, org and period: what is dated up to today, and how many lines
+        /// there are at any date. 1-8b (third review, 23 Dec): the lines Deltek marks "do not post" are left out, by the one rule
+        /// for reading the ledgers (LedgerSql). Values in order: the day after today three times, the first period, the account prefixes.
+        /// </summary>
+        public static string OverlaySql(string catalog, string ledger, int prefixCount) => $@"
+SELECT LTRIM(RTRIM(COALESCE(Account,''))) AS Acct,
+       COALESCE(Org,'') AS Org,
+       Period,
+       SUM(CASE WHEN TransDate < ? THEN COALESCE(Amount,0) ELSE 0 END) AS Amt,
+       COUNT(*) AS Lines,
+       SUM(CASE WHEN TransDate < ? THEN ABS(COALESCE(Amount,0)) ELSE 0 END) AS Size,
+       SUM(CASE WHEN TransDate < ? THEN 1 ELSE 0 END) AS LinesToDate
+FROM [{catalog}].dbo.{ledger}
+WHERE Period >= ?
+  AND {LedgerSql.PostsToGl()}
+  AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ({string.Join(",", Enumerable.Repeat("?", prefixCount))})
+GROUP BY LTRIM(RTRIM(COALESCE(Account,''))), COALESCE(Org,''), Period;";
+
+        private (Dictionary<(string Account, string Org), double> Overlay, CashUnmatched Unmatched, (double Cad, double Usd) NoLedgerLine) LoadUnpostedCashOverlay(
+            OdbcConnection cn, List<BankAcct> banks, string targetPeriod, HashSet<string> usdAccounts, CancellationToken ct)
         {
-            var result = new Dictionary<(string, string), double>();
-            var (unmatchedCad, unmatchedUsd) = (0.0, 0.0);
+            var result = new Dictionary<(string Account, string Org, string Period), CashLedgerSum>();
+            var nothing = (new Dictionary<(string Account, string Org), double>(), CashUnmatched.None, (0.0, 0.0));
+            var unmatched = CashUnmatched.None;
             var bankAccounts = banks.Select(b => (b.Account, b.Org)).ToList();
             var fromPeriod = OverlayFromPeriod(targetPeriod);
-            if (fromPeriod.Length == 0) return (result, 0.0, 0.0);
+            if (fromPeriod.Length == 0) return nothing;
 
             // Reduce CFGBanks rows to the set of 4-char account prefixes we need
             // to query. KOR's Account column is varchar 'NNNN.00' but other
@@ -206,16 +251,7 @@ namespace Kor.Operations.Financials
                 .Where(p => p.Length > 0)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            if (prefixes.Count == 0) return (result, 0.0, 0.0);
-
-            // Allowed (account-prefix, org) keys the GL side recognises. Used
-            // to discard sub-ledger rows that hit a cash account but on an Org
-            // we don't track (intercompany legs, journals tagged to a holding
-            // Org, etc.) so the overlay matches the GL bucketing exactly.
-            var bankKeys = banks
-                .Select(b => (Prefix: ExtractAccountPrefix(b.Account), Org: (b.Org ?? string.Empty).Trim()))
-                .Where(k => k.Prefix.Length > 0)
-                .ToHashSet();
+            if (prefixes.Count == 0) return nothing;
 
             // Query each sub-ledger that can touch a cash account. Filter by
             // account prefix and by period, from fromPeriod on. What GLSummary
@@ -228,49 +264,45 @@ namespace Kor.Operations.Financials
             {
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
-                var placeholders = string.Join(",", Enumerable.Repeat("?", prefixes.Count));
                 // D60 (Codex 20 Dec): the full account is read (so two accounts sharing a prefix are told apart) and
-                // TransDate is bounded at today: a future-dated line used to pass the lower bound alone.
-                cmd.CommandText = $@"
-SELECT LTRIM(RTRIM(COALESCE(Account,''))) AS Acct,
-       COALESCE(Org,'') AS Org,
-       SUM(COALESCE(Amount,0)) AS Amt
-FROM [{_catalog}].dbo.{ledger}
-WHERE Period >= ?
-  AND TransDate < ?
-  AND LEFT(LTRIM(RTRIM(COALESCE(Account,''))), 4) IN ({placeholders})
-GROUP BY LTRIM(RTRIM(COALESCE(Account,''))), COALESCE(Org,'');";
+                // the amount is bounded at today: a future-dated line used to pass the lower bound alone.
+                cmd.CommandText = OverlaySql(_catalog, ledger, prefixes.Count);
 
+                for (var i = 0; i < 3; i++)
+                    cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = fromPeriod });
-                cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = DateTime.Today.AddDays(1) });
                 foreach (var p in prefixes)
                     cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = p });
 
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
                 using var r = cmd.ExecuteReader();
                 var rowsRead = 0;
-                var lines = new List<(string Account, string Org, double Amount)>();
+                var lines = new List<CashLedgerAmount>();
                 while (r.Read())
                 {
                     ct.ThrowIfCancellationRequested();
                     rowsRead++;
-                    var account = GetTrimmed(r, 0);
-                    var org = GetTrimmed(r, 1);
-                    var amt = GetDouble(r, 2);
-                    if (amt != 0.0) lines.Add((account, org, amt));
+                    lines.Add(new CashLedgerAmount(GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), GetDouble(r, 3), (int)GetDouble(r, 4), GetDouble(r, 5), (int)GetDouble(r, 6)));
                 }
 
                 // Map each ledger line back to the canonical (Account, Org) key that the GL side uses, so ApplyOverlay
                 // joins cleanly. A line on an Org the GL side does not track, or (D60) whose prefix matches two bank
                 // accounts, is not guessed at: its amount is stated on the tile and in the MCP answer (row 10464).
-                var (cad, usd) = MatchLedgerLines(bankAccounts, lines, result);
-                unmatchedCad += cad;
-                unmatchedUsd += usd;
+                unmatched += MatchLedgerLines(bankAccounts, lines, result, usdAccounts);
 
-                Log.Information("CashFinancialsService overlay {Ledger}: rowsRead={Read}, nonZero={Kept}", ledger, rowsRead, lines.Count);
+                Log.Information("CashFinancialsService overlay {Ledger}: rowsRead={Read}, nonZero={Kept}", ledger, rowsRead, lines.Count(l => l.Amount != 0.0));
             }
-            return (UnpostedCash(result, LoadPostedCash(cn, banks, fromPeriod, targetPeriod, ct)), unmatchedCad, unmatchedUsd);
+            var (overlay, noLedgerLine) = UnpostedCash(result, LoadPostedCash(cn, banks, fromPeriod, targetPeriod, ct));
+            var usdNoLine = noLedgerLine.Where(x => CurrencyGroup(x.Key.Account, x.Key.Org, null, usdAccounts) == "USA").Sum(x => x.Value);
+            return (overlay, unmatched, (Math.Round(noLedgerLine.Values.Sum() - usdNoLine, 2), Math.Round(usdNoLine, 2)));
         }
+
+        /// <summary>One ledger's lines on one account in one period: the net of those dated up to today, how many lines there are at any
+        /// date, and the size (whatever the sign) and number of those dated up to today.</summary>
+        public sealed record CashLedgerAmount(string Account, string Org, string Period, double Amount, int Lines, double Size, int LinesToDate);
+
+        /// <summary>The same, added up over the ledgers for one bank account and period.</summary>
+        public readonly record struct CashLedgerSum(double ToDate, int Lines);
 
         /// <summary>1-8c: the ledger lines of the periods the overlay compares, by account, period and posting run, with the part dated
         /// after today apart, and what the GL summary holds for the same accounts and periods; the split is <see cref="PostedAheadOf"/>.</summary>
@@ -352,7 +384,7 @@ GROUP BY z.Account, z.Org, z.Period, z.PostSeq;";
                 var tie = GlProfitLossService.TieToPostedLine(
                     month.SelectMany(x => new[] { Row(x.Line.PostSeq, "to today", x.Line.ToDate), Row(x.Line.PostSeq, "ahead", x.Line.Ahead) }).ToList(), line);
                 var ahead = tie.Rows.Where(r => r.Description == "ahead" && r.Posted.Length == 0).Sum(r => r.Amount);
-                var isUsd = OrgFx.IsUsaOrg(org) || MatchesAccountSet(account, usdAccounts);
+                var isUsd = CurrencyGroup(account, org, null, usdAccounts) == "USA";
                 if (!tie.Explained) { if (isUsd) unknownUsd += ahead; else unknownCad += ahead; }
                 else if (isUsd) usd += ahead;
                 else cad += ahead;
@@ -370,28 +402,38 @@ GROUP BY z.Account, z.Org, z.Period, z.PostSeq;";
                 ? end.AddMonths(1 - OverlayPeriods).ToString("yyyyMM", CultureInfo.InvariantCulture)
                 : string.Empty;
 
-        /// <summary>Per bank account: what the ledgers hold less what GLSummary holds, for the same periods, to the cent.
-        /// An account in only one of the two counts in full.</summary>
-        public static Dictionary<(string Account, string Org), double> UnpostedCash(
-            IReadOnlyDictionary<(string Account, string Org), double> ledger,
-            IReadOnlyDictionary<(string Account, string Org), double> posted)
-            => ledger.Keys.Union(posted.Keys)
-                .Select(k => (Key: k, Net: Math.Round(ledger.GetValueOrDefault(k) - posted.GetValueOrDefault(k), 2)))
-                .Where(x => x.Net != 0.0)
-                .ToDictionary(x => x.Key, x => x.Net);
+        /// <summary>
+        /// Per bank account: what the ledgers hold up to today less what GLSummary holds, month by month, to the cent.
+        /// 1-8a (third review, 23 Dec): a month of an account that is posted and has NO ledger line at any date is left as posted: there
+        /// is nothing in the ledgers to hold it against. It used to be taken off, so posted cash of 100 read 0. It comes back in
+        /// <c>NoLedgerLine</c>, so the tile says it is counted. Where the ledgers do hold lines for that month the figure is
+        /// theirs up to today, as before (posted lines dated after today are named by <see cref="PostedAheadOf"/>).
+        /// </summary>
+        public static (Dictionary<(string Account, string Org), double> Unposted, Dictionary<(string Account, string Org), double> NoLedgerLine) UnpostedCash(
+            IReadOnlyDictionary<(string Account, string Org, string Period), CashLedgerSum> ledger,
+            IReadOnlyDictionary<(string Account, string Org, string Period), double> posted)
+        {
+            static Dictionary<(string Account, string Org), double> ByAccount(IEnumerable<((string Account, string Org, string Period) Key, double Net)> months)
+                => months.GroupBy(x => (x.Key.Account, x.Key.Org))
+                    .Select(g => (g.Key, Net: Math.Round(g.Sum(x => x.Net), 2)))
+                    .Where(x => x.Net != 0.0)
+                    .ToDictionary(x => x.Key, x => x.Net);
+            return (ByAccount(ledger.Select(l => (l.Key, l.Value.ToDate - posted.GetValueOrDefault(l.Key)))),
+                ByAccount(posted.Where(p => !ledger.TryGetValue(p.Key, out var l) || l.Lines == 0).Select(p => (p.Key, p.Value))));
+        }
 
-        /// <summary>GLSummary's net per bank account from <paramref name="fromPeriod"/> to <paramref name="toPeriod"/>.</summary>
-        private Dictionary<(string Account, string Org), double> LoadPostedCash(
+        /// <summary>GLSummary's net per bank account and period from <paramref name="fromPeriod"/> to <paramref name="toPeriod"/>.</summary>
+        private Dictionary<(string Account, string Org, string Period), double> LoadPostedCash(
             OdbcConnection cn, List<BankAcct> banks, string fromPeriod, string toPeriod, CancellationToken ct)
         {
-            var posted = new Dictionary<(string, string), double>();
+            var posted = new Dictionary<(string, string, string), double>();
             using var cmd = cn.CreateCommand();
             cmd.CommandTimeout = SqlTimeouts.Batch;
             cmd.CommandText = $@"
-SELECT Account, Org, SUM(COALESCE(Amount,0)) AS Amt
+SELECT Account, Org, Period, SUM(COALESCE(Amount,0)) AS Amt
 FROM [{_catalog}].dbo.GLSummary
 WHERE Period >= ? AND Period <= ?
-GROUP BY Account, Org;";
+GROUP BY Account, Org, Period;";
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = fromPeriod });
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.VarChar, Value = toPeriod });
             using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { } });
@@ -399,11 +441,11 @@ GROUP BY Account, Org;";
             while (r.Read())
             {
                 ct.ThrowIfCancellationRequested();
-                var (account, org, amt) = (GetTrimmed(r, 0), GetTrimmed(r, 1), GetDouble(r, 2));
+                var (account, org, period, amt) = (GetTrimmed(r, 0), GetTrimmed(r, 1), GetTrimmed(r, 2), GetDouble(r, 3));
                 // The account and org exactly, as LoadCashHistory matches them.
                 var bank = banks.FirstOrDefault(b => string.Equals(b.Account, account, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(b.Org, org, StringComparison.OrdinalIgnoreCase));
-                if (bank != null) posted[(bank.Account, bank.Org)] = posted.GetValueOrDefault((bank.Account, bank.Org)) + amt;
+                if (bank != null) posted[(bank.Account, bank.Org, period)] = posted.GetValueOrDefault((bank.Account, bank.Org, period)) + amt;
             }
             return posted;
         }
@@ -428,12 +470,7 @@ GROUP BY Account, Org;";
                 augmented.Add(new CashAccountBalanceRow(row.Company, row.Account, row.Org, row.Currency, row.Balance + delta));
 
                 if (delta == 0.0) continue;
-                var classification = MatchesAccountSet(row.Account, usdAccounts)
-                    ? "USA"
-                    : (!string.IsNullOrWhiteSpace(row.Org)
-                        ? row.Org.Trim().ToUpperInvariant()
-                        : row.Company.Trim().ToUpperInvariant());
-                switch (classification)
+                switch (CurrencyGroup(row.Account, row.Org, row.Company, usdAccounts))
                 {
                     case "USA": usa += delta; break;
                     case "BCC": bcc += delta; break;
@@ -499,12 +536,7 @@ GROUP BY Period, Account, Org;";
                     byAccountPeriod[key] = (byAccountPeriod.TryGetValue(key, out var prev) ? prev : 0.0) + amt;
 
                     byPeriod.TryGetValue(period, out var cur);
-                    var classification = MatchesAccountSet(match.Account, usdAccounts)
-                        ? "USA"
-                        : (!string.IsNullOrWhiteSpace(match.Org)
-                            ? match.Org.Trim().ToUpperInvariant()
-                            : (match.Company ?? string.Empty).Trim().ToUpperInvariant());
-                    switch (classification)
+                    switch (CurrencyGroup(match.Account, match.Org, match.Company, usdAccounts))
                     {
                         case "USA": cur.Usa += amt; break;
                         case "BCC": cur.Bcc += amt; break;
@@ -531,7 +563,7 @@ GROUP BY Period, Account, Org;";
             }
 
             var perAccount = BuildPerAccountRows(banks, byAccountPeriod, ordered, usdAccounts);
-            if (cumulative.Count > 12) cumulative = cumulative.TakeLast(12).ToList();
+            if (cumulative.Count > 12) cumulative = cumulative.TakeLast(12).ToList();   // the last 12 months with an entry (1-21c): a month with none has no row
             return (cumulative, perAccount);
         }
 
@@ -622,11 +654,7 @@ WHERE Period <= ? AND ({clauses});";
         }
 
         private static string ResolveCurrency(BankAcct b, HashSet<string> usdAccounts)
-        {
-            if (MatchesAccountSet(b.Account, usdAccounts)) return "USA";
-            var org = (!string.IsNullOrWhiteSpace(b.Org) ? b.Org : b.Company ?? string.Empty).Trim().ToUpperInvariant();
-            return org switch { "USA" => "USA", "BCC" => "BCC", _ => "CAD" };
-        }
+            => CurrencyGroup(b.Account, b.Org, b.Company, usdAccounts) switch { "USA" => "USA", "BCC" => "BCC", _ => "CAD" };
 
         private static HashSet<string> ParseAccountSet(string? raw)
             => (raw ?? string.Empty)
@@ -681,10 +709,24 @@ WHERE Period <= ? AND ({clauses});";
         double UnmatchedCad = 0.0,
         double UnmatchedUsd = 0.0)
     {
-        public double Total => Cad + Usa + Bcc;
+        // D59 (third review, 23 Dec): there is no total here of CAD, USD and BCC added as if they were one currency. The
+        // converted total is CombinedCadEquivalent.
 
         // The rate in words (FxRates): the year, the rate and, for a provisional one, the days it rests on and the last date.
         public string FxNote { get; init; } = "";
+
+        /// <summary>1-9d: the ledger lines that match no single bank account, with their count and size (the net is also in
+        /// UnmatchedCad and UnmatchedUsd).</summary>
+        public CashUnmatched Unmatched { get; init; } = CashUnmatched.None;
+
+        /// <summary>1-8a: cash the GL summary holds for a month in which the ledgers hold no line of the account. It IS in the figures.</summary>
+        public double PostedNoLedgerLineCad { get; init; }
+        public double PostedNoLedgerLineUsd { get; init; }
+
+        /// <summary>The sentence for it; empty when there is none.</summary>
+        public string PostedNoLedgerLineNote() => CashPostedAhead.Amounts(PostedNoLedgerLineCad, PostedNoLedgerLineUsd) is { Length: > 0 } amounts
+            ? $"In this figure as Deltek's GL summary has it, with no ledger line behind it: {amounts}. {FinancialCaveats.PostedCashNoLedgerLineCounted}"
+            : "";
 
         /// <summary>False when no cash figure was read (1-9a, third review): the read failed, or Deltek gave no bank account.
         /// The amounts are then zeros that stand for nothing; <see cref="NotLoadedReason"/> says why.</summary>
@@ -715,8 +757,19 @@ WHERE Period <= ? AND ({clauses});";
     /// </summary>
     public sealed record CashUnpostedOverlay(double Cad, double Usa, double Bcc)
     {
-        public double Total => Cad + Usa + Bcc;
         public static readonly CashUnpostedOverlay Zero = new(0.0, 0.0, 0.0);
+    }
+
+    /// <summary>
+    /// 1-9d (third review, 23 Dec): the ledger lines on a cash account that match no single bank account, CAD and USD apart: their net,
+    /// their size whatever the sign, and how many there are. +100 and -100 net to 0 and are still two lines in no figure.
+    /// </summary>
+    public sealed record CashUnmatched(double Cad, double Usd, double GrossCad, double GrossUsd, int Lines)
+    {
+        public static readonly CashUnmatched None = new(0.0, 0.0, 0.0, 0.0, 0);
+
+        public static CashUnmatched operator +(CashUnmatched a, CashUnmatched b)
+            => new(Math.Round(a.Cad + b.Cad, 2), Math.Round(a.Usd + b.Usd, 2), Math.Round(a.GrossCad + b.GrossCad, 2), Math.Round(a.GrossUsd + b.GrossUsd, 2), a.Lines + b.Lines);
     }
 
     /// <summary>
@@ -738,7 +791,7 @@ WHERE Period <= ? AND ({clauses});";
             return string.Join(" ", said);
         }
 
-        private static string Amounts(double cad, double usd)
+        internal static string Amounts(double cad, double usd)
             => string.Join(" and ", new[] { ("CAD", cad), ("USD", usd) }.Where(a => Math.Abs(a.Item2) > AnalyticsThresholds.RoundingDollarFloor)
                 .Select(a => string.Format(CultureInfo.CurrentCulture, "{0} {1:N0} of {2}", a.Item1, Math.Abs(a.Item2), a.Item2 < 0 ? "payments, net" : "receipts, net")));
     }
@@ -747,8 +800,6 @@ WHERE Period <= ? AND ({clauses});";
 
     public sealed record CashHistoryPoint(string Period, double Cad, double Usa, double Bcc)
     {
-        public double Total => Cad + Usa + Bcc;
-
         /// <summary>The CAD-per-USD rate of this month's balance: the rate of the year the month is in (FxRates). 0 when not set.</summary>
         public double UsdToCadRate { get; init; }
 

@@ -196,4 +196,21 @@ public static class FinancialCaveats
     /// overhead; whether Deltek's amounts already carry a burden is a fact of Deltek's setup that nobody has confirmed.</summary>
     public const string LabourCostAsRecorded =
         "Assumption, " + NotConfirmed + ": labour cost is the recorded labour cost, the sum of the regular, overtime and special overtime amounts on the timesheets as Deltek holds them, with no overhead added by the app. Whether those amounts already carry a burden is not known.";
+
+    // ── Third review, package 1 (23 Dec 2026): the Executive Summary's cash and invoices ──
+    /// <summary>Question 4 (row 1-9f): on the Cash tile and in get_cash_position, beside the rate.</summary>
+    public const string CashBalanceDateAssumed =
+        "Assumption, " + NotConfirmedByPartners + ": all US dollar cash is converted at the rate of the year of the last month Deltek's GL summary holds, also the ledger lines of a new year added to it.";
+
+    /// <summary>Question 5 (row 1-11d): on the Billings trend, beside "Invoices since".</summary>
+    public const string FuturePeriodInvoicesCounted =
+        "Assumption, " + NotConfirmedByPartners + ": \"Invoices since\" counts every invoice in a period after the last closed month, one entered for a month still to come included.";
+
+    /// <summary>Row 1-8a: said only when there is such cash (CashFinancialsResult.PostedNoLedgerLineNote).</summary>
+    public const string PostedCashNoLedgerLineCounted =
+        "Counting it is an assumption, " + NotConfirmed + ".";
+
+    /// <summary>Row 1-12d: in get_backlog, whose jobs are client jobs only.</summary>
+    public const string BacklogClientJobsOnly =
+        "Assumption, " + NotConfirmedByPartners + ": the backlog counts client jobs only; the overhead, staff, partner and intercompany numbers are left out, as they are from billings.";
 }

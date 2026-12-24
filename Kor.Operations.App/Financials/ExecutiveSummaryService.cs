@@ -47,15 +47,39 @@ namespace Kor.Operations.Financials
             "GL ONLY: what Deltek's GL summary holds, up to {0}. The ledgers could not be read, so receipts and payments not yet in the GL summary are left out.",
             PrSummaryPeriod.Label(d.CashPeriod));
 
-        /// <summary>Row 10464: ledger lines on a cash account that match no single bank account, CAD and USD apart; empty when none.</summary>
-        private static string CashUnmatchedText(ExecutiveSummaryDeltekData d)
+        /// <summary>Row 10464: ledger lines on a cash account that match no single bank account, CAD and USD apart; empty when none.
+        /// 1-9d (third review, 23 Dec): lines that cancel out (+100 and -100) are said too, with their size; they read as none.</summary>
+        internal static string CashUnmatchedText(ExecutiveSummaryDeltekData d)
         {
-            var parts = new[] { ("CAD", d.CashUnmatchedCad), ("USD", d.CashUnmatchedUsd) }
-                .Where(p => Math.Abs(p.Item2) > AnalyticsThresholds.RoundingDollarFloor)
-                .Select(p => string.Format(CultureInfo.CurrentCulture, "{0} {1:N0}", p.Item1, p.Item2));
+            var parts = new[] { (Code: "CAD", Net: d.CashUnmatchedCad, Gross: d.CashUnmatchedGrossCad), (Code: "USD", Net: d.CashUnmatchedUsd, Gross: d.CashUnmatchedGrossUsd) }
+                .Where(p => Math.Max(Math.Abs(p.Net), p.Gross) > AnalyticsThresholds.RoundingDollarFloor)
+                .Select(p => string.Format(CultureInfo.CurrentCulture,
+                    p.Gross - Math.Abs(p.Net) > AnalyticsThresholds.RoundingDollarFloor ? "{0} {1:N0} net, of {2:N0} in and out" : "{0} {1:N0}", p.Code, p.Net, p.Gross));
             var amounts = string.Join(" and ", parts);
             return amounts.Length == 0 ? "" : $"  Ledger lines not matched to a bank account: {amounts} (last {CashFinancialsService.OverlayPeriods} GL periods).";
         }
+
+        /// <summary>1-21b, 1-44b (third review, 23 Dec): what every figure that holds cash has to say of it, in one place, so that Liquidity
+        /// says what Cash Position does: the lines matched to no account, what is posted ahead, what is posted with no ledger
+        /// line, the balance date's rate and the account 1120 assumption.</summary>
+        internal static string CashCaveats(ExecutiveSummaryDeltekData d) => string.Join(" ", new[]
+            {
+                CashUnmatchedText(d).Trim(), d.CashPostedAheadNote, d.CashNoLedgerLineNote,
+                FinancialCaveats.CashBalanceDateAssumed, FinancialCaveats.AssumeCashIncludes1120,
+            }.Where(s => s.Length > 0));
+
+        /// <summary>D62a (third review, 23 Dec): the jobs in scope have no closed month in Deltek's project summary. The two
+        /// trends used to read "Invoiced $0" and "$0", as if a closed month had been read.</summary>
+        internal const string NoClosedMonthYet = "No closed month yet";
+        private const string NoClosedMonthWhy = "The jobs in scope have no closed month in Deltek's project summary yet (their first entries are in the running month or later), so there is no month to show. That is not a zero.";
+
+        private static bool HasNoClosedMonth(ExecutiveSummaryDeltekData d)
+            => d.RevenueLoaded && string.IsNullOrWhiteSpace(d.SeriesLatestPeriod) && d.BilledSeries.Length == 0 && d.ArSeries.Length == 0;
+
+        /// <summary>1-22a (third review): a job is in the over 60 list when EITHER old bucket holds an amount. The two were added first, so
+        /// +100 over 90 days and -100 at 61 to 90 dropped the job.</summary>
+        internal static bool HasOver60(double aged61To90, double aged90Plus)
+            => Math.Abs(aged61To90) > AnalyticsThresholds.RoundingDollarFloor || Math.Abs(aged90Plus) > AnalyticsThresholds.RoundingDollarFloor;
 
         /// <summary>Row 10464: open AR on lines with no due or invoice date, which no age bucket holds; empty when none. The
         /// project rows are already CAD-equivalent (ArFinancialsService converts each).</summary>
@@ -73,7 +97,7 @@ namespace Kor.Operations.Financials
         /// Row 10571, item 11: it said the reimbursed expenses were "about 1% of it", a share written in and not computed.</summary>
         internal const string NsrBasisText =
             "Net Service Revenue is every invoice line on the billing accounts, so it includes reimbursed expenses (accounts 4210 and 4220). " +
-            "USD is converted at the fixed rate of these screens, while Deltek costs hours on USA jobs at the rate of the day.";
+            "US dollar invoices are converted at the US dollar rate of the year they are in, while Deltek costs hours on USA jobs at the rate of the day.";
 
         /// <summary>Finding 1 (row 10464): the dividend from KOR's own US company, named where it is left out.</summary>
         internal static string OwnDividendText(ExecutiveSummaryDeltekData d)
@@ -91,6 +115,7 @@ namespace Kor.Operations.Financials
                 : "none is owed.";
             return old + (d.ArDoubtfulAllowance is { } allowance
                 ? string.Format(CultureInfo.CurrentCulture, " The books hold an allowance of {0:C0} for AR that may never be paid (account 1205), not taken off here.", allowance)
+                : d.ArDoubtfulAllowanceRead ? " The books hold no entry on the allowance for doubtful accounts (account 1205)."
                 : " The books' allowance for doubtful accounts (account 1205) could not be read.");
         }
 
@@ -364,7 +389,7 @@ namespace Kor.Operations.Financials
     return new ExecutiveKpi(
         "Cash Position",
         deltek.CashCombinedCadEquivalent.ToString("C0"),
-        overlayText + CashUnmatchedText(deltek) + (deltek.CashPostedAheadNote.Length == 0 ? "" : "  " + deltek.CashPostedAheadNote) + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, CAD-equivalent, each month at the US dollar rate of its own year; the newest month may be unfinished. " + FinancialCaveats.AssumeCashIncludes1120,
+        overlayText + "  " + breakdown + ". History rows show what the GL summary holds up to each month, without what is only in the ledgers, for the last 12 months that have an entry (a month with none has no row), CAD-equivalent, each month at the US dollar rate of its own year; the newest month may be unfinished. " + CashCaveats(deltek),
         "",
         null,
         deltek.CashHistory
@@ -414,7 +439,7 @@ namespace Kor.Operations.Financials
                     liquidity,
                     ArQualityText(deltek));
                 if (!deltek.CashOverlayLoaded) subText += " " + CashGlOnlyText(deltek);
-                if (deltek.CashPostedAheadNote.Length > 0) subText += " " + deltek.CashPostedAheadNote;
+                subText += " " + CashCaveats(deltek);
 
                 return new ExecutiveKpi(
                     "Liquidity (Cash + AR)",
@@ -512,7 +537,7 @@ namespace Kor.Operations.Financials
                 if (deltek == null) return ExecutiveKpi.DataUnavailable("AR > 60 Days", "Deltek AR dataset unavailable.", ScopeKind.Firmwide);
 
                 var ar60Rows = deltek.ArProjectRows
-                    .Where(a => Math.Abs(a.Aged61To90 + a.Aged90Plus) > AnalyticsThresholds.RoundingDollarFloor)
+                    .Where(a => HasOver60(a.Aged61To90, a.Aged90Plus))
                     .Select(a =>
                     {
                         rowByWbs.TryGetValue((a.Wbs1 ?? string.Empty).Trim(), out var proj);
@@ -551,7 +576,7 @@ namespace Kor.Operations.Financials
                 return new ExecutiveKpi(
                     "AR > 60 Days",
                     deltek.ArFirmwideOver60.ToString("C0"),
-                    "Open AR more than 60 days old, every job. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so its age is unknown and it is not counted here."),
+                    "Open AR more than 60 days old, every job. Days are counted from the due date when an invoice has one, else from the invoice date. Drilldown rows show firmwide AR aging and are not filtered by the Scope toggle." + UndatedArText(deltek, "so its age is unknown and it is not counted here."),
                     "",
                     null,
                     null,
@@ -624,9 +649,8 @@ namespace Kor.Operations.Financials
                         var billedAll = billedPosted + unposted;
                         var fee = (r?.TotalFee ?? 0.0) * fx;
                         var denominator = headline.TotalFeeBilledWithUnposted;
-                        var contribution = Math.Abs(denominator) > AnalyticsThresholds.RoundingDollarFloor
-                            ? (billedAll / denominator)
-                            : 0.0;
+                        var hasTotal = Math.Abs(denominator) > AnalyticsThresholds.RoundingDollarFloor;
+                        var contribution = hasTotal ? (billedAll / denominator) : 0.0;
                         return new KpiBillingsRow(
                             Wbs1: r?.Wbs1 ?? string.Empty,
                             ProjectName: r?.Name ?? string.Empty,
@@ -635,7 +659,7 @@ namespace Kor.Operations.Financials
                             UnpostedFeeBilled: unposted,
                             Fee: fee,
                             PercentBilled: r?.PercentBilled ?? 0.0,
-                            ContributionPercent: contribution);
+                            ContributionPercent: contribution) { HasContribution = hasTotal };
                     })
                     // Math.Abs threshold so credit memos / refunds (negative FeeBilled)
                     // stay in the list — headline sums them, drilldown must match.
@@ -738,7 +762,7 @@ namespace Kor.Operations.Financials
 
                 var caption = string.Format(
                     CultureInfo.CurrentCulture,
-                    "12 complete months ({0} - {1}): firmwide Net Income from the general ledger: Revenue {2:C0} - Expenses {3:C0}. Includes every expense in the chart of accounts (rent, software, admin staff, IT, marketing). It is BEFORE partner draws and profit share, which KOR posts to equity and not to expenses, so it is not what is left after the partners are paid. Same source as the GL P&L tab. Amounts in the USA org are converted to CAD-equivalent.{4}",
+                    "The 12 months {0} - {1}, as posted: firmwide Net Income from the general ledger: Revenue {2:C0} - Expenses {3:C0}. The expenses are those posted in Deltek, overhead included (rent, software, admin staff, IT, marketing). It is BEFORE partner draws and profit share, which KOR posts to equity and not to expenses, so it is not what is left after the partners are paid. Same source as the GL P&L tab. Amounts in the USA org are converted to CAD-equivalent.{4}",
                     FormatPeriod(deltek.GlPnlFromPeriod),
                     FormatPeriod(deltek.GlPnlToPeriod),
                     deltek.GlRevenue12Mo,
@@ -857,7 +881,11 @@ namespace Kor.Operations.Financials
     if (deltek == null) return ExecutiveKpi.DataUnavailable("Utilization", "Deltek timesheet dataset unavailable.", ScopeKind.Firmwide);
     // D56 (Codex 20 Dec): a failed timesheet read is "failed", not "no hours".
     if (!deltek.UtilizationLoaded) return ExecutiveKpi.DataUnavailable("Utilization", "The timesheet read from Deltek failed, so this figure is not shown. Try Refresh.", ScopeKind.Firmwide);
-    if (deltek.UtilizationTotalHours30 <= 0.0) return ExecutiveKpi.DataUnavailable("Utilization", "No timesheet hours found in the last 30 days.", ScopeKind.Firmwide);
+    // D58 (third review, 23 Dec): a period of corrections only has hours, and nothing to take a share of; it read "no hours found".
+    if (deltek.UtilizationTotalHours30 <= 0.0) return ExecutiveKpi.DataUnavailable("Utilization",
+        deltek.UtilizationTotalHours30 < 0.0 || deltek.UtilizationProjectRows.Count > 0
+            ? string.Format(CultureInfo.CurrentCulture, "The corrections of the last 30 days leave no positive hours ({0:N1} in all), so there is no share to give.", deltek.UtilizationTotalHours30)
+            : "No timesheet hours found in the last 30 days.", ScopeKind.Firmwide);
 
     var pct = deltek.UtilizationPct30;
     // D58 (Codex 20 Dec): the window is the 30 whole days before today (no future time), and the drill holds the same
@@ -880,7 +908,8 @@ namespace Kor.Operations.Financials
                 TotalHours: u.TotalHours,
                 UtilizationPct: u.UtilizationPct ?? 0.0);
         })
-        .OrderByDescending(u => u.UtilizationPct)
+        .OrderByDescending(u => u.TotalHours > 0.0)   // 1-28: corrections only have no share, and come last
+        .ThenByDescending(u => u.UtilizationPct)
         .ThenByDescending(u => u.TotalHours)
         .ToList();
 
@@ -954,7 +983,8 @@ namespace Kor.Operations.Financials
                 if (rows.Count == 0) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "No projects in current scope.", ScopeKind.Scoped);
                 // D56 (Codex 20 Dec): a failed series read is unavailable, not $0 invoiced.
                 if (!deltek.RevenueLoaded) return ExecutiveTrend.DataUnavailable("Billings (Invoiced) (latest 1 / 3 periods)", "The read of Deltek's project summary failed, so this trend is not shown. Try Refresh.", ScopeKind.Scoped);
-                var v = string.Format(
+                var noClosedMonth = HasNoClosedMonth(deltek);
+                var v = noClosedMonth ? NoClosedMonthYet : string.Format(
                     CultureInfo.CurrentCulture,
                     "Latest period: Invoiced {0:C0} | Last 3 periods: Invoiced {1:C0}",
                     deltek.Billed30,
@@ -975,6 +1005,8 @@ namespace Kor.Operations.Financials
                     ? ArRowsNotWorkedOut + ", so collection exposure is not shown. Try Refresh."
                     : !deltek.ArLoaded
                     ? ArReadFailed + ", so collection exposure is not shown. Try Refresh."
+                    : noClosedMonth
+                    ? string.Format(CultureInfo.CurrentCulture, "{0}  •  Collection exposure: not measurable (no closed month to set it against; open AR {1:C0})", NoClosedMonthWhy, deltek.ArScopedOutstanding)
                     : deltek.Billed90 > AnalyticsThresholds.RoundingDollarFloor
                     ? string.Format(CultureInfo.CurrentCulture, "Collection exposure: AR / last-3-period billing {0:P1}", deltek.ArScopedOutstanding / deltek.Billed90)
                     : string.Format(CultureInfo.CurrentCulture, "Collection exposure: not measurable (no positive billing in the last 3 periods; open AR {0:C0})", deltek.ArScopedOutstanding);
@@ -991,9 +1023,11 @@ namespace Kor.Operations.Financials
                         topExposure.Value.Name,
                         topExposure.Value.Over90,
                         topExposure.Value.Owing);
-                if (arNoBilling.Count > 0)
+                if (arNoBilling.Count > 0 && !noClosedMonth)
                     status += string.Format(CultureInfo.CurrentCulture, "  •  {0:N0} project(s) with open AR ({1:C0}) and no positive billing in the last 3 periods", arNoBilling.Count, arNoBilling.Sum(a => a.Amount));
                 if (!deltek.RevenuePayerRowsLoaded) status += BreakdownFailedText(deltek);
+                // 1-11d (third review): beside "Invoices since", which counts a period still to come.
+                if (deltek.RealtimeOverlayLoaded && deltek.LedgerArInvoicedSincePeriod > 0) status += "  •  " + FinancialCaveats.FuturePeriodInvoicesCounted;
                 return new ExecutiveTrend("Billings (Invoiced) (latest 1 / 3 periods)", v, status, deltek.BilledSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
             trends.Add(SafeTrend("AR Outstanding (Recent Months)", () =>
@@ -1028,8 +1062,11 @@ namespace Kor.Operations.Financials
                     .ToList();
                 var topAr = payerRows.Take(3).Select(r => $"{r.PayerName} ({r.ArOutstandingAmount:C0})").ToList();
                 var asOf = string.IsNullOrWhiteSpace(deltek.SeriesLatestPeriod)
-                    ? "Period-end AR from Deltek's project summary."
-                    : $"Balance at end of {PrSummaryPeriod.Label(deltek.SeriesLatestPeriod)}, the last closed month.";
+                    ? HasNoClosedMonth(deltek) ? NoClosedMonthWhy : "Period-end AR from Deltek's project summary."
+                    // 1-29 (third review): the series ends at the last closed month that has an entry for these jobs, which can be months ago.
+                    : $"Balance at end of {PrSummaryPeriod.Label(deltek.SeriesLatestPeriod)}, " + (deltek.SeriesLatestPeriod.Trim() == PrSummaryPeriod.LastComplete(now.Date).ToString(CultureInfo.InvariantCulture)
+                        ? "the last closed month."
+                        : "the latest month with an entry for the jobs in scope; the months closed since have none.");
                 // D63 (Codex 20 Dec): the chart is the period-end balance; the rows are open AR TODAY. Say both.
                 asOf += string.Format(CultureInfo.CurrentCulture, " The project rows are open AR as of today ({0:d}), not at that period end.", now.Date);
                 var status = topAr.Count == 0
@@ -1042,11 +1079,15 @@ namespace Kor.Operations.Financials
                 if (!deltek.RevenuePayerRowsLoaded) status += amountsRead
                     ? BreakdownFailedText(deltek)
                     : " The per-project breakdown could not be read, so the rows' invoiced column is not filled.";
-                return new ExecutiveTrend("AR Outstanding (Recent Months)", latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
+                return new ExecutiveTrend("AR Outstanding (Recent Months)", HasNoClosedMonth(deltek) ? NoClosedMonthYet : latest.ToString("C0"), status, deltek.ArSeries, payerRows, Scope: ScopeKind.Scoped);
             }, "This figure could not be worked out from what Deltek returned. Try Refresh."));
 
             trends.Add(SafeTrend("Delivery Risk (Critical Count)", () =>
             {
+                // 1-30, D66c (third review): one saved count was read; it is not "unavailable", there is nothing to draw a line to yet.
+                if (trend is { Length: 1 })
+                    return ExecutiveTrend.DataUnavailable("Delivery Risk (Critical Count)", string.Format(CultureInfo.CurrentCulture,
+                        "One count is saved so far ({0:N0} critical, {1:d}); a trend needs two.", trend[0].CriticalCount, trend[0].SnapshotDate), ScopeKind.Scoped);
                 if (trend == null || trend.Length < 2)
                     return ExecutiveTrend.DataUnavailable("Delivery Risk (Critical Count)", "Portfolio trend unavailable.", ScopeKind.Scoped);
 
@@ -1124,7 +1165,7 @@ namespace Kor.Operations.Financials
             // D61 (Codex 20 Dec): the alert's project rows carry the amount over 60 days, like the AR > 60 tile's rows.
             // They used to carry the project's whole balance (100 where 70 was over 60).
             var arRowsOver60 = arRowsAll
-                .Where(r => Math.Abs(r.Aged61To90 + r.Aged90Plus) > AnalyticsThresholds.RoundingDollarFloor)
+                .Where(r => HasOver60(r.Aged61To90, r.Aged90Plus))
                 .Select(r => r with { Total = r.Aged61To90 + r.Aged90Plus, Current = 0.0, Aged31To60 = 0.0 })
                 .ToList();
 
@@ -1489,7 +1530,7 @@ namespace Kor.Operations.Financials
     {
         public double FeeBilledWithUnposted => FeeBilled + UnpostedFeeBilled;
         public double PercentBilledWithUnposted => Math.Abs(Fee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / Fee : 0;
-        public bool   HasUnpostedBilling => UnpostedFeeBilled > AnalyticsThresholds.RoundingDollarFloor;
+        public bool   HasUnpostedBilling => UnpostedBilling.Has(UnpostedFeeBilled);
     }
 
     public sealed record KpiBillingsRow(
@@ -1502,9 +1543,11 @@ namespace Kor.Operations.Financials
         double PercentBilled,
         double ContributionPercent)
     {
+        /// <summary>1-32a (third review, 23 Dec): false when the scope's billing adds up to nothing, so there is no share to show.</summary>
+        public bool HasContribution { get; init; } = true;
         public double FeeBilledWithUnposted => FeeBilled + UnpostedFeeBilled;
         public double PercentBilledWithUnposted => Math.Abs(Fee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / Fee : 0;
-        public bool   HasUnpostedBilling => UnpostedFeeBilled > AnalyticsThresholds.RoundingDollarFloor;
+        public bool   HasUnpostedBilling => UnpostedBilling.Has(UnpostedFeeBilled);
     }
 
     public sealed record KpiBudgetBurnRow(

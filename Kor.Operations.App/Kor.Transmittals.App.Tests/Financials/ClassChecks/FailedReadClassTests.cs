@@ -56,7 +56,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
         }, null),
         ("CashLoaded", "D55", "cash", true, new[]
         {
-            "CashTotal", "CashCombinedCadEquivalent", "CashCad", "CashUsa", "CashBcc", "CashPeriod", "CashHistory",
+            "CashUnmatchedLines", "CashUnmatchedGrossCad", "CashUnmatchedGrossUsd", "CashNoLedgerLineNote", "CashCombinedCadEquivalent", "CashCad", "CashUsa", "CashBcc", "CashPeriod", "CashHistory",
             "CashPerAccount", "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd", "CashPostedAheadNote",
         }, null),
         ("RevenueLoaded", "D56", "PRSummaryMain revenue series", true, new[]
@@ -82,6 +82,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
         ("CashOverlayLoaded", "D60", "cash sub-ledger overlay", false, new[]
         {
             "CashOverlayCadEquivalent", "CashUnmatchedCad", "CashUnmatchedUsd", "CashPostedAheadNote",
+            "CashUnmatchedLines", "CashUnmatchedGrossCad", "CashUnmatchedGrossUsd", "CashNoLedgerLineNote",
         }, null),
         ("FirmHealthDataLoaded", "D55", "trailing-12-month firm health", true, new[]
         {
@@ -102,6 +103,7 @@ public sealed class FailedReadExecutiveSummaryClassTests
     internal static readonly string[] Unguarded =
     {
         "ArDoubtfulAllowance",   // null when it could not be read, and the tile says so
+        "ArDoubtfulAllowanceRead",   // tells that null from an account with no entry (1-23b); ThirdReviewPackage1Tests holds the three texts apart
         "CashUsdToCadRate", "ArFirmwideUsdToCadRate", "Fx",   // Fx: the rate read; a failed one says so itself (provisional, with the reason)
         "SchemaDriftMessages", "LoaderFailureMessages", "CollectionsSplitUnknownReason",
     };

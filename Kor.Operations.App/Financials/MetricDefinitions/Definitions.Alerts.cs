@@ -17,7 +17,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Signals elevated collection risk and potential dispute/billing-cycle issues.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Checks whether AR aged 61-90 plus 90+, every job, is greater than zero. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
+                "Checks whether AR aged 61-90 plus 90+, every job, is greater than zero. Days are counted from the due date when an invoice has one, else from the invoice date.",
             Formula = "Trigger when SUM(AR where age>60 days) > 0"
         };
         d["Alert_ProjectsOverBudget"] = new FinancialMetricDefinition
@@ -30,8 +30,9 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Flags immediate delivery budget overrun risk.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Triggers when any project has spent more engineering hours than its engineering budget.",
-            Formula = "Trigger when COUNT(projects with EngBudget-EngHrs<0) > 0"
+                "Triggers when any project has spent more engineering hours than its engineering budget.\n" +
+                "Projects with no engineering budget are left out: there is nothing to be over.",
+            Formula = "Trigger when COUNT(projects with EngBudget > 0 and EngBudget-EngHrs<0) > 0"
         };
         d["Alert_BacklogDeclining"] = new FinancialMetricDefinition
         {

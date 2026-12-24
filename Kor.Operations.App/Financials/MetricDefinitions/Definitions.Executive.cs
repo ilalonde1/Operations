@@ -38,7 +38,7 @@ internal static partial class FinancialMetricDefinitions
                 "but much of it is old: read it with AR > 60 Days. The tile states that share and the books' " +
                 "allowance for doubtful accounts (account 1205), which is not taken off the sum.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Cash Position (CAD-equivalent of all bank GL balances) + firmwide AR " +
+                "Cash Position (the bank accounts KOR counts as cash: what the general ledger holds plus what is in the ledgers up to today and not in it yet, CAD-equivalent) + firmwide AR " +
                 "(the balances of all open invoices, whatever scope is chosen).",
             Formula = "Cash (CAD-equiv) + Σ AR.InvBalanceSourceCurrency"
         };
@@ -69,7 +69,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Aging AR is a collection risk and can signal disputes or billing quality issues.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Adds up the open invoices more than 60 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it).",
+                "Adds up the open invoices more than 60 days old. Days are counted from the due date when an invoice has one, else from the invoice date.",
             Formula = "SUM(InvBalance) WHERE COALESCE(DueDate,InvoiceDate) < Today-60"
         };
         d["Exec_Backlog"] = new FinancialMetricDefinition
@@ -82,8 +82,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates future billing runway and remaining revenue on active work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (on this card it is not firm-wide; Ask AI is given this card's figure, for the scope shown, and can also work out a firm-wide one, over every active project, so it may quote either). Total fee = the fixed fee plus the hourly work (the invoices on tasks that carry no fee of their own), or the invoices to date when they are higher, so a job billed past its fee has a backlog of 0. Fee billed = the job's invoices in Deltek (accounts 4001, 4003, 4210, 4220 and 4240), current to today whether or not Deltek has posted the month. Backlog = total fee less fee billed. Amounts in the USA org are converted to CAD.",
-            Formula = "Backlog = SUM_scope(MAX(PR.Fee + HourlyRevenue, invoices)) - SUM_scope(invoices: SUM(-LedgerAR.Amount), TransType IN, the five invoice accounts); HourlyRevenue = the invoices on tasks (WBS2, WBS3) where pr.Fee=0; firm-wide (get_backlog) = every PR.Status='A' master project"
+                "Over the projects in the current scope (the hot list or All active, as chosen on the Financials window) (on this card it is not firm-wide; Ask AI is given this card's figure, for the scope shown, and can also work out a firm-wide one, over every active client job, so it may quote either). Total fee = the fixed fee plus the hourly work (the invoices on tasks that carry no fee of their own), or the invoices to date when they are higher, so a job billed past its fee has a backlog of 0. Fee billed = the job's invoices in Deltek (accounts 4001, 4003, 4210, 4220 and 4240), current to today whether or not Deltek has posted the month. Backlog = total fee less fee billed. Amounts in the USA org are converted to CAD.",
+            Formula = "Backlog = SUM_scope(MAX(PR.Fee + HourlyRevenue, invoices)) - SUM_scope(invoices: SUM(-LedgerAR.Amount), TransType IN, the five invoice accounts); HourlyRevenue = the invoices on tasks (WBS2, WBS3) where pr.Fee=0; firm-wide (get_backlog) = every PR.Status='A' master project that is a client job"
         };
         d["Exec_BillingsToDate"] = new FinancialMetricDefinition
         {
@@ -150,7 +150,7 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Net Income (T12mo)",
             Description =
                 "WHAT:\n" +
-                "Firmwide Net Income of the last 12 complete months from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses includes every overhead line in the chart of accounts (rent, software, admin salaries, IT, marketing, etc.). It is BEFORE partner draws and profit share: KOR posts those to equity (accounts 3100 and 3200), not to expenses, so they are not in this figure (in the 12 months to November 2026: draws 833,600 and profit share 454,978; the partner compensation expense accounts 8000 and 8100 were empty). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
+                "Firmwide Net Income of the last 12 complete months from Deltek's general ledger: Total Revenue minus Total Expenses, where Total Expenses includes the overhead posted in Deltek (rent, software, admin salaries, IT, marketing, etc.). It is BEFORE partner draws and profit share: KOR posts those to equity (accounts 3100 and 3200), not to expenses, so they are not in this figure (in the 12 months to November 2026: draws 833,600 and profit share 454,978; the partner compensation expense accounts 8000 and 8100 were empty). This is the same number the GL P&L tab shows on its Net Income grand-total row.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "This is the P&L's bottom line, before the partners are paid. Unlike Net Multiplier and Labor Margin (which are pre-overhead), this tile answers 'what did the firm make this past year, before partner draws and profit share?'. It leaves out the dividend from KOR's own US company (account 4500), named under the figure with its amount; the GL P&L tab shows that dividend as its own line and gives Net Income with and without it, and the Billed P&L's Net Income is a third figure (invoices, not the general ledger), also without the dividend. Say which one a report carries. " + FinancialCaveats.BadDebtNote + "\n\n" + string.Join("\n\n", FinancialCaveats.PostedPnlAssumptions) + "\n\n" +
                 "Read it alongside Labor Margin, but do not take the gap between the two as overhead. They cover different months (Labor Margin: the last 12 whole calendar months; this tile: the 12 months ending at the last posted GL month that is complete) and come from different records (Labor Margin: invoices and timesheet labor cost; this tile: the general ledger).\n\n" +
@@ -181,8 +181,8 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates how efficiently delivered effort is converting into billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "From the timesheets of the 30 whole days before today: total hours are regular, overtime and special overtime hours. Billable hours are those on any time code except 70 (Admin) and 80 (Non-Billable), leaving out the overhead project numbers (starting with a letter, with 9 then a letter, or with 99) and rejected timesheet lines. Only active employees are counted, in both totals: anyone Deltek lists as active (a blank status counts as active), or does not list as an employee of a company at all.",
-            Formula = "SUM(tkDetail RegHrs+OvtHrs+SpecialOvtHrs where LaborCode NOT IN (70,80), WBS1 not overhead ([A-Z]%, 9[A-Z]%, 99%), and LineItemApprovalStatus <> 'R') / SUM(all hours); employees with an EMCompany row of Status A or blank, or with none"
+                "From the timesheets of the 30 whole days before today: total hours are regular, overtime and special overtime hours. Billable hours are those on any time code except 70 (Admin) and 80 (Non-Billable), leaving out the overhead project numbers (starting with a letter, with 9 then a letter, or with 99) and rejected timesheet lines. Only active employees are counted, in both totals: anyone Deltek lists with status A, or with no status recorded, or does not list as an employee of a company at all; a status saved as empty text does not count as active.",
+            Formula = "SUM(tkDetail RegHrs+OvtHrs+SpecialOvtHrs where LaborCode NOT IN (70,80), WBS1 not overhead ([A-Z]%, 9[A-Z]%, 99%), and LineItemApprovalStatus <> 'R') / SUM(all hours); employees with an EMCompany row of Status A or NULL, or with no row"
         };
         d["Exec_Billed3090"] = new FinancialMetricDefinition
         {

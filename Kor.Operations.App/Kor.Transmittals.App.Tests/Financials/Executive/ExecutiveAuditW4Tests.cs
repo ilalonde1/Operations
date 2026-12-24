@@ -100,15 +100,17 @@ public sealed class ExecutiveAuditW4Tests
     [Fact]
     public void LedgerLinesThatMatchNoBankAccount_AreAddedUp_PerCurrency()
     {
-        var matched = new System.Collections.Generic.Dictionary<(string, string), double>();
+        var matched = new Dictionary<(string Account, string Org, string Period), CashFinancialsService.CashLedgerSum>();
+        static CashFinancialsService.CashLedgerAmount Line(string account, string org, double amount) => new(account, org, "202612", amount, 1, Math.Abs(amount), 1);
         var left = CashFinancialsService.MatchLedgerLines(Banks, new[]
         {
-            ("1110.00", "CAD", 500.0), ("1110", "CAD", 50.0),            // the account, then its one-account prefix
-            ("1199.00", "CAD", 1_000.0), ("1110.00", "HOLD", -200.0),    // no such account; an org with no bank
-            ("1199.00", "USA", 300.0),
-        }, matched);
-        Assert.Equal((800.0, 300.0), left);
-        Assert.Equal(550.0, Assert.Single(matched).Value, 6);
+            Line("1110.00", "CAD", 500.0), Line("1110", "CAD", 50.0),            // the account, then its short form
+            Line("1199.00", "CAD", 1_000.0), Line("1110.00", "HOLD", -200.0),    // no such account; an org with no bank
+            Line("1199.00", "USA", 300.0),
+        }, matched, new HashSet<string>());
+        Assert.Equal((800.0, 300.0), (left.Cad, left.Usd));
+        Assert.Equal((1_200.0, 300.0, 3), (left.GrossCad, left.GrossUsd, left.Lines));   // third review 1-9d
+        Assert.Equal(550.0, Assert.Single(matched).Value.ToDate, 6);
     }
 
     [Theory]
@@ -144,12 +146,15 @@ public sealed class ExecutiveAuditW4Tests
     public void E5_APartlySummarisedMonth_StillCountsItsUnpostedCash()
     {
         (string, string) cad = ("1110.00", "CAD"), usa = ("1170.00", "USA"), old = ("1120.00", "CAD");
-        var add = CashFinancialsService.UnpostedCash(
-            new System.Collections.Generic.Dictionary<(string Account, string Org), double> { [cad] = 80_132.57, [usa] = 500.10 },
-            new System.Collections.Generic.Dictionary<(string Account, string Org), double> { [cad] = 63_070.07, [usa] = 500.10, [old] = 25.0 });
+        static (string Account, string Org, string Period) Dec((string Account, string Org) a) => (a.Account, a.Org, "202612");
+        var (add, noLine) = CashFinancialsService.UnpostedCash(
+            new Dictionary<(string Account, string Org, string Period), CashFinancialsService.CashLedgerSum> { [Dec(cad)] = new(80_132.57, 9), [Dec(usa)] = new(500.10, 1) },
+            new Dictionary<(string Account, string Org, string Period), double> { [Dec(cad)] = 63_070.07, [Dec(usa)] = 500.10, [Dec(old)] = 25.0 });
         Assert.Equal(17_062.50, add[cad], 2);
         Assert.False(add.ContainsKey(usa));   // fully in the summary: nothing to add
-        Assert.Equal(-25.0, add[old], 2);     // in the summary but not (or not yet dated) in the ledgers
+        // Third review 1-8a: in the summary with no ledger line at any date. It was taken off (-25); it stays, and is said.
+        Assert.False(add.ContainsKey(old));
+        Assert.Equal(25.0, Assert.Single(noLine).Value, 2);
         Assert.Equal("202610", CashFinancialsService.OverlayFromPeriod("202612"));
         Assert.Equal("202511", CashFinancialsService.OverlayFromPeriod("202601"));
         Assert.Equal("", CashFinancialsService.OverlayFromPeriod("n/a"));
@@ -268,6 +273,26 @@ public sealed class ExecutiveAuditW4Tests
         Assert.Equal("CatalogA", a.Catalog);
         Assert.Equal("CatalogB", b.Catalog);
         Assert.Equal(DeltekCatalogValidator.ResolveCatalog(null), blank.Catalog);
+        // Third review D69: the text sent, not only the property, read from A after B was built.
+        Assert.Contains("FROM [CatalogA].dbo.GLSummary", a.AllowanceSql, StringComparison.Ordinal);
+        Assert.Contains("FROM [CatalogB].dbo.GLSummary", b.AllowanceSql, StringComparison.Ordinal);
+    }
+
+    /// <summary>Third review D69: every table named in the texts of the two loaders that take the catalog as an argument is in the
+    /// catalog they were given, never the shared default. Read in the source. DOES NOT COVER: the text as sent (these commands
+    /// are built on an open connection).</summary>
+    [Fact]
+    public void D69_TwoLoaders_CommandTextNamesItsOwnCatalog()
+    {
+        var root = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !System.IO.Directory.Exists(System.IO.Path.Combine(root.FullName, "Kor.Operations.Business"))) root = root.Parent;
+        foreach (var file in new[] { "RevenueLoader.cs", "GlPnlT12moLoader.cs" })
+        {
+            var code = System.IO.File.ReadAllText(System.IO.Path.Combine(root!.FullName, "Kor.Operations.App", "Financials", "Loaders", file));
+            var tables = System.Text.RegularExpressions.Regex.Matches(code, @"\[([^\]]+)\]\.dbo\.");
+            Assert.NotEmpty(tables);
+            Assert.All(tables, t => Assert.Equal("{catalog}", t.Groups[1].Value));
+        }
     }
 
 

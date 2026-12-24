@@ -140,11 +140,12 @@ public sealed class ReconciliationTests
     [Fact]
     public void ArTrend_NamesTheClosedMonthItEndsOn()
     {
-        var deltek = SyntheticDeltekData.Default() with { SeriesLatestPeriod = "202609" };
+        var closed = DateTime.Today.AddDays(1 - DateTime.Today.Day).AddMonths(-1);   // third review 1-29: only the month before today's is called that
+        var deltek = SyntheticDeltekData.Default() with { SeriesLatestPeriod = closed.ToString("yyyyMM", CultureInfo.InvariantCulture) };
 
         var trend = ExecutiveSummaryTestSupport.Trend(ExecutiveSummaryTestSupport.Build(deltek: deltek), "AR Outstanding (Recent Months)");
 
-        var month = new DateTime(2026, 9, 1).ToString("MMM yyyy", CultureInfo.CurrentCulture);
+        var month = closed.ToString("MMM yyyy", CultureInfo.CurrentCulture);
         Assert.StartsWith($"Balance at end of {month}, the last closed month.", trend.StatusMessage);
     }
 }

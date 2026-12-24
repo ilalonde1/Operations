@@ -44,7 +44,8 @@ public sealed class ArInvoiceRowVm
             : ClientId;
         InvoiceDateText = invoiceDate.HasValue ? invoiceDate.Value.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture) : string.Empty;
         DueDateText = dueDate.HasValue ? dueDate.Value.ToString("yyyy-MM-dd", CultureInfo.CurrentCulture) : string.Empty;
-        DaysPastDueText = daysPastDue.ToString("N0", CultureInfo.CurrentCulture);
+        // 1-10c (third review, 23 Dec): an invoice with no due and no invoice date has no age; it read 0 days.
+        DaysPastDueText = invoiceDate.HasValue || dueDate.HasValue ? daysPastDue.ToString("N0", CultureInfo.CurrentCulture) : PercentText.None;
         BalanceText = balance.ToString("C0", CultureInfo.CurrentCulture);
     }
 }

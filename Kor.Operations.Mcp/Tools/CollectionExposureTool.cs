@@ -119,7 +119,7 @@ public sealed class CollectionExposureTool
             methodology =
                 "FIRM-WIDE collection exposure. Numerator = ArFinancialsService firmwideOutstandingCadEquiv: AR on every job " +
                 "with an open balance, ACTIVE OR CLOSED (CAD-equiv, USA bucket FX-converted). Denominator = RecentBilledService " +
-                "Billed90: the billing of every client job over the latest 3 closed periods (period-anchored: whole accounting periods, not a 90-day calendar window; Org-bucketed, " +
+                "Billed90: the billing of every client job over the latest 3 closed periods (period-anchored: whole accounting periods, not a 90-day calendar window: the latest closed month with billing and the two calendar months before it, a month with none counting as zero; Org-bucketed, " +
                 "USA -> CAD, each month at the average rate of its own year); the intercompany, staff, partner and overhead jobs are left out of the billing. " +
                 "It is not the Executive Summary's collection exposure, which counts only the active jobs in its scope and reads lower " +
                 "(21 Dec 2026: 1.85 here, 1.22 on All active, 0.94 on the hot list; 830,551 of the AR was on 37 jobs no longer active). " +

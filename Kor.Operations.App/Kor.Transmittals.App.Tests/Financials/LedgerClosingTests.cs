@@ -246,8 +246,9 @@ public sealed class LedgerClosingTests
     public void D67_ADoubleClickedProject_IsLookedUpOnBothLists_AndAMissOrAFailureSaysSo()
     {
         var window = Src("Kor.Operations.App", "Financials", "MetricDetailWindow.xaml.cs");
-        Assert.Contains("watchlistOnly: true))", window, StringComparison.Ordinal);
-        Assert.Contains("watchlistOnly: false));", window, StringComparison.Ordinal);
+        // Third review D67a: each list is read on its own, in FindProjectAsync (KeptRowsOf23DecTests runs it).
+        Assert.Contains("onHotList = Find(await read(true));", window, StringComparison.Ordinal);
+        Assert.Contains("return onHotList ?? Find(await read(false));", window, StringComparison.Ordinal);
         Assert.Contains("is not an active project", window, StringComparison.Ordinal);
         Assert.Contains("could not be opened: {ex.Message}", window, StringComparison.Ordinal);
         Assert.DoesNotContain("Ignore navigation failures", window, StringComparison.Ordinal);

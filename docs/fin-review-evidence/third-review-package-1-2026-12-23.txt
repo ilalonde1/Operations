@@ -1,0 +1,84 @@
+Third Codex review of Financials, package 1 (Executive Summary, cash, receivables and their tools): the 52 rows open after commit ec95812e.
+Written 23 Dec 2026, branch fin-r38-b1. The Debug app was not started. Tests are in ThirdReviewPackage1Tests (App.Tests) unless another class is named;
+"Tools" is ThirdReviewPackage1ToolTests (Mcp.Tests); "Kept" is KeptRowsOf23DecTests, which ec95812e holds.
+
+FIGURES. No figure on a screen changes with today's data. Read LIVE (SELECT only) on 23 Dec 20:35 by CashPeriodLiveTests, old code and new code:
+  Cash, CAD and USD added as units for the comparison: 293,062.37 on ec95812e, 293,062.37 here, and equal to the ledgers.
+  1-8a: 0.00 posted with no ledger line. 1-8b: 0 lines marked "do not post" on the cash accounts. 1-9c, 1-9d: 0 lines matched to no account.
+  1-10a: 0 of 423 open receivable lines have no job; 1-10c: 0 have no date. Firm AR, project rows and invoice rows are each 2,246,216.81.
+  1-11d: 0 invoice lines in a later period. 1-22a: 0 of 203 jobs. 1-23a: 0 of 13 allowance entries are ahead.
+  D62b: the newest 3 months with a row are September to November 2026, the same 3 months as the calendar's.
+  get_backlog only (not a screen): 844 jobs before, 784 after; the 60 left out hold 0.00 of backlog, so 13,758,580.97 stays.
+What a screen shows changes on these inputs (none is in Deltek today):
+  1-8a  account posted 100 in a month with no ledger line: Cash, Liquidity +100 (it was taken off), and the tile says so, marked as an assumption.
+  1-8b  a "do not post" line on a cash account: no longer in Cash.     1-9c  a line on 1110.10: no longer in 1110.00; named as not matched.
+  1-10a an open invoice with no job: a "(no job)" row in both lists and in the alert's amount.   1-22a +100 / -100 in the two old buckets: the job is listed.
+  1-23a an allowance entry posted ahead: not in the amount.            D62b  a month with no row: counts as 0 (get_collection_exposure).
+
+ROW BY ROW (row: state; test)
+D56b  no change: the cached result handed to a cancelled caller is a good one (the ledger's own ruling).
+D57b  no change: get_firm_health returns no DSO, so no DSO of 0 is sent.
+D58   fixed: "The corrections of the last 30 days leave no positive hours". Utilization_NetNegativeHours_SaysCorrections; the tool half in Tools.GetUtilization...
+D59   fixed: CashTotal and three Total properties that added CAD, USD and BCC are gone. Cash_NoPropertyAddsUsdToCadUnconverted.
+D60   fixed by 1-8a, 1-8b, 1-9c.          D61  fixed by 1-10a, 1-10c.
+D62a  fixed: both trends read "No closed month yet" with the reason. BuildSeries_FutureOnly_IsNoClosedMonth_NotZero.
+D62b  fixed: the latest closed month with a row and the two calendar months before it. RecentBilled_MissingMonth_IsAZeroMonth_NotSkipped.
+      The first month is still one with a row, not simply last month: in the first days of a month, before Deltek has posted, last month would read 0.
+D66c  fixed by 1-30.
+D67b  no change: the message says in plain words that the job is not active.
+D68a  fixed: CopySummary_HoldsTheSplitByYear.
+D69   fixed: ExecutiveAuditW4Tests.D69_TwoLoaders_KeepTheirOwnCatalog (the allowance's text, A read after B is built) and
+      D69_TwoLoaders_CommandTextNamesItsOwnCatalog (every table of the two loaders, in the source).
+1-8a  fixed: Cash_PostedWithNoLedgerLine_IsNotTakenOff_AndIsSaid; ExecutiveAuditW4Tests.E5 now holds +25 where it held -25.
+      Not as the ledger wrote it: the split by posting run was not used for the figure. Where the ledgers hold lines for a month the figure is theirs up
+      to today (1-8c, on ec95812e), and splitting by run gives the same number whenever a run explains the month. Where none does, nothing changes.
+1-8b  fixed: CashOverlaySql_LeavesOutLinesThatDoNotPost.
+1-8d  no change: adding ledger lines after the summary's last month is the purpose.
+1-9b  no change: with no summary history, today's month is used; true and harmless.
+1-9c  fixed: Overlay_SamePrefixOtherAccount_IsUnmatched. "1110" and "1110.00" are still one account.
+1-9d  fixed: Unmatched_OffsettingLines_StillWarn; Tools.Cash_SaysWhatCancelsOut...
+1-9e  fixed: one classifier, CurrencyGroup. ALineOnAListedUsDollarAccount_IsUsDollars_MatchedOrNot.
+1-9f  left as it is and marked (question 4): the tile, Liquidity and get_cash_position carry FinancialCaveats.CashBalanceDateAssumed.
+1-10a fixed: Ar_BlankJobInvoice_IsARow_AndTheRowsAddUp.
+1-10b no change: firm AR netting to zero is not a real case (the ledger's own ruling).
+1-10c fixed: ArInvoiceRow_NoDate_ShowsADash; Tools.Ar_AnInvoiceWithNoDate_HasNoAge.
+1-11c no change: receivables of a malformed period count on purpose; it is money owed.
+1-11d left as it is and marked (question 5): InvoicesSince_SaysItCountsAPeriodStillToCome.
+1-11e fixed by D62b.
+1-12b fixed with package 5's one rule (UnpostedBilling, taken from f03c39de): HasUnpostedBilling_Credit_IsTrue.
+1-12d fixed and marked as an assumption in the tool: Tools.Backlog_LeavesOutOverheadJobs_AndSaysSo.
+1-13a, 1-13b, 1-13e  fixed on ec95812e; Tools.GetUtilization_FailedRead_SaysNotLoaded_NoZero holds them (it passed on the old code).
+1-13d fixed: ToolDefinitionDriftTests, two phrases that must be in the dictionary and in the tool.
+1-15a fixed: "zero or less". NegativeBilling_IsNotCalledZeroDollars_OnTheBanner.
+1-15c, 1-26, 1-27  fixed: TheWordsOfTheFirmTiles_SayWhatTheCodeDoes. 1-26: the one message for "failed, nothing posted, or no table" stays; telling
+      them apart needs GlPnlT12moLoader, another package's file.
+1-21a, 1-21b, 1-21c, 1-44b  fixed: every caveat of cash is built in one place (CashCaveats) and is on both tiles. Liquidity_SaysOfItsCash_WhatCashPositionSays.
+1-22a fixed: Ar60Rows_OffsettingOldBuckets_JobStays.      1-22b fixed: TheAgeOfAnInvoice_IsSaidAsARule_NotAsAReadingOfOneDay.   1-22c fixed by 1-10a.
+1-23a, 1-23b  fixed: Allowance_NoRows_IsNotAZero_AndAnEntryAheadIsNotInIt.
+1-28  fixed by D58 and 1-13d; a job with corrections only sorts last (same test as D58).
+1-29  fixed: ArTrend_LastRowMonthsAgo_IsNotCalledLastClosedMonth.       1-30 fixed: CriticalTrend_OnePoint_SaysTwoAreNeeded.
+1-31a, 1-31b  fixed: CopySummary_CarriesGlOnlyAndUnmatched_AndAskAiTheScope.
+1-32a fixed: Contribution_ZeroTotal_IsADash.      1-32b fixed: Ratio_TinyNegative_NoMinusZero.
+Counted: 52 rows = 43 fixed, 7 no change, 2 left and marked.
+
+RED, THEN GREEN. The old behaviour was put back in 14 files (26 edits and the two dictionary files), because the new tests call names the old code does not have.
+  App: 26 of 103 cases failed (20:37); 23 of the 25 tests of ThirdReviewPackage1Tests among them. Tools: 3 of 4 failed (20:36).
+  NOT SEEN FAILING: D62b and D59 (a new method and a removed property), D69, the MCP utilization test, and in a test that holds more than one row, the lines
+  after its first failing one.
+  With the code: the App's Financials and Morning Brief tests 1,252 of 1,253 (20:34); the Mcp tools and Ask tests 59 of 59.
+  The one that fails is not of this package: LedgerClosingTests.D79 looks for "_sideBySidePostedPresenter.ExportAsync(" in GlProfitLossView.xaml.cs, which
+  ec95812e replaced with PrepareExport and SaveAsync. It fails on ec95812e too. Package 2 to update the test.
+
+EXISTING TESTS CHANGED: SyntheticDeltekData, FailedReadClassTests (the new fields filed), ExecutiveAuditW4Tests (E5, the unmatched lines, D69), CashPeriodLiveTests
+  (1-8a, 1-8b, D59, and a new live report), ToolDefinitionDriftTests, ReconciliationTests (1-29), AssumptionsNotConfirmedTests and WordsAndLabelsRow10571Tests
+  (source pins of 1-21b, 1-9e, 1-12d), MarksBeforePartnersTests and AdversarialRound1FiguresTests (1-26), LedgerClosingTests.D67 (a pin D67a broke on ec95812e).
+
+NEEDS ANOTHER FILE
+  1-8a, 1-8b, 1-9c, 1-23a: DeltekProof/Independent.Money.cs:81-91 and :146 (package 4), the release proof's own cash and allowance, still hold the old rules.
+  They agree today (every such input is 0 in Deltek); the first one Deltek holds would make the gate refuse a correct figure.
+  1-12b: OneDefinitionPerMetricTests.KnownOpenK8 still lists the two copies fixed here; its own note says the lead empties the list at the merge.
+  1-10c, 1-32a: tools/MorningBrief/MorningFacts.cs:410 and :414 write 0 days for an invoice with no date and 0.0% for a scope whose billing adds up to nothing.
+  1-12d: Kor.Operations.Mcp/Ai/AskService.cs still tells Ask that get_backlog is "Firmwide across active projects"; it is active client jobs now.
+  WordsAndLabelsRow10571Tests.cs:429 pins that sentence, so the two change together.
+  1-22b: the same sentence ("no open invoice in Deltek has a due date") stands in ArWording, FinancialsWindow.xaml, MetricDetailWindow.xaml, Definitions.Historical
+  and the Analytics window (row 1-47).

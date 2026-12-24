@@ -83,7 +83,8 @@ public sealed class ToolDefinitionDriftTests
         // WBS1 NOT LIKE overhead prefixes [A-Z]% / 9[A-Z]% / 99%. Source table
         // is tkDetail.
         new("Exec_Utilization30", "UtilizationTool.cs",
-            new[] { "tkDetail", "LaborCode", "70", "80", "[A-Z]%", "99%" }),
+            // Who counts as active (third review 1-13d): the three places said three things.
+            new[] { "tkDetail", "LaborCode", "70", "80", "[A-Z]%", "99%", "with status A, or with no status recorded", "a status saved as empty text does not count as active" }),
 
         // ── Collection Exposure (CollectionExposureTool) ──
         // Billed90 denominator is period-anchored (last 3 closed PRSummaryMain

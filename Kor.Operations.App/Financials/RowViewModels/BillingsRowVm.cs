@@ -25,7 +25,8 @@ public sealed class BillingsRowVm
         double percentBilled,
         double estimatedPercentBilled,
         double contributionPercent,
-        bool hasUnpostedBilling)
+        bool hasUnpostedBilling,
+        bool hasContribution = true)
     {
         Wbs1 = wbs1 ?? string.Empty;
         ProjectName = projectName ?? string.Empty;
@@ -34,7 +35,8 @@ public sealed class BillingsRowVm
         FeeText = fee.ToString("C0", CultureInfo.CurrentCulture);
         PercentBilledText = PercentText.Share(percentBilled, fee, "P1");
         PercentBilledWithUnpostedText = PercentText.Share(estimatedPercentBilled, fee, "P1");
-        ContributionText = PercentText.Of(contributionPercent, "P1");
+        // 1-32a (third review, 23 Dec): a share of a scope whose billing adds up to nothing is a dash; it read 0.0%.
+        ContributionText = hasContribution ? PercentText.Of(contributionPercent, "P1") : PercentText.None;
         HasUnpostedBilling = hasUnpostedBilling;
     }
 }
