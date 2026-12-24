@@ -277,12 +277,22 @@ namespace Kor.Operations.Financials
         public double LastYear { get; }
         public double CurrentYear { get; }
         public double Difference => CurrentYear - LastYear;
+        public string LastYearText => ShownText(LastYear);
+        public string CurrentYearText => ShownText(CurrentYear);
         public string DifferenceText => ShownDifference(LastYear, CurrentYear);
-        /// <summary>Second look, fault 17: the difference of the two figures AS SHOWN (each rounded to the dollar as "C0" rounds it, then
-        /// subtracted), so a reader who subtracts the two gets this figure. It can sit 1 from the rounded unrounded difference.</summary>
+
+        /// <summary>Third review 3-12a: the ONE rounding of a figure of this table, a half dollar away from zero: the cell shows it and the
+        /// difference subtracts it. The cells were written with "C0" on the unrounded figure, which takes a half to the even dollar
+        /// ($100.50 read $100), so $100.00 and $100.50 both read $100 beside a difference of +$1.</summary>
+        internal static double ShownDollars(double value) => Math.Round(value, 0, MidpointRounding.AwayFromZero) + 0.0;   // + 0.0: no "-$0"
+
+        internal static string ShownText(double value) => ShownDollars(value).ToString("C0", CultureInfo.CurrentCulture);
+
+        /// <summary>Second look, fault 17: the difference of the two figures AS SHOWN, so a reader who subtracts the two gets this figure.
+        /// It can sit 1 from the rounded unrounded difference.</summary>
         internal static string ShownDifference(double lastYear, double currentYear)
         {
-            var shown = Math.Round(currentYear, 0, MidpointRounding.AwayFromZero) - Math.Round(lastYear, 0, MidpointRounding.AwayFromZero);
+            var shown = ShownDollars(currentYear) - ShownDollars(lastYear);
             return $"{(shown >= 0 ? "+" : "-")}{Math.Abs(shown).ToString("C0", CultureInfo.CurrentCulture)}";
         }
         public string ChangePercentText { get; }
@@ -334,7 +344,9 @@ namespace Kor.Operations.Financials
         // loaded, kept while the year is switched. Every row converts at the rate of ITS OWN year, on both pages.
         private FxRates? _fx;
         private FxYearRate? _fxYear;
-        private bool _isFxProvisional;
+        // Third review D73: the years on screen (the grids, the year before beside them, the five years of the chart) that hold a
+        // US dollar amount. Each converts at its own rate, so the badge is about all of them and not the chosen year alone.
+        private int[] _usdYears = Array.Empty<int>();
         // D71 (Codex 20 Dec): every load is numbered and only the newest may change the screen, with the year it asked
         // for; _shownYear is the year of the rows on screen, where a failed switch goes back to. A second year asked
         // while one loaded used to be dropped (IsLoading), leaving the old year's rows under the new year's labels.
@@ -384,8 +396,7 @@ namespace Kor.Operations.Financials
                 _selectedYear = next;
                 ResolveFx();
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(IsFxProvisional));
-                OnPropertyChanged(nameof(FxTooltip));
+                NotifyFx();
                 _ = RefreshAsync(CancellationToken.None);
             }
         }
@@ -404,21 +415,35 @@ namespace Kor.Operations.Financials
 
         public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
         public string StatusHint => IsLoading ? "Loading..." : "";
-        public bool IsFxProvisional => _isFxProvisional;
-        public string FxBadgeText => $"FX provisional";
-        // Row 10572: each year converts at its own rate, so the tooltip names the rate of both years of the YoY, and for a
-        // provisional one the days it rests on and the last date.
-        public string FxTooltip => _fx is null ? "" : FxTooltipFor(_fx, SelectedYear);
+        /// <summary>Third review D73: true when any US dollar amount is on screen. The badge and its tooltip were hidden when the chosen
+        /// year's rate was final, and with them a provisional rate of another year on screen and the mark on the 2025 rate.</summary>
+        public bool HasUsdOnScreen => _usdYears.Length > 0;
+        /// <summary>True when the rate of a year on screen that holds a US dollar amount is provisional: the badge is then amber.</summary>
+        public bool IsFxProvisional => _fx is { } fx && _usdYears.Any(y => fx.ForYear(y, FxConfiguredUse.ByYear).IsProvisional);
+        public string FxBadgeText => IsFxProvisional ? "FX provisional" : "FX rates";
+        // Row 10572: each year converts at its own rate, so the tooltip names the rate of both years of the YoY (and, D73, of every
+        // earlier year of the chart that holds US dollars), and for a provisional one the days it rests on and the last date.
+        public string FxTooltip => _fx is null ? "" : FxTooltipFor(_fx, SelectedYear, _usdYears.Length == 0 ? null : _usdYears.Min());
 
         /// <summary>The badge's one tooltip (row 10707, item 8; the badge's text had a second, longer one): the rates, why the
         /// selected year's is provisional, what that means for the totals, and the mark on the 2025 rate.</summary>
-        internal static string FxTooltipFor(FxRates fx, int year)
+        internal static string FxTooltipFor(FxRates fx, int year, int? fromYear = null)
         {
             var rate = fx.ForYear(year, FxConfiguredUse.ByYear);
-            return "USD billings: " + fx.RatesNote(year - 1, year, FxConfiguredUse.ByYear)
+            var from = Math.Min(fromYear ?? year - 1, year - 1);
+            var provisional = Enumerable.Range(from, year - from + 1).Any(y => fx.ForYear(y, FxConfiguredUse.ByYear).IsProvisional);
+            return "USD billings: " + fx.RatesNote(from, year, FxConfiguredUse.ByYear)
                    + (rate.Basis == FxRateBasis.Configured ? "" : " " + rate.Reason)   // a configured rate's reason is in the note already
-                   + "\n\nWhile the rate is provisional, the totals in Canadian dollars should not be read as reconciled to the accounting team's final deck."
+                   + (provisional ? "\n\nWhile the rate is provisional, the totals in Canadian dollars should not be read as reconciled to the accounting team's final deck." : "")
                    + (rate.Reason.Contains(FinancialCaveats.UsRateAwaitingNote, StringComparison.Ordinal) ? "" : "\n\n" + FinancialCaveats.UsRateAwaitingNote);
+        }
+
+        private void NotifyFx()
+        {
+            OnPropertyChanged(nameof(HasUsdOnScreen));
+            OnPropertyChanged(nameof(IsFxProvisional));
+            OnPropertyChanged(nameof(FxBadgeText));
+            OnPropertyChanged(nameof(FxTooltip));
         }
 
         /// <summary>D90 (Codex 20 Dec): a configured USD to CAD rate or year-table entry that was not used, in the Financials
@@ -458,7 +483,10 @@ namespace Kor.Operations.Financials
         public static string NameNote => FinancialCaveats.PartnerShownByAnotherName;
         public double YoyLastYearTotal => YoyRows.Sum(r => r.LastYear);
         public double YoyCurrentYearTotal => YoyRows.Sum(r => r.CurrentYear);
-        public string YoyDifferenceTotalText => PartnerFinancialsYoyRow.ShownDifference(YoyLastYearTotal, YoyCurrentYearTotal);   // second look, fault 17: of the two totals as shown
+        // Third review 3-34: with no month compared the three totals are a dash; they read $0, $0 and +$0 beside "nothing compared".
+        public string YoyLastYearTotalText => YoyRows.Count == 0 ? "-" : PartnerFinancialsYoyRow.ShownText(YoyLastYearTotal);
+        public string YoyCurrentYearTotalText => YoyRows.Count == 0 ? "-" : PartnerFinancialsYoyRow.ShownText(YoyCurrentYearTotal);
+        public string YoyDifferenceTotalText => YoyRows.Count == 0 ? "-" : PartnerFinancialsYoyRow.ShownDifference(YoyLastYearTotal, YoyCurrentYearTotal);   // second look, fault 17: of the two totals as shown
 
         public async Task RefreshAsync(CancellationToken ct)
         {
@@ -511,8 +539,7 @@ namespace Kor.Operations.Financials
             _selectedYear = shown;
             ResolveFx();
             OnPropertyChanged(nameof(SelectedYear));
-            OnPropertyChanged(nameof(IsFxProvisional));
-            OnPropertyChanged(nameof(FxTooltip));
+            NotifyFx();
             OnPropertyChanged(nameof(CombinedGridTitle));
             OnPropertyChanged(nameof(CadGridTitle));
             OnPropertyChanged(nameof(UsdGridTitle));
@@ -595,11 +622,13 @@ namespace Kor.Operations.Financials
             BuildCharts(sourceRows, combinedGroups, y);
             BuildYoy(sourceRows, comparedSelected, comparedPrior);
             AddYearsFrom(sourceRows);
+            _usdYears = sourceRows.Where(r => r.OrgBucket.Equals("USA", StringComparison.OrdinalIgnoreCase) && r.Period / 100 >= y - 4 && r.Period / 100 <= y
+                    && Math.Abs((double)r.Amount) > AnalyticsThresholds.RoundingDollarFloor)
+                .Select(r => r.Period / 100).Distinct().OrderBy(year => year).ToArray();
             _shownYear = y;
             NotifyFigures();
 
-            OnPropertyChanged(nameof(IsFxProvisional));
-            OnPropertyChanged(nameof(FxTooltip));
+            NotifyFx();
             OnPropertyChanged(nameof(CombinedGridTitle));
             OnPropertyChanged(nameof(CadGridTitle));
             OnPropertyChanged(nameof(UsdGridTitle));
@@ -771,6 +800,8 @@ namespace Kor.Operations.Financials
             }
             OnPropertyChanged(nameof(YoyLastYearTotal));
             OnPropertyChanged(nameof(YoyCurrentYearTotal));
+            OnPropertyChanged(nameof(YoyLastYearTotalText));
+            OnPropertyChanged(nameof(YoyCurrentYearTotalText));
             OnPropertyChanged(nameof(YoyDifferenceTotalText));
         }
 
@@ -780,7 +811,6 @@ namespace Kor.Operations.Financials
         {
             _fxYear = (_fx ?? FxRates.Unloaded).ForYear(SelectedYear, FxConfiguredUse.ByYear);
             _resolvedUsdToCadRate = _fxYear.RateAsDouble;
-            _isFxProvisional = _fxYear.IsProvisional;
         }
 
         // Rows applied with no load before them (the tests' path, ApplyRows) take one read then; a load always sets its own first.

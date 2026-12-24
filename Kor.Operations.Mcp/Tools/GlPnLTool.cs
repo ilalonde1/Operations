@@ -131,7 +131,7 @@ public sealed class GlPnLTool
             } : null;
 
             // Top N detail rows by absolute amount across the period range; expense lines as positive spend, like the total.
-            IEnumerable<object> TopDetails(Func<string, bool> sectionFilter, int take, bool spend = false)
+            IEnumerable<object> TopDetails(Func<DataRow, bool> counted, int take, bool spend = false)
             {
                 var rows = new List<(string section, string lineItem, short glGroup, decimal amount)>();
                 foreach (DataRow row in result.Table.Rows)
@@ -139,7 +139,7 @@ public sealed class GlPnLTool
                     if (!string.Equals(Convert.ToString(row["RowKind"]), "Detail", StringComparison.OrdinalIgnoreCase))
                         continue;
                     var section = Convert.ToString(row["Section"]) ?? "";
-                    if (!sectionFilter(section)) continue;
+                    if (!counted(row)) continue;
                     var lineItem = Convert.ToString(row["LineItem"]) ?? "";
                     short glGroup = row["LineGroupCode"] is short s ? s : (short)0;
                     decimal total = 0m;
@@ -155,16 +155,11 @@ public sealed class GlPnLTool
                     .Select(r => (object)new { section = r.section, glGroup = r.glGroup, label = r.lineItem, amount = r.amount });
             }
 
-            // Section name heuristic: revenue sections typically contain "Income" or "Revenue";
-            // expense sections contain "Expense" or "Cost" or similar. We surface both buckets,
-            // letting the LLM cite the section name verbatim.
-            bool IsRevenueSection(string s) =>
-                s.IndexOf("Revenue", StringComparison.OrdinalIgnoreCase) >= 0
-                || s.IndexOf("Income", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool IsExpenseSection(string s) =>
-                s.IndexOf("Expense", StringComparison.OrdinalIgnoreCase) >= 0
-                || s.IndexOf("Cost", StringComparison.OrdinalIgnoreCase) >= 0
-                || s.IndexOf("Overhead", StringComparison.OrdinalIgnoreCase) >= 0;
+            // Third review 1-19c: a line is listed under the total it is COUNTED in (the service marks each line, and the screen's
+            // drill reads the same mark). English words in the section's name decided it: a section "Fees" was in neither list
+            // and "Income Tax Expense" in both.
+            Func<DataRow, bool> CountedIn(string total) => row => result.Table.Columns.Contains(GlProfitLossService.TotalBucketColumn)
+                && string.Equals(Convert.ToString(row[GlProfitLossService.TotalBucketColumn]), total, StringComparison.Ordinal);
 
             var payload = new
             {
@@ -172,6 +167,9 @@ public sealed class GlPnLTool
                 periodNote = PnLToolRules.PeriodNote(result.Periods),
                 org = orgFilter,
                 currency = PnLToolRules.Currency(orgFilter),
+                // Third review 1-44c: the rate of each year of the range and what it rests on, from the result's own read; null for one org
+                // (its own currency, nothing is converted).
+                usdToCadRateNote = orgFilter is null ? result.Fx?.RatesNote(result.Periods[0] / 100, result.Periods[^1] / 100) : null,
                 glTable = new { tableNo = resolvedTable, tableName },
                 totals = new { revenue, expenses, net, margin },
                 badDebtNote = FinancialCaveats.BadDebtNote,   // P10
@@ -179,9 +177,9 @@ public sealed class GlPnLTool
                 assumptionsNotConfirmed = FinancialCaveats.PostedPnlAssumptions,
                 ownDividend,
                 notes = result.Notes,   // D81 (third review): what a reader of these figures must be told; empty when there is nothing
-                topExpenseAccounts = TopDetails(IsExpenseSection, n, spend: true),
-                topRevenueAccounts = TopDetails(IsRevenueSection, n),
-                leftOut = TopDetails(s => string.Equals(s, GlProfitLossService.LeftOutSection, StringComparison.Ordinal), n),
+                topExpenseAccounts = TopDetails(CountedIn("Expense"), n, spend: true),
+                topRevenueAccounts = TopDetails(CountedIn("Income"), n),
+                leftOut = TopDetails(row => string.Equals(Convert.ToString(row["Section"]), GlProfitLossService.LeftOutSection, StringComparison.Ordinal), n),
                 maxPostedPeriod = result.MaxPostedPeriod,
                 methodology =
                     "KOR canonical GL (posted) P&L per GlProfitLossService. " +
@@ -197,7 +195,7 @@ public sealed class GlPnLTool
                     "whenever you give a net income, say which of the two it is and give the dividend's amount. The Executive Summary tile and the Billed P&L never hold it. " +
                     "The current calendar month is unfinished: do not compare it. " +
                     "`maxPostedPeriod` shows the latest period with posted data (there is no 3-month posting lag: on 21 Dec 2026 the GL held every month through November 2026). " +
-                    "USA-org rows converted to CAD when org is null, each month at the average US dollar rate of its own year.",
+                    "USA-org rows converted to CAD when org is null, each month at the average US dollar rate of its own year (`usdToCadRateNote` names each rate and says which is provisional or awaits confirmation).",
                 durationMs = (int)sw.ElapsedMilliseconds,
             };
             sw.Stop();

@@ -103,19 +103,23 @@ namespace Kor.Operations.Financials
 
         public GlProfitLossService.BuildResult? CurrentResult => _lastResult;
 
-        public async Task InitializeAsync()
+        /// <summary>Third review 1-17a: the default months and org, without a load. Entering Posted or Both, the view copies the
+        /// filters of the screen being left and then loads once.</summary>
+        public void SetDefaultFilters()
         {
             var today = DateTime.Today;
             var endOfPrevMonth = new DateTime(today.Year, today.Month, 1).AddDays(-1);
-            var startOfRange = new DateTime(endOfPrevMonth.Year, endOfPrevMonth.Month, 1).AddMonths(-11);
-
-            ViewModel.FromDate = startOfRange;
+            ViewModel.FromDate = new DateTime(endOfPrevMonth.Year, endOfPrevMonth.Month, 1).AddMonths(-11);
             ViewModel.ToDate = endOfPrevMonth;
             // Match the Billed P&L initial Org filter so the two P&L tabs default
             // to the same Daler-aligned view (CAD by default at KOR; user can pick
             // "" or "USA" via the in-app dropdown when intentionally needed).
             ViewModel.OrgFilter = (_financialsOptions.BilledDefaultOrg ?? "").Trim();
+        }
 
+        public async Task InitializeAsync()
+        {
+            SetDefaultFilters();
             await RefreshAsync(forceRefresh: false).ConfigureAwait(true);
         }
 

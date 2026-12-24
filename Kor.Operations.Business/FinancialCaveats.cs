@@ -213,4 +213,8 @@ public static class FinancialCaveats
     /// <summary>Row 1-12d: in get_backlog, whose jobs are client jobs only.</summary>
     public const string BacklogClientJobsOnly =
         "Assumption, " + NotConfirmedByPartners + ": the backlog counts client jobs only; the overhead, staff, partner and intercompany numbers are left out, as they are from billings.";
+
+    /// <summary>Question 7 (row 1-46a): the posted P&amp;L, when account 8200 or 8300 has money and is on no line of Deltek's statement.</summary>
+    public const string UnmappedExpenseOfThe8000s =
+        "Assumption, " + NotConfirmedByPartners + ": account 8200 or 8300, when it is on no line of Deltek's statement, is counted as an expense, as the Billed P&L counts it; any other account in the 8000s on no line is counted as income.";
 }

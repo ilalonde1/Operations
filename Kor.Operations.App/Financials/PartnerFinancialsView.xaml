@@ -79,17 +79,31 @@
                                    FontWeight="SemiBold"
                                    FontSize="13"
                                    VerticalAlignment="Center"/>
-                        <Border DockPanel.Dock="Left"
-                                Background="#FFFFF7ED"
-                                BorderBrush="#FFF59E0B"
+                        <!-- Third review D73: shown whenever a US dollar amount is on screen; amber only while a rate it rests on is provisional. -->
+                        <Border x:Name="FxBadge"
+                                DockPanel.Dock="Left"
                                 BorderThickness="1"
                                 CornerRadius="10"
                                 Padding="6,1"
                                 Margin="8,0,0,0"
-                                Visibility="{Binding IsFxProvisional, Converter={StaticResource BoolToVis}}"
+                                Visibility="{Binding HasUsdOnScreen, Converter={StaticResource BoolToVis}}"
                                 ToolTip="{Binding FxTooltip}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="#FFF8FAFC"/>
+                                    <Setter Property="BorderBrush" Value="#FFCBD5E1"/>
+                                    <Setter Property="TextElement.Foreground" Value="#FF475569"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsFxProvisional}" Value="True">
+                                            <Setter Property="Background" Value="#FFFFF7ED"/>
+                                            <Setter Property="BorderBrush" Value="#FFF59E0B"/>
+                                            <Setter Property="TextElement.Foreground" Value="#FF92400E"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
                             <TextBlock Text="{Binding FxBadgeText}"
-                                       Foreground="#FF92400E"
+                                       Foreground="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}"
                                        FontSize="10"
                                        FontWeight="SemiBold"/>
                         </Border>
@@ -353,9 +367,9 @@
                         <Border DockPanel.Dock="Bottom" Padding="10,6" BorderBrush="#FFE5E7EB" BorderThickness="0,1,0,0">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="LY Total" FontWeight="SemiBold" Margin="0,0,6,0"/>
-                                <TextBlock Text="{Binding YoyLastYearTotal, StringFormat={}{0:C0}}" Margin="0,0,18,0"/>
+                                <TextBlock Text="{Binding YoyLastYearTotalText}" Margin="0,0,18,0"/>
                                 <TextBlock Text="CY Total" FontWeight="SemiBold" Margin="0,0,6,0"/>
-                                <TextBlock Text="{Binding YoyCurrentYearTotal, StringFormat={}{0:C0}}" Margin="0,0,18,0"/>
+                                <TextBlock Text="{Binding YoyCurrentYearTotalText}" Margin="0,0,18,0"/>
                                 <TextBlock Text="Difference" FontWeight="SemiBold" Margin="0,0,6,0"/>
                                 <TextBlock Text="{Binding YoyDifferenceTotalText}"/>
                                 <!-- D73 (Ian 21 Dec): what the totals compare (a year still being billed: the same months of the prior year) -->
@@ -365,8 +379,8 @@
                         <DataGrid Style="{StaticResource PartnerGridStyle}" ItemsSource="{Binding YoyRows}">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="MONTH" Binding="{Binding Month}" Width="90"/>
-                                <DataGridTextColumn Header="LY" Binding="{Binding LastYear, StringFormat={}{0:C0}}" Width="120" ElementStyle="{StaticResource MoneyCellText}"/>
-                                <DataGridTextColumn Header="CY" Binding="{Binding CurrentYear, StringFormat={}{0:C0}}" Width="120" ElementStyle="{StaticResource MoneyCellText}"/>
+                                <DataGridTextColumn Header="LY" Binding="{Binding LastYearText}" Width="120" ElementStyle="{StaticResource MoneyCellText}"/>
+                                <DataGridTextColumn Header="CY" Binding="{Binding CurrentYearText}" Width="120" ElementStyle="{StaticResource MoneyCellText}"/>
                                 <DataGridTextColumn Header="DIFF" Binding="{Binding DifferenceText}" Width="120" ElementStyle="{StaticResource MoneyCellText}"/>
                                 <DataGridTextColumn Header="CHANGE" Binding="{Binding ChangePercentText}" Width="90"/>
                             </DataGrid.Columns>

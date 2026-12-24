@@ -303,7 +303,8 @@ internal static partial class FinancialMetricDefinitions
                 "Supports executive distribution, offline review, and retaining consistent formatting.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Writes the same table shown on-screen (respecting Hide Zeros) to a formatted .xlsx file, with the months, the org " +
-                "and the currency above it. In Both, writes one workbook for Billed and one for Posted.",
+                "and the currency above it. In Both, writes two workbooks of the one load, Billed and Posted; " +
+                "while the posted figures are still loading, or could not be loaded, it says so and writes the Billed one alone.",
             Formula = ""
         };
     }

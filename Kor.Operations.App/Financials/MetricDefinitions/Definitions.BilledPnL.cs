@@ -48,7 +48,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Net income (revenue plus other income minus expenses) for the date range, on a billed/invoiced basis.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Shows real margin earned on the work invoiced in the period. It differs from the Posted GL net because the two hold different accounts (the GL P&L also counts income that is not billing, such as the dividend from KOR's own US company, account 4500, which this figure leaves out and names under the card), not because of a posting delay: Deltek's posted GL summary runs behind its ledgers only inside the running month.\n\n" +
+                "Shows real margin earned on the work invoiced in the period. It differs from the Posted GL net because the two hold different accounts (the GL P&L also counts income that is not billing, such as the dividend from KOR's own US company, account 4500, which this figure leaves out and names under the card), and, for the running month, because some of it is not yet posted in Deltek.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Billed Revenue + Other Income − Billed Expenses (revenue and expenses as defined above). Other Income is accounts " +
                 "8xxx (less 8200 and 8300, which count as expenses) plus 7970, counted credit-positive: a gain (a credit) raises " +
@@ -63,10 +63,10 @@ internal static partial class FinancialMetricDefinitions
                 "WHAT:\n" +
                 "Billed net income as a percent of billed revenue for the range.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Comparable across periods regardless of revenue scale. Left blank when revenue is near zero, where a ratio would mislead.\n\n" +
+                "Comparable across periods regardless of revenue scale. Left blank when revenue is not above zero, where a ratio would mislead.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Billed Net / Billed Revenue, signed. Blank when Billed Revenue is between -$0.01 and $0.01.",
-            Formula = "Billed_Net / Billed_Revenue (blank when revenue is zero)"
+                "Billed Net / Billed Revenue: negative for a loss. Blank when Billed Revenue is not above zero (a cent or less, or a net credit).",
+            Formula = "Billed_Net / Billed_Revenue (blank when revenue is not above zero)"
         };
         d["Billed_Reconciliation"] = new FinancialMetricDefinition
         {
@@ -74,9 +74,9 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "Billed vs Posted GL Reconciliation",
             Description =
                 "WHAT:\n" +
-                "Delta between billed revenue (the invoices) and posted revenue (the general ledger) over the same range. Positive delta = invoices issued but not yet posted into the GL.\n\n" +
+                "Delta between billed revenue (the invoices) and posted revenue (the general ledger) over the same range. A positive delta means more was invoiced than is posted on the same accounts; a negative one, less.\n\n" +
                 "WHY IT MATTERS:\n" +
-                "Shows any difference between the invoices and the revenue in the general ledger for the same months. Deltek's general ledger is posted month by month and runs behind the invoices only inside the running month, so a difference in a finished month is not a posting lag: look at the accounts and months it sits in.\n\n" +
+                "Shows any difference between the invoices and the revenue in the general ledger for the same months. In the running month some invoices may not be posted yet. In a finished month do not take a difference for a posting delay: look at the accounts and months it sits in.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
                 "Billed (range) = the invoices, as in Billed Revenue.\n" +
                 "Posted (range) = the general ledger on the same revenue accounts, same months, same org and same currency.\n" +

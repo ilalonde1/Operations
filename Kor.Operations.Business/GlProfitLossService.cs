@@ -403,6 +403,7 @@ namespace Kor.Operations.Financials
                     .Select(l => (l.Code, l.Description, sec.Description))).ToList();
                 if (AccountsOnTwoShownLines(seen.Select(s => (s.Group, s.Account)), shownPlacements) is { Length: > 0 } twice) notes.Add(twice);
                 if (convertUsaToCad && OtherOrgsNote(seen.Select(s => s.Org)) is { Length: > 0 } otherOrgs) notes.Add(otherOrgs);
+                if (UnmappedExpenseNote(offStatement) is { Length: > 0 } unmapped) notes.Add(unmapped);
                 // Before the months not begun are blanked, so every cell checked is a figure.
                 var tieCheck = CheckEveryLineAgainstItsLedgerRows(dt, periods.ToArray(), periodColumnNames, tableNo, minP, maxP, orgFilter, flipSign, fx, cancelToken);
                 if (tieCheck.Note.Length > 0) notes.Add(tieCheck.Note);
@@ -1243,8 +1244,11 @@ GROUP BY gd.GLGroup, s.Period, s.Org, s.Account;";
         public sealed record OffStatementLine(string Account, string Name, IReadOnlyDictionary<int, decimal> ByPeriod, bool LeftOut = false, bool InTotals = false)
         {
             private string Number => Account.Length > 4 ? Account[..4] : Account;
-            /// <summary>4xxx and 8xxx are income, 5xxx, 6xxx, 7xxx and 9xxx expense.</summary>
-            public bool IsIncome => Account[0] is '4' or '8';
+            /// <summary>Third review 1-46a (an assumption, FinancialCaveats.UnmappedExpenseOfThe8000s): 8200 and 8300 are expenses, as on the
+            /// Billed P&amp;L and by its list.</summary>
+            public bool IsExpenseOfThe8000s => BilledFinancialsService.ExpenseAccountsInThe8000s.Contains(Number);
+            /// <summary>4xxx and 8xxx are income, less 8200 and 8300; 5xxx, 6xxx, 7xxx and 9xxx expense.</summary>
+            public bool IsIncome => Account[0] is '4' or '8' && !IsExpenseOfThe8000s;
             public string Section => InTotals ? OwnDividendInTotalsSection : LeftOut ? LeftOutSection : IsIncome ? "Revenue on no statement line" : "Expenses on no statement line";
             public string LineItem => $"{(Name.Length > 0 ? Name : "Account")} ({Account})";
             /// <summary>The line's code for its drill: the account number, negative, so it never meets a Deltek line group.</summary>
@@ -1427,6 +1431,11 @@ GROUP BY s.Account, COALESCE(ca.Name, ''), s.Period, s.Org;";
                 .Where(l => l.ByPeriod.Values.Any(v => v != 0m))
                 .OrderBy(l => l.Account, StringComparer.Ordinal)
                 .ToList();
+
+        /// <summary>Third review 1-46a: the mark of an 8200 or 8300 account that is on no statement line and so is counted by the Billed
+        /// P&amp;L's rule; empty when there is none.</summary>
+        public static string UnmappedExpenseNote(IReadOnlyList<OffStatementLine> offStatement)
+            => offStatement.Any(l => l is { LeftOut: false, InTotals: false, IsExpenseOfThe8000s: true }) ? FinancialCaveats.UnmappedExpenseOfThe8000s : "";
 
         /// <summary>Adds them to the grid as detail lines of their own section, after the statement's, with a type the totals
         /// count, or for a line left out (<see cref="OwnDividendAccount"/>) type 0, which no total counts.</summary>

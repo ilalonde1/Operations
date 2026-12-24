@@ -168,11 +168,12 @@ public sealed class PnLToolAnswerTests
         foreach (var c in new[] { "Section", "LineItem", "RowKind" }) dt.Columns.Add(c, typeof(string));
         dt.Columns.Add("LineGroupCode", typeof(short));
         dt.Columns.Add(month, typeof(decimal));
+        dt.Columns.Add(GlProfitLossService.TotalBucketColumn, typeof(string));   // the total each line is counted in, as the service marks it
         // As the service returns it with its sign flipped: revenue positive, spend negative.
-        dt.Rows.Add("Revenue", "Fees", "Detail", (short)1, revenue);
-        dt.Rows.Add("Operating Expenses", "Rent", "Detail", (short)2, -100m);
-        dt.Rows.Add("Operating Expenses", "Refund", "Detail", (short)3, 20m);
-        dt.Rows.Add("Operating Expenses", "Salaries", "Detail", (short)4, -300m);
+        dt.Rows.Add("Revenue", "Fees", "Detail", (short)1, revenue, "Income");
+        dt.Rows.Add("Operating Expenses", "Rent", "Detail", (short)2, -100m, "Expense");
+        dt.Rows.Add("Operating Expenses", "Refund", "Detail", (short)3, 20m, "Expense");
+        dt.Rows.Add("Operating Expenses", "Salaries", "Detail", (short)4, -300m, "Expense");
         dt.Rows.Add("Summary", "Total Revenue", "GrandTotal", DBNull.Value, revenue);
         dt.Rows.Add("Summary", "Total Expenses", "GrandTotal", DBNull.Value, -expenses);
         dt.Rows.Add("Summary", "Net Income", "GrandTotal", DBNull.Value, revenue - expenses);

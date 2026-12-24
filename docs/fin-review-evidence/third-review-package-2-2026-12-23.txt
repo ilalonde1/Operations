@@ -1,0 +1,91 @@
+Third Codex review of Financials, package 2 (P&L and Partner Financials): the 25 rows still open after ec95812e.
+Written 23 Dec 2026, on branch fin-r38-b2. Deltek was not read. The app was not started.
+
+HOW THE FAILURES WERE SEEN. The tests need seams the old code does not have (the screen with its own reads, the text properties), so they
+were not run on ec95812e itself. The seams were built, the old rule was put back behind each one, and the tests were run on that: 18 of
+34 failed for the reason of their row, and both tool tests failed. Then the fix was put back: 34 of 34, and 2 of 2.
+"Old" below is the first failing line of that run. Test classes: P2 = ThirdReviewPackage2Tests, DS = ClassChecks/DrillSumsToParentTests,
+TOOL = ThirdReviewPackage2ToolTests.
+
+ROWS FIXED, 21 of 25
+ D78b   P2.Both_AskContext_IsTheShownPostedResult. Old: "Revenue (range): $2,000" not in what Ask is given (the posted side was not given at all).
+ D80a   P2.Both_TwoRefreshes_ReversedCompletion_ShowsOneLoad. Old: posted reads, expected 2, actual 3.
+ D80b   P2.StartUp_KeepsAModePickedDuringTheFirstLoad. Old: the picked mode's button expected True, actual False.
+ 1-16d  P2.Drill_NoRows_NonZeroLine_SaysUnexplained. Old: "No rows." with no figure. Both drills' messages.
+ 1-17a  P2.Both_FirstOpened_LoadsPostedOnce_WithTheFiltersOfTheScreen. Old: failed; the line of the message was not kept.
+ 1-17b  P2.Both_SecondRefreshWhilePostedLoads_NeverShowsTwoChoices. Old: "the posted grid of the load before stands beside the Billed load
+        that is running". The Refresh button half is a later assertion of the same test: on the old rule it was not reached.
+ 1-17c  Same as D79a, fixed in 7779627c/ec95812e. P2.Both_Export_RefreshDuringFirstWrite_SecondFileIsTheSameLoad now presses the button.
+        It passes with this package's old rules back, as it should. It was NOT seen failing. It opens both workbooks and reads their figures.
+ 1-18a  Same as D75, fixed in 7779627c/ec95812e. DS.EveryPnlDrill_AfterItsSourceChanged... changes the rates between grid and drill. NOT seen failing on that half.
+ 1-18c  DS.EveryPnlDrill_AfterItsSourceChanged_AddsUpToItsFigure_OrSaysItDoesNot. Old: "1 grouped entries | Total $154 | CAD" for a figure of $140.
+ 1-19a  DS.EveryGlTotal_WithTwoSectionsOfOneName_ListsItsOwnLines. Old: "figure -100, its 2 lines -107; figure -7, its 2 lines -107".
+ 1-19c  TOOL.GlPnLTool_TopLists_FollowTotalBucket. Old: failed; the line of the message was not kept.
+ 1-33a  P2.TheReconciliationEntry_DoesNotContradictItself. Old: "invoices issued but not yet posted" found.
+ 1-34   P2.MarginDefinition_MatchesShareOfRevenue (4 cases). Old: "Blank when Billed Revenue is not above zero" not found.
+ 1-38   P2.ThePostingDelayWords_OpenWithTheDayTheyWereRead. Old: starts "Deltek's posted GL summary runs behind". Two dictionary entries
+        repeated the reading with no date; a definition may hold no dated reading (Item5 of PartnerPlainWordsRow10707Tests), so they no longer state it.
+ 1-40   The load half is 1-17. The dictionary half: P2.TheExportEntry_SaysWhenBothWritesOneWorkbook. Old: the sentence was not there.
+ 1-44c  TOOL.GlPnLTool_GivesTheRateNote. Old: failed (no such field); the line was not kept. New field usdToCadRateNote, null for one org.
+ 1-46a  P2.OffStatement_8200_SameSideAsBilled. Old: "8200.00 True", "8300.00 True" (income). By the plan review's correction only 8200 and
+        8300 move; 8100 stays income. An assumption: the sentence FinancialCaveats.UnmappedExpenseOfThe8000s stands in the P&L's notes (screen,
+        workbook, Ask, get_gl_pnl) when such an account is there.
+ D73    P2.FinalYear_StillShowsItsRates. Old: 2025 chosen, badge expected Visible, actual Collapsed.
+ 3-36   Same as D73, same test.
+ 3-12a  P2.Difference_AtAHalfDollar. Old: expected 0, actual 1.
+ 3-34   P2.NoCompleteMonth_FooterIsBlank. Old: "$0", "$0", "+$0".
+
+NO CHANGE, 3 of 25
+ D79b   False during a load: the result is null from the start of each refresh (GlProfitLossPresenter.RefreshAsync).
+ D84a   False as a fault: nothing was billed after the month it names.
+ 1-20a  True and already on the screen: "GL posted through"; Current and the trends stop at the last complete month.
+
+LEFT, 1 of 25
+ 3-12b  The group headers, the detail and the growth bar subtract the unrounded sums. Changing it moves figures by up to $1 on a rule Ian has
+        not given (Q18), the compared sum of the year before is not shown in those grids, the header would no longer be the sum of its jobs,
+        and the Deltek proof works these out unrounded (Independent.Money.cs, Independent.Prove1.cs).
+
+CLASS CHECK K3 (a second read drifts from its figure): DrillSumsToParentTests, second-read mode. Its header says what it compares, what it
+does not (8 rows of packages 3, 5 and 6, held by their own tests), and a fault it would not catch.
+
+FIGURES ON A SCREEN THAT CHANGE (before -> after)
+ Partner Financials, YoY tab, LY and CY of a month and their totals: only an amount of exactly a half dollar over an even dollar.
+   100.50: $100 -> $101. The Difference and every other amount are unchanged. The ledger's test expected the other way (cell $100, difference +$0): the
+   half goes up here because the Difference and the Deltek proof already round it so. How many live months end in exactly .50: not counted.
+ Same tab with no complete month: $0, $0, +$0 -> -, -, -. The first days of a year; not the case for 2026 today.
+ Posted P&L, an 8200 or 8300 account on no statement line: from Total Revenue to Total Expenses. 100.00 of such cost: revenue -100.00 and expenses
+   0.00 -> revenue 0.00 and expenses -100.00. Net Income does not move; % Rev does. The Executive Net Income tile reads the same rule: its net does not move.
+   Whether Deltek holds such an account today: NOT CHECKED, so no live before and after is given.
+ get_gl_pnl: topRevenueAccounts and topExpenseAccounts follow the total a line is counted in. The totals do not change. Live lists: not read.
+ The rate badge of Partner Financials shows for a year with a final rate ("FX rates", grey), and not when no US dollar amount is on screen.
+
+EXISTING TESTS CHANGED
+ PnLToolAnswerTests: the built posted result carries the total each line is counted in, as the service's does.
+ LedgerClosingTests.D79_InBoth...: it wanted ExportAsync for the posted side; D79a (ec95812e) replaced it. It was red on ec95812e.
+ Round3WordsTests.C9_...: the Billed Net Income entry no longer holds the standing sentence (1-38).
+
+RED BEFORE THIS WORK AND STILL RED (run on ec95812e itself, 23 Dec 20:35), not of this package
+ LedgerClosingTests.D67_ADoubleClickedProject_IsLookedUpOnBothLists_AndAMissOrAFailureSaysSo: "watchlistOnly: true))" is not in the source.
+ LayoutAndFormatsRow10707Tests.Look3_Item2_TheClientsJobTable...(1900 x 1032): the detail scrolls by 28.
+
+NEEDS ANOTHER FILE
+ D73    MetricDefinitions/Definitions.BillingManager.cs, BM_FxProvisional: "Shown when the selected year's rate is provisional. A year whose rate is
+        entered as final shows no badge" is no longer so. Now: shown whenever a US dollar amount is on screen; amber while a rate it rests on is provisional.
+ 1-46a  DeltekProof/Independent.Money.cs, GlPnl(): the independent side puts every unmapped 8xxx account under revenue. It differs from the app only if 8200
+        or 8300 is unmapped.
+ 1-44c  Kor.Operations.Mcp/Tools/BilledPnLTool.cs has no rate note either.
+ 1-38   FinancialsWindow.xaml, the forecast text: "(Deltek's posted GL summary runs behind its ledgers only inside the running month.)" with no date;
+        Round3WordsTests.C9 pins it there.
+
+AFTER THE REVIEW OF 10a2be29 (approved, 7 minor points). Fixed:
+ - In Both the Billed charts went blank while Posted loaded: the posted side now draws on charts of its own, never shown.
+   P2.Both_APostedLoad_LeavesTheBilledChartsAlone. On 10a2be29's rule: expected "Oct,Nov", actual "".
+ - A load that ended after the tab was left gave Ask the posted figures again. P2.Both_AskContext_...: on that rule "P&L" was still found.
+   Coming back to the tab gives Ask both screens again (it was never given them back; this half was not seen failing).
+   The tests' posted loads now carry trend figures, so what is drawn on those charts is drawn in the tests too (the review of 1ade5f1b).
+ - The export test opens the two workbooks. The comment on the 8200 and 8300 list says it is the built-in list and not the setting.
+Left: the two files under NEEDS ANOTHER FILE (D73, 1-46a), and BuildContributorRows, which only tests and the Deltek proof
+(AppFigures.Prove2.cs) still call; they are not files of this package. The proof's lists there are of grand totals, which 1-19a does not touch.
+
+TESTS. After the review's points (20:48), ten classes: 199 of 201 passed, 1 skipped, 1 failed (D67). The wider filtered run (38 names, 20:34): 618 of 624 passed, 2 skipped, 4 failed: the two above, and the two updated since. After the updates
+(20:36), six classes: 90 of 92 passed, 1 skipped, 1 failed (D67). The two tool classes: 20 of 20. The full suite was not run.

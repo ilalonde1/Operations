@@ -370,7 +370,7 @@ public sealed class Round3WordsTests
             }
         Assert.Equal("", FinancialPostingPeriodLabels.DeltekPostedThrough(DateTime.Today.AddMonths(-1)));
         Assert.DoesNotContain("GL posting lags", Def("Billed_Net"));
-        Assert.Contains(found, Def("Billed_Net"));
+        Assert.Contains("for the running month, because some of it is not yet posted in Deltek", Def("Billed_Net"));   // third review 1-38: a definition holds no dated reading, so it no longer states one as a standing fact
         var window = Src("Kor.Operations.App", "Financials", "FinancialsWindow.xaml");
         Assert.DoesNotContain("Posting runs behind", window);
         Assert.Contains(found, window);

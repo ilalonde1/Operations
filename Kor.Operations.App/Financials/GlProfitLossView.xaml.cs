@@ -24,6 +24,10 @@ namespace Kor.Operations.Financials
         private readonly GlProfitLossPresenter _sideBySidePostedPresenter;
         private GlProfitLossPresenter _postedDrillPresenter = null!;
         private int _modeSwitchId;
+        private int _refreshId;
+        // The posted view model Ask reads now: the one of the posted grid on screen (third review D78b).
+        private GlProfitLossViewModel? _askPosted;
+        private bool _leftTheScreen;
         private bool _initialized;
         private bool _billedInitialized;
         private bool _postedInitialized;
@@ -42,6 +46,18 @@ namespace Kor.Operations.Financials
             GlProfitLossService glProfitLossService,
             BilledFinancialsService billedFinancialsService,
             FinancialsOptions financialsOptions)
+            : this(glProfitLossService, billedFinancialsService, financialsOptions, null, null, null)
+        {
+        }
+
+        /// <summary>A test gives its own reads, so it decides when each one ends (third review D80, 1-17). Null: the services'.</summary>
+        internal GlProfitLossView(
+            GlProfitLossService glProfitLossService,
+            BilledFinancialsService billedFinancialsService,
+            FinancialsOptions financialsOptions,
+            Func<DateTime, DateTime, string?, bool, CancellationToken, Task<BilledFinancialsResult>>? billedBuild,
+            Func<short, DateTime, DateTime, string?, bool, bool, CancellationToken, Task<GlProfitLossService.BuildResult>>? postedBuild,
+            Func<CancellationToken, Task<IReadOnlyList<GlTableInfo>>>? postedTables)
         {
             InitializeComponent();
             var options = financialsOptions ?? throw new ArgumentNullException(nameof(financialsOptions));
@@ -54,7 +70,8 @@ namespace Kor.Operations.Financials
                 NetTrendLine,
                 RevExpCanvas,
                 NetTrendLabelGrid,
-                RevExpLabelGrid);
+                RevExpLabelGrid,
+                build: billedBuild);
 
             _presenter = new GlProfitLossPresenter(
                 this,
@@ -65,18 +82,24 @@ namespace Kor.Operations.Financials
                 NetTrendLine,
                 RevExpCanvas,
                 NetTrendLabelGrid,
-                RevExpLabelGrid);
+                RevExpLabelGrid,
+                build: postedBuild,
+                tables: postedTables);
 
             _sideBySidePostedPresenter = new GlProfitLossPresenter(
                 this,
                 glProfitLossService,
                 options,
                 PostedPnLGrid,
-                NetTrendCanvas,
-                NetTrendLine,
-                RevExpCanvas,
-                NetTrendLabelGrid,
-                RevExpLabelGrid);
+                // In Both the charts on screen are the Billed ones. This side draws on its own, never shown: on the shared ones, a posted
+                // load starting or ending emptied or redrew the Billed charts under the Billed cards.
+                new Canvas { Width = 300, Height = 100 },   // a size of their own: never laid out, they would have none to draw to
+                new System.Windows.Shapes.Polyline(),
+                new Canvas { Width = 300, Height = 100 },
+                new System.Windows.Controls.Primitives.UniformGrid(),
+                new System.Windows.Controls.Primitives.UniformGrid(),
+                build: postedBuild,
+                tables: postedTables);
 
             _postedDrillPresenter = _presenter;
             PostedPnLGrid.MouseDoubleClick += PnLGrid_MouseDoubleClick;
@@ -90,13 +113,28 @@ namespace Kor.Operations.Financials
             DataContext = _billedPresenter.ViewModel;
 
             AppServices.GetOptional<AppAiContextBuilder>()?.Register(_billedPresenter.ViewModel);
-            AppServices.GetOptional<AppAiContextBuilder>()?.Register(_presenter.ViewModel);
+            GiveAskTheShownPostedGrid();
             Unloaded += (_, _) =>
             {
                 var builder = AppServices.GetOptional<AppAiContextBuilder>();
                 builder?.Unregister(_billedPresenter.ViewModel);
-                builder?.Unregister(_presenter.ViewModel);
+                if (_askPosted is { } posted) builder?.Unregister(posted);
+                _askPosted = null;
+                _leftTheScreen = true;   // a load that ends after this gives Ask nothing
             };
+        }
+
+        /// <summary>Third review D78b: Ask reads the posted result that is on screen: in Both the side-by-side grid's, else the Posted
+        /// tab's. The side-by-side one was never given to it. The two have one name, so the one given last is the one Ask holds.</summary>
+        private void GiveAskTheShownPostedGrid()
+        {
+            if (_leftTheScreen) return;
+            var shown = (IsSideBySideMode ? _sideBySidePostedPresenter : _presenter).ViewModel;
+            if (ReferenceEquals(shown, _askPosted)) return;
+            var builder = AppServices.GetOptional<AppAiContextBuilder>();
+            if (_askPosted is { } before) builder?.Unregister(before);
+            builder?.Register(shown);
+            _askPosted = shown;
         }
 
         private bool IsPostedMode => PostedViewRadio.IsChecked == true;
@@ -105,9 +143,26 @@ namespace Kor.Operations.Financials
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            if (_leftTheScreen)
+            {
+                // Back on the tab: Ask was told to forget both when it was left.
+                _leftTheScreen = false;
+                AppServices.GetOptional<AppAiContextBuilder>()?.Register(_billedPresenter.ViewModel);
+                GiveAskTheShownPostedGrid();
+            }
+            var firstLoad = !_initialized;
+            var modeBefore = GetSelectedMode();
             await _billedPresenter.InitializeAsync().ConfigureAwait(true);
             _billedInitialized = true;
             _initialized = true;
+            // Third review D80b: a mode picked while Billed first loaded was thrown away (its click was ignored and Billed set over it).
+            // It is opened now. On a later load of the tab the click has already been followed by ViewMode_Checked.
+            if (GetSelectedMode() != modeBefore)
+            {
+                if (firstLoad)
+                    await SwitchToTheSelectedModeAsync().ConfigureAwait(true);
+                return;
+            }
             BilledViewRadio.IsChecked = true;
             _currentMode = PnlViewMode.Billed;
             ApplyViewMode();
@@ -117,7 +172,11 @@ namespace Kor.Operations.Financials
         {
             if (!_initialized)
                 return;
+            await SwitchToTheSelectedModeAsync().ConfigureAwait(true);
+        }
 
+        private async Task SwitchToTheSelectedModeAsync()
+        {
             // D80 (Codex 20 Dec): one mode switch at a time. Each switch is numbered; a switch overtaken by a newer click
             // stops after its await, and the presenters of the other modes are cancelled so a late completion cannot
             // write the shared grid, charts or buttons.
@@ -146,6 +205,7 @@ namespace Kor.Operations.Financials
 
         private void ApplyViewMode()
         {
+            GiveAskTheShownPostedGrid();
             if (IsPostedMode)
             {
                 DataContext = _presenter.ViewModel;
@@ -168,15 +228,10 @@ namespace Kor.Operations.Financials
             DataContext = _billedPresenter.ViewModel;
             // "Both": the cards and charts above the grids are the Billed ones, and the posted grid carries its own months,
             // org, currency and "GL posted through" notice (its unposted months read $0).
-            var posted = _sideBySidePostedPresenter.ViewModel;
             BilledExpander.Header = IsSideBySideMode
                 ? "Billed P&L (from invoices). The cards and charts above are Billed."
                 : "Billed P&L (from invoices)";
-            PostedExpander.Header = string.Join(" ",
-                // Third review D78a: the sign the posted grid was built with; its box is not on show in Both.
-                new[] { "Posted GL P&L (from the general ledger).", posted.PostingLagBanner, posted.AsOfLabel, _sideBySidePostedPresenter.SignNote }.Where(t => t.Length > 0));
-            // Third review D81: the posted grid's own notes stand above both grids, named as its.
-            _billedPresenter.ViewModel.SetPostedSideNotes(IsSideBySideMode ? posted.ResultNotes : "");
+            ShowThePostedSidesWords();
             BilledExpander.Visibility = Visibility.Visible;
             // D79 (Codex 20 Dec): "Both" shows both grids open; it used to start with both collapsed.
             BilledExpander.IsExpanded = true;
@@ -189,6 +244,17 @@ namespace Kor.Operations.Financials
             PnLGrid.MouseDoubleClick -= BilledPnLGrid_MouseDoubleClick;
             PnLGrid.MouseDoubleClick += BilledPnLGrid_MouseDoubleClick;
             _billedPresenter.RenderCharts();
+        }
+
+        /// <summary>In Both, the words of the posted grid: its heading, and its notes above both grids.</summary>
+        private void ShowThePostedSidesWords(string loading = "")
+        {
+            var posted = _sideBySidePostedPresenter.ViewModel;
+            PostedExpander.Header = string.Join(" ",
+                // Third review D78a: the sign the posted grid was built with; its box is not on show in Both.
+                new[] { "Posted GL P&L (from the general ledger).", loading, posted.PostingLagBanner, posted.AsOfLabel, _sideBySidePostedPresenter.SignNote }.Where(t => t.Length > 0));
+            // Third review D81: the posted grid's own notes stand above both grids, named as its.
+            _billedPresenter.ViewModel.SetPostedSideNotes(IsSideBySideMode ? posted.ResultNotes : "");
         }
 
         private void SyncFiltersFromActive()
@@ -255,9 +321,13 @@ namespace Kor.Operations.Financials
         {
             // A mode switch during any of these loads leaves the screen to the newer mode's own refresh: this one stops, so
             // it neither starts the other grid's load nor writes its error on the new screen.
+            // Third review D80a, 1-17: and a newer refresh in the same mode does the same. Only mode changes were numbered, so in Both a
+            // refresh overtaken while Billed loaded went on to start its own posted load and to write over the newer one.
             var switchId = _modeSwitchId;
+            var refreshId = ++_refreshId;
+            bool Overtaken() => switchId != _modeSwitchId || refreshId != _refreshId;
             await EnsureModeInitializedAsync(_currentMode).ConfigureAwait(true);
-            if (switchId != _modeSwitchId)
+            if (Overtaken())
                 return;
             SyncFiltersFromActive();
             if (IsPostedMode)
@@ -266,11 +336,25 @@ namespace Kor.Operations.Financials
             }
             else if (IsSideBySideMode)
             {
+                // 1-17: the posted grid of the load before leaves the screen now, not after the Billed one is in: the two grids and the
+                // cards are never of two loads.
+                _sideBySidePostedPresenter.Cancel();
+                ShowThePostedSidesWords("It loads after the Billed P&L.");
                 await _billedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
-                if (switchId != _modeSwitchId)
+                if (Overtaken())
                     return;
-                await _sideBySidePostedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
-                if (switchId != _modeSwitchId)
+                // 1-17b: the one Refresh button of Both is the Billed one's, and it came back on while Posted still loaded.
+                _billedPresenter.ViewModel.CanRefresh = false;
+                try
+                {
+                    await _sideBySidePostedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
+                }
+                finally
+                {
+                    if (!Overtaken())
+                        _billedPresenter.ViewModel.CanRefresh = true;
+                }
+                if (Overtaken())
                     return;
                 // D79 (Codex 20 Dec): the screen shows the Billed view model, so a posted failure was invisible. Show it.
                 var postedError = _sideBySidePostedPresenter.ViewModel.ErrorMessage;
@@ -287,7 +371,7 @@ namespace Kor.Operations.Financials
                 await _billedPresenter.RefreshAsync(forceRefresh).ConfigureAwait(true);
             }
 
-            if (switchId != _modeSwitchId)
+            if (Overtaken())
                 return;
             ApplyViewMode();
         }
@@ -300,15 +384,17 @@ namespace Kor.Operations.Financials
                 _billedInitialized = true;
             }
 
+            // Third review 1-17a: the first time, the defaults only. The caller copies the filters of the screen being left and loads
+            // once; a load here showed the default 12 months and org until that one was in.
             if (mode == PnlViewMode.Posted && !_postedInitialized)
             {
-                await _presenter.InitializeAsync().ConfigureAwait(true);
+                _presenter.SetDefaultFilters();
                 _postedInitialized = true;
             }
 
             if (mode == PnlViewMode.SideBySide && !_sideBySideInitialized)
             {
-                await _sideBySidePostedPresenter.InitializeAsync().ConfigureAwait(true);
+                _sideBySidePostedPresenter.SetDefaultFilters();
                 _sideBySideInitialized = true;
             }
         }
@@ -466,7 +552,7 @@ namespace Kor.Operations.Financials
                 {
                     MessageBox.Show(
                         Window.GetWindow(this) ?? Application.Current?.MainWindow,
-                        "No supporting transactions were found for this account and period.",
+                        NoRowsText("No supporting transactions were found for this account and period.", periodRow.AmountRaw),
                         "Financials — Billed P&L Drilldown",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
@@ -478,8 +564,7 @@ namespace Kor.Operations.Financials
                     .ToList();
                 var total = detail.Sum(d => d.Amount);
                 var title = $"{lineItem} - {periodRow.PeriodLabel}";
-                var subtitle = $"{detail.Count:N0} grouped entries | Total {total:C0} | {basis}";
-                ShowDrilldownWindow(title, subtitle, rows);
+                ShowDrilldownWindow(title, BilledDrillSubtitle(detail.Count, total, periodRow.AmountRaw, basis), rows);
             }
             catch (Exception ex)
             {
@@ -495,6 +580,18 @@ namespace Kor.Operations.Financials
                 Mouse.OverrideCursor = null;
             }
         }
+
+        /// <summary>Third review 1-18c: the line over a Billed month's ledger rows. The rows are a second read of Deltek, so they are compared
+        /// with the figure they were opened from, to the cent, and a difference is said (it gave the rows' own total only).</summary>
+        internal static string BilledDrillSubtitle(int entries, decimal total, decimal figure, string basis)
+            => Math.Abs(total - figure) < 0.01m
+                ? $"{entries:N0} grouped entries | Total {total:C0} | {basis}"
+                : $"{entries:N0} grouped entries | Total {total:C2} | The figure this was opened from is {figure:C2}: a difference of {figure - total:C2} NOT EXPLAINED by these entries. Refresh, then open the month again | {basis}";
+
+        /// <summary>Third review 1-16d: the message of a month with no ledger rows. When the grid holds a figure for the month, the message
+        /// says that figure is not explained; it said only that no rows were found.</summary>
+        internal static string NoRowsText(string none, decimal figure)
+            => figure == 0m ? none : $"{none} The grid holds {figure:C2} for this month, so that figure is NOT EXPLAINED by any ledger row.";
 
         internal sealed class BilledPeriodRow
         {
@@ -567,7 +664,7 @@ namespace Kor.Operations.Financials
             if (string.Equals(rowKind, "SectionTotal", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(rowKind, "GrandTotal", StringComparison.OrdinalIgnoreCase))
             {
-                var contributors = BuildContributorRows(rowKind, lineItem, section);
+                var contributors = ContributorRows(rowKind, lineItem, section, row["SectionSort"] as int?);
                 if (contributors.Count == 0)
                     return;
 
@@ -620,6 +717,12 @@ namespace Kor.Operations.Financials
                 : " | % Rev is not shown: no month in the range is complete";
 
         private List<PnLContributorRow> BuildContributorRows(string rowKind, string lineItem, string section)
+            => ContributorRows(rowKind, lineItem, section, null);
+
+        /// <summary>The lines a total adds. Third review 1-19a: a section is its name AND its place in the statement
+        /// (<paramref name="sectionSort"/>), as the service groups its totals (AddSectionTotals): by the name alone, the total of one of
+        /// two sections of one name listed the lines of both. Null: by the name (the callers that have no row).</summary>
+        private List<PnLContributorRow> ContributorRows(string rowKind, string lineItem, string section, int? sectionSort)
         {
             var result = _postedDrillPresenter.CurrentResult;
             if (result == null)
@@ -644,7 +747,8 @@ namespace Kor.Operations.Financials
             IEnumerable<DataRow> src = detailRows;
             if (string.Equals(rowKind, "SectionTotal", StringComparison.OrdinalIgnoreCase))
             {
-                src = detailRows.Where(r => string.Equals(Convert.ToString(r["Section"]) ?? string.Empty, section, StringComparison.OrdinalIgnoreCase));
+                src = detailRows.Where(r => string.Equals(Convert.ToString(r["Section"]) ?? string.Empty, section, sectionSort is null ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+                                            && (sectionSort is null || (r["SectionSort"] is int sort ? sort : 0) == sectionSort));
             }
             else if (string.Equals(rowKind, "GrandTotal", StringComparison.OrdinalIgnoreCase))
             {
@@ -859,7 +963,7 @@ namespace Kor.Operations.Financials
                 {
                     MessageBox.Show(
                         Window.GetWindow(this) ?? Application.Current?.MainWindow,
-                        "No supporting transaction rows were found for this line item and period.",
+                        NoRowsText("No supporting transaction rows were found for this line item and period.", row.AmountRaw),
                         "Financials — P&L Drilldown",
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
