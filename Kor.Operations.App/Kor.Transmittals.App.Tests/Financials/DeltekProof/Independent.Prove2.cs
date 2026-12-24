@@ -107,7 +107,7 @@ internal sealed partial class Independent
             _f.Put(p + "page Hours Budgeted [h]", k, j.Budget);
             _f.Put(p + "page Hours Remaining [h]", k, j.Budget - j.Spent);
             _f.Put(p + "page % Hours Spent [r]", k, j.Budget > 0 ? j.Spent / j.Budget : 0);
-            var rows = _timeByJob[k].Where(t => !t.Rejected).ToList();
+            var rows = _timeByJob[k].Where(t => !t.Rejected && t.Date is DateTime day && day.Date <= _today).ToList();   // row 2-5b
             var parts = new (string Name, int[] Codes)[] { ("Eng", new[] { 10, 30 }), ("Draft", new[] { 20 }), ("Insp", new[] { 40 }), ("DocPrep", new[] { 50 }), ("Gen", new[] { 60 }), ("Admin", new[] { 70 }), ("NonBill", new[] { 80 }) }
                 .Select(d => (d.Name, Hours: rows.Where(t => d.Codes.Contains(t.Code)).Sum(t => t.Hours))).ToList();
             var all = parts.Sum(d => d.Hours);
@@ -133,7 +133,7 @@ internal sealed partial class Independent
             var job = j.W1;
             var fx = (decimal)j.Fx;
             bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
-            var mine = slips[job].ToList();
+            var mine = slips[job].Where(t => t.Date is DateTime day && day.Date <= _today).ToList();   // row 2-5b: nothing dated after today
             decimal Billed(string w2, string w3) => invoices[job].Where(e => Same(e.W2, w2) && Same(e.W3, w3)).Sum(e => -e.Amount) * fx;
             List<Slip> On(string w2, Func<string, bool> w3) => mine.Where(t => Same(t.W2, w2) && w3(t.W3)).ToList();
             var all = elements[job].ToList();
@@ -151,6 +151,8 @@ internal sealed partial class Independent
                 }
                 else if (extra && (e.Fee ?? 0) != 0 && (e.W3.Length > 0 || tasks.All(t => (t.Fee ?? 0) == 0)))
                     lines.Add(("fixed extras", e.W2, e.W3, (e.Fee ?? 0) * fx, On(e.W2, w3 => Same(w3, e.W3))));
+                else if (extra && (e.Fee ?? 0) != 0 && e.Fee - tasks.Sum(t => t.Fee ?? 0) is { } left && Math.Abs(left) > 0.004m)   // D86: what the extra's own fee holds past its tasks
+                    lines.Add(("fixed extras", e.W2, "", left * fx, On(e.W2, w3 => w3.Length == 0)));
                 else if (e.W3.Length > 0 && (extra || !all.Any(t => Same(t.W2, e.W2) && t.W3.Length == 0)))
                 {
                     var time = On(e.W2, w3 => Same(w3, e.W3));

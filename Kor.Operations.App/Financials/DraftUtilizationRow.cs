@@ -18,8 +18,8 @@ namespace Kor.Operations.Financials
         public string RemainingDraftText => HoursLeftOver.RemainingText(DraftBudget, DraftHours);
         public double PercentDraftUsed { get; private set; }
         /// <summary>P2 (round 2): a job with no drafting budget has no "% used": a dash, not "0.0%" beside its hours.</summary>
-        public bool HasBudget => System.Math.Abs(DraftBudget) > AnalyticsThresholds.RoundingDollarFloor;
-        public string PercentDraftUsedText => HasBudget ? PercentDraftUsed.ToString("P1", System.Globalization.CultureInfo.CurrentCulture) : UtilizationRow.NoBudgetDash;
+        public bool HasBudget => UtilizationRow.HasHoursBudget(DraftBudget);   // row 2-9: the one test
+        public string PercentDraftUsedText => HasBudget ? PercentText.Of(PercentDraftUsed, "P1") : UtilizationRow.NoBudgetDash;
         public double Fee { get; private set; }
         /// <summary>What the Overview's hours grids show (finding 7): CAD, as every other amount there.</summary>
         public double FeeCad => Project.TotalFeeCad;
@@ -59,7 +59,7 @@ namespace Kor.Operations.Financials
                 DraftBudget = budget,
                 DraftHours = hrs,
                 RemainingDraftHours = remaining,
-                PercentDraftUsed = System.Math.Abs(budget) > AnalyticsThresholds.RoundingDollarFloor ? (hrs / budget) : 0.0,
+                PercentDraftUsed = UtilizationRow.HasHoursBudget(budget) ? (hrs / budget) : 0.0,
                 Fee = p?.TotalFee ?? 0.0,
                 PercentBilled = p?.PercentBilled ?? 0.0,
                 PercentBilledWithUnposted = p?.PercentBilledWithUnposted ?? 0.0,

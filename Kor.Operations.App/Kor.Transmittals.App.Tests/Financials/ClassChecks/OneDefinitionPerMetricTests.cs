@@ -312,7 +312,7 @@ public sealed class OneDefinitionPerMetricTests
         var texts = AppFiles("*.xaml").SelectMany(f => XDocument.Load(f).Descendants().Where(e => e.Name.LocalName == "DataGrid").SelectMany(GridColumns)
             .Select(c => (Where: $"{Path.GetFileName(f)} '{(string?)c.Attribute("Header")}'", Binding: (string?)c.Attribute("Binding") ?? "", Tip: OwnTooltip(c) ?? "")))
             .Where(t => t.Tip.Length > 0 && !t.Tip.StartsWith("{", StringComparison.Ordinal)).ToList();
-        Assert.True(texts.Count == 92, $"{texts.Count} literal column texts, 92 were read: read the new one against its code, then change the count");
+        Assert.True(texts.Count == 91, $"{texts.Count} literal column texts, 91 were read: read the new one against its code, then change the count");
         var faults = new List<string>();
         foreach (var t in texts)
         {

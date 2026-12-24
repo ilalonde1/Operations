@@ -19,7 +19,9 @@ namespace Kor.Operations.Data
         public const string AllActive = "AllActive";
     }
 
-    public sealed class SqlFinancialPortfolioSnapshotStore
+    /// <summary>Not sealed, and its three calls are virtual (third review, package 3, rows D01 and D03): the smallest seam for a test
+    /// store that holds one call open while a second load runs. The app registers this class itself.</summary>
+    public class SqlFinancialPortfolioSnapshotStore
     {
         private readonly string _cs;
 
@@ -83,19 +85,25 @@ IF OBJECT_ID('dbo.UQ_FinancialPortfolioSnapshot_SnapshotDate_Scope', 'UQ') IS NU
 
         // D66 (Codex 20 Dec): the day's row is the LATEST count of the day. It used to keep the first refresh of the day,
         // so after a same-day change the chart still showed two critical projects while the drill listed one.
+        // D66 and D01 (third review, 23 Dec): "latest" is by when the counts were READ from Deltek (@CapturedUtc), not by which save
+        // came last: a slower, earlier load wrote its counts over a newer one's. Both branches store the read time, so the next
+        // save compares like with like. A read time ahead of the server's clock is taken as now, so one fast PC cannot
+        // shut out the rest of the day. @c is a datetime, as the column is.
         public const string InsertSql = @"
 DECLARE @d date = @SnapshotDate;
+DECLARE @c datetime = @CapturedUtc;
+IF @c > SYSUTCDATETIME() SET @c = SYSUTCDATETIME();
 IF NOT EXISTS (SELECT 1 FROM dbo.FinancialPortfolioSnapshot WHERE SnapshotDate = @d AND Scope = @Scope)
 BEGIN
     INSERT INTO dbo.FinancialPortfolioSnapshot(SnapshotDate, Scope, HealthyCount, WatchCount, CriticalCount, TotalProjects, CreatedUtc)
-    VALUES(@d, @Scope, @Healthy, @Watch, @Critical, @Total, SYSUTCDATETIME());
+    VALUES(@d, @Scope, @Healthy, @Watch, @Critical, @Total, @c);
     SELECT 1;
 END
 ELSE
 BEGIN
     UPDATE dbo.FinancialPortfolioSnapshot
-    SET HealthyCount = @Healthy, WatchCount = @Watch, CriticalCount = @Critical, TotalProjects = @Total, CreatedUtc = SYSUTCDATETIME()
-    WHERE SnapshotDate = @d AND Scope = @Scope;
+    SET HealthyCount = @Healthy, WatchCount = @Watch, CriticalCount = @Critical, TotalProjects = @Total, CreatedUtc = @c
+    WHERE SnapshotDate = @d AND Scope = @Scope AND CreatedUtc <= @c;
     SELECT 0;
 END";
 
@@ -105,7 +113,7 @@ FROM dbo.FinancialPortfolioSnapshot
 WHERE SnapshotDate >= @StartDate AND Scope = @Scope
 ORDER BY SnapshotDate;";
 
-        public async Task EnsureSchemaAsync(CancellationToken ct = default)
+        public virtual async Task EnsureSchemaAsync(CancellationToken ct = default)
         {
             await RetryPolicy.Pipeline.ExecuteAsync(async innerCt =>
             {
@@ -116,7 +124,8 @@ ORDER BY SnapshotDate;";
             }, ct);
         }
 
-        public async Task<bool> TryInsertSnapshotAsync(DateTime snapshotDateLocal, string scope, int healthyCount, int watchCount, int criticalCount, int totalProjects, CancellationToken ct = default)
+        /// <param name="capturedUtc">When the counted rows were read; null = now (a caller that counts what it has just read).</param>
+        public virtual async Task<bool> TryInsertSnapshotAsync(DateTime snapshotDateLocal, string scope, int healthyCount, int watchCount, int criticalCount, int totalProjects, CancellationToken ct = default, DateTime? capturedUtc = null)
         {
             return await RetryPolicy.Pipeline.ExecuteAsync(async innerCt =>
             {
@@ -129,17 +138,18 @@ ORDER BY SnapshotDate;";
                 cmd.Parameters.AddWithValue("@Watch", watchCount);
                 cmd.Parameters.AddWithValue("@Critical", criticalCount);
                 cmd.Parameters.AddWithValue("@Total", totalProjects);
+                cmd.Parameters.Add("@CapturedUtc", SqlDbType.DateTime2).Value = capturedUtc ?? DateTime.UtcNow;
 
                 var v = await cmd.ExecuteScalarAsync(innerCt);
                 return Convert.ToInt32(v) == 1;
             }, ct);
         }
 
-        /// <summary><paramref name="StoredUtc"/>: when the day's row was last written (row 10574, 22 Dec 2026), so a screen that
+        /// <summary><paramref name="StoredUtc"/>: when the counts of the day's row were read (row 10574, 22 Dec 2026), so a screen that
         /// shows a stored count beside live rows can say when it was counted.</summary>
         public sealed record SnapshotRow(DateTime SnapshotDate, int HealthyCount, int WatchCount, int CriticalCount, int TotalProjects, DateTime? StoredUtc = null);
 
-        public async Task<List<SnapshotRow>> LoadSnapshotsAsync(DateTime startDateLocal, string scope, CancellationToken ct = default)
+        public virtual async Task<List<SnapshotRow>> LoadSnapshotsAsync(DateTime startDateLocal, string scope, CancellationToken ct = default)
         {
             return await RetryPolicy.Pipeline.ExecuteAsync(async innerCt =>
             {
@@ -167,12 +177,17 @@ ORDER BY SnapshotDate;";
             }, ct);
         }
 
-        /// <summary>D66: the last snapshot of each week (weeks start on Monday), oldest first.</summary>
+        /// <summary>D66 (third review): how many weeks a chart of the series shows. Twelve weeks back from today can touch thirteen
+        /// Monday-started weeks; the Overview showed 12 of them and the Executive Summary all 13.</summary>
+        public const int WeeksShown = 12;
+
+        /// <summary>D66: the last snapshot of each week (weeks start on Monday), oldest first; the last <see cref="WeeksShown"/> weeks.</summary>
         public static List<SnapshotRow> LastPerWeek(IEnumerable<SnapshotRow> rows)
             => rows
                 .GroupBy(s => s.SnapshotDate.Date.AddDays(-(((int)s.SnapshotDate.DayOfWeek + 6) % 7)))
                 .OrderBy(g => g.Key)
                 .Select(g => g.OrderBy(x => x.SnapshotDate).Last())
+                .TakeLast(WeeksShown)
                 .ToList();
     }
 }

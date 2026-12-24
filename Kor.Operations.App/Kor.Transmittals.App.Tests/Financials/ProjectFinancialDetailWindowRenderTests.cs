@@ -18,7 +18,7 @@ namespace Kor.Operations.App.Tests.Financials;
 /// Row 2454: renders the Financials project detail page to PNGs a person opens and LOOKS at
 /// (%TEMP%\kor-financials-detail-screens), and reads back the Summary row's "Inspections Included" and
 /// "Inspections Left" as the window shows them: a fixture with a number (over), one Unlimited, one Not set, and one whose
-/// allowance read failed (n/a, not Not set).
+/// allowance read failed ("could not be read", not Not set).
 ///
 /// With KOR_FINANCIALS_RENDER_LIVE=1 it ALSO loads 30996-01 and 31184-01 through FinancialsService's own
 /// inspection load (LoadInspectionCountsSync: the days charged and, beside them, the allowance), with the Deltek
@@ -61,8 +61,8 @@ public sealed class ProjectFinancialDetailWindowRenderTests
                              (Fixture("30996-01", 317, 6, InspectionAllowanceRules.Classify(new decimal?[] { 288m })), "288", "-29", "detail-fixture-number.png"),
                              (Fixture("30816-01", 400, 3, InspectionAllowanceRules.Classify(new decimal?[] { 99999m })), "Unlimited", "", "detail-fixture-unlimited.png"),
                              (Fixture("31178-01", 30, 0, InspectionAllowanceRules.Classify(new decimal?[] { 0m })), "Not set", "", "detail-fixture-notset.png"),
-                             // The allowance read failed (FinancialsService.AllowanceFor gave null): n/a, never Not set.
-                             (Fixture("31184-01", 0, 0, null), "n/a", "", "detail-fixture-unread.png"),
+                             // The allowance read failed (FinancialsService.AllowanceFor gave null): it says so (row 2-18), never Not set.
+                             (Fixture("31184-01", 0, 0, null), "could not be read", "", "detail-fixture-unread.png"),
                          })
                 {
                     var (shownIncluded, shownLeft, n) = RenderAndRead(row, Path.Combine(dir, file));

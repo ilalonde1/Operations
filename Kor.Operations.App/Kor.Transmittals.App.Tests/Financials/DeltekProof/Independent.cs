@@ -209,16 +209,16 @@ internal sealed partial class Independent
             j.Ar = (double)Of(ar, m.W1);
             j.ExtraFee = (double)(Of(xFee, m.W1) + Of(xHourly, m.W1));
             var days = new HashSet<DateTime>();
-            foreach (var t in _timeByJob[m.W1].Where(t => !t.Rejected))
+            // A line dated after today is neither an hour, nor a cost, nor earned fee yet (rows 2-5b, D18: the app cut the cost alone).
+            foreach (var t in _timeByJob[m.W1].Where(t => !t.Rejected && t.Date is DateTime day && day.Date <= _today))
             {
-                var worked = t.Date is DateTime day && day.Date <= _today;   // a line dated after today is no cost yet
                 if (t.Code is 10 or 30) j.Eng += t.Hours;
                 if (t.Code == 20) j.Draft += t.Hours;
                 if (t.Code == 40) j.Insp += t.Hours;
-                if (t.Code is >= 10 and <= 80) { j.AllCodes += t.Hours; if (worked) j.AllCost += (double)t.Amount; }
-                if (worked && t.Code is >= 10 and <= 60) j.DirectCost += (double)t.Amount;
+                if (t.Code is >= 10 and <= 80) { j.AllCodes += t.Hours; j.AllCost += (double)t.Amount; }
+                if (t.Code is >= 10 and <= 60) j.DirectCost += (double)t.Amount;
                 j.Earned += (double)t.BillExt;
-                if (t.Code == 40 && t.Hours > 0 && t.Date is DateTime d && d.Date <= _today) days.Add(d.Date);
+                if (t.Code == 40 && t.Hours > 0 && t.Date is DateTime d) days.Add(d.Date);
             }
             // Labour before 2019, when the timesheets begin, is only in Deltek's posted total (finding 12).
             j.DirectCost += (double)Of(earlier, m.W1);

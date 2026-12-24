@@ -51,7 +51,7 @@ public sealed class LedgerClosingTests
     [Fact]
     public void D01_AScopeAskedForDuringALoad_IsNotDropped_AndOnlyTheNewestLoadWrites()
     {
-        var load = Body(Src("Kor.Operations.App", "Financials", "FinancialsViewModel.cs"), "public async Task RefreshAsync(bool forceRefresh, CancellationToken ct)");
+        var load = Body(Src("Kor.Operations.App", "Financials", "FinancialsViewModel.cs"), "private async Task RefreshAsync(bool forceRefresh, CancellationToken ct, (double Eng, double Draft, double Target, bool TargetMode)? typedRates)");
         Assert.DoesNotMatch(@"if \(_isLoading\)\s*return;", load);                 // the request that was dropped
         Assert.Contains("var version = ++_requestVersion;", load, StringComparison.Ordinal);
         Assert.True(Count(load, "if (version != _requestVersion) return;") >= 2, "an overtaken load can still write the rows or the trend");
@@ -81,10 +81,10 @@ public sealed class LedgerClosingTests
         Assert.DoesNotContain("var refreshedAt = DateTimeOffset.Now;", service, StringComparison.Ordinal);   // read at the start
         Assert.Contains("RefreshedAt = DateTimeOffset.Now,", service, StringComparison.Ordinal);
         var flat = Flat(service);
-        Assert.Contains("var tPeers = _odbcOptions.UseTargetRateBudget ? Task.FromResult(new List<PeerBudgetEstimator.PeerProject>())", flat, StringComparison.Ordinal);
+        Assert.Contains("var tPeers = rates.TargetMode ? Task.FromResult(new List<PeerBudgetEstimator.PeerProject>())", flat, StringComparison.Ordinal);
         Assert.Contains("CacheLifetime = TimeSpan.FromMinutes(15);", flat, StringComparison.Ordinal);
-        Assert.Contains("DateTimeOffset.Now - _cache.RefreshedAt < CacheLifetime", flat, StringComparison.Ordinal);
-        Assert.Contains("_cacheTargetMode == _odbcOptions.UseTargetRateBudget", flat, StringComparison.Ordinal);
+        Assert.Contains("&& CanReuse(_cache.RefreshedAt, DateTimeOffset.Now)", flat, StringComparison.Ordinal);   // third review: its age, and the day
+        Assert.Contains("_cacheTargetMode == use.TargetMode", flat, StringComparison.Ordinal);
     }
 
     /// <summary>Fix 382daf14 (round 3, worker fin-r3j). The four PM Tools workbooks have PmToolsExportTests; these two
@@ -220,8 +220,8 @@ public sealed class LedgerClosingTests
     public void D89_TheHourlyDrill_ReadsBlankCategories_SignedHours_UndatedLines_AndOneClickAtATime()
     {
         var window = Src("Kor.Operations.App", "Financials", "ProjectFinancialDetailWindow.xaml.cs");
-        Assert.Contains("COALESCE(tk.Category,'') AS Category,", window, StringComparison.Ordinal);
-        Assert.Contains("COALESCE(Category,'') = ?", window, StringComparison.Ordinal);
+        Assert.Contains("LTRIM(RTRIM(COALESCE(tk.Category,''))) AS Category,", window, StringComparison.Ordinal);   // third review: trimmed the same in both
+        Assert.Contains("LTRIM(RTRIM(COALESCE(Category,''))) = ?", window, StringComparison.Ordinal);
         Assert.Contains("HAVING SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) <> 0", window, StringComparison.Ordinal);
         Assert.DoesNotContain("COALESCE(tk.SpecialOvtHrs,0)) > 0", window, StringComparison.Ordinal);   // dropped a negative correction
         Assert.Contains("r.IsDBNull(0) ? (DateTime?)null : r.GetDateTime(0)", window, StringComparison.Ordinal);

@@ -25,6 +25,14 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 /// run time; whether the C# date handed in is the PC's; a date taken on one side of midnight and used on the other.
 /// A same-class fault it would NOT catch: a view in Deltek that uses GETDATE() itself, or a C# caller that passes
 /// DateTime.UtcNow to the builder.
+///
+/// CLASS K5 (third review, 23 Dec 2026; rows 2-5b, D18, 3-10c): one read of the timesheets stopped at today and its twin did not, so
+/// a line dated ahead counted in the hours and not in the cost beside them. <see cref="EveryReadOfTheTimesheets_HasAnUpperDate"/>
+/// COMPARES: every "FROM ... tkDetail" in the same files is followed, before its GROUP BY, ORDER BY or the end of its text, by an upper
+/// bound on TransDate: JobCostSql.NotAfterToday, or "TransDate &lt;" with a date or a parameter.
+/// DOES NOT COMPARE: that the bound is the right day; reads of the ledgers and of PRSummaryMain (rows 1-8c and 1-13c, package 1);
+/// SQL built outside the scanned folders. A same-class fault it would NOT catch: a read bound at the end of the week
+/// beside one bound at today.
 /// </summary>
 public sealed class OneClockInSqlTests(ITestOutputHelper output)
 {
@@ -70,6 +78,65 @@ public sealed class OneClockInSqlTests(ITestOutputHelper output)
         output.WriteLine($"{files.Count} files read, {found.Count} lines ask a server for the date");
         Assert.True(files.Count > 100, $"only {files.Count} files were read: the folders have moved");
         Assert.True(found.Count == 0, $"{found.Count} lines ask a server for today's date; pass the PC's date through JobCostSql.Today:\n  " + string.Join("\n  ", found));
+    }
+
+    private static readonly Regex TimeRead = new(@"^\s*(?:FROM|JOIN)\s+\[\{_?catalog\}\]\.dbo\.tkDetail\b", RegexOptions.CultureInvariant);
+    private static readonly Regex UpperBound = new(@"NotAfterToday\(|TransDate\s*<=?\s*(?:\?|DATEADD|\{)", RegexOptions.CultureInvariant);
+    private static readonly Regex ReadEnds = new(@"^\s*(?:GROUP BY|ORDER BY)\b|"";\s*$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex TextEnds = new(@""";\s*$", RegexOptions.CultureInvariant);
+
+    /// <summary>The line of each read of the timesheets that has no upper date.</summary>
+    internal static (int Reads, List<int> Unbounded) TimesheetReads(IReadOnlyList<string> lines)
+    {
+        var (reads, open) = (0, new List<int>());
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!TimeRead.IsMatch(lines[i])) continue;
+            reads++;
+            var (bound, depth) = (false, 0);   // the brackets opened since the read began: a query inside a join has its own GROUP BY
+            for (var j = i; j < lines.Count && !bound; j++)
+            {
+                if (depth == 0 && ReadEnds.IsMatch(lines[j])) { bound = UpperBound.IsMatch(lines[j]); break; }
+                bound = UpperBound.IsMatch(lines[j]);
+                depth += lines[j].Count(c => c == '(') - lines[j].Count(c => c == ')');
+                if (depth < 0 || TextEnds.IsMatch(lines[j])) break;
+            }
+            if (!bound) open.Add(i + 1);
+        }
+        return (reads, open);
+    }
+
+    [Fact]
+    public void EveryReadOfTheTimesheets_HasAnUpperDate()
+    {
+        // KOR_FX_CHECK_ROOT points the check at another checkout: how it is seen failing on a tree before the fix.
+        var given = Environment.GetEnvironmentVariable("KOR_FX_CHECK_ROOT");
+        var repo = new DirectoryInfo(string.IsNullOrWhiteSpace(given) ? AppContext.BaseDirectory : given);
+        while (repo is not null && !Directory.Exists(Path.Combine(repo.FullName, "Kor.Operations.Business"))) repo = repo.Parent;
+        Assert.NotNull(repo);
+        var (reads, open) = (0, new List<string>());
+        foreach (var file in Roots.SelectMany(r => Directory.EnumerateFiles(Path.Combine(repo!.FullName, r), "*.cs", SearchOption.AllDirectories))
+                     .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                              && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+        {
+            var (n, at) = TimesheetReads(File.ReadAllLines(file));
+            reads += n;
+            open.AddRange(at.Select(line => $"{Path.GetRelativePath(repo!.FullName, file)}:{line}"));
+        }
+        output.WriteLine($"{reads} reads of tkDetail, {open.Count} with no upper date");
+        Assert.True(reads >= 24, $"only {reads} reads of the timesheets were found (26 on 23 Dec 2026): the pattern or the folders have moved");
+        Assert.True(open.Count == 0, $"{open.Count} of {reads} reads of the timesheets count lines dated after today; add JobCostSql.NotAfterToday:\n  " + string.Join("\n  ", open));
+    }
+
+    [Fact]
+    public void TheTimesheetReader_SeesAReadWithNoBound()
+    {
+        var bad = new[] { "FROM [{catalog}].dbo.tkDetail", "WHERE WBS1 = ?", "GROUP BY WBS1\";", "FROM [{catalog}].dbo.tkDetail t", "JOIN (SELECT E FROM X", "GROUP BY E) e ON 1 = 1", "WHERE t.TransDate < ?", "ORDER BY 1\";",
+            "    FROM [{catalog}].dbo.tkDetail", "    WHERE WBS1 = ?", ") h", "WHERE TransDate < ?\";" };   // the bound is another read's
+        var (reads, open) = TimesheetReads(bad);
+        Assert.Equal(3, reads);
+        Assert.Equal(new[] { 1, 9 }, open);
     }
 
     [Theory]

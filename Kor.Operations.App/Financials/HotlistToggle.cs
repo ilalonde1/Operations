@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -26,7 +27,22 @@ namespace Kor.Operations.Financials
         /// <summary>The sync service as this operation needs it (WatchlistSyncClient in the app; a fake in tests).</summary>
         internal sealed record Sync(
             bool IsConfigured,
-            Func<string, bool, string, CancellationToken, Task<WatchlistSyncClient.StatusResponse>> EnqueueAndWaitAsync);
+            Func<string, bool, string, CancellationToken, Task<WatchlistSyncClient.StatusResponse>> EnqueueAndWaitAsync,
+            Func<int, CancellationToken, Task<WatchlistSyncClient.StatusResponse>>? GetStatusAsync = null);
+
+        /// <summary>
+        /// D10 (third review, 23 Dec): the changes sent and not yet answered, by job number. The pending mark was on the row object
+        /// alone, and a Refresh replaces every row, so a click on the new row sent a second change while the first was still
+        /// with Deltek. A null id: the first wait is still running, and its answer will clear the entry.
+        /// </summary>
+        internal sealed class PendingChanges
+        {
+            internal sealed record Change(bool DesiredOn, int? RequestId);
+            internal ConcurrentDictionary<string, Change> ByJob { get; } = new(StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The app's one set, shared by every window with the checkbox.</summary>
+        private static readonly PendingChanges AppPending = new();
 
         internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
         internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
@@ -39,18 +55,22 @@ namespace Kor.Operations.Financials
             {
                 var client = Kor.Operations.Services.AppServices.Get<WatchlistSyncClient>();
                 sync = new Sync(client.IsConfigured,
-                    (wbs1, on, by, token) => client.EnqueueAndWaitAsync(wbs1, on, by, Timeout, PollInterval, token));
+                    (wbs1, on, by, token) => client.EnqueueAndWaitAsync(wbs1, on, by, Timeout, PollInterval, token),
+                    client.GetStatusAsync);
             }
             catch (Exception ex)
             {
                 row.IsOnHotlist = !row.IsOnHotlist;
                 return Task.FromResult(new Result(Outcome.Unavailable, $"The hot list sync service is unavailable:\n{ex.Message}", "Hot List Sync Unavailable"));
             }
-            return ToggleAsync(row, sync, Environment.UserName, ct);
+            return ToggleAsync(row, sync, Environment.UserName, ct, AppPending);
         }
 
-        internal static async Task<Result> ToggleAsync(FinancialsProjectRow row, Sync sync, string requestedBy, CancellationToken ct)
+        /// <param name="pending">The changes still with Deltek (<see cref="PendingChanges"/>); null = this row's own state only.</param>
+        internal static async Task<Result> ToggleAsync(FinancialsProjectRow row, Sync sync, string requestedBy, CancellationToken ct, PendingChanges? pending = null)
         {
+            var job = (row.Wbs1 ?? "").Trim();
+            pending ??= new PendingChanges();
             var desiredOn = row.IsOnHotlist;
             var previousState = !desiredOn;
 
@@ -75,11 +95,35 @@ namespace Kor.Operations.Financials
                     "Hot List Sync Not Configured");
             }
 
+            // D10 (third review): the row may be new since the first change was sent; the change itself is not.
+            if (pending.ByJob.TryGetValue(job, out var earlier))
+            {
+                // While the service is asked, the row and the job read as pending, so one more click waits like any other.
+                row.HotlistSyncState = HotlistSyncState.Pending;
+                row.HotlistSyncError = null;
+                pending.ByJob[job] = earlier with { RequestId = null };
+                var still = await StillWithDeltekAsync(earlier, previousState, sync, ct).ConfigureAwait(true);
+                pending.ByJob[job] = earlier;
+                row.HotlistSyncState = HotlistSyncState.Idle;
+                if (ct.IsCancellationRequested) return new Result(Outcome.Cancelled);
+                if (!still) earlier = null;
+            }
+            if (earlier is not null)
+            {
+                row.IsOnHotlist = previousState;
+                return new Result(Outcome.Unavailable,
+                    $"An earlier hot-list change for {row.Wbs1} is still being applied in Deltek, so this one was not sent. Press Refresh to see whether it was applied, then try again.",
+                    "Hot List Change In Progress");
+            }
+
             row.HotlistSyncState = HotlistSyncState.Pending;
             row.HotlistSyncError = null;
+            pending.ByJob[job] = new PendingChanges.Change(desiredOn, null);
             try
             {
-                var result = await sync.EnqueueAndWaitAsync(row.Wbs1, desiredOn, requestedBy, ct).ConfigureAwait(true);
+                var result = await sync.EnqueueAndWaitAsync(row.Wbs1!, desiredOn, requestedBy, ct).ConfigureAwait(true);
+                if (result.Status is "Applied" or "Error") pending.ByJob.TryRemove(job, out _);
+                else pending.ByJob[job] = new PendingChanges.Change(desiredOn, result.Id);
                 if (result.Status == "Applied")
                 {
                     row.HotlistSyncState = HotlistSyncState.Idle;
@@ -100,16 +144,33 @@ namespace Kor.Operations.Financials
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // The window closed: leave the tick, stop showing it as syncing.
+                // The window closed: leave the tick, stop showing it as syncing. Nobody will hear the answer, so nothing waits for it.
+                pending.ByJob.TryRemove(job, out _);
                 row.HotlistSyncState = HotlistSyncState.Idle;
                 return new Result(Outcome.Cancelled);
             }
             catch (Exception ex)
             {
+                pending.ByJob.TryRemove(job, out _);
                 row.IsOnHotlist = previousState;
                 row.HotlistSyncState = HotlistSyncState.Error;
                 row.HotlistSyncError = ex.Message;
                 return new Result(Outcome.Failed, $"Failed to update the hot list on {row.Wbs1}:\n\n{ex.Message}", "Hot List Sync Failed");
+            }
+        }
+
+        /// <summary>Whether an earlier change of the job is still on its way. A row that already shows what it asked for says it was
+        /// applied. Otherwise the service is asked for that change; when it cannot be asked, the change counts as pending.</summary>
+        private static async Task<bool> StillWithDeltekAsync(PendingChanges.Change earlier, bool shownOn, Sync sync, CancellationToken ct)
+        {
+            if (earlier.RequestId is not int id) return true;
+            if (shownOn == earlier.DesiredOn) return false;
+            if (sync.GetStatusAsync is null) return true;
+            try { return (await sync.GetStatusAsync(id, ct).ConfigureAwait(true)).Status is not ("Applied" or "Error"); }
+            catch (Exception ex)   // a timeout is an OperationCanceledException too; the caller looks at its own token
+            {
+                Serilog.Log.Warning(ex, "Hot list: the earlier change {Id} could not be asked for.", id);
+                return true;
             }
         }
     }

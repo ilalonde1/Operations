@@ -18,6 +18,8 @@ namespace Kor.Operations.Financials
         private readonly double _projectTotalFee;
         private readonly bool _hoursIncomplete;
         private readonly double _billedToDate;
+        /// <summary>D87 (third review): the target fee per hour the job's row was built with; 0 on a row built by hand.</summary>
+        private readonly double _rowTargetRate;
         /// <summary>Finding 7: the window shows CAD, so a USA job's fees and invoices are converted as they are read.</summary>
         private readonly double _fx;
         private readonly FxRates? _rates;   // the read the job's row was converted on: the split by year uses it too (second review, N2)
@@ -34,6 +36,7 @@ namespace Kor.Operations.Financials
             _projectTotalFee = project.TotalFeeCad;
             _hoursIncomplete = project.HoursIncomplete;   // the pre-2019 labour rule: no dollars per hour on any line of this job
             _billedToDate = project.FeeBilledCad;
+            _rowTargetRate = project.TargetBillingRate;
             _fx = project.Fx;
             _rates = project.Rates;
 
@@ -128,7 +131,7 @@ WHERE WBS1 = ? AND (WBS2 IS NULL OR LTRIM(RTRIM(WBS2)) = '')";
                         var wbs2 = r3.GetString(0).Trim();
                         var wbs3 = r3.GetString(1).Trim();
                         var rev = Convert.ToDouble(r3.GetValue(2)) * _fx;
-                        revLookup[(wbs2, wbs3)] = rev;
+                        AddTo(revLookup, wbs2, wbs3, rev);
                     }
                 }
 
@@ -142,6 +145,7 @@ SELECT COALESCE(WBS2,''), COALESCE(WBS3,''),
 FROM [{catalog}].dbo.tkDetail
 WHERE WBS1 = ?
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+  AND {JobCostSql.NotAfterToday(DateTime.Today)}
 GROUP BY WBS2, WBS3
 ORDER BY WBS2, WBS3";
                     cmd4.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
@@ -154,12 +158,12 @@ ORDER BY WBS2, WBS3";
                         var ovt = Convert.ToDouble(r4.GetValue(3));
                         var specialOvt = Convert.ToDouble(r4.GetValue(4));
                         var total = reg + ovt + specialOvt;
-                        hrsLookup[(wbs2, wbs3)] = total;
+                        AddTo(hrsLookup, wbs2, wbs3, total);
                     }
                 }
 
                 // Classify elements into breakdown categories (D86: one rule, ClassifyFeeElements)
-                var targetRate = options.TargetBillingRate > 0 ? options.TargetBillingRate : AnalyticsThresholds.DefaultTargetBillingRate;
+                var targetRate = TargetRateFor(_rowTargetRate, options.TargetBillingRate);
                 var classified = ClassifyFeeElements(prRows, revLookup, hrsLookup, targetRate);
                 if (_hoursIncomplete) foreach (var line in classified.Initial.Concat(classified.FixedExtras).Concat(classified.Absorbed).Concat(classified.Hourly)) line.HoursIncomplete = true;
                 var initialPhases = new ObservableCollection<FeeBreakdownRow>(classified.Initial);
@@ -232,8 +236,7 @@ ORDER BY WBS2, WBS3";
 
                 GrandTotal.Text = $"${grandTotal:#,##0}";
                 // D86: say so when this does not tie to the Overview row it was opened from (read at another time).
-                if (Math.Abs(grandTotal - _projectTotalFee) > 1.0)
-                    GrandTotal.Text += $"  (Overview: ${_projectTotalFee:#,##0})";
+                GrandTotal.Text += OverviewDiffersNote(grandTotal, _projectTotalFee);
                 if (overage > 0.5)
                     GrandTotal.Text += $"  (includes ${overage:#,##0} billed past the fee)";
                 GrandTotal.Text += HourlyLeftOutNote(hourlyRevTotal, classified.OverviewHourly);
@@ -256,10 +259,7 @@ ORDER BY WBS2, WBS3";
                 }
 
                 // Summary line for collapsed view
-                var summaryParts = $"Fixed: ${fixedFeeTotal:#,##0}";
-                if (hourlyRevTotal != 0)
-                    summaryParts += $"  +  Hourly: ${hourlyRevTotal:#,##0} ({hourlyHrsTotal:N1} hrs)";
-                FeeBreakdownSummaryText.Text = summaryParts;
+                FeeBreakdownSummaryText.Text = CollapsedSummary(fixedFeeTotal, hourlyRevTotal, hourlyHrsTotal, overage);
                 FeeBreakdownSummaryTotal.Text = $"${grandTotal:#,##0}" + HourlyLeftOutNote(hourlyRevTotal, classified.OverviewHourly);
 
                 // Start collapsed
@@ -285,6 +285,30 @@ ORDER BY WBS2, WBS3";
             }
         }
 
+        /// <summary>D87 (third review, 23 Dec): the rate the row's budgets were built with. The page read the shared options, which hold
+        /// whatever was applied since the row was built. The options are for a row that carries no rate.</summary>
+        internal static double TargetRateFor(double rowRate, double optionsRate)
+            => rowRate > 0 ? rowRate : optionsRate > 0 ? optionsRate : AnalyticsThresholds.DefaultTargetBillingRate;
+
+        /// <summary>Row 2-17 (third review): a blank and a null phase or task are one key once trimmed, and Deltek groups them as
+        /// two rows, so the second is ADDED; it used to replace the first.</summary>
+        internal static void AddTo(Dictionary<(string, string), double> byElement, string? wbs2, string? wbs3, double value)
+        {
+            var key = ((wbs2 ?? "").Trim(), (wbs3 ?? "").Trim());
+            byElement[key] = byElement.GetValueOrDefault(key) + value;
+        }
+
+        /// <summary>Row 2-17: a difference from the Overview that shows in whole dollars is named; under $1 it was not.</summary>
+        internal static string OverviewDiffersNote(double total, double overviewTotal)
+            => Math.Abs(total - overviewTotal) > 0.5 ? $"  (Overview: ${overviewTotal:#,##0})" : "";
+
+        /// <summary>Row 2-17: the line shown when the breakdown is closed, with every part of the total beside it. The total holds
+        /// what is billed past the fee, and the line named the fixed and the hourly part only.</summary>
+        internal static string CollapsedSummary(double fixedFee, double hourly, double hourlyHours, double billedPastTheFee)
+            => $"Fixed: ${fixedFee:#,##0}"
+               + (hourly != 0 ? $"  +  Hourly: ${hourly:#,##0} ({hourlyHours:N1} hrs)" : "")
+               + (billedPastTheFee > 0.5 ? $"  +  Billed past the fee: ${billedPastTheFee:#,##0}" : "");
+
         /// <summary>R10g: the total leaves out hourly billing that nets below zero (the Overview's rule); empty when it is in.</summary>
         internal static string HourlyLeftOutNote(double hourlyRevenue, double countedInTotal)
             => Math.Abs(hourlyRevenue - countedInTotal) > 0.5 ? $"  (hourly ${hourlyRevenue:#,##0} is below zero and not in this total, as on the Overview)" : "";
@@ -295,6 +319,8 @@ ORDER BY WBS2, WBS3";
         /// hourly total counts only when above zero. Hours on a phase's own tasks roll into the phase; hours charged to
         /// the job itself or to tasks not listed are kept as one line (they used to vanish). An X header's fee is listed
         /// when none of its tasks carries a fee (the tasks' fees are listed otherwise), so neither is lost or doubled.
+        /// D86 (third review, 23 Dec): when its tasks do carry fees and they do not add up to the header's, one more line holds
+        /// the difference, so the lines of the extra add up to its header, which is what the Overview counts.
         /// </summary>
         internal static (List<FeeBreakdownRow> Initial, List<FeeBreakdownRow> FixedExtras, List<FeeBreakdownRow> Absorbed,
             List<FeeBreakdownRow> Hourly, double OverviewHourly) ClassifyFeeElements(
@@ -358,6 +384,15 @@ ORDER BY WBS2, WBS3";
                         fixedExtras.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name, Fee = row.Fee, Hours = Hrs(row.Wbs2, row.Wbs3), TargetRate = targetRate });
                         claimed.Add(key);
                     }
+                    else if (row.Fee != 0)
+                    {
+                        var rest = row.Fee - prRows.Where(t => SameWbs2(t.Wbs2, row.Wbs2) && t.Wbs3.Length > 0).Sum(t => t.Fee);
+                        if (Math.Abs(rest) > AnalyticsThresholds.RoundingDollarFloor)
+                        {
+                            fixedExtras.Add(new FeeBreakdownRow { Wbs2 = row.Wbs2, Wbs3 = row.Wbs3, Name = row.Name + HeaderRestWords, Fee = rest, Hours = Hrs(row.Wbs2, row.Wbs3), TargetRate = targetRate });
+                            claimed.Add(key);
+                        }
+                    }
                 }
                 else if (row.Fee != 0)
                 {
@@ -381,6 +416,9 @@ ORDER BY WBS2, WBS3";
             var hourlyTotal = hourly.Sum(h => h.Revenue);
             return (initial, fixedExtras, absorbed, hourly, hourlyTotal > 0 ? hourlyTotal : 0);
         }
+
+        /// <summary>D86: what the line of the difference is, after the phase's name.</summary>
+        internal const string HeaderRestWords = " (the phase's fee, less its tasks' fees)";
 
         private void MetricDictionaryBtn_Click(object sender, RoutedEventArgs e)
         {
@@ -437,7 +475,7 @@ ORDER BY WBS2, WBS3";
                 cmd.CommandText = $@"
 SELECT tk.Employee,
        COALESCE(em.FirstName,'') + ' ' + COALESCE(em.LastName,'') AS EmployeeName,
-       COALESCE(tk.Category,'') AS Category,
+       LTRIM(RTRIM(COALESCE(tk.Category,''))) AS Category,
        SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) AS TotalHrs,
        MIN(tk.TransDate) AS FirstEntry,
        MAX(tk.TransDate) AS LastEntry
@@ -445,9 +483,11 @@ FROM [{catalog}].dbo.tkDetail tk
 LEFT JOIN [{catalog}].dbo.EMMain em ON em.Employee = tk.Employee
 WHERE tk.WBS1 = ? AND LTRIM(RTRIM(COALESCE(tk.WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(tk.WBS3,''))) IN ({Placeholders(row.Wbs3Keys)})
   AND COALESCE(tk.LineItemApprovalStatus,'') <> 'R'
-GROUP BY tk.Employee, COALESCE(em.FirstName,'') + ' ' + COALESCE(em.LastName,''), COALESCE(tk.Category,'')
+  AND {JobCostSql.NotAfterToday(DateTime.Today, "tk.TransDate")}
+GROUP BY tk.Employee, COALESCE(em.FirstName,'') + ' ' + COALESCE(em.LastName,''), LTRIM(RTRIM(COALESCE(tk.Category,'')))
 HAVING SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) <> 0
 ORDER BY SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.SpecialOvtHrs,0)) DESC";
+                // D89 (third review, 23 Dec): and trimmed the same way in both; " A" listed as "A" and then found no lines.
                 // D89 (Codex 20 Dec): category coalesced the same way here and in the timesheet read (a NULL category
                 // used to become "" and then match nothing); signed sums kept (a negative correction used to vanish).
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
@@ -541,10 +581,11 @@ ORDER BY SUM(COALESCE(tk.RegHrs,0) + COALESCE(tk.OvtHrs,0) + COALESCE(tk.Special
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = 30;
                 cmd.CommandText = $@"
-SELECT TransDate, COALESCE(Category,''), COALESCE(RegHrs,0), COALESCE(OvtHrs,0), COALESCE(SpecialOvtHrs,0), TransComment
+SELECT TransDate, LTRIM(RTRIM(COALESCE(Category,''))), COALESCE(RegHrs,0), COALESCE(OvtHrs,0), COALESCE(SpecialOvtHrs,0), TransComment
 FROM [{catalog}].dbo.tkDetail
-WHERE WBS1 = ? AND LTRIM(RTRIM(COALESCE(WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(WBS3,''))) IN ({Placeholders(feeRow.Wbs3Keys)}) AND Employee = ? AND COALESCE(Category,'') = ?
+WHERE WBS1 = ? AND LTRIM(RTRIM(COALESCE(WBS2,''))) = ? AND LTRIM(RTRIM(COALESCE(WBS3,''))) IN ({Placeholders(feeRow.Wbs3Keys)}) AND LTRIM(RTRIM(Employee)) = ? AND LTRIM(RTRIM(COALESCE(Category,''))) = ?
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+  AND {JobCostSql.NotAfterToday(DateTime.Today)}
 ORDER BY TransDate";
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = _wbs1 });
                 cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.NVarChar, Value = feeRow.Wbs2 });
@@ -658,6 +699,7 @@ FROM [{catalog}].dbo.tkDetail t
 LEFT JOIN [{catalog}].dbo.EMMain e ON t.Employee = e.Employee
 WHERE t.WBS1 = ?
   AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
+  AND {JobCostSql.NotAfterToday(DateTime.Today, "t.TransDate")}
 GROUP BY t.Employee, COALESCE(e.FirstName,'') + ' ' + COALESCE(e.LastName,'')
 ORDER BY TotalHours DESC";
                 // D88 (Codex 20 Dec): grouped by employee ID (two people with one name stay two rows); each share is of
@@ -794,7 +836,8 @@ ORDER BY TotalHours DESC";
 
             public int TotalInspections { get; }
             public int LastMonthInspections { get; }
-            /// <summary>Row 2454: the number, "Unlimited", "Not set", or "n/a" when Deltek could not be read.</summary>
+            internal const string AllowanceNotRead = "could not be read";
+            /// <summary>Row 2454: the number, "Unlimited", "Not set", or "could not be read" when Deltek did not give it.</summary>
             public string InspectionsIncludedText { get; }
             /// <summary>Included minus <see cref="TotalInspections"/>; blank when Unlimited, Not set or unread.</summary>
             public string InspectionsLeftText { get; }
@@ -812,7 +855,9 @@ ORDER BY TotalHours DESC";
                 TotalInspections = p?.TotalInspections ?? 0;
                 LastMonthInspections = p?.LastMonthInspections ?? 0;
                 var allowance = p?.InspectionAllowance;
-                InspectionsIncludedText = Kor.Operations.PMTools.InspectionAllowanceRules.IncludedText(allowance);
+                // Row 2-18 (third review, 23 Dec): this page names no reason elsewhere, so the words do ("n/a" was all it said). The
+                // Inspections screen, which shares the rule, keeps "n/a".
+                InspectionsIncludedText = allowance is null ? AllowanceNotRead : Kor.Operations.PMTools.InspectionAllowanceRules.IncludedText(allowance);
                 InspectionsLeftText = Kor.Operations.PMTools.InspectionAllowanceRules.LeftText(
                     allowance is { } a ? Kor.Operations.PMTools.InspectionAllowanceRules.Left(a, TotalInspections) : null);
 
@@ -866,7 +911,8 @@ ORDER BY TotalHours DESC";
                 BurnRiskVisibility = HoursBudgeted > 0 && PercentHoursSpent - PercentBilledWithUnposted > AnalyticsThresholds.DeliveryGapThreshold ? Visibility.Visible : Visibility.Collapsed;
                 OverBudgetVisibility = HoursBudgeted > 0 && HoursRemaining < 0 ? Visibility.Visible : Visibility.Collapsed;
                 OverbilledVisibility = p is { FeeBeforeOverage: > 0 } && Fee > (p.FeeBeforeOverage * fx) + 0.5 ? Visibility.Visible : Visibility.Collapsed;
-                SubconsultantCostVisibility = SubconsultantCost > 0 ? Visibility.Visible : Visibility.Collapsed;
+                // Row 2-17 (third review): a supplier credit moves the job's profit, so its line shows too.
+                SubconsultantCostVisibility = Math.Abs(SubconsultantCost) > AnalyticsThresholds.RoundingDollarFloor ? Visibility.Visible : Visibility.Collapsed;
 
                 var dc = DeliveryConfidenceCalculator.Compute(p);
                 DeliveryConfidence = dc.Status;

@@ -366,6 +366,11 @@ internal sealed partial class Independent
     private Lazy<Dictionary<string, string>> _latestClient => new(() => _ar.Where(a => a.Client.Length > 0).GroupBy(a => a.W1, Ic)
         .ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Issued ?? a.Due ?? DateTime.MinValue).ThenByDescending(a => a.Invoice, Ic).First().Client, Ic));
 
+    /// <summary>The clients the page leaves out (row D12): no open invoice, and no job with a fee or an invoice. Looked at item by item: a client
+    /// whose items net to nothing has them, and is listed.</summary>
+    private static bool HasNothing(List<Job> jobs, List<(string W1, double Total, double Old)> owed, Dictionary<string, (DateTime? First, DateTime? Last)> invoicedOn)
+        => owed.Count == 0 && jobs.All(j => Math.Abs(j.Fee) <= 0.004 && Math.Abs(j.Billed) <= 0.004 && !(invoicedOn.TryGetValue(j.W1, out var d) && d.First.HasValue));
+
     private void Clients()
     {
         const string p = "4 Clients / ";
@@ -387,7 +392,7 @@ internal sealed partial class Independent
             var jobs = rows.GetValueOrDefault(id) ?? new();
             var owed = debts.GetValueOrDefault(id) ?? new();
             double fee = jobs.Sum(j => j.Fee * j.Fx), billed = jobs.Sum(j => j.Billed * j.Fx), ar = owed.Sum(o => o.Total), old = owed.Sum(o => o.Old);
-            if (new[] { fee, billed, ar, old }.All(v => Math.Abs(v) <= 0.004)) continue;
+            if (HasNothing(jobs, owed, invoicedOn)) continue;
             var cost = jobs.Sum(j => j.DirectCost * j.Fx);   // one labour rule for a job's profit (code review 21 Dec)
             var profit = billed - cost - jobs.Sum(j => j.Sub * j.Fx) - cost * Overhead;
             var active = jobs.Count(j => j.M.Active);

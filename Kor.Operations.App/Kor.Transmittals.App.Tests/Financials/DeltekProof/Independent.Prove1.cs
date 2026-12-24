@@ -56,7 +56,7 @@ internal sealed partial class Independent
             var jobs = rows.GetValueOrDefault(id) ?? new();
             var owed = debts.GetValueOrDefault(id) ?? new();
             double fee = jobs.Sum(j => j.Fee * j.Fx), billed = jobs.Sum(j => j.Billed * j.Fx), old = owed.Sum(o => o.Old);
-            if (new[] { fee, billed, owed.Sum(o => o.Total), old }.All(v => Math.Abs(v) <= 0.004)) { empty.Add(jobs); continue; }
+            if (HasNothing(jobs, owed, invoicedOn)) { empty.Add(jobs); continue; }
             var k = id.Length == 0 ? "(none)" : id;
             var valued = jobs.Count(j => Math.Abs(j.Fee) > 0.004 || Math.Abs(j.Billed) > 0.004);
             if (valued > 1) repeat++;

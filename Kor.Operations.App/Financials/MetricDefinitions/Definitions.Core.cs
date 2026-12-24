@@ -17,7 +17,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Shows the full revenue base currently under management — not just the original contracts, but all billable work.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "For each project: Fixed Fee (from Deltek contract) + hourly work (the invoices on tasks that carry no fee of their own), or the amount billed to date when that is higher. So a job with no fee counts what it has billed, and billing past the fee is part of the fee. Summed across all visible projects.\n\n" +
+                "For each project: Fixed Fee (from Deltek contract) + hourly work (the invoices on tasks that carry no fee of their own), or the amount billed to date when that is higher. So a job with no fee counts what it has billed, and billing past the fee is part of the fee. Summed across all visible projects. " + FinancialCaveats.NegativeHourlyBillingLeftOut + "\n\n" +
                 "CURRENCY:\n" +
                 "Amounts in the USA org are converted to CAD-equivalent before summing, at the US dollar rate of the current year (the average of its published daily rates so far, or the configured rate while none is loaded): a job's figures to date are a position as of today (the rate is provisional until the year closes; the screen names it). The same US dollars split by the year invoiced, each at its own year's rate, are in the detail of a billed-to-date total, with a closing line that ties them to it. CAD rows roll up unchanged.",
             Formula = ""
@@ -36,7 +36,7 @@ internal static partial class FinancialMetricDefinitions
                 "CURRENCY:\n" +
                 "Amounts in the USA org are converted to CAD-equivalent before summing, at the US dollar rate of the current year (the average of its published daily rates so far, or the configured rate while none is loaded): a job's figures to date are a position as of today (the rate is provisional until the year closes; the screen names it). The same US dollars split by the year invoiced, each at its own year's rate, are in the detail of a billed-to-date total, with a closing line that ties them to it. CAD rows roll up unchanged.\n\n" +
                 "NOTE:\n" +
-                "Italic + amber means some of these invoices are in a month Deltek has not posted for the job yet. They are already in the figure; nothing is added when the month is posted.",
+                "Italic + amber means some of these invoices or credits are in a month Deltek has not posted for the job yet. They are already in the figure; nothing is added when the month is posted. " + FinancialCaveats.PostedMeansAnySummaryRow,
             Formula = ""
         };
         d["TotalUnbilled"] = new FinancialMetricDefinition
@@ -77,7 +77,7 @@ internal static partial class FinancialMetricDefinitions
                 "WHY IT MATTERS:\n" +
                 "Indicates delivery effort consumed against eng+draft budgets. Compares apples-to-apples with Hours Budgeted.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Adds up the engineering and drafting hours of every project in view. Hours on other time codes (inspection, admin, etc.) are tracked separately in the Discipline Breakdown.",
+                "Adds up the engineering and drafting hours of every project in view. Hours on other time codes (inspection, admin, etc.) are tracked separately in the Discipline Breakdown. " + FinancialCaveats.HoursAheadNotCounted,
             Formula = "SUM(EngHrs + DraftHrs)"
         };
         d["HoursBudgeted"] = new FinancialMetricDefinition

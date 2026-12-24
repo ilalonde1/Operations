@@ -22,8 +22,11 @@ namespace Kor.Operations.Financials
         public string RemainingEngText => HoursLeftOver.RemainingText(EngBudget, EngHours);
         public double PercentEngUsed { get; private set; }
         /// <summary>P2 (round 2): a job with no engineering budget has no "% used": a dash, not "0.0%" beside its hours.</summary>
-        public bool HasBudget => System.Math.Abs(EngBudget) > AnalyticsThresholds.RoundingDollarFloor;
-        public string PercentEngUsedText => HasBudget ? PercentEngUsed.ToString("P1", System.Globalization.CultureInfo.CurrentCulture) : NoBudgetDash;
+        public bool HasBudget => HasHoursBudget(EngBudget);
+        public string PercentEngUsedText => HasBudget ? PercentText.Of(PercentEngUsed, "P1") : NoBudgetDash;
+        /// <summary>Row 2-9 (third review, 23 Dec): the one test of "has an hours budget": above zero, as HoursLeftOver counts it. A
+        /// negative budget passed one test and failed the next, and a very small one was rated beside a dash.</summary>
+        internal static bool HasHoursBudget(double budget) => budget > 0;
         internal const string NoBudgetDash = "\u2014";
         public double Fee { get; private set; }
         /// <summary>What the Overview's hours grids show (finding 7): CAD, as every other amount there.</summary>
@@ -50,7 +53,7 @@ namespace Kor.Operations.Financials
         /// be over or under: "No budget", no colour.</summary>
         internal static (string Status, string ColorName) RiskOf(double budget, double hours)
         {
-            if (budget <= 0) return (DeliveryConfidenceCalculator.NoBudgetStatus, "");
+            if (!HasHoursBudget(budget)) return (DeliveryConfidenceCalculator.NoBudgetStatus, "");
             var remaining = budget - hours;
             if (remaining < 0) return ("Over budget", "Red");
             // Same fraction as the Watch badge (AnalyticsThresholds.WatchRemainingFraction); the base here is this discipline's budget.
@@ -128,7 +131,7 @@ namespace Kor.Operations.Financials
                 EngBudget = budget,
                 EngHours = hrs,
                 RemainingEngHours = remaining,
-                PercentEngUsed = System.Math.Abs(budget) > AnalyticsThresholds.RoundingDollarFloor ? (hrs / budget) : 0.0,
+                PercentEngUsed = HasHoursBudget(budget) ? (hrs / budget) : 0.0,
                 Fee = p?.TotalFee ?? 0.0,
                 PercentBilled = p?.PercentBilled ?? 0.0,
                 PercentBilledWithUnposted = p?.PercentBilledWithUnposted ?? 0.0,

@@ -93,28 +93,54 @@ namespace Kor.Operations.Financials
         /// <summary>D04 (Codex 20 Dec): a cached snapshot is reused for this long, then read again from Deltek.</summary>
         internal static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(15);
 
-        public async Task<FinancialsSnapshot> GetSnapshotAsync(bool forceRefresh, CancellationToken ct, bool watchlistOnly = true)
+        /// <summary>Test seam (third review, package 3, class K2): stands in for the Deltek read of one snapshot, so a test can
+        /// hold one load open while a second runs. Null in the app.</summary>
+        internal Func<bool, (double Eng, double Draft, double Target, bool TargetMode), CancellationToken, Task<FinancialsSnapshot>>? LoadForTests;
+
+        /// <summary>D04 (third review, 23 Dec): every read gets a number, and only the newest one started is kept for reuse. Two
+        /// reads that overlapped used to leave whichever ended last, so an older read could replace a newer one.</summary>
+        private int _loadNumber;
+        private int _cacheLoadNumber;
+
+        /// <summary>D04 (third review): a kept snapshot is reused only while it is fresh AND was read today. It was reused for
+        /// fifteen minutes across midnight, with yesterday's ages and yesterday's cut at "today".</summary>
+        internal static bool CanReuse(DateTimeOffset refreshedAt, DateTimeOffset now)
+            => now - refreshedAt < CacheLifetime && refreshedAt.LocalDateTime.Date == now.LocalDateTime.Date;
+
+        /// <param name="rates">Row 2-4 (third review): the budget rates and method to build with, when the caller holds rates that are
+        /// not in the shared options yet (Recalculate, before its load has answered). Null = the shared options.</param>
+        public async Task<FinancialsSnapshot> GetSnapshotAsync(bool forceRefresh, CancellationToken ct, bool watchlistOnly = true,
+            (double Eng, double Draft, double Target, bool TargetMode)? rates = null)
         {
+            var use = rates ?? BudgetRates;
+            int number;
             lock (_cacheLock)
             {
-                // The cache is reused only for the same scope and budget method, and only while it is fresh (D04).
+                // The cache is reused only for the same scope, budget method and rates, and only while it is fresh and of today (D04).
                 if (!forceRefresh && _cache != null && _cacheWatchlistOnly == watchlistOnly
-                    && _cacheTargetMode == _odbcOptions.UseTargetRateBudget
-                    && _cacheRates == BudgetRates
-                    && DateTimeOffset.Now - _cache.RefreshedAt < CacheLifetime)
+                    && _cacheTargetMode == use.TargetMode
+                    && _cacheRates == use
+                    && CanReuse(_cache.RefreshedAt, DateTimeOffset.Now))
                     return _cache;
+                number = ++_loadNumber;
             }
 
             ct.ThrowIfCancellationRequested();
-            var rates = BudgetRates;
             var version = _odbcOptions.RatesVersion;
-            var snap = await LoadSnapshotAsync(ct, watchlistOnly).ConfigureAwait(false);
+            var snap = await (LoadForTests is { } held ? held(watchlistOnly, use, ct) : LoadSnapshotAsync(ct, watchlistOnly, use)).ConfigureAwait(false);
             lock (_cacheLock)
             {
-                _cache = snap;
-                _cacheWatchlistOnly = watchlistOnly;
-                _cacheTargetMode = _odbcOptions.UseTargetRateBudget;
-                _cacheRates = version == _odbcOptions.RatesVersion ? rates : null;   // rates changed during the read (put back or not): not reusable
+                // D04: a read that a later one has already replaced gives its caller its answer and leaves the cache alone.
+                if (number > _cacheLoadNumber)
+                {
+                    _cacheLoadNumber = number;
+                    _cache = snap;
+                    _cacheWatchlistOnly = watchlistOnly;
+                    _cacheTargetMode = use.TargetMode;
+                    // Rates handed in are the ones the rows were built with. Rates taken from the options that changed during the
+                    // read (put back or not) are not known to be: not reusable.
+                    _cacheRates = rates is not null || version == _odbcOptions.RatesVersion ? use : null;
+                }
             }
             return snap;
         }
@@ -386,10 +412,17 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     g => g.OrderBy(d => d.Date).ThenBy(d => d.Issue, StringComparer.OrdinalIgnoreCase).First(),
                     StringComparer.OrdinalIgnoreCase);
 
-        private async Task<FinancialsSnapshot> LoadSnapshotAsync(CancellationToken ct, bool watchlistOnly = true)
+        private async Task<FinancialsSnapshot> LoadSnapshotAsync(CancellationToken ct, bool watchlistOnly = true,
+            (double Eng, double Draft, double Target, bool TargetMode)? budgetRates = null)
         {
             // Off the calling thread: the caller is a window (code review 22 Dec, O2: no SQL read on the UI thread).
-            _loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);
+            // Row 2-2 (third review, 23 Dec): the rates of THIS load are held in locals and handed down. They were read back from
+            // the field at every use, so two loads that overlapped could each take the other's read part-way through. The field is
+            // still set: a split by year opened with no rates of its own falls back to the last load's read (row 10650, step 3).
+            var fx = _loadFx = await FxRates.LoadOffThreadAsync(_financialsOptions, ct);
+            var usdToCad = fx.PositionRate();
+            // Row 2-4 (third review): the budget rates of this load, held once; the shared options can change while it runs.
+            var rates = budgetRates ?? BudgetRates;
             // D04 (Codex 20 Dec): "Last refreshed" is when the load FINISHED (read at each return below), not when it started.
 
             var (factory, catalog) = Deltek();
@@ -419,7 +452,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
 
                 try
                 {
-                    return (LoadInCollectionsByWbs1AndClientSync(factory, catalog, DateTime.Today, UsdToCadRate, activeSet, ct), null);
+                    return (LoadInCollectionsByWbs1AndClientSync(factory, catalog, DateTime.Today, usdToCad, activeSet, ct), null);
                 }
                 catch (Exception ex)
                 {
@@ -435,9 +468,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             var tBase = Task.Run(() => LoadBaseProjectsSync(factory, catalog, ct, watchlistOnly), ct);
             // D04 (Codex 20 Dec): the peer set is read only when budgets come from similar past jobs. In target-rate
             // mode it is not used, and a failure reading it used to throw away a good Overview.
-            var tPeers = _odbcOptions.UseTargetRateBudget
+            var tPeers = rates.TargetMode
                 ? Task.FromResult(new List<PeerBudgetEstimator.PeerProject>())
-                : Task.Run(() => LoadPeerProjectsSync(factory, catalog, UsdToCadRate, ct), ct);
+                : Task.Run(() => LoadPeerProjectsSync(factory, catalog, usdToCad, ct), ct);
             await Task.WhenAll(tBase, tPeers).ConfigureAwait(false);
             var projects = tBase.Result;
             var peerDataset = tPeers.Result;
@@ -459,8 +492,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 // history so those tabs render historical data.
                 var emptyInCollections = await inCollectionsTask.ConfigureAwait(false);
                 var emptyActivity = await activityTask.ConfigureAwait(false);
-                var emptyRollupsTask = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, emptyInCollections.Split, ct, emptyActivity), ct);
-                var emptyHistoryTask = Task.Run(() => LoadRevenueHistorySync(factory, catalog, LoadFx, ct), ct);
+                var emptyRollupsTask = Task.Run(() => LoadClientPortfolioSync(factory, catalog, usdToCad, overheadRate, emptyInCollections.Split, ct, emptyActivity), ct);
+                var emptyHistoryTask = Task.Run(() => LoadRevenueHistorySync(factory, catalog, fx, ct), ct);
                 var emptyMaxPostedTask = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
                 await Task.WhenAll(emptyRollupsTask, emptyHistoryTask, emptyMaxPostedTask).ConfigureAwait(false);
                 return new FinancialsSnapshot
@@ -474,6 +507,10 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     RevenueHistoryNote = emptyHistoryTask.Result.Note,
                     MaxPostedPeriod = emptyMaxPostedTask.Result,
                     CollectionsSplitUnknownReason = emptyInCollections.UnknownReason,
+                    // Row 2-1 (third review): the clients above were converted at this read, so the snapshot says so. It kept
+                    // "no rate is loaded" and the rate note on screen described a rate nothing had used.
+                    UsdToCadRate = usdToCad,
+                    Fx = fx,
                 };
             }
 
@@ -493,8 +530,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             // alongside it, so net wall-clock impact is minimal.
             var inCollectionsSplit = await inCollectionsTask.ConfigureAwait(false);
             var activity = await activityTask.ConfigureAwait(false);
-            var t8  = Task.Run(() => LoadClientPortfolioSync(factory, catalog, UsdToCadRate, overheadRate, inCollectionsSplit.Split, ct, activity), ct);
-            var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, LoadFx, ct), ct);
+            var t8  = Task.Run(() => LoadClientPortfolioSync(factory, catalog, usdToCad, overheadRate, inCollectionsSplit.Split, ct, activity), ct);
+            var t9  = Task.Run(() => LoadRevenueHistorySync(factory, catalog, fx, ct), ct);
             var t10 = Task.Run(() => LoadMaxPostedPeriodSync(factory, catalog, ct), ct);
 
             await Task.WhenAll(t2, t2b, t2d, t3, t3b, t3c, t5, t6, t7, t8, t9, t10).ConfigureAwait(false);
@@ -514,8 +551,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             var maxPostedPeriod    = t10.Result;
 
             // 6) Compute row KPIs and cache delivery confidence (preserves Excel semantics)
-            var u1 = _odbcOptions.EngRate;
-            var u2 = _odbcOptions.DraftRate;
+            var u1 = rates.Eng;
+            var u2 = rates.Draft;
             var u3 = (u1 > 0 && u2 > 0) ? 1.0 / (1.0 / u1 + 1.0 / u2) : 0.0;
             var rows = new List<FinancialsProjectRow>(projects.Count);
             foreach (var p in projects)
@@ -552,17 +589,17 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 var peerCount = 0;
                 string budgetSource;
                 double engBudget, draftBudget;
-                if (_odbcOptions.UseTargetRateBudget)
+                if (rates.TargetMode)
                 {
                     // Target Rate mode: formula for everything
-                    engBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.EngRate, u3);
-                    draftBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.DraftRate, u3);
+                    engBudget = CalcBudget(feeBeforeOverage, p.Org, rates.Eng, u3, rates.Target, usdToCad);
+                    draftBudget = CalcBudget(feeBeforeOverage, p.Org, rates.Draft, u3, rates.Target, usdToCad);
                     budgetSource = BudgetSources.TargetRate;
                 }
                 else
                 {
                     // D18 (Ian 21 Dec): peers are compared in CAD (fee + hourly), the pool is read the same way.
-                    var totalFeeCad = OrgFx.IsUsaOrg(p.Org) ? feeBeforeOverage * UsdToCadRate : feeBeforeOverage;
+                    var totalFeeCad = OrgFx.IsUsaOrg(p.Org) ? feeBeforeOverage * usdToCad : feeBeforeOverage;
                     var (peerEng, peerDraft, pc) = PeerBudgetEstimator.Estimate(totalFeeCad, p.Phase, p.ConstructionType, p.ProjectCategory, peerDataset, p.Wbs1);
                     peerCount = pc;
                     if (pc >= AnalyticsThresholds.MinPeerCount)
@@ -573,8 +610,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     }
                     else
                     {
-                        engBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.EngRate, u3);
-                        draftBudget = CalcBudget(feeBeforeOverage, p.Org, _odbcOptions.DraftRate, u3);
+                        engBudget = CalcBudget(feeBeforeOverage, p.Org, rates.Eng, u3, rates.Target, usdToCad);
+                        draftBudget = CalcBudget(feeBeforeOverage, p.Org, rates.Draft, u3, rates.Target, usdToCad);
                         budgetSource = BudgetSources.Formula;
                     }
                 }
@@ -639,8 +676,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                     BilledPerHours = el.Rows > 0 ? 0.0 : SafeDiv(feeBilled, billedHoursDen),
                     BilledPerHoursWithUnposted = el.Rows > 0 ? 0.0 : SafeDiv(feeBilled + unpostedFeeBilled, billedHoursDen),
                     OverheadRate = overheadRate,
-                    UsdToCadRate = UsdToCadRate,
-                    Rates = LoadFx,   // the read this row was converted on: its detail window splits by year on the same read
+                    UsdToCadRate = usdToCad,
+                    TargetBillingRate = rates.Target,   // D87 (third review): the target rate this row was built with, for its detail page
+                    Rates = fx,   // the read this row was converted on: its detail window splits by year on the same read
                 };
                 row.BudgetPeerCount = peerCount;
                 row.BudgetSource = budgetSource;
@@ -661,7 +699,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
             }
 
             // 8) Compute headline KPIs (match Excel) — USA rows roll into CAD-equivalent.
-            var fxRate = UsdToCadRate;
+            var fxRate = usdToCad;
             var headline = FinancialsHeadlineCalculator.Compute(rows, fxRate, activity.ProductionHeadcount);
             return new FinancialsSnapshot
             {
@@ -676,7 +714,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
                 CollectionsSplitUnknownReason = inCollectionsSplit.UnknownReason,
                 LaborCodeNote = LaborCodeNote(t3.Result, t3b.Result, usdJobs.Contains),
                 UsdToCadRate = fxRate,
-                Fx = LoadFx,
+                Fx = fx,
             };
         }
 
@@ -892,6 +930,7 @@ SELECT WBS1, SUM(COALESCE(BillExt, 0))
 FROM [{catalog}].dbo.tkDetail
 WHERE WBS1 IN ({inList})
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+  AND {JobCostSql.NotAfterToday(DateTime.Today)}
 GROUP BY WBS1;";
                     AddInListParameters(cmd, chunk);
                     using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel */ } });
@@ -925,6 +964,7 @@ SELECT WBS1, LaborCode, SUM(COALESCE(RegHrs,0) + COALESCE(OvtHrs,0) + COALESCE(S
 FROM [{catalog}].dbo.tkDetail
 WHERE WBS1 IN ({MakeInListPlaceholders(chunk.Count)})
   AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+  AND {JobCostSql.NotAfterToday(DateTime.Today)}
 GROUP BY WBS1, LaborCode;";
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
@@ -1435,22 +1475,28 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
             {
                 // AR with no client on the invoice stays with the project's client.
                 double own = 0, own90 = 0;
-                var others = new Dictionary<string, (string Name, double Total, double Aged90Plus)>(StringComparer.OrdinalIgnoreCase);
+                var ownItem = false; var ownUndated = 0; var ownUndatedAr = 0.0;
+                var others = new Dictionary<string, (string Name, double Total, double Aged90Plus, int Undated, double UndatedAr)>(StringComparer.OrdinalIgnoreCase);
                 if (invoicesByWbs1.TryGetValue(project.Wbs1, out var arForProject))
                 {
                     foreach (var a in arForProject)
                     {
                         var amount = a.Balance * fx;
                         var aged = a.DaysPastDue > 90 ? amount : 0.0;
+                        // Row 2-13 (third review): an open invoice with neither date has no age. It was aged 0 days, so it could never be
+                        // "over 90" and nothing said its age was unknown; it is counted, with its amount, for the note under the AR tile.
+                        var undated = a.InvoiceDate is null && a.DueDate is null;
                         if (a.ClientId.Length == 0 || string.Equals(a.ClientId, owner, StringComparison.OrdinalIgnoreCase))
                         {
                             own += amount;
                             own90 += aged;
+                            ownItem = true;
+                            if (undated) { ownUndated++; ownUndatedAr += amount; }
                         }
                         else
                         {
-                            var o = others.TryGetValue(a.ClientId, out var e) ? e : (Name: a.ClientName, Total: 0.0, Aged90Plus: 0.0);
-                            others[a.ClientId] = (o.Name, o.Total + amount, o.Aged90Plus + aged);
+                            var o = others.TryGetValue(a.ClientId, out var e) ? e : (Name: a.ClientName, Total: 0.0, Aged90Plus: 0.0, Undated: 0, UndatedAr: 0.0);
+                            others[a.ClientId] = (o.Name, o.Total + amount, o.Aged90Plus + aged, o.Undated + (undated ? 1 : 0), o.UndatedAr + (undated ? amount : 0.0));
                         }
                     }
                 }
@@ -1466,6 +1512,13 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
                 var roll = RollFor(owner, ownerName, project.OverheadRate);
                 roll.Projects.Add(project);
                 roll.ProjectCount++;
+                // D12 (third review, 23 Dec): what the client HAS is noted here, item by item, before anything is netted. A client whose
+                // open invoices are +100 and -100, or who was invoiced and credited in full, nets to nothing and was dropped from the
+                // list and counted as having "no fee, no billing and no open AR".
+                // A job that has been invoiced (JobActivitySet) counts whatever its invoices net to: an invoice and its credit are a billing.
+                roll.HasItemBeforeNetting |= ownItem || project.FirstInvoiceDate.HasValue || Nonzero(project.Fee) || Nonzero(project.HourlyRevenue) || Nonzero(project.FeeBilled) || Nonzero(project.UnpostedFeeBilled);
+                roll.UndatedOpenInvoiceCount += ownUndated;
+                roll.UndatedOpenAr += ownUndatedAr;
                 if (project.IsActive) roll.ActiveProjectCount++;
                 roll.LifetimeFee += project.TotalFee;
                 roll.LifetimeBilled += project.FeeBilled;
@@ -1514,6 +1567,9 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
                     };
                     var debtor = RollFor(debtorId, o.Name, project.OverheadRate);
                     debtor.Projects.Add(receivable);
+                    debtor.HasItemBeforeNetting = true;   // an open invoice billed to it (D12)
+                    debtor.UndatedOpenInvoiceCount += o.Undated;
+                    debtor.UndatedOpenAr += o.UndatedAr;
                     AddReceivable(debtor, receivable);
                 }
             }
@@ -1533,7 +1589,7 @@ WHERE ABS(COALESCE(ar.InvBalanceSourceCurrency, 0)) > 0.004";
             // D13 (Codex 20 Dec): a credit-only client (-500) and a client with only pending billing used to drop out
             // of the list and the totals (the test was "> 0"). Any nonzero amount keeps the client.
             static bool Nonzero(double v) => Math.Abs(v) > AnalyticsThresholds.RoundingDollarFloor;
-            static bool Listed(ClientRollupRow g) => Nonzero(g.LifetimeFee) || Nonzero(g.LifetimeBilled) || Nonzero(g.LifetimeUnpostedBilled)
+            static bool Listed(ClientRollupRow g) => g.HasItemBeforeNetting || Nonzero(g.LifetimeFee) || Nonzero(g.LifetimeBilled) || Nonzero(g.LifetimeUnpostedBilled)
                             || Nonzero(g.Outstanding) || Nonzero(g.Outstanding90Plus);
             // A client is one with a project (R5a); the ones not listed are counted with their projects, so the screen can say so.
             var notListed = groups.Values.Where(g => !Listed(g) && g.ProjectCount > 0).ToList();
@@ -1648,7 +1704,7 @@ LEFT JOIN [{catalog}].dbo.PR pr
                 fallbackEndUsed = endMonth;
             }
 
-            var note = RevenueHistoryNote(calendarRead, unmapped, fallbackEndUsed);
+            var note = RevenueHistoryNote(calendarRead, unmapped, fallbackEndUsed, fx.PeriodsNotReadNote());
             var startMonth = endMonth.AddMonths(-23);
             var result = new List<RevenueMonthRow>(24);
             for (var month = startMonth; month <= endMonth; month = month.AddMonths(1))
@@ -1663,14 +1719,14 @@ LEFT JOIN [{catalog}].dbo.PR pr
             return (result, note);
         }
 
+        /// <summary>D16: the key of invoice lines that hold no period.</summary>
+        internal const string NoPeriod = "no period";
+
         /// <summary>
         /// Fee billed per period over client jobs only, in CAD. Codex E7 (row 10464, 21 Dec): the Revenue Forecast's
         /// "historical billings" held the intercompany and overhead jobs too, so 202605 read 511,438 where client billing was
         /// 312,596, and the pace and the forecast were built on it.
         /// </summary>
-        /// <summary>D16: the key of invoice lines that hold no period.</summary>
-        internal const string NoPeriod = "no period";
-
         internal static Dictionary<string, double> ClientRevenueByPeriod(
             IEnumerable<(string Period, string Wbs1, string Bucket, double Revenue)> rows, FxRates rates)
         {
@@ -1693,7 +1749,10 @@ LEFT JOIN [{catalog}].dbo.PR pr
 
         /// <summary>D16 (Codex 20 Dec): what the revenue history could not place, for the chart; null when nothing.</summary>
         /// <remarks>Period 0 is Deltek's opening balance, not a month that went missing, so it is not reported (row 10464).</remarks>
-        internal static string? RevenueHistoryNote(bool calendarRead, IReadOnlyDictionary<string, double> unplaced, DateTime? fallbackEnd)
+        /// <param name="pricedAsNoYear">Row 2-3 (third review): FxRates.PeriodsNotReadNote of the read the months were converted on: US dollar
+        /// amounts in a period that names no year took this year's rate. The calendar can place such a period on a month, so it is
+        /// said here and not only with the periods left out.</param>
+        internal static string? RevenueHistoryNote(bool calendarRead, IReadOnlyDictionary<string, double> unplaced, DateTime? fallbackEnd, string pricedAsNoYear = "")
         {
             var unmapped = unplaced.Where(kv => kv.Key != NoPeriod && kv.Key.Trim().Trim('0').Length > 0).ToList();
             var parts = new List<string>();
@@ -1705,6 +1764,8 @@ LEFT JOIN [{catalog}].dbo.PR pr
                         .Select(kv => $"{kv.Key} ({kv.Value.ToString("C0", CultureInfo.CurrentCulture)})")));
             if (unplaced.TryGetValue(NoPeriod, out var blank))
                 parts.Add($"invoice lines that hold no period, {blank.ToString("C0", CultureInfo.CurrentCulture)} in all, could not be placed on a month and are left out");
+            if (pricedAsNoYear.Length > 0)
+                parts.Add("in US dollars, " + pricedAsNoYear.TrimEnd('.'));
             if (fallbackEnd is DateTime end)
                 parts.Add($"no month with a client invoice was found, so the chart ends at {end.ToString("MMM yyyy", CultureInfo.CurrentCulture)} (last calendar month)");
             return parts.Count == 0 ? null : "Revenue history: " + string.Join("; ", parts) + ".";
@@ -1832,7 +1893,7 @@ LEFT JOIN [{catalog}].dbo.PR pr
                 StringComparer.OrdinalIgnoreCase);
         }
 
-        private double CalcBudget(double fee, string? org, double rate, double u3)
+        private static double CalcBudget(double fee, string? org, double rate, double u3, double targetRate, double usdToCad)
         {
             // Fee-based estimation using a single configurable target rate.
             // Band-specific rates were attempted but the source data ($/hr by fee band)
@@ -1842,7 +1903,7 @@ LEFT JOIN [{catalog}].dbo.PR pr
             // See Analytics & Insights (HistoricalAnalytics*) → Fee Bands view for per-band $/hr analysis.
             // D18 (Ian 21 Dec, #157839): the one rule Analytics uses too; a USD fee is converted to CAD before it is
             // divided by the CAD target rate.
-            return AnalyticsThresholds.TargetRateBudgetHours(fee, org, UsdToCadRate, _odbcOptions.TargetBillingRate, u3, rate);
+            return AnalyticsThresholds.TargetRateBudgetHours(fee, org, usdToCad, targetRate, u3, rate);
         }
 
 
@@ -2015,6 +2076,7 @@ LEFT JOIN (
       AND WBS1 NOT LIKE '9[A-Z]%'
       AND WBS1 NOT LIKE '99%'
       AND COALESCE(LineItemApprovalStatus,'') <> 'R'
+      AND {JobCostSql.NotAfterToday(DateTime.Today)}
     GROUP BY WBS1
 ) labor ON labor.WBS1 = pr.WBS1
 WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
@@ -2190,7 +2252,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double PercentBilled => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilled / TotalFee : 0;
         public double PercentBilledWithUnposted => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / TotalFee : 0;
         public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, TotalFee);
-        public bool   HasUnpostedBilling => UnpostedFeeBilled > AnalyticsThresholds.RoundingDollarFloor;
+        public bool   HasUnpostedBilling => UnpostedBilling.Has(UnpostedFeeBilled);
         public bool   HasCollectionsExposure => OutstandingInCollections > AnalyticsThresholds.RoundingDollarFloor;
         // D11 (Codex 20 Dec): a row for invoices on a job now owned by another client; it adds AR only, no fee or count.
         public bool   IsReceivableOnly { get; set; }
@@ -2239,7 +2301,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public bool   ShowCollectionsLine => !PausedFeatures.Collections && (HasCollectionsExposure || !CollectionsSplitKnown);
         // Step 3: lifetime profitability — sums of project-level direct labor
         // and supplier costs across every project we ever did with this
-        // client. Multiplier reconciles with the firm-wide Net Multiplier on
+        // client. Multiplier has the form of the firm-wide Net Multiplier on
         // the Executive Summary at the client-portfolio level.
         public double LifetimeDirectLaborCost { get; set; }
         public double LifetimeSubconsultantCost { get; set; }
@@ -2267,13 +2329,20 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double PercentBilled => Math.Abs(LifetimeFee) > AnalyticsThresholds.RoundingDollarFloor ? LifetimeBilled / LifetimeFee : 0;
         public double PercentBilledWithUnposted => Math.Abs(LifetimeFee) > AnalyticsThresholds.RoundingDollarFloor ? LifetimeBilledWithUnposted / LifetimeFee : 0;
         public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, LifetimeFee);
-        public bool   HasUnpostedBilling => LifetimeUnpostedBilled > AnalyticsThresholds.RoundingDollarFloor;
+        public bool   HasUnpostedBilling => UnpostedBilling.Has(LifetimeUnpostedBilled);
         public double AvgFeePerProject => ProjectCount > 0 ? LifetimeFee / ProjectCount : 0;
         /// <summary>A12: the client's records with no fee and no billing; they are projects in Deltek and not work won.</summary>
         public int WorthlessProjectCount { get; set; }
         public int ValuedProjectCount => ProjectCount - WorthlessProjectCount;
         /// <summary>A12: more than one job with a fee or a billing.</summary>
         public bool IsRepeatClient => ValuedProjectCount > 1;
+        /// <summary>D12 (third review): the client has an open invoice, a fee, a billing or a pending billing on some job, noted before
+        /// the amounts are netted; the Clients list keeps a client on this, so one whose items net to zero is still listed.</summary>
+        public bool HasItemBeforeNetting { get; set; }
+        /// <summary>Row 2-13 (third review): open invoices with no due date and no invoice date, and their amount (CAD): of unknown age,
+        /// in no "over 90 days" figure.</summary>
+        public int UndatedOpenInvoiceCount { get; set; }
+        public double UndatedOpenAr { get; set; }
         public double YearsAsClient => FirstProjectDate.HasValue
             ? Math.Max(0, (DateTime.Today - FirstProjectDate.Value).TotalDays / 365.25)
             : 0;
@@ -2281,7 +2350,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         /// An active status in Deltek does not make a client warm, and a missing date does not hide one.</summary>
         public bool IsCold => Math.Abs(LifetimeBilledWithUnposted) > AnalyticsThresholds.RoundingDollarFloor
             && !(LastActivityDate >= DateTime.Today.AddMonths(-12));
-        public const string ColdRule = "A client KOR has billed, with no time booked and no invoice on any of its jobs in the last 12 months";
+        public const string ColdRule = "A client KOR has billed, with no time booked and no invoice on any of its jobs in the last 12 months. " + FinancialCaveats.NoActivityDateIsCold;   // row 2-37
         public const string TenureRule = "Time since the client's first invoice or first project opened, whichever is earlier";
         public const string LastActivityRule = "The last time entry or invoice on any of the client's jobs";
         /// <summary>Has significant aged AR (>$5K at 90+ days).</summary>
@@ -2330,6 +2399,9 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double Fx => OrgFx.IsUsaOrg(Org) ? UsdToCadRate : 1.0;
         // The one read of the US dollar rule this row was converted on (set by the snapshot load); null on a row built by hand.
         public FxRates? Rates { get; set; }
+        /// <summary>D87 (third review): the target fee per hour this row's budgets were built with (set by the snapshot load); 0 on a row
+        /// built by hand. The detail page reads it, not the rate typed since.</summary>
+        public double TargetBillingRate { get; set; }
         public double TotalFeeCad => TotalFee * Fx;
         public double FeeBilledCad => FeeBilledWithUnposted * Fx;
         public double SupplierCostCad => SubconsultantCost * Fx;
@@ -2354,7 +2426,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double PercentBilled { get; set; }
         public double PercentBilledWithUnposted => Math.Abs(TotalFee) > AnalyticsThresholds.RoundingDollarFloor ? FeeBilledWithUnposted / TotalFee : 0;
         public string PercentBilledWithUnpostedText => PercentText.Share(PercentBilledWithUnposted, TotalFee);
-        public bool   HasUnpostedBilling => UnpostedFeeBilled > AnalyticsThresholds.RoundingDollarFloor;
+        public bool   HasUnpostedBilling => UnpostedBilling.Has(UnpostedFeeBilled);
 
         public double EngHrs { get; set; }
         public double DraftHrs { get; set; }
@@ -2372,7 +2444,7 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double NonBillLaborCost { get; set; }
 
         // ── Per-project profitability (derived; matches firm-wide Net Multiplier
-        //    convention so a row's Multiplier reconciles with the Exec Summary tile). ──
+        //    convention on the job's own to-date figures; the Exec Summary tile is trailing 12 months). ──
 
         /// <summary>
         /// Direct labor cost charged to this project — the sum of per-laborcode costs
@@ -2458,8 +2530,8 @@ WHERE (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '') AND (pr.WBS3 IS NULL OR LT
         public double EngPercent { get; set; }
         /// <summary>Row 10572, item 10: what the Overview shows. A job with no budget read 0% (6 of the 60 hot-list jobs when counted
         /// on 22 Dec 2026), as if no hours were spent; it is a dash, as on the capacity grids (PmProjectRow.EngPercentText).</summary>
-        public string DraftPercentText => DraftBudget > 0 ? DraftPercent.ToString("P0") : "—";
-        public string EngPercentText => EngBudget > 0 ? EngPercent.ToString("P0") : "—";
+        public string DraftPercentText => UtilizationRow.HasHoursBudget(DraftBudget) ? PercentText.Of(DraftPercent) : "—";
+        public string EngPercentText => UtilizationRow.HasHoursBudget(EngBudget) ? PercentText.Of(EngPercent) : "—";
         public double FeePerHours { get; set; }
         public double BilledPerHours { get; set; }
         public double BilledPerHoursWithUnposted { get; set; }
