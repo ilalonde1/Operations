@@ -180,7 +180,7 @@
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
 
-                            <DataGridTextColumn Binding="{Binding PctOfTotal, StringFormat={}{0:P0}}" Width="90">
+                            <DataGridTextColumn Binding="{Binding PctOfTotal, StringFormat={}{0:P0}, TargetNullValue=—}" Width="90">
                                 <DataGridTextColumn.Header>
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="% of Total" Style="{StaticResource ColHeader}"/>

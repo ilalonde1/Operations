@@ -98,7 +98,6 @@ namespace Kor.Operations.PMTools
             // puts the meeting's priorities and the deadlines back on the new rows.
             _vm.AddReloadParticipant(this);
             _meetingPanel.ShowDraftingDetail = _vm.GroupByDraftingManager || _vm.GroupByDrafter;   // both VMs outlive the window
-            LoadRecentDraftersInBackground();
             // Row 2437 (Jim 27 Nov): open with every section closed - including when the singleton VM
             // still holds the groups a previous window left open. Rebuilds keep this state.
             _vm.CollapseAllSections();
@@ -128,13 +127,18 @@ namespace Kor.Operations.PMTools
                                                  System.Windows.Threading.DispatcherPriority.Loaded));
         }
 
-        void IPmToolsReloadParticipant.OnRowsLoaded() => SyncMeetingPrioritiesToRows();
+        void IPmToolsReloadParticipant.OnRowsLoaded()
+        {
+            SyncMeetingPrioritiesToRows();
+            _recentDrafters.Read();   // third review, 3-32a: with every reload, this window's or PM Capacity's
+        }
 
         async Task IPmToolsReloadParticipant.AfterGroupsBuiltAsync(CancellationToken ct)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closingCts.Token);
             _jobNames.TryAgain();   // a reload may retry names a failed read left out
             await LoadDeadlinesAsync(linked.Token);
+            if (!linked.IsCancellationRequested) await _recentDrafters.AfterReloadAsync(_vm);
         }
 
         // Round 1, 22: names, PMs and drafting managers of the meeting's jobs that are not in the grid (off the hot list,
@@ -238,6 +242,7 @@ namespace Kor.Operations.PMTools
         // Spec R14: the drafters' pass - the same lists, grouped by drafting manager.
         private void GroupByPm_Click(object sender, RoutedEventArgs e)
         {
+            _recentDrafters.AnotherGroupingPicked();
             _vm.GroupByDraftingManager = false;
             _vm.GroupByDrafter = false;
             _meetingPanel.ShowDraftingDetail = false;
@@ -245,6 +250,7 @@ namespace Kor.Operations.PMTools
 
         private void GroupByDraftingManager_Click(object sender, RoutedEventArgs e)
         {
+            _recentDrafters.AnotherGroupingPicked();
             _vm.GroupByDraftingManager = true;
             _meetingPanel.ShowDraftingDetail = true;   // spec R15: draft budget / remaining visible for the drafters
         }
@@ -253,19 +259,11 @@ namespace Kor.Operations.PMTools
         private async void GroupByDrafter_Click(object sender, RoutedEventArgs e)
         {
             _meetingPanel.ShowDraftingDetail = true;
-            if (_recentDraftersTask is null || _recentDraftersTask.IsFaulted) LoadRecentDraftersInBackground();
-            await WorkloadMeetingWindowFlow.GroupByDrafterAsync(_vm, () => _recentDraftersTask!);
+            await _recentDrafters.GroupAsync(_vm);
         }
 
-        private Task<System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Generic.IReadOnlyList<string>>>? _recentDraftersTask;
-
-        private void LoadRecentDraftersInBackground()
-        {
-            _recentDraftersTask = Kor.Operations.Services.AppServices.Get<FinancialsService>()
-                .GetRecentDraftersAsync(PmToolsViewModel.RecentDraftersDays, CancellationToken.None);
-            _ = _recentDraftersTask.ContinueWith(t => Serilog.Log.Warning(t.Exception, "Workload Meeting: background drafters read failed."),
-                                                 TaskContinuationOptions.OnlyOnFaulted);
-        }
+        private readonly WorkloadMeetingWindowFlow.RecentDrafters _recentDrafters = new(() =>
+            Kor.Operations.Services.AppServices.Get<FinancialsService>().GetRecentDraftersAsync(PmToolsViewModel.RecentDraftersDays, CancellationToken.None));
 
         private void ProjectGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
@@ -379,34 +377,13 @@ namespace Kor.Operations.PMTools
 
         private async Task OpenReportDraftAsync(Kor.Operations.Data.WorkloadMeeting meeting, Button button, System.Diagnostics.Stopwatch clock)
         {
-                var jobs = _meetingPanel.PriorityProjects.ToList().Select(p =>
-                {
-                    // The top list's own row: its name, PM and drafting manager are the grid's, or read for a job outside it.
-                    return new WorkloadMeetingReport.Job(
-                        p.Wbs1, p.ProjectName, p.Priority, p.PmName, p.DraftingManagerName,
-                        p.NextDeadline?.Date, p.NextDeadline?.What ?? "", p.Notes);
-                }).ToList();
-
-                var emailsByName = (System.Collections.Generic.IReadOnlyDictionary<string, string>)
-                    new System.Collections.Generic.Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                var directoryRead = true;
-                try
-                {
-                    emailsByName = await EmployeeEmails();
-                }
-                catch (Exception ex)
+                var (emails, subject, html) = await WorkloadMeetingWindowFlow.ComposeReportAsync(meeting.MeetingDate, DateTime.Today, _meetingPanel, EmployeeEmails, ex =>
                 {
                     _employeeEmailsTask = null;   // try again next click
-                    directoryRead = false;
                     Serilog.Log.Warning(ex, "Workload Meeting: employee email read failed; report opens with no recipients.");
-                }
+                });
                 var emailMs = clock.ElapsedMilliseconds;
-
-                var (emails, unmatched) = WorkloadMeetingReport.Recipients(jobs, emailsByName);
-                var html = WorkloadMeetingReport.Html(meeting.MeetingDate, DateTime.Today, _meetingPanel.LookAheadWeeks,
-                                                      jobs, _meetingPanel.MeetingNotes, unmatched, directoryRead);
                 var to = string.Join("; ", emails);
-                var subject = WorkloadMeetingReport.Subject(meeting.MeetingDate);
                 button.Content = "Opening Outlook...";
                 await Task.Run(() => Kor.Operations.App.BusinessDevelopment.Director.OutlookDraft.OpenHtml(to, subject, html)).ConfigureAwait(true);
                 Serilog.Log.Information("Workload Meeting: report draft opened; emails ready at {EmailMs} ms, Outlook open at {TotalMs} ms, {To} recipients.",
@@ -456,10 +433,11 @@ namespace Kor.Operations.PMTools
             var groups = _vm.PmGroups.ToList();
             var notes = _meetingPanel.MeetingNotes ?? string.Empty;
             var basis = _vm.GroupsExportBasis;
+            var (byDm, byDrafter) = (_vm.GroupByDraftingManager, _vm.GroupByDrafter);
             var path = sfd.FileName;
 
             await WorkloadMeetingWindowFlow.ExportThenOpenAsync(
-                () => Task.Run(() => PmToolsExportService.ExportMeeting(path, dateLabel, groups, priorityByWbs1, notes, basis)),
+                () => Task.Run(() => PmToolsExportService.ExportMeeting(path, dateLabel, groups, priorityByWbs1, notes, basis, byDm, byDrafter)),
                 () => OpenExportedWorkbook(path),
                 ShowExportFailed);
         }

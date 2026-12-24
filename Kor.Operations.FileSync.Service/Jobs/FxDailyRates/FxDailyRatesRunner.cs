@@ -14,7 +14,7 @@ namespace Kor.Operations.FileSync.Service.Jobs.FxDailyRates;
 
 // Board row 10572: the scheduled side of the US dollar rate. Every day at 15:00 (FileSyncSchedulingCatalog; the Bank
 // of Canada publishes a day's rate by 16:30 Eastern; the server's own time zone was not checked, so the margin is not stated) it runs FxDailyRatesFetcher once. No knobs.
-// Mode 'Shadow' asks and stores nothing; any other mode stores. Its FileSync.Jobs row is added by
+// Mode 'Shadow' asks and stores nothing; 'Live' stores; any other mode is refused, asks nothing and fails the run (third review, 1-6). Its FileSync.Jobs row is added by
 // db/KorTransmittals/017_FxRates.sql; without the row the cron shim skips with a warning.
 internal sealed class FxDailyRatesRunner : IJobRunner
 {
@@ -22,11 +22,19 @@ internal sealed class FxDailyRatesRunner : IJobRunner
 
     private static readonly HttpClient Http = HttpFxRateFeed.CreateClient();
 
+    private readonly HttpClient _http;
     private readonly IFxDailyRateStore _rates;
     private readonly ILogger<FxDailyRatesRunner> _logger;
 
     public FxDailyRatesRunner(IFxDailyRateStore rates, ILogger<FxDailyRatesRunner> logger)
+        : this(rates, logger, Http)
     {
+    }
+
+    // For the tests: another client than the bank's. The container sees the public constructor only.
+    internal FxDailyRatesRunner(IFxDailyRateStore rates, ILogger<FxDailyRatesRunner> logger, HttpClient http)
+    {
+        _http = http;
         _rates = rates;
         _logger = logger;
     }
@@ -35,8 +43,13 @@ internal sealed class FxDailyRatesRunner : IJobRunner
 
     public async Task<JobRunResult> RunAsync(JobConfig config, string triggerSource, string? args, CancellationToken ct)
     {
-        var write = !string.Equals(config.Mode, "Shadow", StringComparison.OrdinalIgnoreCase);
-        var fetcher = new FxDailyRatesFetcher(new HttpFxRateFeed(Http, _logger), _rates, _logger);
+        var write = string.Equals(config.Mode, "Live", StringComparison.OrdinalIgnoreCase);
+        if (!write && !string.Equals(config.Mode, "Shadow", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogError("FxDailyRates: mode {Mode} is neither Live nor Shadow; nothing was asked and nothing stored.", config.Mode);
+            return new JobRunResult(false, $"Refused: mode '{config.Mode}' is neither Live nor Shadow. Nothing was asked and nothing stored.");
+        }
+        var fetcher = new FxDailyRatesFetcher(new HttpFxRateFeed(_http, _logger), _rates, _logger);
         var result = await fetcher.RunAsync(write, ct).ConfigureAwait(false);
         return new JobRunResult(result.Success, result.Summary);
     }

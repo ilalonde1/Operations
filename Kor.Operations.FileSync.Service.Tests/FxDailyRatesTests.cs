@@ -309,6 +309,36 @@ public sealed class FxDailyRatesTests
         Assert.StartsWith("FAILED: Bank of Canada read failed", bad.ToString(), StringComparison.Ordinal);
     }
 
+    // Third review, row 1-6: a mode that was misspelt or left blank used to store as if it were Live.
+    [Theory]
+    [InlineData("Lvie")]
+    [InlineData("")]
+    [InlineData("Off")]
+    public async Task Runner_UnknownMode_DoesNotWrite(string mode)
+    {
+        var (bank, store) = (new CannedBank(_ => Ok(Fixture())), new MemoryStore());
+        var result = await Runner(bank, store).RunAsync(Job(mode), "test", null, CancellationToken.None);
+        Assert.False(result.Success);
+        Assert.Contains("neither Live nor Shadow", result.Summary, StringComparison.Ordinal);
+        Assert.Empty(store.Rows);
+        Assert.Empty(bank.Urls);
+    }
+
+    [Theory]
+    [InlineData("Live", true)]
+    [InlineData("live", true)]
+    [InlineData("Shadow", false)]
+    public async Task Runner_AKnownMode_AsksTheBank_AndOnlyLiveStores(string mode, bool stores)
+    {
+        var (bank, store) = (new CannedBank(_ => Ok(Fixture())), new MemoryStore());
+        await Runner(bank, store).RunAsync(Job(mode), "test", null, CancellationToken.None);
+        Assert.NotEmpty(bank.Urls);
+        Assert.Equal(stores, store.Rows.Count > 0);
+    }
+
+    private static FxDailyRatesRunner Runner(CannedBank bank, MemoryStore store) => new(store, NullLogger<FxDailyRatesRunner>.Instance, new HttpClient(bank));
+    private static Kor.Operations.FileSync.Service.ControlPlane.JobConfig Job(string mode) => new(FxDailyRatesRunner.Name, mode, null, true);
+
     // ---- fakes ----------------------------------------------------------------------------------
 
     private static HttpResponseMessage Ok(string body)

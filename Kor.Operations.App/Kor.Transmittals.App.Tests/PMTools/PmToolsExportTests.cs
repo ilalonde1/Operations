@@ -17,7 +17,8 @@ namespace Kor.Operations.App.Tests.PMTools;
 /// the writer. The export's row writers were folded into shared ones; these pin what the three
 /// workbooks hold - every used cell's value, number format, font colour, bold and fill - against a
 /// dump taken from the writers BEFORE the change (WORKBOOKS_BEFORE_D11, built from 71225036). Changed since, on purpose
-/// (row 10464): % Billed in eng.txt and draft.txt is the all-in share the screens show (it held the unset posted share, 0%).
+/// (row 10464): % Billed in eng.txt and draft.txt is the all-in share the screens show (it held the unset posted share, 0%). And (third
+/// review, 3-13a) every percent cell is the share as a number under the format 0%, and a share of nothing a plain dash. A group with jobs on Watch says how many (3-31d; it said Healthy).
 /// Also the P0 rule in the meeting export (T06/C07): a Priority 0 job keeps its note but gets no
 /// priority cell.
 /// Covers: ExportUtilization (engineering and drafting), ExportPmGroups, ExportMeeting.
@@ -146,7 +147,7 @@ public sealed class PmToolsExportTests
             var ws = wb.Worksheet(1);
             var row = ws.CellsUsed().Single(c => c.GetString() == "31300-01").Address.RowNumber;
             int Col(string header) => ws.Row(3).CellsUsed().Single(c => c.GetString() == header).Address.ColumnNumber;
-            Assert.Equal(0.6.ToString("P0"), ws.Cell(row, Col("% Billed")).GetString());
+            Assert.Equal(0.6, ws.Cell(row, Col("% Billed")).GetDouble(), 6);   // a number since the third review, 3-13a
             Assert.Equal(600, ws.Cell(row, Col("Billed/Hrs (CAD)")).GetDouble(), 6);
         }
         finally { File.Delete(path); }

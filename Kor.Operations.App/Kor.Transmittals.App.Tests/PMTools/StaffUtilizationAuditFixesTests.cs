@@ -108,6 +108,45 @@ public sealed class StaffUtilizationAuditFixesTests
         Assert.Contains("Headcount in view: 1 (of 10 loaded)", text);
     }
 
+    /// <summary>D45 through the window itself (third review): ten people loaded, one name typed in the search box, and only that person's row
+    /// and figures reach the text Ask AI is sent. COVERS the search box, the filter and the text. NOT what the AI answers.</summary>
+    [Fact]
+    public Task Search_TenToOne_OnlyOneInTheAiContext() => OnTheApp(async () =>
+    {
+        var window = new StaffUtilizationWindow(new Kor.Operations.App.Options.DeltekOdbcOptions(), new Kor.Operations.App.Options.FinancialsOptions())
+        {
+            ReadFromDeltek = (p, d) => Enumerable.Range(1, 10).Select(i => StaffUtilizationRow.Build(p, d, $"E{i}", $"Person {(char)('A' + i)}x", 37.5, 150, 400 + i, 0, 300, 0, 1, 0, 0, true)).ToList(),
+        };
+        await window.LoadAsync();
+        var context = (Kor.Operations.Services.IAiContextProvider)window;
+        ((System.Windows.Controls.TextBox)window.FindName("SearchBox")).Text = "Person Dx";
+        var text = context.BuildContext();
+        Assert.Contains("Person Dx", text, StringComparison.Ordinal);
+        Assert.Contains("1 (of 10 loaded)", text, StringComparison.Ordinal);
+        foreach (var other in "BCEFGHIJK") Assert.DoesNotContain($"Person {other}x", text, StringComparison.Ordinal);
+    });
+
+    /// <summary>Runs a body that builds a real window, with the app's resources, on its own pumped UI thread.</summary>
+    internal static Task OnTheApp(Func<Task> body)
+    {
+        Kor.Operations.App.Tests.Financials.FinancialsWindowRenderTests.WithTheApp(() =>
+        {
+            Exception? failure = null;
+            var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(dispatcher));
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            dispatcher.BeginInvoke(new Action(async () =>
+            {
+                try { await body(); }
+                catch (Exception ex) { failure = ex; }
+                finally { frame.Continue = false; }
+            }));
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+        });
+        return Task.CompletedTask;
+    }
+
     [Fact]
     public void D41_AtFourWeeksThereIsNoTrendToShow()
     {

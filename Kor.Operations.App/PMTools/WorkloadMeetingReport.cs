@@ -23,6 +23,17 @@ internal static class WorkloadMeetingReport
         string Wbs1, string Name, int Priority, string Pm, string DraftingManager,
         DateTime? DueDate, string DueWhat, string Notes);
 
+    /// <summary>What the report says of one meeting, taken in one go (third review, 3-32c): the staff directory is read after this, and
+    /// another meeting picked meanwhile does not change it.</summary>
+    internal sealed record Draft(DateTime MeetingDate, int Weeks, IReadOnlyList<Job> Jobs, string? Notes)
+    {
+        internal static Draft Of(DateTime meetingDate, WorkloadMeetingPanelViewModel panel) => new(meetingDate, panel.LookAheadWeeks,
+            // The top list's own rows: their name, PM and drafting manager are the grid's, or read for a job outside it.
+            panel.PriorityProjects.Select(p => new Job(p.Wbs1, p.ProjectName, p.Priority, p.PmName, p.DraftingManagerName,
+                p.NextDeadline?.Date, p.NextDeadline?.What ?? "", p.Notes)).ToList(),
+            panel.MeetingNotes);
+    }
+
     private const string Font = "font-family:Segoe UI,Arial,sans-serif;font-size:10.5pt;color:#1F2937;";
     private const string Th = "text-align:left;padding:6px 10px;background:#F3F4F6;border-bottom:1px solid #D1D5DB;font-size:9.5pt;color:#4B5563;font-weight:600;";
     private const string Td = "padding:6px 10px;border-bottom:1px solid #E5E7EB;vertical-align:top;";
@@ -37,17 +48,21 @@ internal static class WorkloadMeetingReport
         // D09 (row 2451): the window's own partition, so the email lists what the screen listed.
         var (due, noDate, _) = WorkloadMeetingPanelViewModel.SplitByDeadline(prioritised, j => j.Priority, j => j.DueDate, j => j.Name, today, weeks);
 
+        // Third review, 3-33: the list runs to a date counted from today, whichever meeting is open, and holds what is overdue: say both.
+        var dueBy = $"{today.Date.AddDays(weeks * 7):MMMM d, yyyy}";
+        var overdue = due.Count(j => j.DueDate < today.Date);
+
         var sb = new StringBuilder();
         sb.Append($"<div style=\"{Font}\">");
         sb.Append($"<p style=\"font-size:14pt;font-weight:600;margin:0 0 2px 0;\">Workload Meeting &ndash; {E(meetingDate.ToString("dddd, MMMM d, yyyy"))}</p>");
-        sb.Append($"<p style=\"margin:0 0 16px 0;color:#4B5563;\">{prioritised.Count} prioritised jobs &middot; {due.Count} due in the next {weeks} weeks &middot; {noDate.Count} with no deadline in Deltek</p>");
+        sb.Append($"<p style=\"margin:0 0 16px 0;color:#4B5563;\">{prioritised.Count} prioritised jobs &middot; {due.Count} due by {E(dueBy)}{(overdue == 0 ? "" : $", {overdue} of them overdue")} &middot; {noDate.Count} with no deadline in Deltek</p>");
 
         if (notAddressed is { Count: > 0 })
-            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed ({(staffDirectoryRead ? "no email in the staff directory" : "the staff directory could not be read")}): {E(string.Join(", ", notAddressed))}</p>");
+            sb.Append($"<p style=\"margin:0 0 14px 0;padding:6px 10px;background:#FEF3C7;color:#92400E;\">Not addressed ({(staffDirectoryRead ? "no email in the staff directory, or two people there with the name" : "the staff directory could not be read")}): {E(string.Join(", ", notAddressed))}</p>");
 
-        Heading(sb, $"Due in the next {weeks} weeks");
+        Heading(sb, $"Due by {dueBy}");
         if (due.Count == 0)
-            sb.Append("<p style=\"margin:0 0 18px 0;color:#6B7280;\">None with a Deltek deadline in this window.</p>");
+            sb.Append("<p style=\"margin:0 0 18px 0;color:#6B7280;\">None with a Deltek deadline by this date.</p>");
         else
         {
             Open(sb, "Due", "", "Project", "PM", "Drafting", "Deliverable", "Notes");
@@ -97,18 +112,17 @@ internal static class WorkloadMeetingReport
     /// ACTIVE rows only (board row 2462, 29 Nov 2026): an inactive row is a person who has left or a
     /// retired spelling, and mapping it addressed the draft to a former employee still named PM or
     /// drafting manager on a prioritised job. A name with no active row is not in the map, so
-    /// Recipients returns it as unmatched and the report says "Not addressed".
+    /// Recipients returns it as unmatched and the report says "Not addressed". Neither is a name two active people with
+    /// different mailboxes share (third review, 3-32d): the first one used to get the report.
     /// </summary>
     internal static IReadOnlyDictionary<string, string> EmailsByName(IEnumerable<Kor.Opportunities.Data.Crm.BdStaffRow> staff)
     {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in staff.Where(s => s.IsActive))
-        {
-            var name = (s.DisplayName ?? "").Trim();
-            var mail = (s.Mailbox ?? "").Trim();
-            if (name.Length > 0 && mail.Contains('@')) map.TryAdd(name, mail);
-        }
-        return map;
+        return staff.Where(s => s.IsActive)
+            .Select(s => (Name: (s.DisplayName ?? "").Trim(), Mail: (s.Mailbox ?? "").Trim()))
+            .Where(s => s.Name.Length > 0 && s.Mail.Contains('@'))
+            .GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Select(s => s.Mail).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First().Mail, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The PMs and drafting managers of the prioritised jobs, as email addresses, in a

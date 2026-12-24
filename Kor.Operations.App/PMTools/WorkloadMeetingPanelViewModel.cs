@@ -75,6 +75,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
         PriorityProjects.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasPriorityProjects));
+            OnPropertyChanged(nameof(CanExportMeeting));
             OnPropertyChanged(nameof(ShowNoPrioritiesYet));
         };
         // Round 52: chips summarize the selected meeting's priorities (P1 ×3 …).
@@ -183,6 +184,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
             }
 
             OnPropertyChanged();
+            OnPropertyChanged(nameof(CanExportMeeting));
 
             // Round 52k (review): VM-layer read-only guard, matching the
             // per-project notes paths. Past meetings are read-only; the UI
@@ -323,6 +325,10 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     /// <summary>Any P1-P5 job in the meeting (row 2440: PriorityProjects also holds P0 jobs kept for their note).</summary>
     public bool HasPriorityProjects => PriorityProjects.Any(p => Kor.Operations.PMTools.PmToolsViewModel.IsPrioritised(p.Priority));
+
+    /// <summary>Third review, 3-33: a meeting is worth a workbook when it has a priority or a note (its own, or a job's): the export keeps
+    /// such notes, and the button was off without a priority.</summary>
+    public bool CanExportMeeting => HasPriorityProjects || !string.IsNullOrWhiteSpace(MeetingNotes) || PriorityProjects.Any(p => !string.IsNullOrWhiteSpace(p.Notes));
 
     /// <summary>Round 52: per-priority counts for the toolbar chips (P1 ×3 …),
     /// rebuilt whenever CurrentProjects changes. Clicking a chip jumps the
@@ -1125,6 +1131,7 @@ public sealed class WorkloadMeetingPanelViewModel : INotifyPropertyChanged, IDis
 
     private void OnProjectNotesChanged(WorkloadMeetingProjectRow row)
     {
+        OnPropertyChanged(nameof(CanExportMeeting));
         if (_suppressProjectNotesRelay) return;
         if (!IsCurrentMeeting) return;
 

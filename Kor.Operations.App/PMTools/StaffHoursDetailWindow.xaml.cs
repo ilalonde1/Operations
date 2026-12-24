@@ -145,7 +145,6 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.Specia
             cmd.Parameters.Add(new OdbcParameter { OdbcType = OdbcType.DateTime, Value = endDate });
 
             var rows       = new List<ProjectDetailRow>();
-            var grandTotal = _staff.PeriodHrs > 0 ? _staff.PeriodHrs : 1.0;
 
             using var r = cmd.ExecuteReader();
             while (r.Read())
@@ -156,7 +155,7 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.Specia
                 var reg   = GetDouble(r, 3);
                 var ovt   = GetDouble(r, 4);
                 var total = reg + ovt;
-                if (Math.Abs(total) < 0.005) continue; // D43 (Codex 20 Dec): a net correction is kept, so the projects add up to the row
+                if (Math.Abs(total) < ProjectDetailRow.NetZero) continue; // D43 (Codex 20 Dec): a net correction is kept, so the projects add up to the row
 
                 rows.Add(new ProjectDetailRow
                 {
@@ -166,7 +165,7 @@ ORDER BY (SUM(COALESCE(t.RegHrs,0)) + SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.Specia
                     RegHrs      = reg,
                     OvtHrs      = ovt,
                     TotalHrs    = total,
-                    PctOfTotal  = total / grandTotal,
+                    PctOfTotal  = ProjectDetailRow.ShareOf(total, _staff.PeriodHrs),
                 });
             }
             return rows;
@@ -232,7 +231,12 @@ ORDER BY t.TransDate";
         public double RegHrs      { get; set; }
         public double OvtHrs      { get; set; }
         public double TotalHrs    { get; set; }
-        public double PctOfTotal  { get; set; }
+        /// <summary>The job's share of the hours of the period; null (a dash) when those net to zero or less (third review, 3-26: they
+        /// were divided by 1, so +8 and -8 hours read 800% and -800%).</summary>
+        public double? PctOfTotal { get; set; }
+        internal static double? ShareOf(double hours, double periodHours) => periodHours >= NetZero ? hours / periodHours : null;
+        /// <summary>Hours under this, either way, are none: the job is not listed here and not counted on the row.</summary>
+        internal const double NetZero = 0.005;
         public bool   HasOvertime => OvtHrs > 0;
     }
 

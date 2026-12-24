@@ -62,14 +62,12 @@ namespace Kor.Operations.PMTools
             ws.Cell(ri, 5).Value = constructionType;
             WriteNumber(ws.Cell(ri, 6), fee * fx, Money);
             // Second look, F14: no fee, no billed share: a dash in no colour, as the row below does for a job with no budget.
-            if (System.Math.Abs(fee) > AnalyticsThresholds.RoundingDollarFloor) WritePctCell(ws.Cell(ri, 7), pctBilled, PercentText.Of(pctBilled));
-            else WriteDash(ws.Cell(ri, 7));
+            WritePctCell(ws.Cell(ri, 7), pctBilled, HasFee(fee));
             WriteBudgetCell(ws.Cell(ri, 8), budget, true);
             WriteNumber(ws.Cell(ri, 9), hours, Hours);
             WriteRemaining(ws.Cell(ri, 10), budget, hours);
-            // P2 (round 2): with no budget there is no "% used": a dash, not 0%.
-            if (System.Math.Abs(budget) > AnalyticsThresholds.RoundingDollarFloor) WritePctCell(ws.Cell(ri, 11), pctUsed, pctUsed.ToString("P0"), isBudgetBurn: true);
-            else ws.Cell(ri, 11).Value = UtilizationRow.NoBudgetDash;
+            // P2 (round 2): with no budget there is no "% used": a dash, not 0%. Third review, 3-13b: a negative budget is none, as in its own cell.
+            WritePctCell(ws.Cell(ri, 11), pctUsed, budget > 0, isBudgetBurn: true);
             WriteRate(ws.Cell(ri, 12), project.FeePerHours * fx, project.HoursIncomplete);
             WriteRate(ws.Cell(ri, 13), project.BilledPerHoursWithUnposted * fx, project.HoursIncomplete);
             WriteRiskCell(ws.Cell(ri, 14), risk);
@@ -127,7 +125,9 @@ namespace Kor.Operations.PMTools
             IReadOnlyList<PmGroupViewModel> groups,
             IReadOnlyDictionary<string, WorkloadMeetingProjectRow> priorityByWbs1,
             string? overallNotes,
-            string basis)
+            string basis,
+            bool byDraftingManager = false,
+            bool byDrafter = false)
         {
             using var wb = new XLWorkbook();
             var ws = wb.Worksheets.Add("Workload Meeting");
@@ -139,7 +139,9 @@ namespace Kor.Operations.PMTools
                                   "Fee (CAD)", "% Billed", "Unbilled (CAD)",
                                   "Drafting Mgr", "Eng %", "Eng Remaining", "Draft %", "Draft Remaining",
                                   "Fee/Hrs (CAD)", "Billed/Hrs (CAD)", "Delivery Risk", "Notes" };
-            WriteHeaderRow(ws, 3, headers);
+            // Third review, 3-31a: the group's name stands in the PM column, over its jobs' PMs; when the groups are not PMs the heading says so.
+            WriteHeaderRow(ws, 3, headers.Select(h => h != "PM" ? h : byDrafter ? "Drafter, last 4 weeks (group) / PM (job)"
+                : byDraftingManager ? "Drafting Mgr (group) / PM (job)" : h).ToArray());
             ws.SheetView.FreezeRows(3);
 
             var ri = 4;
@@ -212,16 +214,16 @@ namespace Kor.Operations.PMTools
             ["Category"] = (c, p) => c.Value = p.ProjectCategory,
             ["Draft Type"] = (c, p) => c.Value = p.DraftingType,
             ["Fee (CAD)"] = (c, p) => WriteNumber(c, p.Fee, Money),
-            ["% Billed"] = (c, p) => WritePctCell(c, p.PercentBilledWithUnposted, p.PercentBilledWithUnpostedText),
+            ["% Billed"] = (c, p) => WritePctCell(c, p.PercentBilledWithUnposted, HasFee(p.Fee)),
             ["Unbilled (CAD)"] = (c, p) => WriteNumber(c, p.FeeRemaining, Money, redWhenNegative: true),
             ["Drafting Mgr"] = (c, p) => c.Value = p.DraftingManager,
             ["Eng Budget"] = (c, p) => WriteBudgetCell(c, p.EngBudget, p.IsEngBudgetEstimated),
             ["Eng Hrs"] = (c, p) => WriteNumber(c, p.EngHrs, Hours),
-            ["Eng %"] = (c, p) => WritePctCell(c, p.EngPercent, p.EngPercentText, isBudgetBurn: true),
+            ["Eng %"] = (c, p) => WritePctCell(c, p.EngPercent, p.EngBudget > 0, isBudgetBurn: true),
             ["Eng Remaining"] = (c, p) => WriteRemaining(c, p.EngBudget, p.EngHrs),
             ["Draft Budget"] = (c, p) => WriteBudgetCell(c, p.DraftBudget, p.IsDraftBudgetEstimated),
             ["Draft Hrs"] = (c, p) => WriteNumber(c, p.DraftHrs, Hours),
-            ["Draft %"] = (c, p) => WritePctCell(c, p.DraftPercent, p.DraftPercentText, isBudgetBurn: true),
+            ["Draft %"] = (c, p) => WritePctCell(c, p.DraftPercent, p.DraftBudget > 0, isBudgetBurn: true),
             ["Draft Remaining"] = (c, p) => WriteRemaining(c, p.DraftBudget, p.DraftHrs),
             ["Insp"] = (c, p) => WriteNumber(c, p.InspHrs, Hours),
             ["Fee/Hrs (CAD)"] = (c, p) => WriteRate(c, p.FeePerHours, p.HoursIncomplete),
@@ -238,6 +240,8 @@ namespace Kor.Operations.PMTools
 
         private const string Money = "$#,##0";
         private const string Hours = "0.0";
+        private const string Percent = "0%";
+        private static bool HasFee(double fee) => Math.Abs(fee) > AnalyticsThresholds.RoundingDollarFloor;
 
         /// <summary>The text of a dollars-per-hour cell on a job left out by HistoricalProjectRow.RateRule: a dash and the reason.</summary>
         internal const string NoRateText = "— (labour before 1 January 2019: those hours are not in Deltek)";
@@ -394,9 +398,12 @@ namespace Kor.Operations.PMTools
             }
         }
 
-        private static void WritePctCell(IXLCell cell, double pct, string text, bool isBudgetBurn = false)
+        /// <summary>Third review, 3-13a: the share itself, shown as a whole percent, so Excel can average and sort it (it was text).
+        /// With nothing to be a share of (<paramref name="hasBase"/>) it is a dash.</summary>
+        private static void WritePctCell(IXLCell cell, double pct, bool hasBase, bool isBudgetBurn = false)
         {
-            cell.Value = text;
+            if (!hasBase) { WriteDash(cell); return; }
+            WriteNumber(cell, pct, Percent);
             cell.Style.Font.Bold = true;
             cell.Style.Font.FontColor = XLColor.White;
             // D08: the grid bars' rule (PmProjectRow.PercentColorHex), not a copy of its thresholds.
@@ -421,6 +428,14 @@ namespace Kor.Operations.PMTools
                 WriteRiskCell(cell, $"{atRiskOrCriticalCount} at risk");
             else if (group.NothingRated)
                 cell.Value = DeliveryConfidenceCalculator.NoBudgetStatus;
+            else if (group.WatchCount > 0)   // third review, 3-31d: jobs on Watch are not "Healthy"
+            {
+                cell.Value = $"{group.WatchCount} on watch";
+                cell.Style.Font.Bold = true;
+                cell.Style.Font.FontColor = XLColor.White;
+                cell.Style.Fill.BackgroundColor = RiskColor("Watch");
+                cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            }
             else
             {
                 cell.Value = "Healthy";

@@ -119,13 +119,14 @@ public sealed class OneDefinitionPerMetricTests
 
     /// <summary>
     /// Item 6, 21 Dec: no open invoice has a due date, so an age is days since the invoice date and no Financials or Analytics text
-    /// may call it past due or overdue. COVERS: the screens, their code and the dictionary, by text. DOES NOT COVER: names in code.
+    /// may call it past due or overdue. COVERS: the screens, their code and the dictionary, by text. DOES NOT COVER: names in code, or
+    /// the meeting report, whose "overdue" is a job's deadline and not an invoice (third review, 3-33).
     /// </summary>
     [Fact]
     public void NoArText_CallsAnAgePastDue()
     {
         var word = new Regex(@"past[- ]due|overdue", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        var bad = AppFiles("*.xaml").Concat(AppFiles("*.cs")).Where(f => Rel(f) is var r && (r.Contains("/Financials/", StringComparison.Ordinal) || r.Contains("/PMTools/", StringComparison.Ordinal)))
+        var bad = AppFiles("*.xaml").Concat(AppFiles("*.cs")).Where(f => Rel(f) is var r && (r.Contains("/Financials/", StringComparison.Ordinal) || r.Contains("/PMTools/", StringComparison.Ordinal)) && !r.EndsWith("/WorkloadMeetingReport.cs", StringComparison.Ordinal))
             .SelectMany(f => File.ReadAllLines(f).Select((l, i) => (l, Where: $"{Rel(f)}:{i + 1}")))
             .Where(x => word.IsMatch(x.l) && !x.l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !x.l.TrimStart().StartsWith("<!--", StringComparison.Ordinal))
             .Select(x => x.Where).ToList();
@@ -325,6 +326,38 @@ public sealed class OneDefinitionPerMetricTests
         Assert.DoesNotContain("posted", BoolToActualLabelConverter.Partial);
     }
 
+    /// <summary>Third review, class K10: sentences found untrue, by row. Those of package 5 are gone and may not come back; one is left in another
+    /// package's file and is listed with it.</summary>
+    private static readonly (string Row, string Sentence, string? OpenIn)[] SentencesFoundUntrue =
+    {
+        ("1-47", "The last entry, December", null),                        // it did not say as of when
+        ("3-28", "ully-burdened labor cost", null), ("3-28", "ully-loaded labor cost", null), ("3-28", "to break even on their", null),
+        ("3-30b", "what the job has cost KOR", null),
+        ("3-33", "due in the next {weeks} weeks", null),
+        ("3-39", "the estimate is a formula on the fee", null),            // it is not in peer mode
+        ("3-39", "the estimate, which is a formula on the fee", "Kor.Operations.Mcp/Ai/AskService.cs"),
+    };
+
+    /// <summary>COMPARES: the sentences above against the text of every .cs and .xaml file of the app, Business, the MCP server and the tools;
+    /// and how many definition and caveat texts hold a word that claims a lot (always, every, never, only, add up, match ...), a count that
+    /// may only fall: each was not read against its code (the plan's "not yet proven" baseline). DOES NOT COMPARE: a sentence reworded and
+    /// still untrue. A SAME-CLASS FAULT IT WOULD NOT CATCH: a new untrue sentence with none of those words.</summary>
+    [Fact]
+    public void TheSentencesFoundUntrue_AreGone_AndNoNewClaimIsAddedUnread()
+    {
+        var texts = ProductFiles("*.cs").Concat(ProductFiles("*.xaml")).Select(f => (File: Rel(f), Text: File.ReadAllText(f))).ToList();
+        Assert.True(texts.Count > 500, $"only {texts.Count} files read: the scan is broken");
+        var back = SentencesFoundUntrue.SelectMany(s => texts.Where(t => t.File != s.OpenIn && t.Text.Contains(s.Sentence, StringComparison.Ordinal)).Select(t => $"{s.Row} in {t.File}: {s.Sentence}")).ToList();
+        Assert.True(back.Count == 0, "untrue sentences: " + string.Join("; ", back));
+
+        var claim = new Regex(@"\b(?:always|every|all|never|only|adds? up|reconciles?|match(?:es)?|by construction|equals|capped|fully|actual|locked in)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var shown = FinancialMetricDefinitions.Definitions.Values.Select(d => d.Description)
+            .Concat(typeof(FinancialCaveats).GetFields().Where(f => f.FieldType == typeof(string)).Select(f => (string)f.GetValue(null)!)).ToList();
+        var claims = shown.Count(t => claim.IsMatch(t));
+        Assert.True(claims <= TextsWithAClaimNotYetProven, $"{claims} of {shown.Count} texts claim a lot, {TextsWithAClaimNotYetProven} did on 23 Dec: read the new one against its code, then change the count");
+    }
+    private const int TextsWithAClaimNotYetProven = 103;
+
     [Fact]
     public void AHeadingsOwnTooltip_IsKept_AndAReusedHeadingFollowsItsColumn() => FinancialsWindowRenderTests.WithTheApp(() =>
     {
@@ -450,6 +483,65 @@ public sealed class OneDefinitionPerMetricTests
             if (Regex.IsMatch(text, @"Deltek \(entered|Deltek budget if entered", RegexOptions.IgnoreCase))
                 faults.Add($"{where} offers a Deltek-entered budget, which FinancialsService never writes (sources: {string.Join(", ", written)})");
         Assert.True(faults.Count == 0, "D96: " + string.Join("; ", faults));
+    }
+
+    // ── class K8: one "has unposted billing" test ──────────────────────────────────────────────
+
+    /// <summary>The copies other packages of the third review own: the member, its file, its row and its package. One leaves
+    /// the code with its row, so an entry may be gone without failing (the packages are fixed side by side); the lead empties
+    /// the list at the merge.</summary>
+    private static readonly (string Member, string File, string Row, int Package)[] KnownOpenK8 =
+    {
+        ("KpiBacklogRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/ExecutiveSummaryService.cs", "1-12b", 1),
+        ("KpiBillingsRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/ExecutiveSummaryService.cs", "1-12b", 1),
+        ("FinancialsHeadlineKpis.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsHeadlineCalculator.cs", "2-7", 3),
+        ("ClientProjectRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
+        ("ClientRollupRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
+        ("FinancialsProjectRow.get_HasUnpostedBilling", "Kor.Operations.App/Financials/FinancialsService.cs", "2-7", 3),
+        ("HistoricalProjectRow.get_HasUnpostedBilling", "Kor.Operations.Business/Analytics/AnalyticsModels.cs", "3-16", 6),
+        ("PmPerformanceSummaryRow.get_HasUnpostedBilling", "Kor.Operations.Business/Analytics/PmPerformanceSummaryRow.cs", "no ledger row; the plan review names it", 6),
+    };
+
+    /// <summary>
+    /// Third review, class K8 (23 Dec 2026): "has unposted billing" was tested in nine places, each for a positive amount, so a
+    /// pending credit lowered a figure and no mark or words showed it.
+    /// COMPARES: every member named HasUnposted* in the App and Business assemblies that works its answer out (read from the IL):
+    /// it calls UnpostedBilling.Has, or hands on another HasUnposted*; and every line of the App, Business, MCP and tools source that
+    /// compares an Unposted amount with a number or the floor, either way round: as many in a file as it has copies listed as open.
+    /// DOES NOT COMPARE: what a screen says once the mark is on; a carried flag (an auto property) against its source; a test on
+    /// a with-unposted total, which is another question ("is there any billing").
+    /// A SAME-CLASS FAULT IT WOULD NOT CATCH: a copy on a local under a name without "unposted" in it, or one written in SQL.
+    /// </summary>
+    [Fact]
+    public void EveryUnpostedBillingTest_CallsTheOneRule()
+    {
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var members = new[] { typeof(FinancialsService).Assembly, typeof(GlProfitLossService).Assembly }.Distinct().SelectMany(a => a.GetTypes())
+            .SelectMany(t => t.GetMethods(all)).Where(m => Regex.IsMatch(m.Name, "^(?:get_)?HasUnposted"))
+            .Where(m => !m.IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)).ToList();   // an auto property carries a flag
+        Assert.True(members.Count >= 5, $"only {members.Count} members work out 'has unposted billing', 9 did on 23 Dec: the scan is broken");
+        var faults = new List<string>();
+        var open = 0;
+        foreach (var m in members)
+        {
+            var who = $"{m.DeclaringType!.Name}.{m.Name}";
+            var calls = Calls(m);
+            if (calls.Contains("UnpostedBilling.Has") || calls.Any(c => c.Contains(".get_HasUnposted", StringComparison.Ordinal))) continue;
+            if (KnownOpenK8.Any(k => k.Member == who)) open++;
+            else faults.Add($"{who} tests the amount itself");
+        }
+
+        const string amount = @"\b(?!\w*WithUnposted)\w*[Uu]nposted\w*";
+        const string number = @"(?:-?\d|AnalyticsThresholds)";
+        var compare = new Regex(amount + @"(?:\s*\?\?\s*0(?:\.0)?)?\s*\)?\s*(?:[<>]=?|[!=]=|is\s+[<>]=?)\s*" + number + "|" + number + @"[\w.]*\s*[<>]=?\s*(?:Math\.Abs\()?[\w.]*?" + amount, RegexOptions.CultureInvariant);
+        foreach (var f in ProductFiles("*.cs").Where(f => Path.GetFileName(f) != "UnpostedBilling.cs"))
+        {
+            // A file with open copies may hold one line for each that is still open, and no more.
+            var allowed = members.Count(m => !Calls(m).Contains("UnpostedBilling.Has") && KnownOpenK8.Any(k => k.File == Rel(f) && k.Member == $"{m.DeclaringType!.Name}.{m.Name}"));
+            var hits = File.ReadAllLines(f).Select((line, i) => (line, i)).Where(x => !x.line.TrimStart().StartsWith("//", StringComparison.Ordinal) && compare.IsMatch(x.line)).ToList();
+            if (hits.Count > allowed) faults.Add($"{Rel(f)} compares an unposted amount itself {hits.Count} times, {allowed} listed (lines {string.Join(", ", hits.Select(x => x.i + 1))})");
+        }
+        Assert.True(faults.Count == 0, $"K8, {members.Count} members read, {open} open in packages 1, 3 and 6; use UnpostedBilling.Has: " + string.Join("; ", faults));
     }
 
     // ── (b) one metric, two code paths ─────────────────────────────────────────────────────────

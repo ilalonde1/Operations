@@ -20,6 +20,8 @@ namespace Kor.Operations.PMTools
         public double TotalDraftHrs { get; }
         public double TotalDraftBudget { get; }
         public int AtRiskOrCriticalCount { get; }
+        /// <summary>Third review, 3-31d: jobs on Watch. A group with some and none worse says how many, not "Healthy".</summary>
+        public int WatchCount => Projects.Count(p => p.ConfidenceLevel == DeliveryConfidenceLevel.Watch);
         /// <summary>Every job here has no hours budget, so there is nothing to rate: "No budget", not "Healthy" (row 10464).</summary>
         public bool NothingRated => Projects.Count > 0 && Projects.All(p => p.ConfidenceLevel == DeliveryConfidenceLevel.NoBudget);
         public IReadOnlyList<PmProjectRow> Projects { get; }

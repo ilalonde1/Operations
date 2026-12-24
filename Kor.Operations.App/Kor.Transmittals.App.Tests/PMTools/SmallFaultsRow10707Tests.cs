@@ -369,7 +369,7 @@ public sealed class SmallFaultsRow10707Tests
     /// <summary>The Overview workbook and the PM Capacity workbook, engineering and drafting sheets: a job with no budget has a dash under
     /// the budget (it read 0.0 beside "no budget") and a job with no fee a dash under % Billed (it read 0.0%). COVERS those two cells of
     /// the four sheets, that a dash cell is text while a budget and the Overview's share stay numbers, and that a job with a fee and
-    /// nothing billed keeps its zero. NOT the PM group and meeting sheets' own % Billed (text before this), nor the sheets' other columns.
+    /// nothing billed keeps its zero. NOT the PM group and meeting sheets' own % Billed (ThirdReviewPackage5RowsTests), nor the sheets' other columns.
     /// Would miss a dash written by a number format over a real zero on a sheet this does not open.</summary>
     [Theory]
     [InlineData(true)]
@@ -394,7 +394,7 @@ public sealed class SmallFaultsRow10707Tests
             FinancialsWindow.WriteUtilizationWorkbook(overview, eng, draft, 1.36, "Basis.");
             PmToolsExportService.ExportUtilization(capacity, engineering ? "Engineering" : "Drafting", engineering, eng, draft, 1.36, "Basis.");
 
-            foreach (var (path, numericShare) in new[] { (overview, true), (capacity, false) })
+            foreach (var path in new[] { overview, capacity })
             {
                 using var wb = new ClosedXML.Excel.XLWorkbook(path);
                 var ws = wb.Worksheet(1);
@@ -416,17 +416,9 @@ public sealed class SmallFaultsRow10707Tests
                     Assert.Equal(ClosedXML.Excel.XLDataType.Number, Cell(wbs1, budget).DataType);
                     Assert.Equal(100, Cell(wbs1, budget).GetDouble(), 6);
                 }
-                if (numericShare)
-                {
-                    Assert.Equal(ClosedXML.Excel.XLDataType.Number, Cell("31002-01", "% Billed").DataType);
-                    Assert.Equal(0, Cell("31002-01", "% Billed").GetDouble(), 6);
-                    Assert.Equal(0.4, Cell("31003-01", "% Billed").GetDouble(), 6);
-                }
-                else
-                {
-                    Assert.Equal(0.0.ToString("P0", CultureInfo.CurrentCulture), Cell("31002-01", "% Billed").GetString());
-                    Assert.Equal(0.4.ToString("P0", CultureInfo.CurrentCulture), Cell("31003-01", "% Billed").GetString());
-                }
+                Assert.Equal(ClosedXML.Excel.XLDataType.Number, Cell("31002-01", "% Billed").DataType);   // both workbooks since the third review, 3-13a
+                Assert.Equal(0, Cell("31002-01", "% Billed").GetDouble(), 6);
+                Assert.Equal(0.4, Cell("31003-01", "% Billed").GetDouble(), 6);
             }
         }
         finally { Directory.Delete(dir, true); }

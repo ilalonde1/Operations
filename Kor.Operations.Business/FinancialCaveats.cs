@@ -37,7 +37,7 @@ public static class FinancialCaveats
     /// <summary>P10: said on the P&amp;L, its export and the Net Income tile.</summary>
     public static string BadDebtNote => string.Format(CultureInfo.InvariantCulture,
         "Bad debt: KOR books its allowance for doubtful accounts once a year, in a December journal entry (account {0}, Bad Debt Expense, against account {4}), so the months of a year in progress carry none and their Net Income is before it. " +
-        "The last entry, December {1}: ${2:N0} plus US${3:N0}. Account {5}, also named Bad Debt Expense, holds smaller entries in other months.",
+        "The last entry as read on 21 December 2026, December {1}: ${2:N0} plus US${3:N0}. Account {5}, also named Bad Debt Expense, holds smaller entries in other months.",
         BadDebtAccount, BadDebtLastPeriod / 100, BadDebtLastCad, BadDebtLastUsd, BadDebtAllowanceAccount, BadDebtOtherAccount);
 
     // ── Assumptions not yet confirmed by accounting (row 10652, 22 Dec 2026) ──
@@ -144,7 +144,7 @@ public static class FinancialCaveats
         "hours against the estimate, dollars billed per hour and old receivables. A partner can have a low one and a high other.";
     /// <summary>P8: what the jobs managed grade rests on, said where the own work grade's tests are quoted.</summary>
     public const string JobsManagedBasis =
-        "60% of the jobs managed grade rests on hours against the estimate (delivery 30%, estimation accuracy 30%), and the estimate is a formula on the fee, not a budget anyone set. " +
+        "60% of the jobs managed grade rests on hours against the estimate (delivery 30%, estimation accuracy 30%), and the estimate is worked out by the app, not a budget anyone set: a formula on the fee or, when the app is set to compare with similar jobs, the hours those took. " +
         "It has not been put through the tests the own work grade passed.";
 
     /// <summary>P12: "utilization" means the billable share everywhere; the Staff Utilization screen's hours against the
@@ -191,4 +191,9 @@ public static class FinancialCaveats
     /// <summary>Question 3 (row D77): the Billed P&amp;L trend, when the range chosen has no finished month.</summary>
     public const string UnfinishedMonthsCharted =
         "Assumption, " + NotConfirmedByPartners + ": when the range chosen has no finished month, the trend charts its unfinished months; their figures will still move.";
+
+    /// <summary>Question 15 (row 3-28): what the labour cost on Staff Utilization is. The code adds the three timesheet amounts and no
+    /// overhead; whether Deltek's amounts already carry a burden is a fact of Deltek's setup that nobody has confirmed.</summary>
+    public const string LabourCostAsRecorded =
+        "Assumption, " + NotConfirmed + ": labour cost is the recorded labour cost, the sum of the regular, overtime and special overtime amounts on the timesheets as Deltek holds them, with no overhead added by the app. Whether those amounts already carry a burden is not known.";
 }

@@ -272,10 +272,10 @@
                     </DataGridTextColumn>
 
                     <!-- Period Labor Cost -->
-                    <DataGridTextColumn Binding="{Binding PeriodLaborCost, StringFormat={}{0:C0}}" Width="145">
+                    <DataGridTextColumn Binding="{Binding PeriodLaborCost, StringFormat={}{0:C0}}" Width="185">
                         <DataGridTextColumn.Header>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="PeriodLaborCostHeader" Text="12-Wk Labor Cost" Style="{StaticResource ColHeader}"/>
+                                <TextBlock x:Name="PeriodLaborCostHeader" Text="12-Wk Recorded Labor Cost" Style="{StaticResource ColHeader}"/>
                                 <Border Style="{StaticResource InfoIconBorder}" Margin="5,0,0,0"
                                         ToolTip="{fin:FinancialMetricTooltip Key=StaffUtil_LaborCost}">
                                     <TextBlock Style="{StaticResource InfoIconText}"/>

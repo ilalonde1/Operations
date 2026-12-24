@@ -48,7 +48,7 @@ namespace Kor.Operations.PMTools
             ReadFromDeltek = ReadRows;
             InitializeComponent();
 
-            PeriodBox.ItemsSource = StaffUtilizationPeriod.Options(DateTime.Today);
+            OfferPeriods(DateTime.Today);
             PeriodBox.SelectedItem = StaffUtilizationPeriod.Weeks12;
             ApplyPeriodLabels(_period);
             _periodReady = true;
@@ -86,6 +86,23 @@ namespace Kor.Operations.PMTools
             await LoadAsync();
         }
 
+        /// <summary>Third review, 3-27: the choices as of <paramref name="today"/>. They were built once, so a window left open over
+        /// 1 January kept "Year to date" for a year a few days old, which cut the 4-week columns short. A choice that is still
+        /// offered stays the same object (the loads compare them); one that is not falls back to 12 weeks.</summary>
+        internal void OfferPeriods(DateTime today)
+        {
+            var before = PeriodBox.ItemsSource as IReadOnlyList<StaffUtilizationPeriod> ?? Array.Empty<StaffUtilizationPeriod>();
+            var now = StaffUtilizationPeriod.Options(today);
+            if (now.Select(o => o.ShortLabel).SequenceEqual(before.Select(o => o.ShortLabel))) return;
+            var ready = _periodReady;
+            _periodReady = false;   // not the user's pick: no second load
+            var choices = now.Select(o => before.FirstOrDefault(b => b.ShortLabel == o.ShortLabel) ?? o).ToList();
+            if (!choices.Contains(_period)) _period = StaffUtilizationPeriod.Weeks12;
+            PeriodBox.ItemsSource = choices;
+            PeriodBox.SelectedItem = _period;
+            _periodReady = ready;
+        }
+
         /// <summary>Every on-screen "12-Wk" text follows the period of the rows shown (D42: set when a load
         /// lands, not when it is asked for).</summary>
         private void ApplyPeriodLabels(StaffUtilizationPeriod period)
@@ -93,7 +110,7 @@ namespace Kor.Operations.PMTools
             var p = period.ShortLabel;
             PeriodTotalHeader.Text = $"{p} Total";
             PeriodAvgHeader.Text = $"{p} Avg";
-            PeriodLaborCostHeader.Text = $"{p} Labor Cost";
+            PeriodLaborCostHeader.Text = $"{p} Recorded Labor Cost";
             PeriodOtCostHeader.Text = $"{p} OT Cost";
             SubtitlePeriodRun.Text = period.Span;
             RefreshBtn.ToolTip = $"Reload hours from Deltek for the period picked ({_period.Label}).";
@@ -125,8 +142,9 @@ namespace Kor.Operations.PMTools
         internal async Task LoadAsync()
         {
             var version = ++_loadVersion;
-            var period = _period;
             var asOf = DateTime.Today; // D40: one as-of date for every window of this load
+            OfferPeriods(asOf);
+            var period = _period;
             StatusText.Text = $"Loading {period.Label}...";
             // Round 1, 23: the rows of another period are not left under the period picked while it loads.
             UtilGrid.Visibility = _shownPeriod is null || ReferenceEquals(_shownPeriod, period) ? Visibility.Visible : Visibility.Hidden;
@@ -143,16 +161,14 @@ namespace Kor.Operations.PMTools
                 Serilog.Log.Warning(ex, "Staff Utilization load for period {Period} failed.", period.Label);
                 var shown = _shownPeriod;
                 UtilGrid.Visibility = Visibility.Visible;   // the shown period's rows, with the picker back on it
-                if (shown != null && !ReferenceEquals(shown, _period))
+                if (shown != null && !ReferenceEquals(shown, _period) && PeriodBox.Items.Contains(shown))
                 {
                     _periodReady = false;
                     _period = shown;
                     PeriodBox.SelectedItem = shown;
                     _periodReady = true;
                 }
-                var next = shown == null ? "Nothing is shown; press Refresh to try again."
-                    : ReferenceEquals(shown, period) ? $"Still showing the {shown.Label} loaded before; press Refresh to try again."
-                    : $"Still showing {shown.Label}; pick {period.Label} again to retry.";
+                var next = WhatNext(shown, period, shown != null && PeriodBox.Items.Contains(shown));
                 _loadError = $"Could not load {period.Label} from Deltek: {ex.Message}. {next}";
                 StatusText.Text = _loadError;
                 return;
@@ -173,6 +189,13 @@ namespace Kor.Operations.PMTools
             view.Refresh();
             UpdateStatus();
         }
+
+        /// <summary>What a failed load says to do. Picking the period again works only when the picker went back to the one shown; it cannot
+        /// when that one is no longer offered (the year to date, in a young year).</summary>
+        internal static string WhatNext(StaffUtilizationPeriod? shown, StaffUtilizationPeriod asked, bool shownIsOffered)
+            => shown == null ? "Nothing is shown; press Refresh to try again."
+             : ReferenceEquals(shown, asked) || !shownIsOffered ? $"Still showing the {shown.Label} loaded before; press Refresh to try again."
+             : $"Still showing {shown.Label}; pick {asked.Label} again to retry.";
 
         private List<StaffUtilizationRow> ReadRows(StaffUtilizationPeriod period, DateTime asOf)
         {
@@ -251,7 +274,8 @@ namespace Kor.Operations.PMTools
         /// D40 (Codex 20 Dec): every window is [start, tomorrow): 7, 28 and the period's days, never a future-dated line
         /// (6 were in tkDetail on 20 Dec 23:50); EMCompany is read once per person, so two company rows cannot double
         /// the hours and cost. D41: the active roster comes first, so a person with no time in the period is listed
-        /// ("No time") instead of vanishing; Projects counts real jobs only (the billable-WBS test), and leave
+        /// ("No time") instead of vanishing; Projects counts real jobs only (the billable-WBS test) whose hours do not net to
+        /// zero, as the hours detail lists them (third review, 3-26), and leave
         /// (EmployeePerformanceService.LeaveWbs1) is read so it can come out of the target.</summary>
         internal static string UtilizationSql(string catalog, string fxByYear)
         {
@@ -283,7 +307,7 @@ LEFT JOIN (
         SUM(COALESCE(t.OvtHrs,0)+COALESCE(t.SpecialOvtHrs,0)) AS PeriodOvtHrs,
         SUM(CASE WHEN t.LaborCode NOT IN ({LaborCodes.Admin}, {LaborCodes.NonBillable}) AND {realJob}
                  THEN {hrs} ELSE 0 END) AS BillableHrs,
-        COUNT(DISTINCT CASE WHEN {realJob} THEN t.WBS1 END) AS ProjectCount,
+        COUNT(DISTINCT CASE WHEN {realJob} AND ABS(t.JobNetHrs) >= {ProjectDetailRow.NetZero.ToString(CultureInfo.InvariantCulture)} THEN t.WBS1 END) AS ProjectCount,
         SUM(
             CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'
                  THEN (COALESCE(t.RegAmt,0)+COALESCE(t.OvtAmt,0)+COALESCE(t.SpecialOvtAmt,0)) * {fxByYear}
@@ -297,16 +321,20 @@ LEFT JOIN (
             END
         ) AS PeriodOvertimeCost,
         SUM(CASE WHEN t.WBS1 IN ({leave}) THEN {hrs} ELSE 0 END) AS LeaveHrs
-    FROM [{catalog}].dbo.tkDetail t
+    FROM (
+        SELECT t.Employee, t.WBS1, t.TransDate, t.LaborCode, t.RegHrs, t.OvtHrs, t.SpecialOvtHrs, t.RegAmt, t.OvtAmt, t.SpecialOvtAmt,
+            SUM({hrs}) OVER (PARTITION BY t.Employee, t.WBS1) AS JobNetHrs
+        FROM [{catalog}].dbo.tkDetail t
+        WHERE t.TransDate >= ?
+          AND t.TransDate < ?
+          AND t.Employee IS NOT NULL
+          AND LTRIM(RTRIM(t.Employee)) <> ''
+          AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
+    ) t
     LEFT JOIN [{catalog}].dbo.PR pr
            ON pr.WBS1 = t.WBS1
           AND (pr.WBS2 IS NULL OR LTRIM(RTRIM(pr.WBS2)) = '')
           AND (pr.WBS3 IS NULL OR LTRIM(RTRIM(pr.WBS3)) = '')
-    WHERE t.TransDate >= ?
-      AND t.TransDate < ?
-      AND t.Employee IS NOT NULL
-      AND LTRIM(RTRIM(t.Employee)) <> ''
-      AND COALESCE(t.LineItemApprovalStatus,'') <> 'R'
     GROUP BY t.Employee
 ) h ON h.Employee = ro.Employee
 ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
@@ -434,7 +462,7 @@ ORDER BY COALESCE(h.PeriodRegHrs, 0) + COALESCE(h.PeriodOvtHrs, 0) DESC";
                 HireDate              = hireDate,
                 WeeksAvailable        = weeks,
                 Status = !hasEntries ? "No time"
-                       : onLeave && hiredInPeriod && leaveHrs <= 0 ? "New hire"
+                       : onLeave && hiredInPeriod && weeks < 1 ? "New hire"   // third review, 3-27: under a week because of the hire date, whatever leave was booked
                        : onLeave ? "On leave"
                        : utilizationPct >= 0.90 ? "High"
                        : utilizationPct >= 0.60 ? "Normal"
