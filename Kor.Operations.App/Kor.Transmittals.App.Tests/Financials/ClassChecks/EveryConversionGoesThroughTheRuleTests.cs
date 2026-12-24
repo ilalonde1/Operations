@@ -147,20 +147,20 @@ public sealed class EveryConversionGoesThroughTheRuleTests(ITestOutputHelper out
     public void TheCheckLeavesTheRulesOwnShapesAlone(string line)
         => Assert.DoesNotContain(Rules, r => r.Pattern.IsMatch(line));
 
-    // ══ CLASS K7 (third Codex review, 23 Dec 2026; rows 1-1 and 1-2 here, ten more in other packages) ══════════════════
+    // ══ CLASS K7 (third Codex review, 23 Dec 2026; rows 1-1 and 1-2 and ten more, all closed) ══════════════════
     // THE CLASS: a period, a year or a rate table is taken from text, from a number or from the calendar without checking
     // that it is a real and complete one, so a malformed period is priced, a year turn throws, or a year with holes is
     // called final.
     // COMPARES: (1) by reflection, every non-private method and constructor of the Business and App assemblies with a
     // parameter named period, periodText, yyyymm, year, fromYear or toYear (an int, an int? or a string) is filed in
-    // K7Members as driven here, as open under a row of another package, or as holding no rate, with the reason; a new
+    // K7Members as driven here, as open under a row, or as holding no rate, with the reason; a new
     // one fails until filed. (2) The rule's own members are run over one table of hard periods (198912, 202513, 210101,
     // 0, 1, 7, a date written as a number, junk text, blank, null), hard years (int.MinValue to int.MaxValue) and four
     // days called today (22 Dec 2026, 31 Dec 2026, 2 and 15 Jan 2027), on five reads of the rate tables (full, stopped at
     // 21 Dec, one stored day a year, a year with holes, not read): none throws; a number and the same period as text
     // take the same rate; a period that is not a real one takes this year's rate AND is counted and named on the read
     // (FxRates.PeriodsNotRead); a year with one stored day or with holes is provisional.
-    // DOES NOT COMPARE: the members filed as open (KnownOpenK7: none now); the
+    // DOES NOT COMPARE: the
     // proof's own side (DeltekProof/Independent*.cs, package 4); private methods; a period read inside SQL; whether a
     // caller hands the rule the RIGHT year or period; whether a screen SHOWS PeriodsNotRead.
     // A same-class fault it would NOT catch: a valid period of the wrong year (a 2025 invoice priced at 2026's rate

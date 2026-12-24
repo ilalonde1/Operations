@@ -167,8 +167,9 @@ internal sealed partial class Independent
     {
         TopCards(past, shown);
         ProjectDetails(past, shown);
-        ManagerDetails("PM Summary", shown, x => PersonName(x.J.M.Pm), drafting: false);
-        ManagerDetails("DM Summary", shown, x => PersonName(x.J.Dm), drafting: true);
+        var (pm, dm) = (ManagerNames(shown.Select(x => x.J.M.Pm)), ManagerNames(shown.Select(x => x.J.Dm)));
+        ManagerDetails("PM Summary", shown, x => pm(x.J.M.Pm), drafting: false);
+        ManagerDetails("DM Summary", shown, x => dm(x.J.Dm), drafting: true);
         PeopleDetails(past, time);
 
         // Measured, row 10572: Project Billable %.
@@ -192,8 +193,8 @@ internal sealed partial class Independent
         _f.One(p + "Closed jobs the accuracy is measured on [n]", (double)big.Count(x => !x.Early && !x.J.M.Active && x.EngBudget + x.DraftBudget > 0));
         _f.One(p + "Projects loaded [n]", (double)past.Count);
         _f.One(p + "Projects hidden by filter [n]", (double)(past.Count - shown.Count));
-        _f.One(p + "PMs shown [n]", (double)shown.Select(x => PersonName(x.J.M.Pm)).Where(n => n.Length > 0).Distinct(Ic).Count());
-        _f.One(p + "DMs shown [n]", (double)shown.Select(x => PersonName(x.J.Dm)).Where(n => n.Length > 0).Distinct(Ic).Count());
+        _f.One(p + "PMs shown [n]", (double)shown.Select(x => x.J.M.Pm).Where(n => PersonName(n).Length > 0).Distinct(Ic).Count());
+        _f.One(p + "DMs shown [n]", (double)shown.Select(x => x.J.Dm).Where(n => PersonName(n).Length > 0).Distinct(Ic).Count());
         _f.One(p + "Projects shown with no open date [n]", (double)shown.Count(x => x.J.M.Open is null));
         // "Deltek holds an opening date only from": the first month with five or more dated jobs.
         var dated = past.Values.Where(x => x.J.M.Open.HasValue).Select(x => x.J.M.Open!.Value).ToList();
@@ -425,7 +426,7 @@ internal sealed partial class Independent
         _f.Declare(e + "Possible earlier ID [n]");
         _f.Declare(e + "working, time corrections [h]");
         var given = _raw.Rows("EM").GroupBy(r => r[0].Trim(), Ic).ToDictionary(g => g.Key, g => (First: g.First()[1].Trim(), Last: g.First()[2].Trim()), Ic);
-        bool Current(string id) => !_company.TryGetValue(id, out var c) || c.Active;
+        bool Current(string id) => MayBeGraded(id);   // the app's list of IDs that may be one person reads status A alone too (3-4a)
         foreach (var x in people)
         {
             var (r, k) = (x.P, x.P.Id);
@@ -522,17 +523,21 @@ internal sealed partial class Independent
         _notes.Add($"P1 possible earlier IDs, raw: {_raw.Rows("EM").Count()} EM rows, {given.Count} IDs; {shared.Count} names are held by more than one ID ({string.Join("; ", shared.Select(g => string.Join("+", g.Select(x => x.Key + (Current(x.Key) ? "" : " left")))))}); of their {former.Count} IDs that have left, {former.Count(ApprovedLinks.ContainsKey)} are approved links; possible earlier IDs shown: {(_f.Groups.TryGetValue(e + "Possible earlier ID [n]", out var poss) ? poss.Count : 0)}");
     }
 
-    /// <summary>The saved quarterly grades of a person, from KOR's own rows: those made by today's rule (the score is what its
-    /// two parts give), one a quarter, the current ID's first.</summary>
+    /// <summary>D35: a saved row is of today's rule when it carries that rule's number (1, the rule of 22 Dec 2026), and only then. A row saved
+    /// before migration 018 has none, and so has every row of a read kept before this side asked for it.</summary>
+    internal static bool OfTodaysRule(string[] savedRow) => savedRow.Length > 6 && savedRow[6].Trim() == "1";
+
+    /// <summary>The saved quarterly grades of a person, from KOR's own rows: those made by today's rule, one a quarter, the
+    /// current ID's first.</summary>
     private void SavedGrades(string e, List<(string Id, List<string> Ids)> people)
     {
-        var saved = _raw.Rows("KorScores").Select(r => (Id: r[0], On: RawDeltek.Date(r[1])!.Value.Date, Score: double.Parse(r[2], CultureInfo.InvariantCulture), Grade: r[3], Time: double.Parse(r[4], CultureInfo.InvariantCulture), Value: double.Parse(r[5], CultureInfo.InvariantCulture))).ToList();
+        var all = _raw.Rows("KorScores").ToList();
+        var saved = all.Where(OfTodaysRule).Select(r => (Id: r[0], On: RawDeltek.Date(r[1])!.Value.Date, Score: double.Parse(r[2], CultureInfo.InvariantCulture), Grade: r[3], Time: double.Parse(r[4], CultureInfo.InvariantCulture), Value: double.Parse(r[5], CultureInfo.InvariantCulture))).ToList();
         string shown = e + "saved grades as shown, KOR rows [n]", change = e + "saved grades, first to last, KOR rows [n]";
         _f.Declare(change);
         foreach (var (id, ids) in people)
         {
-            var mine = saved.Where(s => ids.Contains(s.Id, Ic)).GroupBy(s => s.On).Select(g => g.OrderBy(s => Ic.Equals(s.Id, id) ? 0 : 1).First())
-                .Where(s => Math.Abs(s.Score - Math.Round(Math.Clamp(75 + 0.4 * (s.Time - 100) + 0.6 * (s.Value - 100), 0, 100), 0)) <= 0.5).OrderBy(s => s.On).ToList();
+            var mine = saved.Where(s => ids.Contains(s.Id, Ic)).GroupBy(s => s.On).Select(g => g.OrderBy(s => Ic.Equals(s.Id, id) ? 0 : 1).First()).OrderBy(s => s.On).ToList();
             if (mine.Count < 2) { _f.Text(shown, id + " Status", "Collecting data — trend appears after 2 quarters"); continue; }
             var (first, last) = (mine[0], mine[^1]);
             var moved = last.Score - first.Score;
@@ -541,6 +546,6 @@ internal sealed partial class Independent
             _f.Text(shown, id + " Recent Quarters", string.Join(" → ", mine.TakeLast(8).Select(s => s.Grade)));
             _f.Text(change, id, $"{first.Grade} → {last.Grade} over {mine.Count} quarters ({moved.ToString("+0;-0;0", CultureInfo.InvariantCulture)} pts)");
         }
-        _notes.Add($"P1 saved grades: {saved.Count} rows in KorTransmittals, dates {string.Join(", ", saved.GroupBy(s => s.On).OrderBy(g => g.Key).Select(g => $"{g.Key:yyyy-MM-dd} x{g.Count()}"))}");
+        _notes.Add($"P1 saved grades: {all.Count} rows in KorTransmittals, {saved.Count} of them carry today's rule number, dates {string.Join(", ", saved.GroupBy(s => s.On).OrderBy(g => g.Key).Select(g => $"{g.Key:yyyy-MM-dd} x{g.Count()}"))}");
     }
 }

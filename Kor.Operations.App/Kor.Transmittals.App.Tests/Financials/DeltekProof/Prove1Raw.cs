@@ -25,13 +25,16 @@ internal static class Prove1Raw
         using var cn = new SqlConnection(CompositionHelpers.GetDatabaseOptions().KorTransmittalsDb);
         cn.Open();
         using var cmd = cn.CreateCommand();
-        cmd.CommandText = "SELECT EmployeeId, SnapshotDate, ProductivityScore, ProductivityGrade, BillableRateScore, EfficiencyScore FROM dbo.EmployeeScoreSnapshots";
+        // The number of the rule that made the row, once migration 018 has added its column; blank before.
+        cmd.CommandText = "SELECT COL_LENGTH('dbo.EmployeeScoreSnapshots', 'RuleVersion')";
+        var version = cmd.ExecuteScalar() is null or DBNull ? "CAST(NULL AS INT)" : "RuleVersion";
+        cmd.CommandText = $"SELECT EmployeeId, SnapshotDate, ProductivityScore, ProductivityGrade, BillableRateScore, EfficiencyScore, {version} FROM dbo.EmployeeScoreSnapshots";
         using var r = cmd.ExecuteReader();
         var rows = new List<string>();
         while (r.Read())
         {
             string N(int i) => Convert.ToDouble(r.GetValue(i), CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture);
-            rows.Add(string.Join(RawDeltek.Tab, r.GetString(0).Trim(), r.GetDateTime(1).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture), N(2), r.GetString(3).Trim(), N(4), N(5)));
+            rows.Add(string.Join(RawDeltek.Tab, r.GetString(0).Trim(), r.GetDateTime(1).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture), N(2), r.GetString(3).Trim(), N(4), N(5), r.IsDBNull(6) ? "" : r.GetInt32(6).ToString(CultureInfo.InvariantCulture)));
         }
         return rows;
     }

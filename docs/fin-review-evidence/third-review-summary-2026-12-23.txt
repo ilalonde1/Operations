@@ -86,7 +86,7 @@ ROWS THAT ARE NOT SIMPLY FIXED, each with why
     2-31   Ian: accept or refuse three reasons (board row 10574)
     2-33   the proof document's half (drafted row (c)); both code halves, 2-33a and 2-33b, are fixed
     P3.1   not checked: the live runner's reads
-    P5     the comparison of saved grades by rule waits for migration 018
+    P5     the proof now reads the rule's number of a saved grade; there is nothing to compare until migration 018 is run and two quarters are saved
     D103   not checked: two test classes not read
     3-4c   the app's list of people left out and the server's are still two settings (a deploy matter); the tool now says how many it holds
     3-10a  part: the Overview's own pool of similar jobs (FinancialsService.LoadPeerProjectsSync) still keeps jobs with labour before 2019 and the fee before overage; it moves budgets in peer mode only, and is more than a few lines
@@ -137,6 +137,11 @@ THE LAST PASS (after the merge of packages 5, 1, 2, 3, 4 and 6)
   January, found by the merge: with no month compared, the page's YoY total is a dash (package 2) and the proof still said 0. Blank on both now.
   D62a: both sides of the proof run to the end for a scope with no closed month (the app's side stopped too). A live run would still refuse
     such a scope, with "not reached" for its two trends and the list behind them: there is nothing to compare.
+  Package 6 against the proof's own side, read rule by rule after the merge: four were still the old rule there and are changed, each in this side's own
+    code: only status A is graded (3-4a), corrections net over the two roles (D31), managers are told apart by ID (3-6a), and a saved quarter counts
+    by its rule number (D35, P5). None has a case in Deltek today, so no live result would have shown them. The last one would have made the gate refuse
+    once a second quarter was saved with migration 018 not run (January). TheGradesRules_FollowPackage6 tests their parts, by hand; it was written
+    after the change and NOT seen failing. The two grading services were not run against each other: the live proof does that.
   The US dollar split by year: a period that is no month (202513) is of no year; it was priced at the rate of the year it begins with. 0 such rows live.
   The Clients detail at 1900 x 1032: the split's lines had grown by one reason written on every configured year. It stands once, under the years, and
     nothing scrolls. The drawing was looked at before the fix; after it, the test measures it.
@@ -145,14 +150,14 @@ THE LAST PASS (after the merge of packages 5, 1, 2, 3, 4 and 6)
     NOT MEASURED. The revenue side has no such cut, on purpose: an invoice entered for a later month has been issued and counts everywhere (question 5).
   PM workbooks: a group's "2 at risk" is filled in the At Risk orange; it was the green of a healthy job.
   Rows of package 6 left in other files: 3-9 (the Smoke calibrator), 3-14 (fee bands and construction types) and 3-20 (get_project_yoy_trend) are done.
-    3-4c and part of 3-10a are left (above). Also left, no row of the ledgers: EmployeeAnalyticsService's weekly read counts a missing status as active (no
+    3-4c and part of 3-10a are left (above). The YoY Trend table still shows a dash for $/Hr of a year with hours and no fee (review 6823). Also left, no row of the ledgers: EmployeeAnalyticsService's weekly read counts a missing status as active (no
     such person today); the manager tools send an estimate error of 0 for a manager with no estimated job (review 6818).
   The class checks' open lists are empty: K7, K8 and the loads. Four texts with an exception's own words stay listed as open, as before.
   103 -> 108 texts that claim a lot: the five new ones were read against their code (named in the test).
   SEEN FAILING: the old behaviour of 17 points was put back at once: 19 App cases, 3 gate cases and 1 tool case fail, each point by its own test.
     The YoY total was seen failing in the merge itself. NOT SEEN FAILING, or no test: the words changed in the dictionary, Ask and the tools; the
     two rethrown cancels; the Smoke calibrators; activeFeePct null; the grid columns of the fee bands (their rows are tested).
-  TESTS (23 Dec, 21:40 to 21:44; the full suite and the live proof were not run):
-    App.Tests, the filter Financials, PMTools, MorningBrief, Compensation: 1,849 of 1,849 run passed, 55 skipped (live or needing a kept read).
+  TESTS (23 Dec, 21:43 to 21:55; the full suite and the live proof were not run):
+    App.Tests, the filter Financials, PMTools, MorningBrief, Compensation: 1,850 of 1,850 run passed, 55 skipped (live or needing a kept read).
       LedgerClosingTests D67 and D79, OneLoadOneSelectionTests and Look3_Item2 at both sizes are among them.
     Mcp.Tests, all: 171 of 171. Framework.Tests, ReleaseGateTests: 35 of 35.

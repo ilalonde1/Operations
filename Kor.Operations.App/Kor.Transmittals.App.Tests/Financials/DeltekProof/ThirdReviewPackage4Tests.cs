@@ -486,6 +486,32 @@ public sealed class ThirdReviewPackage4Tests
         Assert.Equal(count, raw.On(today).Only("Staff").Groups.Keys.Count(k => k.StartsWith("8 Staff Utilization / ", StringComparison.Ordinal) && k.EndsWith(" / Projects [n]", StringComparison.Ordinal)));
     }
 
+    /// <summary>Package 6's rules on the proof's own side, each beside the app's: who may be graded (3-4a), corrections over the two roles (D31),
+    /// managers by ID (3-6a) and which saved quarters count (D35). None has a case in Deltek today. The rules' small parts, worked by hand; the two
+    /// grading services are not run against each other here.</summary>
+    [Fact]
+    public void TheGradesRules_FollowPackage6()
+    {
+        using var raw = new Raw();
+        foreach (var (id, status) in new[] { ("E1", "A"), ("E2", ""), ("E3", "T") }) raw.Row("EMCompany", id, status, "2020-01-01T00:00:00", "0");
+        foreach (var (id, first) in new[] { ("100", "Sam"), ("200", "Sam"), ("300", "Ann") }) raw.Row("EM", id, first, "Same");
+        var own = raw.On(Today);
+        Assert.Equal(new[] { true, false, false, false }, new[] { "E1", "E2", "E3", "no company row" }.Select(own.MayBeGraded));
+
+        Assert.Equal((590.0, 0.0), Independent.Netted(600, -10));
+        Assert.Equal((0.0, 590.0), Independent.Netted(-10, 600));
+        Assert.Equal((0.0, 0.0), Independent.Netted(-10, 5));
+        Assert.Equal((5.0, 6.0), Independent.Netted(5, 6));
+
+        var name = own.ManagerNames(new[] { "100", "200", "300", "" });
+        Assert.Equal(new[] { "Sam Same (100)", "Sam Same (200)", "Ann Same", "" }, new[] { "100", "200", "300", "" }.Select(name));
+        Assert.Equal("Sam Same", own.ManagerNames(new[] { "100", "300" })("100"));
+
+        Assert.True(Independent.OfTodaysRule(new[] { "100", "", "", "", "", "", "1" }));
+        foreach (var row in new[] { new[] { "100", "", "", "", "", "" }, new[] { "100", "", "", "", "", "", "" }, new[] { "100", "", "", "", "", "", "2" } }) Assert.False(Independent.OfTodaysRule(row));
+        Assert.Equal(1, Kor.Operations.PMTools.EmployeePerformanceService.GradeRuleVersion);   // the number this side states on its own
+    }
+
     /// <summary>D62a on the proof's own sides: jobs whose first entries are in the running month have no closed month. Both sides run to the
     /// end and say nothing (blank, no rows) where the page says "No closed month yet"; this side threw on the latest of no months, the app's on reading a blank one.</summary>
     [Fact]
@@ -503,7 +529,7 @@ public sealed class ThirdReviewPackage4Tests
         Assert.Equal(3, app.Groups.Count(g => g.Value.Count == 0 && own.Groups[g.Key].Count == 0));
         Assert.True(double.IsNaN(own.Groups[p + "Latest period [n]"][""]) && double.IsNaN(own.Groups[p + "Collection exposure [r]"][""]));
         Assert.Empty(own.Groups[p + "Invoiced trend [$]"]);
-        Assert.Empty(Independent.TrendLines(Array.Empty<double>()));
+        Assert.True(double.IsNaN(Assert.Single(Independent.TrendLines(Array.Empty<double>())).Value));   // the line under the trend: read, not compared with the page here
     }
 
     /// <summary>

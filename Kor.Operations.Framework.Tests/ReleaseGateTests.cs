@@ -564,14 +564,6 @@ public class ReleaseGateTests
         Result(settled: new() { [G1] = (ReleaseGate.ReadAgain, 1, "settled on read 1 again") }, settlement: Reads(1, 0, 0, new[] { "Time: 2 rows came, 0 went" }, Array.Empty<string>())),
         Result(cases: new[] { (G1, "matched"), (NotKept, "cannot be proved"), (Paused, "differs") }));
 
-    /// <summary>
-    /// Every way a result file was found to pass the gate without the read or the comparison it claims, each made on a file that passes.
-    /// COMPARES: the gate's verdict and its named reason for each mutation; that the three files they start from pass.
-    /// DOES NOT COMPARE: the proof's own side (ThirdReviewPackage4Tests.EveryProofMutation_IsRefusedOrNamed), nor a live run.
-    /// A same-class fault it would NOT catch: a producer that writes a file that is consistent and wrong, and a figure both sides work out
-    /// the same wrong way.
-    /// KnownOpen (row, file, package): none. The class has no instance outside this package's files (classes.md, K12: 22 of 22 here).
-    /// </summary>
     /// <summary>January: the app offers Year to date only from the year's 28th day, so a staff period group stands for five until then and for six
     /// from then on. The gate is exact on both sides of that day, and no other group's count moves.</summary>
     [Theory]
@@ -595,6 +587,14 @@ public class ReleaseGateTests
         Assert.Equal($"group {leave}: the checked-in list has {(on.DayOfYear < 28 ? 5 : 6)}, the result 1", said);
     }
 
+    /// <summary>
+    /// Every way a result file was found to pass the gate without the read or the comparison it claims, each made on a file that passes.
+    /// COMPARES: the gate's verdict and its named reason for each mutation; that the three files they start from pass.
+    /// DOES NOT COMPARE: the proof's own side (ThirdReviewPackage4Tests.EveryProofMutation_IsRefusedOrNamed), nor a live run.
+    /// A same-class fault it would NOT catch: a producer that writes a file that is consistent and wrong, and a figure both sides work out
+    /// the same wrong way.
+    /// KnownOpen (row, file, package): none. The class has no instance outside this package's files (classes.md, K12: 22 of 22 here).
+    /// </summary>
     private static List<Mutation> Mutations()
     {
         var (good, again, pausedDiffers) = Passing();

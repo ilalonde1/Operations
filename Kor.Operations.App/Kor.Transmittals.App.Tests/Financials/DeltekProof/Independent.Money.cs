@@ -57,9 +57,10 @@ internal sealed partial class Independent
         foreach (var name in new[] { "Invoiced trend [$]", "AR trend [$]", "Invoiced by job, last 3 periods [$]" }) _f.Declare(p + name);
     }
 
-    /// <summary>The line under a trend. D62a: with no closed month there is no month in it: no lowest, highest or latest, and no points.</summary>
+    /// <summary>The line under a trend. D62a: with no closed month there is no month in it: a blank latest, as on the page, and no lowest,
+    /// highest or points.</summary>
     internal static (string Part, double Value)[] TrendLines(double[] v)
-        => v.Length == 0 ? Array.Empty<(string, double)>() : new[] { ("Min", v.Min()), ("Max", v.Max()), ("Points", (double)v.Length), ("Latest", v[^1]) };
+        => v.Length == 0 ? new[] { ("Latest", double.NaN) } : new[] { ("Min", v.Min()), ("Max", v.Max()), ("Points", (double)v.Length), ("Latest", v[^1]) };
 
     private void ClosedMonths(string p, List<Job> jobs, Dictionary<string, Job> mine, List<Posting> rows, int last)
     {

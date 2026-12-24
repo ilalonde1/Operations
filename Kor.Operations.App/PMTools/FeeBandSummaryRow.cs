@@ -11,7 +11,6 @@ namespace Kor.Operations.PMTools
         /// <summary>The production hours behind the two rates. 3-14 (third review): with hours, a rate of $0 is a figure; without, there is none.</summary>
         public double RatedHours { get; init; }
         public double? FeePerHrCell => RatedHours > 0 ? AvgFeePerHr : null;
-        public double? NetFeePerHrCell => RatedHours > 0 ? AvgNetFeePerHr : null;
         /// <summary>How many of these jobs the dollars per hour leaves out (HistoricalProjectRow.RateRule).</summary>
         public int UnratedJobs { get; init; }
         public string RateNote => HistoricalProjectRow.RateNote(UnratedJobs, ProjectCount);

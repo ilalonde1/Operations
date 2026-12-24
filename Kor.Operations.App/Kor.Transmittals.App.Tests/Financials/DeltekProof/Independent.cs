@@ -116,6 +116,7 @@ internal sealed partial class Independent
         foreach (var r in raw.Rows("EM")) _names[r[0].Trim()] = (r[1].Trim() + " " + r[2].Trim()).Trim();
         foreach (var g in raw.Rows("EMCompany").GroupBy(r => r[0].Trim(), Ic))
         {
+            if (g.Any(r => r[1].Trim().Equals("A", StringComparison.OrdinalIgnoreCase))) _statusA.Add(g.Key);
             var on = g.Where(r => r[1].Trim().Length == 0 || r[1].Trim().Equals("A", StringComparison.OrdinalIgnoreCase)).ToList();
             var from = on.Count > 0 && on.Any(r => r[3].Length > 0) ? on : g.ToList();
             _company[g.Key] = (on.Count > 0, (double)from.Max(r => RawDeltek.Num(r[3])), g.Min(r => RawDeltek.Date(r[2])));
@@ -241,6 +242,18 @@ internal sealed partial class Independent
             all[m.W1] = j;
         }
         return all;
+    }
+
+    /// <summary>The IDs Deltek lists with status A. Package 6 (3-4a): only they are graded; a person with no status, or in no company, is not. The
+    /// staff pages and the firm's utilization still take no status as active (<see cref="_company"/>): two rules, each said on its screen.</summary>
+    private readonly HashSet<string> _statusA = new(Ic);
+    internal bool MayBeGraded(string id) => _statusA.Contains(id);
+
+    /// <summary>Package 6 (3-6a): managers are told apart by their Deltek ID. Two IDs among these with one name each carry their ID.</summary>
+    internal Func<string, string> ManagerNames(IEnumerable<string> ids)
+    {
+        var twice = ids.Where(i => i.Length > 0).Distinct(Ic).GroupBy(PersonName, Ic).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(Ic);
+        return id => id.Length > 0 && twice.Contains(PersonName(id)) ? $"{PersonName(id)} ({id})" : PersonName(id);
     }
 
     private string PersonName(string id) => _names.TryGetValue(id, out var n) && n.Length > 0 ? n : id;

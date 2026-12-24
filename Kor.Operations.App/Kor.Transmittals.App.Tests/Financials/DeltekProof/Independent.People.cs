@@ -157,8 +157,9 @@ internal sealed partial class Independent
 
         AnalyticsTables(shown);       // item 2: Fee Bands, Construction Type, YoY Trend
         AnalyticsTableRates(shown);   // their dollars-per-hour columns, with the rule of item 1
-        Managers("PM Summary", shown, x => PersonName(x.J.M.Pm), x => (x.EngBudget, x.Eng));
-        Managers("DM Summary", shown, x => PersonName(x.J.Dm), x => (x.DraftBudget, x.Draft));
+        var (pm, dm) = (ManagerNames(shown.Select(x => x.J.M.Pm)), ManagerNames(shown.Select(x => x.J.Dm)));
+        Managers("PM Summary", shown, x => pm(x.J.M.Pm), x => (x.EngBudget, x.Eng));
+        Managers("DM Summary", shown, x => dm(x.J.Dm), x => (x.DraftBudget, x.Draft));
         People(past, time);
         Prove1Analytics(past, shown, time);   // row 10574
     }
@@ -240,6 +241,10 @@ internal sealed partial class Independent
 
     private sealed record Person(string Id, int Jobs, double Eng, double Draft, double Billable, double BdHours, double LeaveHours, double Available, double Credit, double Value, double? Score);
 
+    /// <summary>Package 6 (D31): a role whose hours net below zero is a correction of the other: it comes off that one, and neither is below zero.</summary>
+    internal static (double Eng, double Draft) Netted(double eng, double draft)
+        => eng < 0 ? (0, Math.Max(0, draft + eng)) : draft < 0 ? (Math.Max(0, eng + draft), 0) : (eng, draft);
+
     private List<Person> Grade(Dictionary<string, Past> past, List<Time> time)
     {
         var since = _today.AddMonths(-24);
@@ -278,13 +283,12 @@ internal sealed partial class Independent
         var rows = new List<(Person P, string Role, bool Graded)>();
         foreach (var id in time.Where(t => t.Emp.Length > 0).Select(t => Who(t.Emp)).Distinct(Ic))
         {
-            if (_company.TryGetValue(id, out var c) && !c.Active) continue;
+            if (!MayBeGraded(id)) continue;
             var ids = ApprovedLinks.Where(l => Ic.Equals(l.Value, id)).Select(l => l.Key).Append(id).ToList();
             if (ids.Any(NotListed.Contains)) continue;
             var mine = recent.Where(t => ids.Contains(t.Emp, Ic)).ToList();
             var jobs = made.Where(t => ids.Contains(t.Emp, Ic)).GroupBy(t => t.W1, Ic).Select(g => (X: past[g.Key], H: g.Sum(t => t.Hours))).Where(g => Math.Abs(g.H) > 0.004).ToList();
-            var eng = Math.Max(0, mine.Where(t => t.Code is 10 or 30 && past.ContainsKey(t.W1)).Sum(t => t.Hours));
-            var draft = Math.Max(0, mine.Where(t => t.Code == 20 && past.ContainsKey(t.W1)).Sum(t => t.Hours));
+            var (eng, draft) = Netted(mine.Where(t => t.Code is 10 or 30 && past.ContainsKey(t.W1)).Sum(t => t.Hours), mine.Where(t => t.Code == 20 && past.ContainsKey(t.W1)).Sum(t => t.Hours));
             var bd = mine.Where(t => Bd.Contains(t.W1)).Sum(t => t.Hours);
             var leave = mine.Where(t => Leave.Contains(t.W1)).Sum(t => t.Hours);
             var billable = mine.Where(BillableTime).Sum(t => t.Hours) + 0.5 * bd;

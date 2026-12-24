@@ -19,7 +19,7 @@ namespace Kor.Operations.Tests.Financials;
 // WHAT THIS COVERS: the split (each year's US dollars, rate, final or provisional, Canadian amount); the closing line
 // and that sum of the years + closing line = the US dollar part of the total shown, to the cent; no split for no US
 // dollars; the empty-table case (every year the configured rate, the closing line zero); the lines as a detail shows
-// them; the on-demand SQL's shape (US-dollar jobs only, the invoice lines of billed to date, one row per year, one
+// them; the on-demand SQL's shape (US-dollar jobs only, the invoice lines of billed to date, one row per period, one
 // list of jobs); that a billings detail knows which jobs to read and shows nothing until read; the tooltips' pointer
 // to the detail; the PM Tools export line and the MCP result carrying the days and the last date of a provisional rate.
 //

@@ -619,7 +619,7 @@ public sealed class ThirdReviewPackage6Tests
         vm.SetConstructionTypeDetail(new ConstructionTypeSummaryRow { ConstructionType = "x", ProjectCount = 1 });
         Assert.Equal(("—", "—"), (Metric(vm, "Fee Per Hour").Value, Metric(vm, "Net Fee Per Hour").Value));
         Assert.Equal((0.0, null, 0.0, null), (new FeeBandSummaryRow { RatedHours = 10 }.FeePerHrCell, new FeeBandSummaryRow().FeePerHrCell,
-            new ConstructionTypeSummaryRow { RatedHours = 10 }.NetFeePerHrCell, new ConstructionTypeSummaryRow().NetFeePerHrCell));
+            new ConstructionTypeSummaryRow { RatedHours = 10 }.FeePerHrCell, new ConstructionTypeSummaryRow().FeePerHrCell));
         Assert.Contains("a job with no production hours has no rate either and is not counted here", Window(), StringComparison.OrdinalIgnoreCase);
     }
 
