@@ -20,7 +20,7 @@ public sealed class HotlistToggleTests
     private static FinancialsProjectRow Ticked() => new() { Wbs1 = "31251-01", IsOnHotlist = true };   // binding already flipped it on
 
     private static HotlistToggle.Sync Answer(string status, string? error = null)
-        => new(true, (_, _, _, _) => Task.FromResult(new WatchlistSyncClient.StatusResponse(1, status, null, error)));
+        => new(true, (_, _, _, _, _) => Task.FromResult(new WatchlistSyncClient.StatusResponse(1, status, null, error)));
 
     [Fact]
     public async Task Applied_KeepsTheTick_AndSaysNothing()
@@ -68,7 +68,7 @@ public sealed class HotlistToggleTests
     public async Task NotConfigured_RevertsTheTick()
     {
         var row = Ticked();
-        var r = await HotlistToggle.ToggleAsync(row, new HotlistToggle.Sync(false, (_, _, _, _) => throw new InvalidOperationException()), "jim", CancellationToken.None);
+        var r = await HotlistToggle.ToggleAsync(row, new HotlistToggle.Sync(false, (_, _, _, _, _) => throw new InvalidOperationException()), "jim", CancellationToken.None);
         Assert.Equal(HotlistToggle.Outcome.Unavailable, r.Outcome);
         Assert.False(row.IsOnHotlist);
     }
@@ -77,7 +77,7 @@ public sealed class HotlistToggleTests
     public async Task AFailure_RevertsTheTick_AndTellsTheWindow()
     {
         var row = Ticked();
-        var r = await HotlistToggle.ToggleAsync(row, new HotlistToggle.Sync(true, (_, _, _, _) => throw new TimeoutException("no answer")), "jim", CancellationToken.None);
+        var r = await HotlistToggle.ToggleAsync(row, new HotlistToggle.Sync(true, (_, _, _, _, _) => throw new TimeoutException("no answer")), "jim", CancellationToken.None);
         Assert.Equal(HotlistToggle.Outcome.Failed, r.Outcome);
         Assert.False(row.IsOnHotlist);
         Assert.Equal("no answer", row.HotlistSyncError);
@@ -89,7 +89,7 @@ public sealed class HotlistToggleTests
     {
         var row = Ticked();
         using var closing = new CancellationTokenSource();
-        var sync = new HotlistToggle.Sync(true, async (_, _, _, ct) =>
+        var sync = new HotlistToggle.Sync(true, async (_, _, _, _, ct) =>
         {
             await Task.Delay(Timeout.Infinite, ct);
             return new WatchlistSyncClient.StatusResponse(1, "Applied", null, null);

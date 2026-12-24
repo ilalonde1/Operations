@@ -101,8 +101,8 @@ namespace Kor.Operations.Financials
 
         // Headline utilization is FIRMWIDE: every active employee's hours, with no scope/WBS1
         // filter, so PTO/holiday/admin land in the denominator. Billable matches Staff Util
-        // (LaborCode NOT IN Admin/NonBill, WBS not in overhead prefixes); Staff Util's
-        // BillablePct column averages to this number, so the two surfaces tie out.
+        // (LaborCode NOT IN Admin/NonBill, WBS not in overhead prefixes). Staff Util's Billable % column
+        // is over its own period and its own list of people, so its average is not this number.
         private UtilAgg LoadUtilization30Firmwide(OdbcConnection cn, (DateTime Start, DateTime EndExclusive) window, CancellationToken ct)
         {
             var (start, endExclusive) = window;

@@ -24,10 +24,11 @@ namespace Kor.Operations.Financials
         /// <summary>What happened; <see cref="Message"/> and <see cref="Caption"/> are set when the user must be told.</summary>
         internal sealed record Result(Outcome Outcome, string? Message = null, string? Caption = null);
 
-        /// <summary>The sync service as this operation needs it (WatchlistSyncClient in the app; a fake in tests).</summary>
+        /// <summary>The sync service as this operation needs it (WatchlistSyncClient in the app; a fake in tests). The Action is given the
+        /// change's number once it is queued.</summary>
         internal sealed record Sync(
             bool IsConfigured,
-            Func<string, bool, string, CancellationToken, Task<WatchlistSyncClient.StatusResponse>> EnqueueAndWaitAsync,
+            Func<string, bool, string, Action<int>, CancellationToken, Task<WatchlistSyncClient.StatusResponse>> EnqueueAndWaitAsync,
             Func<int, CancellationToken, Task<WatchlistSyncClient.StatusResponse>>? GetStatusAsync = null);
 
         /// <summary>
@@ -55,7 +56,7 @@ namespace Kor.Operations.Financials
             {
                 var client = Kor.Operations.Services.AppServices.Get<WatchlistSyncClient>();
                 sync = new Sync(client.IsConfigured,
-                    (wbs1, on, by, token) => client.EnqueueAndWaitAsync(wbs1, on, by, Timeout, PollInterval, token),
+                    (wbs1, on, by, queued, token) => client.EnqueueAndWaitAsync(wbs1, on, by, Timeout, PollInterval, token, queued),
                     client.GetStatusAsync);
             }
             catch (Exception ex)
@@ -119,9 +120,16 @@ namespace Kor.Operations.Financials
             row.HotlistSyncState = HotlistSyncState.Pending;
             row.HotlistSyncError = null;
             pending.ByJob[job] = new PendingChanges.Change(desiredOn, null);
+            // D10: the change's number, once it is queued. A wait that ends badly after that forgets nothing: the next click asks for it.
+            int? queued = null;
+            void TheWaitEnded()
+            {
+                if (queued is int id) pending.ByJob[job] = new PendingChanges.Change(desiredOn, id);
+                else pending.ByJob.TryRemove(job, out _);
+            }
             try
             {
-                var result = await sync.EnqueueAndWaitAsync(row.Wbs1!, desiredOn, requestedBy, ct).ConfigureAwait(true);
+                var result = await sync.EnqueueAndWaitAsync(row.Wbs1!, desiredOn, requestedBy, id => queued = id, ct).ConfigureAwait(true);
                 if (result.Status is "Applied" or "Error") pending.ByJob.TryRemove(job, out _);
                 else pending.ByJob[job] = new PendingChanges.Change(desiredOn, result.Id);
                 if (result.Status == "Applied")
@@ -144,14 +152,14 @@ namespace Kor.Operations.Financials
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // The window closed: leave the tick, stop showing it as syncing. Nobody will hear the answer, so nothing waits for it.
-                pending.ByJob.TryRemove(job, out _);
+                // The window closed: leave the tick, stop showing it as syncing.
+                TheWaitEnded();
                 row.HotlistSyncState = HotlistSyncState.Idle;
                 return new Result(Outcome.Cancelled);
             }
             catch (Exception ex)
             {
-                pending.ByJob.TryRemove(job, out _);
+                TheWaitEnded();
                 row.IsOnHotlist = previousState;
                 row.HotlistSyncState = HotlistSyncState.Error;
                 row.HotlistSyncError = ex.Message;

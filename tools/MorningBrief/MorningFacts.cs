@@ -407,11 +407,15 @@ public sealed record MorningFacts(DateTimeOffset CapturedAtUtc, IReadOnlyList<Mo
         KpiArOutstandingRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: total {Money(p.Total)}; current {Money(p.Current)}; "
             + $"31–60 {Money(p.Aged31To60)}; 61–90 {Money(p.Aged61To90)}; 90+ {Money(p.Aged90Plus)}; oldest invoice {D(p.OldestInvoiceDate)}.",
         KpiArInvoiceRow p => $"{p.Wbs1} {p.ProjectName}, invoice {p.Invoice}, client {p.ClientName} ({p.ClientId}), PM {p.Pm}: "
-            + $"balance {Money(p.Balance)}; invoice date {D(p.InvoiceDate)}; {p.DaysPastDue} {(p.DueDate.HasValue ? "days past due" : "days since invoice")}.",
+            + $"balance {Money(p.Balance)}; invoice date {D(p.InvoiceDate)}; "
+            // Third review, 1-10c: an invoice with neither date has no age; the brief read "0 days since invoice".
+            + (p.DueDate is null && p.InvoiceDate is null ? "no date, so no known age." : $"{p.DaysPastDue} {(p.DueDate.HasValue ? "days past due" : "days since invoice")}."),
         KpiBacklogRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: fee {Money(p.Fee)}; billed {Money(p.FeeBilled)}; "
             + $"unposted {Money(p.UnpostedFeeBilled)}; backlog {Money(p.Backlog)}; billed {P(p.PercentBilled)}.",
         KpiBillingsRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: billed {Money(p.FeeBilled)}; unposted {Money(p.UnpostedFeeBilled)}; "
-            + $"fee {Money(p.Fee)}; billed {P(p.PercentBilled)}; contribution {P(p.ContributionPercent)}.",
+            + $"fee {Money(p.Fee)}; billed {P(p.PercentBilled)}; "
+            // Third review, 1-32a: a scope whose billing adds up to nothing has no shares; the brief read "contribution 0.0%".
+            + (p.HasContribution ? $"contribution {P(p.ContributionPercent)}." : "no contribution share, the billing in scope adds up to nothing."),
         KpiBudgetBurnRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: {N(p.EngHours)} engineering + drafting hours / {N(p.EngBudget)} budget; "
             + $"used {P(p.PercentUsed)}; remaining {N(p.RemainingHours)} hours.",
         KpiDeliveryRiskRow p => $"{p.Wbs1} {p.ProjectName}, PM {p.Pm}: delivery risk {p.DeliveryRisk}; budget {p.BudgetStatus}; "

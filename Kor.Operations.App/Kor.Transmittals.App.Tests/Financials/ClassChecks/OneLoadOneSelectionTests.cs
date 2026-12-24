@@ -46,12 +46,12 @@ public sealed class OneLoadOneSelectionTests(ITestOutputHelper output)
         ["GlProfitLossPresenter.cs::LoadTablesAsync"] = "NONE: the list of tables is the same whatever is selected",
         ["GlProfitLossPresenter.cs::RefreshAsync"] = "if (requestId != _requestId)",
         ["GlProfitLossView.xaml.cs::Window_Loaded"] = "NONE: it calls RefreshActiveAsync or the presenter, which hold the check",
-        ["GlProfitLossView.xaml.cs::RefreshActiveAsync"] = "if (switchId != _modeSwitchId)",
+        ["GlProfitLossView.xaml.cs::RefreshActiveAsync"] = "if (Overtaken())\n                return;\n            ApplyViewMode();",   // and TheProfitAndLossRefresh_...
         ["GlProfitLossView.xaml.cs::RefreshBtn_Click"] = "NONE: it calls RefreshActiveAsync, which holds the check",
-        ["GlProfitLossView.xaml.cs::ExportBtn_Click"] = "OPEN: rows D79 and D80, package 2",
-        ["GlProfitLossView.xaml.cs::ExecuteBilledDrilldownAsync"] = "OPEN: row 1-17, package 2",
-        ["GlProfitLossView.xaml.cs::ExecuteDrilldownAsync"] = "OPEN: row 1-17, package 2",
-        ["GlProfitLossView.xaml.cs::OpenPeriodDetailDrilldownAsync"] = "OPEN: row 1-17, package 2",
+        ["GlProfitLossView.xaml.cs::ExportBtn_Click"] = "var postedExport = _sideBySidePostedPresenter.PrepareExport();\n                if (billedExport is not null) await",   // both made ready before the first wait
+        ["GlProfitLossView.xaml.cs::ExecuteBilledDrilldownAsync"] = "NONE: a drill opens its own window, titled with the line and month clicked; org and rates are taken from the grid before the read",
+        ["GlProfitLossView.xaml.cs::ExecuteDrilldownAsync"] = "NONE: it calls OpenPeriodDetailDrilldownAsync",
+        ["GlProfitLossView.xaml.cs::OpenPeriodDetailDrilldownAsync"] = "NONE: a drill opens its own window, titled with the line and month clicked; org and rates are taken from the grid before the read",
         ["PartnerFinancialsViewModel.cs::RefreshAsync"] = "if (version != _loadVersion)",
         ["ProjectFinancialDetailWindow.xaml.cs::LoadFxSplitAsync"] = "NONE: called once, from the constructor, for the one job of the window",
         ["ProjectFinancialDetailWindow.xaml.cs::LoadFeeElementsAsync"] = "NONE: called once, from the constructor, for the one job of the window",
@@ -99,6 +99,28 @@ public sealed class OneLoadOneSelectionTests(ITestOutputHelper output)
         faults.AddRange(Entries.Keys.Where(k => !seen.Contains(k)).Select(k => k + ": filed, and no longer there."));
         output.WriteLine($"{seen.Count} loads read; {Entries.Values.Count(v => v.StartsWith("OPEN", StringComparison.Ordinal))} open here; open in other packages: {string.Join("; ", OpenElsewhere)}");
         Assert.True(faults.Count == 0, string.Join("\n", faults));
+    }
+
+    /// <summary>Package 2 rewrote the P&amp;L tab's refresh. Its answer is tied to its request when: a request is a mode and a number, both kept
+    /// at the start; and after every wait the method asks whether a newer one has begun before it starts, writes or shows anything.
+    /// Read as text, wait by wait. The grids' own writes are inside each presenter's RefreshAsync, which holds its own number (above).</summary>
+    [Fact]
+    public void TheProfitAndLossRefresh_AsksWhetherItWasOvertaken_AfterEveryWait()
+    {
+        var text = Src("GlProfitLossView.xaml.cs");
+        var body = BodyAt(text, text.IndexOf("private async Task RefreshActiveAsync(", StringComparison.Ordinal));
+        Assert.Contains("var switchId = _modeSwitchId;\n            var refreshId = ++_refreshId;", body, StringComparison.Ordinal);
+        Assert.Contains("bool Overtaken() => switchId != _modeSwitchId || refreshId != _refreshId;", body, StringComparison.Ordinal);
+        var waits = body.Split("await ")[1..];
+        Assert.Equal(5, waits.Length);
+        // The Posted-only and the Billed-only wait end their branch: the next statement run is the method's last question.
+        foreach (var after in waits)
+        {
+            var next = Regex.Match(after[after.IndexOf(';')..], @"^;(?:\s|\}|finally|\{|else(?: if \(IsSideBySideMode\))?|//[^\n]*)*(?<next>[^\n]+)").Groups["next"].Value;
+            Assert.True(next.StartsWith("if (Overtaken())", StringComparison.Ordinal) || next.StartsWith("if (!Overtaken())", StringComparison.Ordinal)
+                || next.StartsWith("_sideBySidePostedPresenter.Cancel();", StringComparison.Ordinal), "after a wait: " + next);
+        }
+        Assert.EndsWith("if (Overtaken())\n                return;\n            ApplyViewMode();", body, StringComparison.Ordinal);
     }
 
     // ── the Overview, two loads at once ──
@@ -273,12 +295,39 @@ public sealed class OneLoadOneSelectionTests(ITestOutputHelper output)
         Assert.Contains("CancellationToken.None, LastSnapshot?.Fx)", Src("FinancialsViewModel.cs"), StringComparison.Ordinal);   // a client's split: at its figures' own read
     }
 
+    /// <summary>D10, the last half: a change that was queued is still with Deltek when its wait fails or its window closes. One that was
+    /// never queued is forgotten. The service is a fake; the client's own call of onQueued is read, not run.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AQueuedHotListChange_IsRemembered_WhenItsWaitEndsBadly(bool closed)
+    {
+        var pending = new HotlistToggle.PendingChanges();
+        using var window = new CancellationTokenSource();
+        var (sent, reaches) = (0, false);
+        HotlistToggle.Sync sync = new(true, (_, _, _, queued, ct) =>
+        {
+            if (reaches) { sent++; queued(9); if (closed) window.Cancel(); }
+            ct.ThrowIfCancellationRequested();
+            throw new System.Net.Http.HttpRequestException("no answer");
+        }, (id, _) => Task.FromResult(new WatchlistSyncClient.StatusResponse(id, "Pending", null, null)));
+        FinancialsProjectRow Row() => new() { Wbs1 = "31251-01", IsOnHotlist = true };
+
+        Assert.Equal(HotlistToggle.Outcome.Failed, (await HotlistToggle.ToggleAsync(Row(), sync, "x", window.Token, pending)).Outcome);
+        Assert.Empty(pending.ByJob);
+        reaches = true;
+        Assert.Equal(closed ? HotlistToggle.Outcome.Cancelled : HotlistToggle.Outcome.Failed, (await HotlistToggle.ToggleAsync(Row(), sync, "x", window.Token, pending)).Outcome);
+        Assert.Equal(9, pending.ByJob["31251-01"].RequestId);
+        Assert.Equal(HotlistToggle.Outcome.Unavailable, (await HotlistToggle.ToggleAsync(Row(), sync, "x", CancellationToken.None, pending)).Outcome);
+        Assert.Equal(1, sent);
+    }
+
     [Fact]
     public async Task APendingHotListChange_SurvivesARefresh()   // D10
     {
         var sent = 0;
         var status = "Pending";
-        HotlistToggle.Sync sync = new(true, (_, _, _, _) => { sent++; return Task.FromResult(new WatchlistSyncClient.StatusResponse(7, "Pending", null, null)); },
+        HotlistToggle.Sync sync = new(true, (_, _, _, _, _) => { sent++; return Task.FromResult(new WatchlistSyncClient.StatusResponse(7, "Pending", null, null)); },
             (id, _) => { Assert.Equal(7, id); return Task.FromResult(new WatchlistSyncClient.StatusResponse(id, status, null, null)); });
         var pending = new HotlistToggle.PendingChanges();
         FinancialsProjectRow Row(bool on) => new() { Wbs1 = "31251-01", IsOnHotlist = on };   // a new object, as after a Refresh; the click has flipped it

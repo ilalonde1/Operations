@@ -592,6 +592,7 @@ namespace Kor.Operations.Financials
             ReconciliationBanner = "";
             AsOfLabel = "";
             _ownNotes = "";
+            _postedSideNotes = "";   // in Both, the posted notes of the load before stood beside "Loading the figures"
             OnPropertyChanged(nameof(ResultNotes));
             OnPropertyChanged(nameof(ResultNotesVisibility));
         }

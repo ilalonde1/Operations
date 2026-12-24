@@ -230,7 +230,7 @@ internal static class ProofRegistry
         ["GlPnL_HideZeros"] = "It is a switch that hides empty lines, not a figure.",
         ["GlPnL_Export"] = "It is the button that saves the table to Excel, not a figure.",
         ["BM_YearSelector"] = "It is the choice of year, not a figure.",
-        ["BM_FxProvisional"] = "It is a badge that speaks for the selected year only: it shows while that year's US dollar rate is provisional (the year is not closed, or no published rate applies). It does not show for a closed year, though amounts of another, provisional year may stand on the same page. Nothing compares the badge itself. Deltek does not hold the rate: it is the accountants' final rate or the average of the Bank of Canada's daily rates, kept in KOR's own tables. What IS proved: the proof's side reads those two tables itself and applies the rule in its own code (Independent.Fx.cs), so every converted figure of the partner pages and the other screens is held to it; until the tables exist (KorTransmittals migration 017) a live run proves only the settled constants.",
+        ["BM_FxProvisional"] = "It is a badge about the US dollar rates: it shows whenever a US dollar amount is on the page, and says provisional while the rate of any year holding one is (the year is not closed, or no published rate applies). Nothing compares the badge itself. Deltek does not hold the rate: it is the accountants' final rate or the average of the Bank of Canada's daily rates, kept in KOR's own tables. What IS proved: the proof's side reads those two tables itself and applies the rule in its own code (Independent.Fx.cs), so every converted figure of the partner pages and the other screens is held to it; until the tables exist (KorTransmittals migration 017) a live run proves only the settled constants.",
         // Business Development, from KOR's own database or public sources.
         ["Bd_EngagementStage"] = "It is a stage KOR staff enter in the Business Development database; Deltek does not hold it.",
         ["Bd_WinRate"] = "It is worked out from the pursuits in KOR's Business Development database; Deltek does not hold them.",
@@ -270,6 +270,11 @@ internal static class ProofRegistry
     internal static IReadOnlyDictionary<string, int> GroupList()
         => File.ReadAllLines(GroupListPath).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split(" | ", 2))
             .ToDictionary(p => p[1].Trim(), p => int.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture), StringComparer.Ordinal);
+
+    /// <summary>The same list on a day: until the year's 28th day the page offers no Year to date, so each staff period group stands for one fewer
+    /// (Independent.StaffPeriods). The release gate holds the same rule in its own words (ReleaseGate.ListedOn).</summary>
+    internal static IReadOnlyDictionary<string, int> GroupListOn(DateTime day)
+        => GroupList().ToDictionary(g => g.Key, g => g.Key.StartsWith("8 Staff Utilization / {period} / ", StringComparison.Ordinal) ? Independent.StaffPeriods(day).Count : g.Value, StringComparer.Ordinal);
 
     /// <summary>What is wrong with a registry, in words; empty when every key is filed once, under groups the live run compares or a reason.</summary>
     internal static List<string> Faults(IEnumerable<string> dictionaryKeys, IReadOnlyDictionary<string, string> aliases, IReadOnlyDictionary<string, string[]> proofs,

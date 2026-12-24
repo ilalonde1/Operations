@@ -591,6 +591,7 @@ namespace Kor.Operations.Financials
             catch (OperationCanceledException) when (cancelToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
+                cancelToken.ThrowIfCancellationRequested();   // the driver reports a cancelled command as its own error: a reader's cancel is not a failed read
                 Serilog.Log.Warning(ex, "GL P&L: the batch read of the ledger rows for table {TableNo}, {From}-{To} failed; the grid is shown without the comparison.", tableNo, minPeriod, maxPeriod);
                 return new PostedTieCheck(false, $"the read of the ledger rows failed or took longer than {TieCheckSeconds} seconds", 0, Array.Empty<PostedTieCell>());
             }

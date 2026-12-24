@@ -118,6 +118,15 @@ public sealed class PnLToolAnswerTests
         Assert.Equal(JsonValueKind.Null, JsonDocument.Parse(plain).RootElement.GetProperty("ownDividend").ValueKind);
     }
 
+    /// <summary>Third review, 1-44c: the billed answer says the US dollar rate it used, as get_gl_pnl does; one org converts nothing.</summary>
+    [Fact]
+    public async Task TheBilledAnswer_GivesTheRateNote()
+    {
+        var note = (await Ask(Billed, null, 1000m, 400m)).Answer.GetProperty("usdToCadRateNote").GetString();
+        Assert.Contains("2026 1.39 (provisional: 1 daily rate to 2 Jun 2026)", note, StringComparison.Ordinal);
+        Assert.Equal(JsonValueKind.Null, (await Ask(Billed, "CAD", 1000m, 400m)).Answer.GetProperty("usdToCadRateNote").ValueKind);
+    }
+
     private const string NotRead = "(not read)";
 
     /// <summary>The tool's answer for 15 March 2026, and the org its read was given.</summary>
@@ -158,7 +167,10 @@ public sealed class PnLToolAnswerTests
                 .Concat(new[] { ("Revenue", "Fees", revenue), ("Expenses", "Rent", 100m), ("Expenses", "Refund", -20m), ("Expenses", "Salaries", 300m) }
                     .Select(d => new BilledLine(d.Item1, d.Item2, "Detail", 0, 0, new Dictionary<int, decimal> { [202603] = d.Item3 }))).ToArray(),
             Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202603,
-            new BilledPostedReconciliation(revenue, revenue, 0m, 202603));
+            new BilledPostedReconciliation(revenue, revenue, 0m, 202603))
+        {
+            Fx = FxRates.Build(new[] { new FxDailyRate(new DateOnly(2026, 6, 2), 1.39m) }, Array.Empty<FxYearFinalRate>(), FxConfiguredRates.From(null), new DateOnly(2026, 12, 22)),
+        };
     }
 
     private static GlProfitLossService.BuildResult GlResult(decimal revenue, decimal expenses)

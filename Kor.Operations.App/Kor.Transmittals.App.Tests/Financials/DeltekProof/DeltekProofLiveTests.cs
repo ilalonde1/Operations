@@ -286,7 +286,7 @@ public sealed class DeltekProofLiveTests
 
         using var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(_run.Result.OwnPath));
         var ran = file.RootElement.GetProperty("groupsSeen").EnumerateArray().Select(g => $"{g.GetProperty("count").GetInt32()} | {g.GetProperty("pattern").GetString()}").ToList();
-        var listed = ProofRegistry.GroupList().Select(g => $"{g.Value} | {g.Key}").ToList();
+        var listed = ProofRegistry.GroupListOn(DateTime.Today).Select(g => $"{g.Value} | {g.Key}").ToList();
         var apart = ran.Except(listed).Select(l => "+ " + l).Concat(listed.Except(ran).Select(l => "- " + l)).ToList();
         foreach (var l in apart) _out.WriteLine("proof-groups.txt " + l);
         Assert.True(apart.Count == 0, $"proof-groups.txt is not what this run compared, {apart.Count} lines:\n  " + string.Join("\n  ", apart));

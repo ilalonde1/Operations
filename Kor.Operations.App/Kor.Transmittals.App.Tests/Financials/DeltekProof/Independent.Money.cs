@@ -35,10 +35,34 @@ internal sealed partial class Independent
         _f.One(p + "Portfolio Delivery Risk [n]", (double)jobs.Count(j => j.Level <= 1));
         _f.One(p + "Projects Over Budget [n]", over);
         _f.One(p + "Alert Projects Over Budget [n]", over);
+        _f.One(p + "AR of the jobs in scope [$]", jobs.Sum(j => j.Ar * j.Fx));
 
         var rows = _postings.Where(x => mine.ContainsKey(x.W1)).ToList();
         // Closed months only: the month's last day is before today.
-        var last = rows.Where(x => IsMonth(x.Period, out var m) && new DateTime(m / 100, m % 100, 1).AddMonths(1) <= _today).Max(x => int.Parse(x.Period, CultureInfo.InvariantCulture));
+        var closed = rows.Where(x => IsMonth(x.Period, out var m) && new DateTime(m / 100, m % 100, 1).AddMonths(1) <= _today).Select(x => int.Parse(x.Period, CultureInfo.InvariantCulture)).ToList();
+        if (closed.Count == 0) NoClosedMonth(p);
+        else ClosedMonths(p, jobs, mine, rows, closed.Max());
+
+        var burn = BurnTable(jobs);   // the alert's one rule (Independent.Prove3.cs): this side held it twice, and here over the hours of jobs with no budget too (2-27a)
+        _f.One(p + "Alert Billing Lagging Burn, shown or not [n]", burn is null ? 0.0 : 1.0);
+        _f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", (double?)burn?.Count);
+    }
+
+    /// <summary>D62a: a scope with no closed month has no month to show. The screen says so in words, so each figure of the closed months is
+    /// blank, and the two trends and the list behind them have no rows. The receivables of today are there as always.</summary>
+    private void NoClosedMonth(string p)
+    {
+        foreach (var name in new[] { "Latest period [n]", "Invoiced, latest period [$]", "Invoiced, last 3 periods [$]", "Real-time invoiced since the latest period [$]", "AR Outstanding (Recent Months) as shown [$0]", "Collection exposure [r]" })
+            _f.One(p + name, (double?)null);
+        foreach (var name in new[] { "Invoiced trend [$]", "AR trend [$]", "Invoiced by job, last 3 periods [$]" }) _f.Declare(p + name);
+    }
+
+    /// <summary>The line under a trend. D62a: with no closed month there is no month in it: no lowest, highest or latest, and no points.</summary>
+    internal static (string Part, double Value)[] TrendLines(double[] v)
+        => v.Length == 0 ? Array.Empty<(string, double)>() : new[] { ("Min", v.Min()), ("Max", v.Max()), ("Points", (double)v.Length), ("Latest", v[^1]) };
+
+    private void ClosedMonths(string p, List<Job> jobs, Dictionary<string, Job> mine, List<Posting> rows, int last)
+    {
         double Sum(int from, int to, Func<Posting, decimal> what) => (double)rows.Where(x => IsMonth(x.Period, out var m) && m >= from && m <= to).Sum(x => what(x) * JobFx(x.W1, x.Period));
         var from3 = AddMonths(last, -2);
         _f.One(p + "Latest period [n]", (double)last);
@@ -63,13 +87,7 @@ internal sealed partial class Independent
             }
         }
         _f.One(p + "Real-time invoiced since the latest period [$]", (double)Invoices.Where(e => mine.ContainsKey(e.W1) && e.Period > last).Sum(e => -e.Amount * Fx(e.Org, e.Period)));
-        var arScope = jobs.Sum(j => j.Ar * j.Fx);
-        _f.One(p + "AR of the jobs in scope [$]", arScope);
-        _f.One(p + "Collection exposure [r]", billed3 > 0.004 ? arScope / billed3 : (double?)null);
-
-        var burn = BurnTable(jobs);   // the alert's one rule (Independent.Prove3.cs): this side held it twice, and here over the hours of jobs with no budget too (2-27a)
-        _f.One(p + "Alert Billing Lagging Burn, shown or not [n]", burn is null ? 0.0 : 1.0);
-        _f.One(p + "Alert Billing Lagging Burn, jobs listed [n]", (double?)burn?.Count);
+        _f.One(p + "Collection exposure [r]", billed3 > 0.004 ? jobs.Sum(j => j.Ar * j.Fx) / billed3 : (double?)null);
     }
 
     private void ExecutiveFirmWide()

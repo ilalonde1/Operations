@@ -580,23 +580,28 @@ public sealed class FxRates
     ///   CurrentYearForNoYear       "provisional: an amount of no year is converted at this year's rate: an assumption, ..."
     /// A final rate entered for the running year and not used (row 1-3a) adds its own words.
     /// </summary>
-    public static string BasisWords(FxYearRate r)
+    /// <param name="sayWhyConfigured">False for a list of years, where the reason a configured rate is used stands once under the list
+    /// (FxYearSplit.ConfiguredNote): on every line it wrapped each of them.</param>
+    public static string BasisWords(FxYearRate r, bool sayWhyConfigured = true)
     {
         ArgumentNullException.ThrowIfNull(r);
         var words = r.Basis switch
         {
-            FxRateBasis.Configured => $"the configured rate, provisional: {FirstSentence(r.Reason)}",
+            FxRateBasis.Configured => sayWhyConfigured ? $"{ConfiguredShort}: {FirstSentence(r.Reason)}" : ConfiguredShort,
             _ when !r.IsProvisional => EnteredFinalAwaitsConfirmation(r) ? FinancialCaveats.UsRateAwaitingShort : "",
             FxRateBasis.CurrentYearForNoYear => $"provisional: {NoYearWhy}",
             FxRateBasis.PreviousYearAverage or FxRateBasis.CurrentYearForLaterYear => $"provisional: {FirstSentence(r.Reason)}",
             FxRateBasis.YearAverageSoFar when r.Reason.Contains("fewer than a year's", StringComparison.Ordinal) && r.LastDate is { } to
-                => $"provisional: {r.Days} daily rates stored to {Day(to)}, fewer than a year's",
-            _ => r.Days > 0 && r.LastDate is { } last ? $"provisional: {r.Days} daily rates to {Day(last)}" : "provisional",
+                => $"provisional: {DailyRates(r.Days)} stored to {Day(to)}, fewer than a year's",
+            _ => r.Days > 0 && r.LastDate is { } last ? $"provisional: {DailyRates(r.Days)} to {Day(last)}" : "provisional",
         };
+        static string DailyRates(int n) => n == 1 ? "1 daily rate" : $"{n} daily rates";
         return r.Reason.EndsWith(FinancialCaveats.FinalRateOfARunningYearIgnored, StringComparison.Ordinal)
             ? $"{words}; {FinancialCaveats.FinalRateOfARunningYearIgnoredShort}"
             : words;
     }
+
+    internal const string ConfiguredShort = "the configured rate, provisional";
 
     /// <summary>The one condition of the mark, for every text that names a year's rate (YearNote, FxYearSplit.Lines): the rate in use
     /// for the year is the one entered as final, and it is the rate accounting has not confirmed.</summary>

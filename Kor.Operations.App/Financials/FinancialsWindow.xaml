@@ -320,7 +320,7 @@
                                          x:Name="DraftRateBox" AutomationProperties.Name="Fee per drafting hour"
                                          Text="{Binding DraftRate, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}"/>
                                 <TextBlock Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0">
-                                    <Run Text="= both together $"/><Run Text="{Binding CombinedRate, Mode=OneWay, StringFormat={}{0:0}}" FontWeight="SemiBold"/><Run Text=" per hour"/>
+                                    <Run Text="= both together $"/><Run Text="{Binding CombinedRate, Mode=OneWay, StringFormat={}{0:0.##}}" FontWeight="SemiBold"/><Run Text=" per hour"/>
                                 </TextBlock>
                                 <TextBlock Text="Target fee per hour $" Foreground="{StaticResource Text.Secondary}" FontSize="11" VerticalAlignment="Center" Margin="16,0,3,0"/>
                                 <TextBox Width="48" Height="26" FontSize="11" VerticalContentAlignment="Center" Padding="3,0"
@@ -2494,7 +2494,7 @@
                                     <TextBlock Text="Forecast — Next 3 Months" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">What:</Run>
-                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). When that month is before the current one, some of the 3 are already over. (Deltek's posted GL summary runs behind its ledgers only inside the running month.)"/>
+                                        <Run Text=" Projected fee billed for the 3 months after the latest month in the billing history (named on the tile). When that month is before the current one, some of the 3 are already over. (As read on 21 Dec 2026, Deltek's posted GL summary runs behind its ledgers only inside the running month.)"/>
                                     </TextBlock>
                                     <TextBlock TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,4">
                                         <Run FontWeight="SemiBold">How:</Run>

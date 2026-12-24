@@ -253,6 +253,17 @@ public sealed class MorningBriefTests
         var backlog = new[] { new KpiBacklogRow("P", "Project", "PM", 1000, 200, 50, 750, .2) };
         var burn = new[] { new KpiBudgetBurnRow("P", "Project", "PM", 120, 100, 1.2, -20) };
         var template = new ExecutiveKpi("Projects", "engine value", "long drill-in prose", "engine status", InlineSubText: "engine inline");
+        // Third review, 1-10c and 1-32a: where there is nothing, the brief says so; it wrote 0 days and 0.0%.
+        var nothing = MorningFacts.ExecutiveFacts(new ExecutiveSummaryResult(Now, new List<ExecutiveKpi>
+        {
+            template with { Title = "Undated", ArInvoiceRows = new[] { new KpiArInvoiceRow("P1", "Project", "PM", "I1", "C", "Client", null, null, 0, 1000) } },
+            template with { Title = "No share", BillingsRows = new[] { new KpiBillingsRow("P", "Project", "PM", 200, -200, 1000, .2, 0) { HasContribution = false } } },
+        }, new List<ExecutiveTrend>(), new List<ExecutiveAlert>(), SnapshotLoaded: true, DeltekLoaded: true, LoaderFailureMessages: Array.Empty<string>(), SchemaDriftMessages: Array.Empty<string>()), 1);
+        var said = string.Join("\n", nothing.SelectMany(f => f.Lines));
+        Assert.Contains("no date, so no known age.", said, StringComparison.Ordinal);
+        Assert.Contains("no contribution share", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("0 days", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("contribution 0", said, StringComparison.Ordinal);
         var kpis = new List<ExecutiveKpi>
         {
             template with { ProjectDrilldownRows = projects },

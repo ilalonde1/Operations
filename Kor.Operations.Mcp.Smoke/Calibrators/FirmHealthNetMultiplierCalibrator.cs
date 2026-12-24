@@ -17,6 +17,9 @@ internal sealed class FirmHealthNetMultiplierCalibrator : CalibratorBase
         return new CalibratedExpectation(
             "T12mo Net Multiplier",
             [new ExpectedToolCall("get_firm_health", [])],
-            result.NetMultiplier is { } multiplier ? [new ExpectedAnswerValue("net multiplier", (decimal)multiplier)] : []);   // null: nothing to divide by, or a failed read
+            result.NetMultiplier is { } multiplier ? [new ExpectedAnswerValue("net multiplier", (decimal)multiplier)] : [])   // null: nothing to divide by, or a failed read
+        {
+            RequiredWords = result.NetMultiplier is null ? ["not"] : [],   // the answer has to say that there is no multiplier
+        };
     }
 }

@@ -94,13 +94,15 @@ public sealed class WatchlistSyncClient
 
     /// <summary>
     /// Enqueues a change and polls until it reaches a terminal state (Applied or Error) or the timeout elapses.
-    /// Returns the final observed status.
+    /// Returns the final observed status. <paramref name="onQueued"/> is given the change's number as soon as it is queued: a wait
+    /// that fails or is ended after that leaves a change that is still with Deltek (third review, D10).
     /// </summary>
     public async Task<StatusResponse> EnqueueAndWaitAsync(
         string wbs1, bool desiredOn, string requestedBy,
-        TimeSpan timeout, TimeSpan pollInterval, CancellationToken ct)
+        TimeSpan timeout, TimeSpan pollInterval, CancellationToken ct, Action<int>? onQueued = null)
     {
         var enqueued = await EnqueueAsync(wbs1, desiredOn, requestedBy, ct).ConfigureAwait(false);
+        onQueued?.Invoke(enqueued.Id);
 
         var deadline = DateTime.UtcNow + timeout;
         var last = new StatusResponse(enqueued.Id, enqueued.Status, null, null);

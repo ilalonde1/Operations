@@ -107,6 +107,7 @@ namespace Kor.Operations.Financials
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
+                    ct.ThrowIfCancellationRequested();   // the driver reports a cancelled command as its own error
                     Log.Warning(ex, "CashFinancialsService: the read of posted lines dated after today failed.");
                     postedAhead = CashPostedAhead.NotRead;
                 }

@@ -193,7 +193,7 @@ internal static class ReleaseGate
 
         var metrics = Rows(root, "metrics").Select(m => (Key: Field(m, "key"), Status: Field(m, "status"), Why: Field(m, "why"))).ToList();
         var cases = Rows(root, "cases").Select(c => (Group: Field(c, "group"), Result: Field(c, "result"), Why: Field(c, "why"), App: Whole(c, "appRows"), Deltek: Whole(c, "deltekRows"), SettledBy: Field(c, "settledBy"), Rounds: Whole(c, "rounds"), Pattern: Field(c, "pattern"), RowsOff: Whole(c, "rowsOff"))).ToList();
-        JudgeLists(f.Lists, cases.Select(c => (c.Group, c.Pattern)).ToList(), metrics.Select(m => (m.Key, m.Status)).ToList(), why);
+        JudgeLists(f.Lists is null ? null : f.Lists with { Groups = ListedOn(f.Lists.Groups, started == default ? run.Started : started) }, cases.Select(c => (c.Group, c.Pattern)).ToList(), metrics.Select(m => (m.Key, m.Status)).ToList(), why);
         JudgeRates(root, why, lines);
         JudgeSettlement(root, cases.Select(c => (c.Group, c.Result, c.Why, c.SettledBy, c.Rounds)).ToList(), why, lines);
         int M(string status) => metrics.Count(m => m.Status == status);
@@ -266,6 +266,12 @@ internal static class ReleaseGate
         var named = said.Skip(1).Select(l => cases.FirstOrDefault(c => l == c || l.StartsWith(c + ":", StringComparison.Ordinal))).ToList();
         return named.All(c => c is not null) && named.Distinct(StringComparer.Ordinal).Count() == named.Count && named.Count == n && n == cases.Count;
     }
+
+    /// <summary>The checked-in list on the day the proof ran. The list says six staff periods; the app offers Year to date only from the year's 28th
+    /// day, so from 1 to 27 January each of those groups stands for one fewer. Exact on every day: six in early January, or five later, refuses.</summary>
+    internal static IReadOnlyDictionary<string, int> ListedOn(IReadOnlyDictionary<string, int> groups, DateTimeOffset ran)
+        => ran.DayOfYear >= 28 ? groups
+            : groups.ToDictionary(g => g.Key, g => g.Key.StartsWith("8 Staff Utilization / {period} / ", StringComparison.Ordinal) ? g.Value - 1 : g.Value, StringComparer.Ordinal);
 
     /// <summary>The result's groups and metrics against the two checked-in lists, both ways, and each of them once.</summary>
     private static void JudgeLists(ProofLists? lists, IReadOnlyList<(string Group, string Pattern)> cases, IReadOnlyList<(string Key, string Status)> metrics, List<string> why)

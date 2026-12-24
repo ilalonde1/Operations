@@ -246,6 +246,8 @@ public sealed class ThirdReviewPackage5RowsTests
         // 95 of 100 hours used and 90% billed: a small gap, and under 15% of the hours left, which is Watch.
         var watch = Pm("31001-01", billed: 900, engBudget: 100, engHrs: 95);
         Assert.Equal(DeliveryConfidenceLevel.Watch, watch.ConfidenceLevel);
+        var risky = Pm("31003-01", billed: 500, engBudget: 100, engHrs: 80);
+        Assert.Equal(DeliveryConfidenceLevel.AtRisk, risky.ConfidenceLevel);
         var good = Pm("31002-01", billed: 500, engBudget: 100, engHrs: 10);
         Assert.Equal(DeliveryConfidenceLevel.HighConfidence, good.ConfidenceLevel);
         foreach (var meeting in new[] { true, false })
@@ -258,6 +260,15 @@ public sealed class ThirdReviewPackage5RowsTests
                 return said;
             }
             Assert.Equal(("1 on watch", "Healthy"), (Said(watch, good), Said(good)));
+            // The colour is the level's own: "1 at risk" was filled in the colour of a healthy job, green.
+            string Filled(params PmProjectRow[] jobs)
+            {
+                var fill = "";
+                var groups = new[] { new PmGroupViewModel("Lee", jobs) };
+                Workbook(p => { if (meeting) Meeting(p, groups); else Groups(p, groups); }, ws => fill = ws.Cell(4, meeting ? 17 : 23).Style.Fill.BackgroundColor.Color.ToArgb().ToString("X8"));
+                return fill;
+            }
+            Assert.Equal(("1 at risk", "FFEA580C", "FFD97706"), (Said(risky, good), Filled(risky, good), Filled(watch, good)));
         }
         Assert.Equal(2, Src("Kor.Operations.App", "PMTools", "WorkloadMeetingWindow.xaml").Split("<DataTrigger Binding=\"{Binding WatchCount, ").Length - 1);   // the screen's badge: its colour and its words
     }

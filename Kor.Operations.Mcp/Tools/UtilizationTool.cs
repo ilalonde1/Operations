@@ -108,7 +108,7 @@ public sealed class UtilizationTool
                 "Window: the 30 whole days before today, from tkDetail. Billable = hours where LaborCode NOT IN " +
                 "(70 Admin, 80 NonBillable) AND WBS1 NOT LIKE '[A-Z]%' / '9[A-Z]%' / '99%' " +
                 "(overhead prefixes). Denominator = ALL hours (PTO, holiday and admin time are in it). A correction is a " +
-                "negative line, so a project's billable hours can be more than its total; its share is then null. " +
+                "negative line, so a project's billable hours can be more than its total: its share is then above 1, and is given as it is. The share is null only when the total is zero or below. " +
                 "Only active employees are counted: anyone Deltek lists with status A, or with no status recorded, or does not list as an employee of a company at all; a status saved as empty text does not count as active. " +
                 "Rejected timesheet lines are left out (LineItemApprovalStatus <> 'R'). Project rows aggregate the same predicate by WBS1.",
             durationMs,

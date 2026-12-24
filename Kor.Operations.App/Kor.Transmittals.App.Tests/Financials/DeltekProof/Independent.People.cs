@@ -27,12 +27,20 @@ internal sealed partial class Independent
         return weekdays / 5.0;
     }
 
+    /// <summary>The periods the page offers on a day, worked out here: five of whole weeks, and the year to date from the year's 28th day (a
+    /// shorter one would cut the 4-week average short). From 1 to 27 January there are five, from the 28th six.</summary>
+    internal static IReadOnlyList<(string Label, int Days)> StaffPeriods(DateTime today)
+    {
+        var periods = new List<(string, int)> { ("4 weeks", 28), ("8 weeks", 56), ("12 weeks", 84), ("26 weeks", 182), ("52 weeks", 364) };
+        if (today.DayOfYear >= 28) periods.Add(("Year to date", today.DayOfYear));
+        return periods;
+    }
+
     private void Staff()
     {
         var active = _company.Where(c => c.Value.Active).Select(c => c.Key).ToList();
         var byPerson = _time.Where(t => !t.Rejected && t.Date is DateTime d && d.Date <= _today).ToLookup(t => t.Emp, Ic);
-        var ytd = (_today - new DateTime(_today.Year, 1, 1)).Days + 1;
-        foreach (var (label, days) in new[] { ("4 weeks", 28), ("8 weeks", 56), ("12 weeks", 84), ("26 weeks", 182), ("52 weeks", 364), ("Year to date", ytd) })
+        foreach (var (label, days) in StaffPeriods(_today))
         {
             var p = $"8 Staff Utilization / {label} / ";
             foreach (var id in active)

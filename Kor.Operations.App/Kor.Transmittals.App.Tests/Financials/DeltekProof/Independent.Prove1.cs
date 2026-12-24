@@ -133,7 +133,7 @@ internal sealed partial class Independent
             }
             if (months == 0) foreach (var g in new[] { "YoY DIFF by month as shown [$0]", "YoY CHANGE by month as shown [2dp]" }) _f.Put(q + g, AppFigures.NoMonthYet, (double?)null);
             _f.One(q + "YoY months compared [n]", (double)months);
-            _f.One(q + "YoY difference, total as shown [$0]", ShownDollars(nowTotal) - ShownDollars(beforeTotal));
+            _f.One(q + "YoY difference, total as shown [$0]", months == 0 ? (double?)null : ShownDollars(nowTotal) - ShownDollars(beforeTotal));   // package 2: no month compared, no total, on the page a dash
             foreach (var partner in inv.GroupBy(e => PartnerOf(e.W1)))
             {
                 if (partner.GroupBy(e => (W: e.W1.ToUpperInvariant(), e.Period)).All(g => Math.Abs(g.Sum(e => e.Cad)) <= 0.004m)) continue;

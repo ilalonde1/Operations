@@ -279,6 +279,23 @@ internal static partial class AppFigures
 
     internal static double Status(string s) => s switch { "Over budget" => 0, "At risk" => 1, "Healthy" => 2, "No budget" => 3, _ => -1 };
 
+    /// <summary>The figures of the closed months, as the tiles and the trends read them. D62a: a scope with no closed month is a page that
+    /// says so in words, and its zeros behind the words are no figures; the period's name is blank, which stopped this side too.</summary>
+    internal static void ClosedMonths(Figures f, string p, ExecutiveSummaryDeltekData d)
+    {
+        var none = string.IsNullOrWhiteSpace(d.SeriesLatestPeriod);
+        f.One(p + "Latest period [n]", none ? null : double.Parse(d.SeriesLatestPeriod, CultureInfo.InvariantCulture));
+        f.One(p + "Invoiced, latest period [$]", none ? null : d.Billed30);
+        f.One(p + "Invoiced, last 3 periods [$]", none ? null : d.Billed90);
+        f.One(p + "Real-time invoiced since the latest period [$]", none ? null : d.LedgerArInvoicedSinceLatestPosted);
+        foreach (var name in new[] { "Invoiced trend [$]", "AR trend [$]", "Invoiced by job, last 3 periods [$]" }) f.Declare(p + name);
+        for (var i = 0; i < d.BilledSeries.Length; i++)
+        {
+            f.Put(p + "Invoiced trend [$]", $"{i:00}", d.BilledSeries[i]);
+            f.Put(p + "AR trend [$]", $"{i:00}", d.ArSeries[i]);
+        }
+    }
+
     /// <summary>The number in a shown text such as "$1,234", "-$1,234", "2.31", "61 days", "12 projects", "71.4%".</summary>
     internal static double? Shown(string? text)
     {
@@ -362,17 +379,9 @@ internal static partial class AppFigures
         f.One(p + "Portfolio Delivery Risk [n]", Shown(K("Portfolio Delivery Risk").ValueText));
         f.One(p + "Projects Over Budget [n]", Shown(K("Projects Over Budget").ValueText));
         foreach (var r in K("Projects Over Budget").ProjectDrilldownRows!) f.Put(p + "Over budget by job, hours over [h]", r.Wbs1, r.OverByHours);
-        f.One(p + "Invoiced, latest period [$]", d.Billed30);
-        f.One(p + "Invoiced, last 3 periods [$]", d.Billed90);
-        f.One(p + "Real-time invoiced since the latest period [$]", d.LedgerArInvoicedSinceLatestPosted);
-        f.One(p + "Latest period [n]", double.Parse(d.SeriesLatestPeriod, CultureInfo.InvariantCulture));
+        ClosedMonths(f, p, d);
         f.One(p + "AR of the jobs in scope [$]", d.ArScopedOutstanding);
         f.One(p + "Collection exposure [r]", d.Billed90 > 0.004 ? d.ArScopedOutstanding / d.Billed90 : null);
-        for (var i = 0; i < d.BilledSeries.Length; i++)
-        {
-            f.Put(p + "Invoiced trend [$]", $"{i:00}", d.BilledSeries[i]);
-            f.Put(p + "AR trend [$]", $"{i:00}", d.ArSeries[i]);
-        }
         f.One(p + "AR Outstanding (Recent Months) as shown [$0]", Shown(result.Trends.Single(t => t.Title.StartsWith("AR Outstanding", StringComparison.Ordinal)).ValueText));
         foreach (var r in d.BilledPayerRows) f.Put(p + "Invoiced by job, last 3 periods [$]", r.Wbs1, r.Amount);
         f.One(p + "Alert Projects Over Budget [n]", Shown(result.Alerts.Single(a => a.Title.StartsWith("Projects Over", StringComparison.Ordinal)).Message.Split(' ')[0]));

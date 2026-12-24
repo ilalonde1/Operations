@@ -108,6 +108,8 @@ public sealed class BilledPnLTool
                 periodNote = PnLToolRules.PeriodNote(result.Periods),
                 org = orgFilter,
                 currency = PnLToolRules.Currency(orgFilter),
+                // Third review 1-44c, as get_gl_pnl: the rate of each year of the range and what it rests on; null for one org (nothing is converted).
+                usdToCadRateNote = orgFilter is null ? result.Fx?.RatesNote(result.Periods[0] / 100, result.Periods[^1] / 100) : null,
                 totals = new { revenue, expenses, otherIncome, net, margin },
                 badDebtNote = FinancialCaveats.BadDebtNote,   // P10
                 // Row 10652: what these figures assume that accounting has not confirmed; say it with a figure it touches.

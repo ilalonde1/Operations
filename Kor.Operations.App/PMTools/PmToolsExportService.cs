@@ -411,9 +411,12 @@ namespace Kor.Operations.PMTools
             cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         }
 
-        private static void WriteRiskCell(IXLCell cell, string risk)
+        private static void WriteRiskCell(IXLCell cell, string risk) => WriteRiskCell(cell, risk, risk);
+
+        /// <summary><paramref name="text"/> in the colour of <paramref name="risk"/>, a delivery risk level.</summary>
+        private static void WriteRiskCell(IXLCell cell, string text, string risk)
         {
-            cell.Value = risk;
+            cell.Value = text;
             if (risk == DeliveryConfidenceCalculator.NoBudgetStatus) return;   // not rated: no colour
             cell.Style.Font.Bold = true;
             cell.Style.Font.FontColor = XLColor.White;
@@ -425,17 +428,11 @@ namespace Kor.Operations.PMTools
         {
             var atRiskOrCriticalCount = group.AtRiskOrCriticalCount;
             if (atRiskOrCriticalCount > 0)
-                WriteRiskCell(cell, $"{atRiskOrCriticalCount} at risk");
+                WriteRiskCell(cell, $"{atRiskOrCriticalCount} at risk", "At Risk");   // the colour is the level's: "2 at risk" is no level, and was filled green
             else if (group.NothingRated)
                 cell.Value = DeliveryConfidenceCalculator.NoBudgetStatus;
             else if (group.WatchCount > 0)   // third review, 3-31d: jobs on Watch are not "Healthy"
-            {
-                cell.Value = $"{group.WatchCount} on watch";
-                cell.Style.Font.Bold = true;
-                cell.Style.Font.FontColor = XLColor.White;
-                cell.Style.Fill.BackgroundColor = RiskColor("Watch");
-                cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-            }
+                WriteRiskCell(cell, $"{group.WatchCount} on watch", "Watch");
             else
             {
                 cell.Value = "Healthy";

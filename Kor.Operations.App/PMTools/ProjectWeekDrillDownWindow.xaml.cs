@@ -66,7 +66,8 @@ namespace Kor.Operations.PMTools
 
         internal static string BuildSummary(ProjectDetailRow project, StaffUtilizationRow staff)
         {
-            return $"{project.Wbs1}   {project.Phase}   {project.TotalHrs:0.0} hrs over {staff.PeriodSpan}   {project.PctOfTotal:P0} of total";
+            var head = $"{project.Wbs1}   {project.Phase}   {project.TotalHrs:0.0} hrs over {staff.PeriodSpan}";
+            return project.PctOfTotal is double share ? $"{head}   {share:P0} of total" : head;   // third review, 3-26: no share, no words about one
         }
 
         private List<WeekDetailRow> LoadWeekRowsForProject(OdbcConnection cn, DateTime startDate, DateTime endDate)

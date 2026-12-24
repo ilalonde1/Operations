@@ -14,7 +14,7 @@ namespace Kor.Operations.Financials;
 // year's rate (final or provisional) and its Canadian amount; then one closing line that ties the sum of the years to
 // the total shown, so the two never look like a contradiction:
 //     sum of the years + "Difference from converting the whole at this year's rate" = the US dollar part of the total shown.
-// Read per year on demand, for the one job, client or total opened (BillingSql.UsaBilledPerYear); never for every row.
+// Read per period on demand, for the one job, client or total opened (BillingSql.UsaBilledPerPeriod); never for every row.
 // Canadian-dollar jobs have no split: with no US dollars there is nothing to show (Build returns null).
 
 /// <summary>One year of a split: the US dollars invoiced in it, the year's rate under the rule, and their Canadian amount.
@@ -58,14 +58,18 @@ public sealed record FxYearSplit(IReadOnlyList<FxSplitYear> Years, int PositionY
             .Select(y =>
             {
                 var rate = fx.ForYear(y.Year, configuredUse);
-                return new FxSplitYear(y.Year, y.Usd, rate.Rate, rate.IsProvisional, y.Usd * rate.Rate, FxRates.EnteredFinalAwaitsConfirmation(rate), FxRates.BasisWords(rate));
+                return new FxSplitYear(y.Year, y.Usd, rate.Rate, rate.IsProvisional, y.Usd * rate.Rate, FxRates.EnteredFinalAwaitsConfirmation(rate), FxRates.BasisWords(rate, sayWhyConfigured: false));
             }).ToList();
         if (years.Count == 0) return null;
         var position = fx.Position(configuredUse);
-        return new FxYearSplit(years, position.Year, position.Rate, position.IsProvisional) { PositionBasis = FxRates.BasisWords(position) };
+        return new FxYearSplit(years, position.Year, position.Rate, position.IsProvisional) { PositionBasis = FxRates.BasisWords(position, sayWhyConfigured: false) };
     }
 
-    /// <summary>The lines a detail shows, in order: the heading, one per year, the sum, the closing line, the total as shown.</summary>
+    /// <summary>Why a configured rate is used, said once under the years that use one.</summary>
+    public const string ConfiguredNote = "A configured rate is used where no published daily rate applies to the year.";
+
+    /// <summary>The lines a detail shows, in order: the heading, one per year, the sum, the closing line, the total as shown, and
+    /// <see cref="ConfiguredNote"/> when a rate is a configured one.</summary>
     public IReadOnlyList<string> Lines()
     {
         static string M(decimal v) => v.ToString("#,0.00", CultureInfo.InvariantCulture);
@@ -82,6 +86,7 @@ public sealed record FxYearSplit(IReadOnlyList<FxSplitYear> Years, int PositionY
         lines.Add($"Sum of the years: USD {M(UsdTotal)} = CAD {M(CadByYear)}");
         lines.Add($"{ClosingLineName}: CAD {M(Difference)}");
         lines.Add($"In the total shown: USD {M(UsdTotal)} x {FxRates.RateText(PositionRate)}, the {PositionYear} rate ({Kind(PositionIsProvisional, PositionBasis)}) = CAD {M(CadAsShown)}");
+        if (Years.Select(y => y.Basis).Append(PositionBasis).Any(b => b.StartsWith(FxRates.ConfiguredShort, StringComparison.Ordinal))) lines.Add(ConfiguredNote);
         return lines;
     }
 

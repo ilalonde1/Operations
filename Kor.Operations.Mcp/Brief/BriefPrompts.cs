@@ -32,7 +32,7 @@ The response must parse as JSON on the first try.
 Surface the 1-2 most strategically important findings about KOR's financial health this week.
 Things to look at: cash trajectory implied by the AR aging stack, working-capital efficiency
 (billing pace vs. spend pace), revenue trend by Org (Vancouver / LA / SD), margin distribution
-across active projects, and concentration of old receivable balances (age is days since the invoice date; KOR has no due dates, so never say overdue). The audience is the COO; do
+across active projects, and concentration of old receivable balances (age is days since the due date when an invoice has one, else since the invoice date; never say overdue of an invoice with no due date). The audience is the COO; do
 not explain basic terms. Pick the signal that matters and explain the strategic implication."),
 
         BriefSection.PortfolioHealth => (AnalystOverlay, @"

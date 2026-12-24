@@ -28,7 +28,7 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 ///
 /// CLASS K5 (third review, 23 Dec 2026; rows 2-5b, D18, 3-10c): one read of the timesheets stopped at today and its twin did not, so
 /// a line dated ahead counted in the hours and not in the cost beside them. <see cref="EveryReadOfTheTimesheets_HasAnUpperDate"/>
-/// COMPARES: every "FROM ... tkDetail" in the same files is followed, before its GROUP BY, ORDER BY or the end of its text, by an upper
+/// COMPARES: every "FROM ... tkDetail" in the same folders and in Kor.Operations.App/Compensation is followed, before its GROUP BY, ORDER BY or the end of its text, by an upper
 /// bound on TransDate: JobCostSql.NotAfterToday, or "TransDate &lt;" with a date or a parameter.
 /// DOES NOT COMPARE: that the bound is the right day; reads of the ledgers and of PRSummaryMain (rows 1-8c and 1-13c, package 1);
 /// SQL built outside the scanned folders. A same-class fault it would NOT catch: a read bound at the end of the week
@@ -116,7 +116,7 @@ public sealed class OneClockInSqlTests(ITestOutputHelper output)
         while (repo is not null && !Directory.Exists(Path.Combine(repo.FullName, "Kor.Operations.Business"))) repo = repo.Parent;
         Assert.NotNull(repo);
         var (reads, open) = (0, new List<string>());
-        foreach (var file in Roots.SelectMany(r => Directory.EnumerateFiles(Path.Combine(repo!.FullName, r), "*.cs", SearchOption.AllDirectories))
+        foreach (var file in Roots.Append(Path.Combine("Kor.Operations.App", "Compensation")).SelectMany(r => Directory.EnumerateFiles(Path.Combine(repo!.FullName, r), "*.cs", SearchOption.AllDirectories))
                      .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
                               && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
         {

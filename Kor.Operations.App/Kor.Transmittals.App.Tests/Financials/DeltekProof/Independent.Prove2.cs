@@ -332,7 +332,7 @@ internal sealed partial class Independent
         _f.Declare(p + "critical trend, jobs listed [n]");
         foreach (var j in jobs.Where(j => j.Level == 0)) _f.Put(p + "critical trend, jobs listed [n]", j.W1, 1.0);
         foreach (var (name, v) in new[] { ("invoiced trend", Series("Invoiced trend [$]")), ("AR trend", Series("AR trend [$]")), ("critical trend", weekly.Select(w => (double)w.Counts[2]).ToArray()) })
-            foreach (var (part, value) in new[] { ("Min", v.Min()), ("Max", v.Max()), ("Points", v.Length), ("Latest", v[^1]) }) _f.Put(p + "trend lines, lowest, highest and points [$0]", $"{name}/{part}", value);
+            foreach (var (part, value) in TrendLines(v)) _f.Put(p + "trend lines, lowest, highest and points [$0]", $"{name}/{part}", value);
         double[] Series(string g) => _f.Groups[x + g].OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => r.Value).ToArray();
 
         // The project rows behind the two trends: invoiced over the last 3 closed months, and open AR today.

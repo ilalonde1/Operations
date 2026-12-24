@@ -50,7 +50,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                         <Border Background="White" CornerRadius="3" Width="16" Height="16" Margin="0,0,8,0" BorderBrush="#FCA5A5" BorderThickness="1"/>
                         <TextBlock FontSize="12" Foreground="{StaticResource Text.Secondary}" VerticalAlignment="Center" TextWrapping="Wrap">
-                            <Run FontWeight="SemiBold" Foreground="#DC2626" Text="Red text:"/> Invoices more than 90 days old. Days are counted from the invoice date: no open invoice in Deltek has a due date (one that had would be counted from it). Collection risk. May need a call to the client.
+                            <Run FontWeight="SemiBold" Foreground="#DC2626" Text="Red text:"/> Invoices more than 90 days old. Days are counted from the invoice's due date, or from its invoice date when it has no due date. Collection risk. May need a call to the client.
                         </TextBlock>
                     </StackPanel>
                 </StackPanel>

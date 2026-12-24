@@ -320,10 +320,11 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
 
         /// <summary>Row 1-5b (third review, 23 Dec): one row of the split by year. An invoice line with no period is in the total the
         /// split opens from (BillingSql.BilledPerWbs1 keeps it), so it is kept here on the "no year" line (FxRates.NoYear) and the years
-        /// still add up; it used to be skipped. Null only when there is no amount.</summary>
-        internal static (int Year, decimal Usd)? BilledYearRow(object? year, object? usd)
+        /// still add up; it used to be skipped. The year is read by the one period parser: a period that is no month (202513) is on that
+        /// line too, at this year's rate as everywhere else, not in the year its number begins with. Null only when there is no amount.</summary>
+        internal static (int Year, decimal Usd)? BilledPeriodRow(object? period, object? usd)
             => usd is null or DBNull ? null
-             : (year is null or DBNull ? FxRates.NoYear : Convert.ToInt32(year, CultureInfo.InvariantCulture), Convert.ToDecimal(usd, CultureInfo.InvariantCulture));
+             : (period is null or DBNull ? FxRates.NoYear : FxRates.ReadPeriod(Convert.ToInt32(period, CultureInfo.InvariantCulture)).Year, Convert.ToDecimal(usd, CultureInfo.InvariantCulture));
 
         private static List<(int Year, decimal Usd)> LoadUsaBilledByYearSync(VpOdbcDsnFactory factory, string catalog, List<string> wbs1List, CancellationToken ct)
         {
@@ -335,14 +336,14 @@ GROUP BY t.WBS1, t.Employee, em.FirstName, em.LastName";
             {
                 using var cmd = cn.CreateCommand();
                 cmd.CommandTimeout = SqlTimeouts.Batch;
-                cmd.CommandText = BillingSql.UsaBilledPerYear(catalog, MakeInListPlaceholders(chunk.Count)) + ";";
+                cmd.CommandText = BillingSql.UsaBilledPerPeriod(catalog, MakeInListPlaceholders(chunk.Count)) + ";";
                 AddInListParameters(cmd, chunk);
                 using var reg = ct.Register(() => { try { cmd.Cancel(); } catch { /* best-effort cancel; may race with disposal */ } });
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (BilledYearRow(r.IsDBNull(0) ? null : r.GetValue(0), r.IsDBNull(1) ? null : r.GetValue(1)) is { } row) byYear.Add(row);
+                    if (BilledPeriodRow(r.IsDBNull(0) ? null : r.GetValue(0), r.IsDBNull(1) ? null : r.GetValue(1)) is { } row) byYear.Add(row);
                 }
             }
             return byYear;
@@ -1719,9 +1720,6 @@ LEFT JOIN [{catalog}].dbo.PR pr
             return (result, note);
         }
 
-        /// <summary>D16: the key of invoice lines that hold no period.</summary>
-        internal const string NoPeriod = "no period";
-
         /// <summary>
         /// Fee billed per period over client jobs only, in CAD. Codex E7 (row 10464, 21 Dec): the Revenue Forecast's
         /// "historical billings" held the intercompany and overhead jobs too, so 202605 read 511,438 where client billing was
@@ -1742,6 +1740,9 @@ LEFT JOIN [{catalog}].dbo.PR pr
             }
             return byPeriod;
         }
+
+        /// <summary>D16: the key of invoice lines that hold no period.</summary>
+        internal const string NoPeriod = "no period";
 
         /// <summary>The latest month with billing, or default when there is none.</summary>
         internal static DateTime HistoryEnd(IReadOnlyDictionary<DateTime, double> billedByMonth)

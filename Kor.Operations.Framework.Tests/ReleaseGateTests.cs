@@ -572,6 +572,29 @@ public class ReleaseGateTests
     /// the same wrong way.
     /// KnownOpen (row, file, package): none. The class has no instance outside this package's files (classes.md, K12: 22 of 22 here).
     /// </summary>
+    /// <summary>January: the app offers Year to date only from the year's 28th day, so a staff period group stands for five until then and for six
+    /// from then on. The gate is exact on both sides of that day, and no other group's count moves.</summary>
+    [Theory]
+    [InlineData("2027-01-01T09:00:00-08:00", 5, true)]
+    [InlineData("2027-01-01T09:00:00-08:00", 6, false)]
+    [InlineData("2027-01-27T23:00:00-08:00", 5, true)]
+    [InlineData("2027-01-28T00:30:00-08:00", 5, false)]
+    [InlineData("2027-02-01T09:00:00-08:00", 6, true)]
+    [InlineData("2027-02-01T09:00:00-08:00", 5, false)]
+    public void InJanuary_TheStaffPeriodsAreTheOnesTheAppOffersThatDay(string ran, int held, bool passes)
+    {
+        const string leave = "8 Staff Utilization / {period} / Leave [h]", fees = "1 Overview / {scope} / Total Fees [$]";
+        var on = DateTimeOffset.Parse(ran, System.Globalization.CultureInfo.InvariantCulture);
+        var listed = ReleaseGate.ListedOn(new Dictionary<string, int> { [leave] = 6, [fees] = 2 }, on);
+        Assert.Equal((passes, 2), (listed[leave] == held, listed[fees]));
+        // and Judge asks it with the day the result says it started
+        var json = JsonNode.Parse(Result(startedAt: ran))!.AsObject();
+        foreach (var c in json["cases"]!.AsArray()) if ((string?)c!["group"] == "1 Overview / revenue [$]") c["pattern"] = leave;
+        var lists = ListsOf(json.ToJsonString()) is var l ? new ReleaseGate.ProofLists(new Dictionary<string, int>(l.Groups) { [leave] = 6 }, l.Metrics) : null;
+        var said = Judge(Ran(json.ToJsonString()), lists: lists).Reasons.Single(r => r.StartsWith("group " + leave, StringComparison.Ordinal));
+        Assert.Equal($"group {leave}: the checked-in list has {(on.DayOfYear < 28 ? 5 : 6)}, the result 1", said);
+    }
+
     private static List<Mutation> Mutations()
     {
         var (good, again, pausedDiffers) = Passing();

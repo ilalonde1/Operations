@@ -722,10 +722,10 @@ public sealed class WordsAndLabelsRow10571Tests
         Assert.Contains($"({(split.Years[0].IsProvisional ? "provisional" : "final")}, {FinancialCaveats.UsRateAwaitingShort})", lines[1], StringComparison.Ordinal);
         // Words only: the year's figures, the sum and the closing line are what they were.
         Assert.Equal((2025, 50_000m, 1.3985m, false, 69_925.00m), (split.Years[0].Year, split.Years[0].Usd, split.Years[0].Rate, split.Years[0].IsProvisional, split.Years[0].Cad));
-        Assert.Equal("2026: USD 10,000.00 x 1.39 (provisional: 1 daily rates to 21 Dec 2026) = CAD 13,900.00", lines[2]);
+        Assert.Equal("2026: USD 10,000.00 x 1.39 (provisional: 1 daily rate to 21 Dec 2026) = CAD 13,900.00", lines[2]);
         Assert.Equal("Sum of the years: USD 60,000.00 = CAD 83,825.00", lines[3]);
         Assert.Equal("Difference from converting the whole at this year's rate: CAD -425.00", lines[4]);
-        Assert.Equal("In the total shown: USD 60,000.00 x 1.39, the 2026 rate (provisional: 1 daily rates to 21 Dec 2026) = CAD 83,400.00", lines[5]);
+        Assert.Equal("In the total shown: USD 60,000.00 x 1.39, the 2026 rate (provisional: 1 daily rate to 21 Dec 2026) = CAD 83,400.00", lines[5]);
         Assert.Equal(1, lines.Count(l => l.Contains(FinancialCaveats.UsRateAwaitingShort, StringComparison.Ordinal)));
 
         // The same condition as the rate notes: a year's line carries the mark exactly when YearNote marks that year's rate.

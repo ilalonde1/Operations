@@ -340,6 +340,8 @@ GROUP BY CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA' THEN 'USA' E
         cn.Open();
         using var cmd = cn.CreateCommand();
         cmd.CommandTimeout = SqlTimeouts.Batch;
+        // Class K5: time dated after today is not counted. The revenue it is set against has no such cut, on purpose: an invoice entered for a
+        // later month has been issued, and counts everywhere (rule question 5 of the third review).
         cmd.CommandText = $@"
 SELECT
     pr.WBS1,
@@ -357,6 +359,7 @@ LEFT JOIN (
     SELECT WBS1, WBS2, WBS3, SUM(BillExt) AS LaborBillExt
     FROM [{catalog}].dbo.tkDetail
     WHERE COALESCE(LineItemApprovalStatus,'') <> 'R'
+      AND {JobCostSql.NotAfterToday(DateTime.Today)}
     GROUP BY WBS1, WBS2, WBS3
 ) td ON td.WBS1 = pr.WBS1 AND td.WBS2 = pr.WBS2 AND td.WBS3 = pr.WBS3
 WHERE COALESCE(pr.Fee, 0) > 0

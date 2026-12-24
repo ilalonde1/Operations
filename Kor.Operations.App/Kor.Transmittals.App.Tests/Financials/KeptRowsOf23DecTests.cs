@@ -368,9 +368,11 @@ public sealed class KeptRowsOf23DecTests
     [Fact]
     public void AnInvoiceLineWithNoPeriod_IsInTheSplitAndInTheHistoryNote()   // 1-5b, D16
     {
-        Assert.Equal((FxRates.NoYear, 100m), FinancialsService.BilledYearRow(DBNull.Value, 100m));
-        Assert.Equal((2025, 100m), FinancialsService.BilledYearRow(2025, 100m));
-        Assert.Null(FinancialsService.BilledYearRow(2025, DBNull.Value));
+        Assert.Equal((FxRates.NoYear, 100m), FinancialsService.BilledPeriodRow(DBNull.Value, 100m));
+        Assert.Equal((2025, 100m), FinancialsService.BilledPeriodRow(202512, 100m));
+        Assert.Null(FinancialsService.BilledPeriodRow(202512, DBNull.Value));
+        // Package 4's leftover: a period that is no month is of no year; it was priced at the rate of the year its number begins with.
+        foreach (var bad in new[] { 0, 202500, 202513, 189912, 210101 }) Assert.Equal((FxRates.NoYear, 100m), FinancialsService.BilledPeriodRow(bad, 100m));
         var byPeriod = FinancialsService.ClientRevenueByPeriod(new[] { ("", "30001", "CAD", 50.0), ("202611", "30001", "CAD", 70.0) }, Fx);
         Assert.Equal(50.0, byPeriod[FinancialsService.NoPeriod]);
         var note = FinancialsService.RevenueHistoryNote(true, new Dictionary<string, double> { [FinancialsService.NoPeriod] = 50 }, null);

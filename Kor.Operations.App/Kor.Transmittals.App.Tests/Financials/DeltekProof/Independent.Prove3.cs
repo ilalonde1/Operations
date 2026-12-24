@@ -99,7 +99,7 @@ internal sealed partial class Independent
     private ILookup<string, (int Year, decimal Usd)>? _usdByJob;
     /// <summary>The invoices of each US-company job, by the year invoiced, in US dollars.</summary>
     private ILookup<string, (int Year, decimal Usd)> UsdByJob => _usdByJob ??= Invoices.Where(e => _master.TryGetValue(e.W1, out var m) && IsUsa(m.Org))
-        .Select(e => (e.W1, Year: e.Period / 100, Usd: -e.Amount)).ToLookup(e => e.W1, e => (e.Year, e.Usd), Ic);
+        .Select(e => (e.W1, Year: YearOfPeriod(e.Period), Usd: -e.Amount)).ToLookup(e => e.W1, e => (e.Year, e.Usd), Ic);
 
     /// <summary>The US dollars invoiced on the US-company jobs among these, by the year invoiced; a year that nets to nothing is left out.</summary>
     private List<(int Year, decimal Usd)> UsdByYearOf(IEnumerable<string> jobs)

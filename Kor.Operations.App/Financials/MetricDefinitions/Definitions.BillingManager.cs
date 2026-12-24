@@ -221,12 +221,12 @@ internal static partial class FinancialMetricDefinitions
             DisplayName = "FX Provisional Badge",
             Description =
                 "WHAT:\n" +
-                "The selected year's USD/CAD rate is provisional: the year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. The tooltip names the rate, the days it rests on and the last date. Before the rate tables are set up every year uses its configured rate, and a prior-year row uses its OWN year's configured rate too: on the 2026 page the 2025 rows use the configured 2025 rate, so the two pages agree on 2025.\n\n" +
+                "It stands beside any page that holds a US dollar amount, and its tooltip names the USD/CAD rate of each year on the page, the days it rests on and the last date. It reads \"FX provisional\", in amber, while the rate of a year on the page that holds US dollars is provisional: that year is not closed (the rate is the average of the Bank of Canada's daily rates so far and moves as days are added), or no published rate applies. Otherwise it reads \"FX rates\". Before the rate tables are set up every year uses its configured rate, and a prior-year row uses its OWN year's configured rate too: on the 2026 page the 2025 rows use the configured 2025 rate, so the two pages agree on 2025.\n\n" +
                 "WHY IT MATTERS:\n" +
                 "A provisional CAD-equivalent total should not be read as reconciled to the accounting team's final deck.\n\n" +
                 "HOW IT IS CALCULATED:\n" +
-                "Shown when the selected year's rate is provisional. A year whose rate is entered as final shows no badge; for 2025 read this with it:\n\n" + FinancialCaveats.UsRateAwaitingNote,
-            Formula = "IsProvisional == true"
+                "Shown when a US dollar amount is on the page; provisional when the rate of any year holding one is. A page of the 2025 year alone, whose rate is entered as final, reads \"FX rates\"; for 2025 read this with it:\n\n" + FinancialCaveats.UsRateAwaitingNote,
+            Formula = "Shown: a US dollar amount is on the page. Provisional: the rate of any year holding one is provisional"
         };
     }
 }

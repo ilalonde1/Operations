@@ -281,7 +281,7 @@ public sealed class ThirdReviewPackage4Tests
             Assert.Contains("once a day", ProofRegistry.Reasons[key], StringComparison.Ordinal);
             Assert.Contains("last save of each week", ProofRegistry.Reasons[key], StringComparison.Ordinal);
         }
-        Assert.Contains("speaks for the selected year only", ProofRegistry.Reasons["BM_FxProvisional"], StringComparison.Ordinal);
+        Assert.Contains("it shows whenever a US dollar amount is on the page, and says provisional while the rate of any year holding one is", ProofRegistry.Reasons["BM_FxProvisional"], StringComparison.Ordinal);
         Assert.Contains("Nothing compares the badge itself.", ProofRegistry.Reasons["BM_FxProvisional"], StringComparison.Ordinal);
     }
 
@@ -463,6 +463,47 @@ public sealed class ThirdReviewPackage4Tests
         AllMatch(app, own, app.Groups.ContainsKey, 2);
         Assert.Equal(shown, own.Groups["2 Executive / All active / Alert Billing Lagging Burn, shown or not [n]"][""]);
         Assert.Equal(shown == 1 ? 1 : double.NaN, own.Groups["2 Executive / All active / Alert Billing Lagging Burn, jobs listed [n]"][""]);
+    }
+
+    /// <summary>The staff periods of a day, worked out on this side, are the ones the page's picker offers, and the checked-in list is read as
+    /// that many: from 1 to 27 January there is no Year to date, and the live run and the gate expected six on every day.</summary>
+    [Theory]
+    [InlineData(2027, 1, 1, 5)]
+    [InlineData(2027, 1, 27, 5)]
+    [InlineData(2027, 1, 28, 6)]
+    [InlineData(2027, 2, 1, 6)]
+    [InlineData(2026, 12, 31, 6)]
+    public void TheStaffPeriods_AreTheOnesThePageOffersThatDay(int year, int month, int day, int count)
+    {
+        var today = new DateTime(year, month, day);
+        Assert.Equal(Kor.Operations.PMTools.StaffUtilizationPeriod.Options(today).Select(o => (o.Label, o.Days)), Independent.StaffPeriods(today));
+        var listed = ProofRegistry.GroupListOn(today);
+        Assert.Equal(count, Independent.StaffPeriods(today).Count);
+        Assert.Equal(14, listed.Count(g => g.Key.StartsWith("8 Staff Utilization / {period} / ", StringComparison.Ordinal) && g.Value == count));
+        Assert.Equal(ProofRegistry.GroupList().Where(g => !g.Key.Contains("{period}", StringComparison.Ordinal)), listed.Where(g => !g.Key.Contains("{period}", StringComparison.Ordinal)));
+        using var raw = new Raw();
+        raw.Row("EMCompany", "E1", "A", "2020-01-01T00:00:00", "0");
+        Assert.Equal(count, raw.On(today).Only("Staff").Groups.Keys.Count(k => k.StartsWith("8 Staff Utilization / ", StringComparison.Ordinal) && k.EndsWith(" / Projects [n]", StringComparison.Ordinal)));
+    }
+
+    /// <summary>D62a on the proof's own sides: jobs whose first entries are in the running month have no closed month. Both sides run to the
+    /// end and say nothing (blank, no rows) where the page says "No closed month yet"; this side threw on the latest of no months, the app's on reading a blank one.</summary>
+    [Fact]
+    public void AScopeWithNoClosedMonth_IsBlankOnBothSides_AndStopsNeither()
+    {
+        using var raw = new Raw();
+        raw.Job("30001-01", 18_500);
+        raw.Posted("30001-01", 202612, 500);       // December, on 22 December
+        const string p = "2 Executive / All active / ";
+        var own = raw.On(new DateTime(2026, 12, 22)).Only("Executive");
+        var app = new Figures();
+        AppFigures.ClosedMonths(app, p, SyntheticDeltekData.Default() with { BilledSeries = Array.Empty<double>(), RevenueSeries = Array.Empty<double>(), ArSeries = Array.Empty<double>(), SeriesLatestPeriod = "", Billed30 = 0, Billed90 = 0 });
+        AllMatch(app, own, g => app.Groups.TryGetValue(g, out var rows) && rows.Count > 0, 4);
+        // The two trends and the list behind them have no row on either side: a live run would call that "not reached" and refuse, which is right.
+        Assert.Equal(3, app.Groups.Count(g => g.Value.Count == 0 && own.Groups[g.Key].Count == 0));
+        Assert.True(double.IsNaN(own.Groups[p + "Latest period [n]"][""]) && double.IsNaN(own.Groups[p + "Collection exposure [r]"][""]));
+        Assert.Empty(own.Groups[p + "Invoiced trend [$]"]);
+        Assert.Empty(Independent.TrendLines(Array.Empty<double>()));
     }
 
     /// <summary>

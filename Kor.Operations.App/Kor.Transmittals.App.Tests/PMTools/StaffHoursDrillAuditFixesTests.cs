@@ -67,5 +67,8 @@ public sealed class StaffHoursDrillAuditFixesTests
         var text = ProjectWeekDrillDownWindow.BuildSummary(project, staff);
         Assert.DoesNotContain("12 wk", text);
         Assert.Contains("the last 4 weeks", text);
+        Assert.EndsWith(" of total", text, StringComparison.Ordinal);
+        project.PctOfTotal = null;   // the person's hours net to nothing: no share, and no bare "of total"
+        Assert.EndsWith("hrs over the last 4 weeks", ProjectWeekDrillDownWindow.BuildSummary(project, staff), StringComparison.Ordinal);
     }
 }

@@ -124,20 +124,34 @@ public sealed class FxYearSplitTests
         Assert.Equal(217_600.00m, split.CadByYear);
         Assert.Equal(217_600.00m, split.CadAsShown);   // exactly the total as before the rule
         Assert.Equal(0m, split.Difference);
-        Assert.Equal("Difference from converting the whole at this year's rate: CAD 0.00", split.Lines()[^2]);
+        Assert.Equal("Difference from converting the whole at this year's rate: CAD 0.00", split.Lines()[^3]);
+        Assert.Equal(FxYearSplit.ConfiguredNote, split.Lines()[^1]);
     }
 
     [Fact]
-    public void The_on_demand_read_is_the_invoice_lines_of_the_US_dollar_jobs_asked_for_one_row_per_year()
+    public void A_configured_rate_says_why_once_under_the_years()
     {
-        var sql = BillingSql.UsaBilledPerYear("CAT", "?, ?");
+        var configured = new FxConfiguredRates(1.11, 1.12, new Dictionary<int, (double Rate, bool IsProvisional)> { [2023] = (1.23, true), [2024] = (1.24, true) });
+        var rates = FxRates.Build(new[] { new FxDailyRate(new DateOnly(2026, 12, 21), 1.39m) }, Array.Empty<FxYearFinalRate>(), configured, new DateOnly(2026, 12, 22));
+        var lines = FxYearSplit.Build(rates, new[] { (2023, 100m), (2024, 100m) }, FxConfiguredUse.ByYear)!.Lines();
+        Assert.Equal("2023: USD 100.00 x 1.23 (the configured rate, provisional) = CAD 123.00", lines[1]);
+        Assert.Equal("2024: USD 100.00 x 1.24 (the configured rate, provisional) = CAD 124.00", lines[2]);
+        Assert.Equal(FxYearSplit.ConfiguredNote, lines[^1]);
+        Assert.Contains("start on 21 Dec 2026, after 2023", FxRates.YearNote(rates.ForYear(2023)), StringComparison.Ordinal);   // a single year still says its own reason
+        Assert.DoesNotContain(FxYearSplit.ConfiguredNote, FxYearSplit.Build(rates, new[] { (2026, 100m) })!.Lines());
+    }
 
-        Assert.StartsWith("SELECT l.Period / 100 AS Yr, SUM(-l.Amount) AS UsdInvoiced", sql, StringComparison.Ordinal);
+    [Fact]
+    public void The_on_demand_read_is_the_invoice_lines_of_the_US_dollar_jobs_asked_for_one_row_per_period()
+    {
+        var sql = BillingSql.UsaBilledPerPeriod("CAT", "?, ?");
+
+        Assert.StartsWith("SELECT l.Period, SUM(-l.Amount) AS UsdInvoiced", sql, StringComparison.Ordinal);
         Assert.Contains("FROM [CAT].dbo.LedgerAR l", sql, StringComparison.Ordinal);
         Assert.Contains("l.WBS1 IN (?, ?)", sql, StringComparison.Ordinal);
         Assert.Contains("UPPER(LTRIM(RTRIM(COALESCE(pr.Org,'')))) = 'USA'", sql, StringComparison.Ordinal);
         Assert.Contains(BillingSql.IsInvoice("l"), sql, StringComparison.Ordinal);   // the lines of billed to date, so the years add up to it
-        Assert.EndsWith("GROUP BY l.Period / 100", sql, StringComparison.Ordinal);
+        Assert.EndsWith("GROUP BY l.Period", sql, StringComparison.Ordinal);
         Assert.Equal(2, sql.Count(c => c == '?'));                                   // the list of jobs is bound once
     }
 
