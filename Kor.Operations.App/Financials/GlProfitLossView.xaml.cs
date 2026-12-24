@@ -93,9 +93,9 @@ namespace Kor.Operations.Financials
                 PostedPnLGrid,
                 // In Both the charts on screen are the Billed ones. This side draws on its own, never shown: on the shared ones, a posted
                 // load starting or ending emptied or redrew the Billed charts under the Billed cards.
-                new Canvas(),
+                new Canvas { Width = 300, Height = 100 },   // a size of their own: never laid out, they would have none to draw to
                 new System.Windows.Shapes.Polyline(),
-                new Canvas(),
+                new Canvas { Width = 300, Height = 100 },
                 new System.Windows.Controls.Primitives.UniformGrid(),
                 new System.Windows.Controls.Primitives.UniformGrid(),
                 build: postedBuild,

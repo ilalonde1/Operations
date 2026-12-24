@@ -82,7 +82,7 @@ public sealed class ThirdReviewPackage2Tests
         dt.Columns.Add("IsAllZero", typeof(bool));
         foreach (var c in new[] { month, "Current", "Prior", "MoM", "MoMPct", "YTD", "TTM", "PctOfRevenue" }) dt.Columns.Add(c, typeof(decimal));
         dt.Rows.Add("Summary", "Total Revenue", "GrandTotal", DBNull.Value, -1, 1, false, revenue, revenue);
-        return new GlProfitLossService.BuildResult(dt, new[] { 202611 }, new[] { month }, Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202611);
+        return new GlProfitLossService.BuildResult(dt, new[] { 202611 }, new[] { month }, new[] { 5m, -7m }, new[] { 9m, 8m }, new[] { 4m, 15m }, new[] { "Aug", "Sep" }, 202611);
     }
 
     [Fact]
@@ -174,6 +174,10 @@ public sealed class ThirdReviewPackage2Tests
         s.EndBilled(s.Billed.Count - 1);
         s.EndBilled(s.Billed.Count - 1);
         Assert.Contains("FINANCIALS (BILLED P&L)", ask.BuildFullContext(), StringComparison.Ordinal);
+        s.Pick("SideBySideViewRadio");
+        s.EndBilled(s.Billed.Count - 1);
+        s.EndPosted(s.Posted.Count - 1);
+        Assert.Contains("FINANCIALS (POSTED GL P&L)", ask.BuildFullContext(), StringComparison.Ordinal);
     });
 
     /// <summary>In Both the charts are the Billed ones: a posted load, starting or ending, does not touch them (review of 10a2be29).</summary>

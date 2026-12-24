@@ -82,6 +82,7 @@ AFTER THE REVIEW OF 10a2be29 (approved, 7 minor points). Fixed:
    P2.Both_APostedLoad_LeavesTheBilledChartsAlone. On 10a2be29's rule: expected "Oct,Nov", actual "".
  - A load that ended after the tab was left gave Ask the posted figures again. P2.Both_AskContext_...: on that rule "P&L" was still found.
    Coming back to the tab gives Ask both screens again (it was never given them back; this half was not seen failing).
+   The tests' posted loads now carry trend figures, so what is drawn on those charts is drawn in the tests too (the review of 1ade5f1b).
  - The export test opens the two workbooks. The comment on the 8200 and 8300 list says it is the built-in list and not the setting.
 Left: the two files under NEEDS ANOTHER FILE (D73, 1-46a), and BuildContributorRows, which only tests and the Deltek proof
 (AppFigures.Prove2.cs) still call; they are not files of this package. The proof's lists there are of grand totals, which 1-19a does not touch.
