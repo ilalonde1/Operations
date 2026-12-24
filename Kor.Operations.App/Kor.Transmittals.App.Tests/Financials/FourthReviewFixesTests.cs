@@ -51,7 +51,7 @@ public sealed class FourthReviewFixesTests
         typeof(GlProfitLossPresenter).GetField("_lastResult", Any)!.SetValue(presenter, new GlProfitLossService.BuildResult(dt, new[] { 202701 }, new[] { "Jan" }, Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202701));
         var view = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GlProfitLossView));
         typeof(GlProfitLossView).GetField("_postedDrillPresenter", Any)!.SetValue(view, presenter);
-        return ((System.Collections.IEnumerable)typeof(GlProfitLossView).GetMethod("BuildContributorRows", Any)!.Invoke(view, new object[] { rowKind, lineItem, "S" })!).Cast<object>().ToList();
+        return ((System.Collections.IEnumerable)typeof(GlProfitLossView).GetMethod("ContributorRows", Any)!.Invoke(view, new object?[] { rowKind, lineItem, "S", null })!).Cast<object>().ToList();
     }
 
     private static DataTable Statement(object current)

@@ -52,8 +52,8 @@ public sealed class PnlLabelsAndDrillsTests
         typeof(GlProfitLossPresenter).GetField("_lastResult", Any)!.SetValue(presenter, GlResult(dt, "Current"));
         var view = RuntimeHelpers.GetUninitializedObject(typeof(GlProfitLossView));
         typeof(GlProfitLossView).GetField("_postedDrillPresenter", Any)!.SetValue(view, presenter);
-        var row = ((IEnumerable)typeof(GlProfitLossView).GetMethod("BuildContributorRows", Any)!
-            .Invoke(view, new object[] { "SectionTotal", "Total", "Revenue" })!).Cast<object>().Single();
+        var row = ((IEnumerable)typeof(GlProfitLossView).GetMethod("ContributorRows", Any)!
+            .Invoke(view, new object?[] { "SectionTotal", "Total", "Revenue", null })!).Cast<object>().Single();
         string Text(string name) => (string)row.GetType().GetProperty(name)!.GetValue(row)!;
 
         Assert.Equal(100m.ToString("C0", CultureInfo.CurrentCulture), Text("Current"));

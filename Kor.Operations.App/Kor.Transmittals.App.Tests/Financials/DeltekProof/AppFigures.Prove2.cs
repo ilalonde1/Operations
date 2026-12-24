@@ -371,7 +371,7 @@ internal static partial class AppFigures
                 typeof(GlProfitLossView).GetField("_postedDrillPresenter", Any)!.SetValue(view, presenter);
                 foreach (var total in new[] { "Total Revenue", "Total Expenses", "Net Income" })
                 {
-                    var rows = ((System.Collections.IEnumerable)Call(view, "BuildContributorRows", "GrandTotal", total, "")!).Cast<object>().ToList();
+                    var rows = ((System.Collections.IEnumerable)Call(view, "ContributorRows", "GrandTotal", total, "", null)!).Cast<object>().ToList();
                     count = rows.Count;
                     sum = rows.Sum(x => (double)(decimal)x.GetType().GetProperty("CurrentRaw")!.GetValue(x)!);
                     f.Put(p + "contributing lines listed [n]", total, count);

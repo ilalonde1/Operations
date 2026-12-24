@@ -716,9 +716,6 @@ namespace Kor.Operations.Financials
                 : OtherNetsRevenue(result, lineItem) is { } revenue ? $" | % Rev is of {revenue:C0}, the revenue on this row's basis"
                 : " | % Rev is not shown: no month in the range is complete";
 
-        private List<PnLContributorRow> BuildContributorRows(string rowKind, string lineItem, string section)
-            => ContributorRows(rowKind, lineItem, section, null);
-
         /// <summary>The lines a total adds. Third review 1-19a: a section is its name AND its place in the statement
         /// (<paramref name="sectionSort"/>), as the service groups its totals (AddSectionTotals): by the name alone, the total of one of
         /// two sections of one name listed the lines of both. Null: by the name (the callers that have no row).</summary>

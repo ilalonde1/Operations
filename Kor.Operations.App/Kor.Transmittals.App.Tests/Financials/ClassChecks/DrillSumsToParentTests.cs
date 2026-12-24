@@ -29,7 +29,7 @@ namespace Kor.Operations.App.Tests.Financials.ClassChecks;
 ///
 /// COMPARES, through the production code: Sum - the rows add up to the figure (to the cent, the figure's currency):
 /// Executive AR / AR over 60 / backlog / billings / cash accounts / utilization hours / revenue and billing trend rows;
-/// the GL P&amp;L section and grand-total drill (BuildContributorRows over the service's own totals); each Partner
+/// the GL P&amp;L section and grand-total drill (ContributorRows over the service's own totals); each Partner
 /// header against its expanded projects (total, last two months, YoY, every month) and each chart month against the
 /// source rows. Count - the rows are as many as the figure says (delivery risk, over budget). Members - the burn alert
 /// lists the one project of a one-project portfolio that fires it (D65). Share - NOT a sum: each discipline / team share
@@ -621,11 +621,11 @@ public sealed class DrillSumsToParentTests
         svc.GetMethod("AddGrandTotals", S)!.Invoke(null, new[] { dt, cols, income, expense });
     }
 
-    /// <summary>The GL view's own contributor drill (BuildContributorRows) over <paramref name="dt"/>, summed.</summary>
+    /// <summary>The GL view's own contributor drill (ContributorRows) over <paramref name="dt"/>, summed.</summary>
     private static decimal GlContributors(DataTable dt, string rowKind, string lineItem, string section)
     {
         const BindingFlags I = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-        var rows = (IEnumerable)typeof(GlProfitLossView).GetMethod("BuildContributorRows", I)!.Invoke(GlView(dt), new object[] { rowKind, lineItem, section })!;
+        var rows = (IEnumerable)typeof(GlProfitLossView).GetMethod("ContributorRows", I)!.Invoke(GlView(dt), new object?[] { rowKind, lineItem, section, null })!;
         return rows.Cast<object>().Sum(r => (decimal)r.GetType().GetProperty("CurrentRaw")!.GetValue(r)!);
     }
 

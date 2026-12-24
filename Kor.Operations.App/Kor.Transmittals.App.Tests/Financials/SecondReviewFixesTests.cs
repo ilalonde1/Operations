@@ -666,7 +666,7 @@ public sealed class SecondReviewFixesTests
         typeof(GlProfitLossPresenter).GetField("_lastResult", Any)!.SetValue(presenter, new GlProfitLossService.BuildResult(dt, new[] { 202605 }, new[] { "Current" }, Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<decimal>(), Array.Empty<string>(), 202605));
         var view = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GlProfitLossView));
         typeof(GlProfitLossView).GetField("_postedDrillPresenter", Any)!.SetValue(view, presenter);
-        var rows = ((System.Collections.IEnumerable)typeof(GlProfitLossView).GetMethod("BuildContributorRows", Any)!.Invoke(view, new object[] { "GrandTotal", name2, "Summary" })!).Cast<object>().ToList();
+        var rows = ((System.Collections.IEnumerable)typeof(GlProfitLossView).GetMethod("ContributorRows", Any)!.Invoke(view, new object?[] { "GrandTotal", name2, "Summary", null })!).Cast<object>().ToList();
         object? Get(object r, string p) => r.GetType().GetProperty(p)!.GetValue(r);
         Assert.Equal(net2, rows.Sum(r => (decimal)Get(r, "CurrentRaw")!));
         var percents = rows.Sum(r => decimal.Parse(((string)Get(r, "PercentOfRevenue")!).TrimEnd('%', ' ')));
