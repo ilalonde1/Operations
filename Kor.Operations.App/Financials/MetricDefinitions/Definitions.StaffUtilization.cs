@@ -100,7 +100,7 @@ internal static partial class FinancialMetricDefinitions
             Description =
                 "WHAT:\nRecorded labor cost per billable hour for this employee over the chosen period (12 weeks unless changed).\n\n" +
                 "WHY IT MATTERS:\nWhat the timesheets record for each hour of this person's billable time. The cost of admin, non-billable and leave time is spread across the billable hours. If this number is above the rate they bill at, that billing does not cover the recorded cost, and overhead comes on top.\n\n" +
-                "HOW IT IS CALCULATED:\nPeriod Labor Cost / Period Billable Hours.\n" +
+                "HOW IT IS CALCULATED:\nPeriod Recorded Labor Cost / Period Billable Hours.\n" +
                 "Billable hours are timesheet hours on any time code except 70 (Admin) and 80 (Non-Billable), on a real project (its number does not start with a letter, 9 then a letter, or 99).\n" +
                 "A dash when there are no billable hours (e.g., a period of pure admin/leave, or nothing logged).\n\n" + FinancialCaveats.LabourCostAsRecorded,
             Formula = "(SUM RegAmt + OvtAmt + SpecialOvtAmt) / (SUM billable RegHrs + OvtHrs + SpecialOvtHrs)"

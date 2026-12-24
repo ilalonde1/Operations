@@ -100,7 +100,7 @@ public sealed class ThirdReviewPackage5RowsTests
     }
 
     [Fact]
-    public Task YearToDate_IsNotOfferedInAYoungYear_ByAWindowLeftOpen() => StaffUtilizationAuditFixesTests.OnTheApp(async () =>
+    public Task YearToDate_IsNotOfferedInAYoungYear_ByAWindowLeftOpen() => StaffUtilizationAuditFixesTests.OnTheApp(() =>
     {
         var window = new StaffUtilizationWindow(new DeltekOdbcOptions(), new FinancialsOptions()) { ReadFromDeltek = (_, _) => new() };
         var box = (System.Windows.Controls.ComboBox)window.FindName("PeriodBox");
@@ -115,8 +115,18 @@ public sealed class ThirdReviewPackage5RowsTests
         Assert.Same(kept, box.Items[0]);
         window.OfferPeriods(new DateTime(2027, 2, 1));
         Assert.Contains("YTD", Offered());
-        await Task.CompletedTask;
+        return Task.CompletedTask;
     });
+
+    [Fact]
+    public void AFailedLoad_SaysRefresh_WhenThePickerCannotGoBack()
+    {
+        var (four, twelve) = (StaffUtilizationPeriod.Options(new DateTime(2026, 12, 23))[0], StaffUtilizationPeriod.Weeks12);
+        Assert.EndsWith("pick 4 weeks again to retry.", StaffUtilizationWindow.WhatNext(twelve, four, shownIsOffered: true), StringComparison.Ordinal);
+        Assert.EndsWith("Still showing the 12 weeks loaded before; press Refresh to try again.", StaffUtilizationWindow.WhatNext(twelve, four, shownIsOffered: false), StringComparison.Ordinal);
+        Assert.EndsWith("press Refresh to try again.", StaffUtilizationWindow.WhatNext(twelve, twelve, true), StringComparison.Ordinal);
+        Assert.StartsWith("Nothing is shown", StaffUtilizationWindow.WhatNext(null, four, false), StringComparison.Ordinal);
+    }
 
     // ── Row 3-28 (rule question 15) ──
     [Fact]

@@ -85,3 +85,8 @@ FOUND, NOT CHANGED
  LayoutAndFormatsRow10707Tests.Look3_Item2 at 1900 x 1032 fails ("the detail scrolls by 28"). It fails the same on ec95812e without this package.
 
 GREEN, 20:47: the App tests of the classes touched, 792 passed, 1 failed (Look3_Item2, above), 16 skipped of 809; the rate job's 29 of 29.
+ A wider run at 20:53, every Financials test: 1,233 passed, 3 failed, 35 skipped of 1,271. The three are not of this package: Look3_Item2, and
+ LedgerClosingTests D67 and D79, which look for words ("watchlistOnly: true))", "_sideBySidePostedPresenter.ExportAsync(") that seven files of
+ Financials searched at ec95812e do not hold, and this package changes none of those files.
+ After the review (6804): the line of a failed Staff load says Refresh when the period shown is no longer offered
+ (AFailedLoad_SaysRefresh_WhenThePickerCannotGoBack, not seen failing on the old words), and Cost per Billable Hour names the recorded labour cost.

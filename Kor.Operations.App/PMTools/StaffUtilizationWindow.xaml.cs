@@ -168,9 +168,7 @@ namespace Kor.Operations.PMTools
                     PeriodBox.SelectedItem = shown;
                     _periodReady = true;
                 }
-                var next = shown == null ? "Nothing is shown; press Refresh to try again."
-                    : ReferenceEquals(shown, period) ? $"Still showing the {shown.Label} loaded before; press Refresh to try again."
-                    : $"Still showing {shown.Label}; pick {period.Label} again to retry.";
+                var next = WhatNext(shown, period, shown != null && PeriodBox.Items.Contains(shown));
                 _loadError = $"Could not load {period.Label} from Deltek: {ex.Message}. {next}";
                 StatusText.Text = _loadError;
                 return;
@@ -191,6 +189,13 @@ namespace Kor.Operations.PMTools
             view.Refresh();
             UpdateStatus();
         }
+
+        /// <summary>What a failed load says to do. Picking the period again works only when the picker went back to the one shown; it cannot
+        /// when that one is no longer offered (the year to date, in a young year).</summary>
+        internal static string WhatNext(StaffUtilizationPeriod? shown, StaffUtilizationPeriod asked, bool shownIsOffered)
+            => shown == null ? "Nothing is shown; press Refresh to try again."
+             : ReferenceEquals(shown, asked) || !shownIsOffered ? $"Still showing the {shown.Label} loaded before; press Refresh to try again."
+             : $"Still showing {shown.Label}; pick {asked.Label} again to retry.";
 
         private List<StaffUtilizationRow> ReadRows(StaffUtilizationPeriod period, DateTime asOf)
         {
