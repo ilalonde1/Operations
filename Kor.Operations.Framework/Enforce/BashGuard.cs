@@ -17,6 +17,8 @@ namespace Kor.Operations.Framework.Enforce;
 /// trees, <see cref="ShareWalk"/>); discard (only paths not the session's own in a shared checkout, <see cref="Discard"/>);
 /// hard reset (a clean agent worktree passes, <see cref="HardReset"/>); slow Core test (a class filter passes,
 /// <see cref="SlowCore"/>); full App suite (a deliberate run passes, <see cref="AppSuite"/>).</item>
+/// <item>ADDED 25 Dec (row 9645): a wait loop with no time limit (<see cref="WaitLoop"/>) - no brain.Check pattern can see a
+/// loop and its sleep together, since a pattern sees one segment.</item>
 /// <item>NOT HERE: SQL client with no timeout and kill by name are brain.Check rows (kor check-add); python -c backslashes
 /// is retired (the no-inline-Python guard refuses python -c outright).</item>
 /// </list>
@@ -50,7 +52,8 @@ public static partial class BashGuard
                ?? TreeBusy(command, shell, pieces, ctx)
                ?? AppSuite(command, pieces)
                ?? AppHang(command, pieces)
-               ?? SlowCore(command, shell, pieces, ctx);
+               ?? SlowCore(command, shell, pieces, ctx)
+               ?? WaitLoop(command, shell, pieces);
     }
 
     /// <summary>Python's guard_log rule name: the reason up to its first ". ", at most 200 characters.</summary>
