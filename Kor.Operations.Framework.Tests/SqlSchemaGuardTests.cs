@@ -264,4 +264,106 @@ public sealed class SqlSchemaGuardTests : IDisposable
         Assert.DoesNotContain("\"deny\"", output);
         Assert.Equal(0, logged);
     }
+
+    // ---- row 10355: a SELECT naming columns of a table nobody inspected (Ian 17 Dec: "YOU FUCKING GUESSED THE COLUMN NAMES") --
+
+    /// <summary>The exact command of 17 Dec, session 43ffaf60 (transcript line 1962, 17 Dec 19:31 UTC; byte-identical, checked): the lead's sqlcmd SELECT with CreatedUtc /
+    /// SentUtc copied from C# parameter names; SQL answered Msg 207.</summary>
+    private const string Guessed17Dec = """A="/c/VIsual Studio Projects/Redirector/Kor.Transmittals.Redirector/appsettings.json"; CS=$(grep -oP '"KorTransmittalsDb"\s*:\s*"\K[^"]+' "$A"); PW=$(echo "$CS" | grep -oP 'Password=\K[^;]+'); sqlcmd -S "KOR-APP01\SQLEXPRESS" -d KorTransmittals -U transmittals_app -P "$PW" -t 30 -W -s "|" -Q "SET NOCOUNT ON; SELECT TOP 3 t.Id, t.Type, t.CreatedUtc, t.SentUtc FROM dbo.Transmittals t WHERE t.CreatedUtc > DATEADD(hour,-1,SYSUTCDATETIME()) ORDER BY t.CreatedUtc DESC; SELECT TOP 5 r.LinkId, LEFT(r.TargetUrl,60) AS Target FROM dbo.RedirectTargets r JOIN dbo.Transmittals t ON t.Id=r.TransmittalId WHERE t.CreatedUtc > DATEADD(hour,-1,SYSUTCDATETIME()); SELECT TOP 5 c.ClickedAt, c.LinkId FROM dbo.ClickEvents c WHERE c.ClickedAt > DATEADD(hour,-1,SYSUTCDATETIME()) ORDER BY c.ClickedAt DESC" 2>&1 | head -30""";
+
+    private const string Sqlcmd = "sqlcmd -S \"KOR-APP01\\SQLEXPRESS\" -d KorTransmittals -t 30 -W -Q ";
+
+    private static string InformationSchema(params string[] tables) =>
+        Sqlcmd + "\"SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME IN (" +
+        string.Join(", ", tables.Select(t => $"'{t}'")) + ") ORDER BY TABLE_NAME, ORDINAL_POSITION\"";
+
+    [Fact]
+    public void Row10355_The17DecGuessedSelect_IsRefused_NamingItsThreeTables_AndIansWords()
+    {
+        var r = Judge(Guessed17Dec);
+        Assert.NotNull(r);
+        Assert.Equal(new[] { "dbo.ClickEvents", "dbo.RedirectTargets", "dbo.Transmittals" }, r!.Tables);
+        Assert.StartsWith("SCHEMA NOT CHECKED: this SELECT names columns of dbo.ClickEvents, dbo.RedirectTargets, dbo.Transmittals", r.Rule);
+        Assert.Contains("board row 10355", r.Reason);
+        Assert.Contains("YOU FUCKING GUESSED THE COLUMN NAMES", r.Reason);
+        Assert.Contains("sys.columns", r.Reason);
+    }
+
+    [Fact]
+    public void Row10355_The17DecSelect_AfterAnInformationSchemaRead_IsAllowed_AndOnlyTheTablesRead_Count()
+    {
+        Assert.Null(Judge(Guessed17Dec, Transcript(Bash(InformationSchema("Transmittals", "RedirectTargets", "ClickEvents")))));
+        var partly = Judge(Guessed17Dec, Transcript(Bash(InformationSchema("Transmittals"))));
+        Assert.Equal(new[] { "dbo.ClickEvents", "dbo.RedirectTargets" }, partly!.Tables);
+        Assert.Null(Judge(InformationSchema("Transmittals", "RedirectTargets", "ClickEvents") + " && " + Guessed17Dec));   // in one command
+    }
+
+    [Fact]
+    public void Row10355_The17DecSelect_ThroughTheHook_IsDenied_AndAllowedAfterTheRead()
+    {
+        var (output, logged) = Run(Payload(Guessed17Dec, _dir, Transcript()), "--only", "sql-schema", "--no-log");
+        Assert.StartsWith("SCHEMA NOT CHECKED: this SELECT names columns", Reason(output));
+        Assert.Equal(0, logged);
+        (output, logged) = Run(Payload(Guessed17Dec, _dir, Transcript(Bash(InformationSchema("Transmittals", "RedirectTargets", "ClickEvents")))), "--only", "sql-schema");
+        Assert.DoesNotContain("\"deny\"", output);
+        Assert.Equal(0, logged);
+    }
+
+    [Theory]
+    [InlineData(Oq + " -q \"SELECT * FROM KorStandards.oversight.Commitment\"")]                              // SELECT *
+    [InlineData(Oq + " -q \"SELECT TOP 5 * FROM oversight.Commitment c WITH (NOLOCK)\"")]                      // TOP, alias, hint
+    [InlineData(Oq + " -q \"SET NOCOUNT ON; SELECT COUNT(*) AS n FROM oversight.Commitment;\"")]               // COUNT(*)
+    [InlineData(Oq + " -q \"SELECT c.name FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id WHERE t.name = 'Commitment'\"")]   // sys.columns
+    [InlineData(Oq + " -q \"SELECT COLUMN_NAME FROM KorStandards.INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'Commitment'\"")]             // INFORMATION_SCHEMA
+    [InlineData(Oq + " -q \"SELECT name, create_date FROM sys.tables WHERE schema_id = 1\"")]                  // any sys.* read
+    [InlineData(Oq + " -q \"SELECT Id, What INTO #t FROM #board WHERE Id > 5\"")]                              // temp tables
+    [InlineData(Oq + " -q \"SELECT Id, What FROM Commitment WHERE Id = 5\"")]                                  // unqualified
+    [InlineData(Oq + " -q \"SELECT DB_NAME() AS db, SYSUTCDATETIME() AS now, @@VERSION AS v\"")]               // no table
+    [InlineData(Oq + " -q \"SELECT N'SELECT What FROM oversight.Commitment WHERE Id = 1' AS said\"")]         // SQL in a string
+    [InlineData("cat > \"$S/q.sql\" <<'EOF'\nSELECT What, DoneWhen FROM oversight.Commitment WHERE Id = 10355;\nEOF")]   // a heredoc to a file
+    [InlineData("git commit -q -m \"Row 10355: SELECT What FROM oversight.Commitment WHERE Id = 1 is judged\"")]          // a commit message
+    [InlineData("python -I tools/kor_task.py done 10355 --says \"SELECT What FROM oversight.Commitment WHERE Id = 1\"")]  // a --says
+    public void Row10355_TheseSelectsPass(string command) => Assert.Null(Judge(command));
+
+    [Fact]
+    public void Row10355_SelectStarWithAWhere_NamesAColumn_AndIsJudgedLikeAnyOther()
+    {
+        const string star = Oq + " -q \"SELECT * FROM KorStandards.oversight.Commitment WHERE Id = 10355\"";
+        Assert.Equal(new[] { "oversight.Commitment" }, Judge(star)!.Tables);
+        Assert.Equal(new[] { "oversight.Commitment" }, Judge(Oq + " -q \"SELECT * FROM oversight.Commitment ORDER BY Id DESC\"")!.Tables);
+        Assert.Null(Judge(star, Transcript(Bash(Oq + " -q \"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID('oversight.Commitment')\""))));
+    }
+
+    [Fact]
+    public void Row10355_AColumnNamingSelectOnAnInspectedTable_IsAllowed_InTheCommand_EarlierOrInTheParent()
+    {
+        const string look = Oq + " -q \"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID('oversight.Commitment')\"";
+        const string select = Oq + " -q \"SELECT What, DoneWhen, Budget FROM KorStandards.oversight.Commitment WHERE Id = 10355\"";
+        Assert.NotNull(Judge(select));
+        Assert.Null(Judge(look + " && " + select));
+        Assert.Null(Judge(select, Transcript(Bash(look))));
+        var main = Transcript(Bash(look));
+        CommitScopeGuardTests.WriteCalls($"{Path.ChangeExtension(main, null)}/subagents/agent-s1.jsonl", new[] { Bash("git status") });
+        Assert.Null(Judge(select, main, agent: "s1"));
+        var file = File_("select.sql", "SELECT What FROM oversight.Commitment c JOIN oversight.Review r ON r.Commitment = c.Id;");
+        Assert.Equal(new[] { "oversight.Commitment", "oversight.Review" }, Judge($"{Oq} -i \"{file}\"")!.Tables);   // an -i file is read
+    }
+
+    [Fact]
+    public void Row10355_StatementsAreJudgedApart_AndWritesKeepTheirOwnRefusal()
+    {
+        // a bare SELECT * then a column-naming one, no ';' between: only the second table is named
+        Assert.Equal(new[] { "oversight.Review" },
+            Judge(Oq + " -q \"SELECT * FROM oversight.Commitment SELECT Verdict FROM oversight.Review WHERE Id = 1\"")!.Tables);
+        // a UNION is one statement
+        Assert.Equal(new[] { "oversight.Commitment", "oversight.Review" },
+            Judge(Oq + " -q \"SELECT * FROM oversight.Commitment UNION ALL SELECT Id FROM oversight.Review\"")!.Tables);
+        // a DELETE's own target is a write (the write refusal), the subquery's table a read
+        var r = Judge(Oq + " -q \"DELETE FROM scratch.Old WHERE Id IN (SELECT Id FROM scratch.Kept WHERE Gone = 1)\"");
+        Assert.Equal(new[] { "scratch.Old", "scratch.Kept" }, r!.Tables);
+        Assert.StartsWith("SCHEMA NOT CHECKED: this writes to scratch.Old", r.Rule);
+        Assert.Contains("this SELECT names columns of scratch.Kept", r.Reason);
+        // INSERT ... SELECT * names no column of its source
+        Assert.Equal(new[] { "scratch.Copy" }, Judge(Oq + " -q \"INSERT INTO scratch.Copy SELECT * FROM scratch.Source\"")!.Tables);
+    }
 }

@@ -66,6 +66,7 @@ public static class SqlSchemaGuard
         var runs = SqlWriteCutGuard.SqlRuns(tool, command, cwd, read);
         if (runs is null) return null;
         var writes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // table -> schema.table as written
+        var reads = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);    // row 10355: a SELECT naming its columns
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Inspected(command, known);
         foreach (var run in runs)
@@ -74,25 +75,110 @@ public static class SqlSchemaGuard
             if (run.File is not null && WrittenHere(command, run.File)) continue;   // its disk copy is not what will run
             Inspected(run.Sql, known);
             foreach (var (table, shown) in Targets(run.Sql)) writes.TryAdd(table, shown);
+            foreach (var (table, shown) in Reads(run.Sql)) reads.TryAdd(table, shown);
         }
-        var open = writes.Where(w => !known.Contains(w.Key)).ToList();
-        if (open.Count == 0) return null;
+        var openWrites = writes.Where(w => !known.Contains(w.Key)).ToList();
+        var openReads = reads.Where(w => !known.Contains(w.Key) && !writes.ContainsKey(w.Key)).ToList();
+        if (openWrites.Count == 0 && openReads.Count == 0) return null;
         if (history() is not { } calls) return null;
         foreach (var text in Texts(calls, cwd, read)) Inspected(text, known);
-        open = open.Where(w => !known.Contains(w.Key)).ToList();
-        if (open.Count == 0) return null;
-        var tables = open.Select(w => w.Value).ToList();
-        return new Refusal(tables,
-            "SCHEMA NOT CHECKED: this writes to " + string.Join(", ", tables) + " and nothing in this session has read its columns.\n" +
-            "On 2026-10-08 NEWID() was written into a bigint IDENTITY column because a SIMILAR table used a GUID -- assumed by analogy, " +
-            "failed at run time.\n" +
-            "Run this first, then re-issue the write:\n" +
+        openWrites = openWrites.Where(w => !known.Contains(w.Key)).ToList();
+        openReads = openReads.Where(w => !known.Contains(w.Key)).ToList();
+        if (openWrites.Count == 0 && openReads.Count == 0) return null;
+        var written = openWrites.Select(w => w.Value).ToList();
+        var named = openReads.Select(w => w.Value).ToList();
+        var lines = new List<string>();
+        if (written.Count > 0)
+            lines.Add("SCHEMA NOT CHECKED: this writes to " + string.Join(", ", written) + " and nothing in this session has read its columns.");
+        if (named.Count > 0)
+            lines.Add("SCHEMA NOT CHECKED: this SELECT names columns of " + string.Join(", ", named) + " and nothing in this session has read its columns.");
+        if (written.Count > 0)
+            lines.Add("On 2026-10-08 NEWID() was written into a bigint IDENTITY column because a SIMILAR table used a GUID -- assumed by analogy, " +
+                      "failed at run time.");
+        if (named.Count > 0)
+            lines.Add("On 17 Dec 2026 (board row 10355) a SELECT on KorTransmittals.dbo.Transmittals named CreatedUtc and SentUtc, copied from C# " +
+                      "parameter names and never read from the table, and SQL refused it (Msg 207). Ian: \"YOU FUCKING GUESSED THE COLUMN NAMES??????? " +
+                      "... HOW DOES THAT MAKE IT THROUGH OUR FRAMEWORK\".");
+        lines.Add("Read that table's columns first (sys.columns), then re-issue the " + (written.Count > 0 ? "write" : "SELECT") + ":");
+        return new Refusal(written.Concat(named).ToList(), string.Join("\n", lines) + "\n" +
             "  SELECT c.name, t2.name AS type, c.is_nullable, c.is_identity\n" +
             "  FROM sys.columns c\n" +
             "  JOIN sys.tables t ON t.object_id = c.object_id\n" +
             "  JOIN sys.types t2 ON t2.user_type_id = c.user_type_id\n" +
             "  WHERE t.name = '<Table>' ORDER BY c.column_id;\n" +
+            (named.Count > 0 ? "(SELECT * or COUNT(*) naming no column, and reads of sys.* / INFORMATION_SCHEMA.*, are never refused.)\n" : "") +
             "(kor enforce, sql_schema: only SQL that runs is judged - sqlcmd / Invoke-Sqlcmd -Q/-i, oq.py -q/-i, Invoke-KorSqlScript.)");
+    }
+
+    private static readonly Regex Source = new(@"\b(?:FROM|JOIN)\s+" + Name + @"(?!\s*\()", O, T);
+    private static readonly Regex DeleteBefore = new(@"\bDELETE\s+" + Top + @"\z", O, T);
+    private static readonly Regex SelectWord = new(@"\bSELECT\b", O, T);
+    private static readonly Regex SetOp = new(@"\b(?:UNION|ALL|EXCEPT|INTERSECT)\s*\z", O, T);
+    private const string Plain = @"[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*){1,3}";
+    /// <summary>A SELECT that names no column: SELECT [TOP n] [DISTINCT] * | COUNT(*) [AS x] FROM one table [alias] [WITH (NOLOCK)], nothing after.</summary>
+    private static readonly Regex Bare = new(@"\A\s*SELECT\s+(?:TOP\s*\(?\s*\d+\s*\)?\s+(?:PERCENT\s+)?)?(?:DISTINCT\s+)?(?:\*|COUNT\s*\(\s*\*\s*\)(?:\s+(?:AS\s+)?[A-Za-z_]\w*)?)\s+FROM\s+"
+                                             + Plain + @"(?:\s+(?:AS\s+)?[A-Za-z_]\w*)?(?:\s+WITH\s*\(\s*NOLOCK\s*\))?\s*\z", O, T);
+
+    /// <summary>(table, schema.table) of each schema-qualified table a SELECT in <paramref name="sql"/> reads (FROM / JOIN) while
+    /// naming columns somewhere in that statement (row 10355). Not judged: a statement with no SELECT, a SELECT * / COUNT(*)
+    /// naming no column, sys.* and INFORMATION_SCHEMA.*, a DELETE's own target, table-valued functions.</summary>
+    internal static IEnumerable<(string Table, string Shown)> Reads(string sql)
+    {
+        var code = SqlWriteCutGuard.SqlIdentifiers(sql);
+        foreach (var statement in Statements(code))
+        {
+            var first = FirstTopSelect(statement);
+            if (first < 0) continue;
+            if (Bare.IsMatch(statement[first..])) continue;
+            foreach (Match m in Source.Matches(statement))
+            {
+                var parts = Parts(m.Groups["name"].Value);
+                if (parts[..^1].Any(p => p.Equals("sys", StringComparison.OrdinalIgnoreCase) || p.Equals("INFORMATION_SCHEMA", StringComparison.OrdinalIgnoreCase))) continue;
+                if (m.Value.StartsWith("FROM", StringComparison.OrdinalIgnoreCase) && DeleteBefore.IsMatch(statement[..m.Index])) continue;
+                yield return (parts[^1], parts[^2] + "." + parts[^1]);
+            }
+        }
+    }
+
+    /// <summary>The statements of identifier-only SQL: split at ';', at a GO line, and before a second depth-0 SELECT that no
+    /// UNION / EXCEPT / INTERSECT joins to the first (T-SQL needs no ';' between statements).</summary>
+    private static IEnumerable<string> Statements(string code)
+    {
+        foreach (var batch in Regex.Split(code, @"^\s*GO\s*$|;", RegexOptions.Multiline | O, T))
+        {
+            var start = 0;
+            var depth = 0;
+            var seen = false;
+            for (var i = 0; i < batch.Length; i++)
+            {
+                if (batch[i] == '(') depth++;
+                else if (batch[i] == ')') depth--;
+                else if (depth == 0 && (i == 0 || !(char.IsLetterOrDigit(batch[i - 1]) || batch[i - 1] is '_' or '@' or '#'))
+                         && string.Compare(batch, i, "SELECT", 0, 6, StringComparison.OrdinalIgnoreCase) == 0
+                         && (i + 6 >= batch.Length || !(char.IsLetterOrDigit(batch[i + 6]) || batch[i + 6] == '_')))
+                {
+                    if (seen && !SetOp.IsMatch(batch[start..i]))
+                    {
+                        yield return batch[start..i];
+                        start = i;
+                    }
+                    seen = true;
+                }
+            }
+            yield return batch[start..];
+        }
+    }
+
+    /// <summary>Index of the first SELECT at depth 0 (else of any SELECT), -1 when the statement has none.</summary>
+    private static int FirstTopSelect(string statement)
+    {
+        var depth = 0;
+        foreach (Match m in SelectWord.Matches(statement))
+        {
+            depth = statement[..m.Index].Count(ch => ch == '(') - statement[..m.Index].Count(ch => ch == ')');
+            if (depth == 0) return m.Index;
+        }
+        return SelectWord.Match(statement) is { Success: true } any ? any.Index : -1;
     }
 
     /// <summary>(table, schema.table) of each DML target in <paramref name="sql"/> that this script did not CREATE before it.</summary>
