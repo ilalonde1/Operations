@@ -299,9 +299,12 @@ six sessions days old, every message relayed through the lead, four full reruns,
   may read. Rows from before 163 keep NULL. Each lead's rows are shown at session start; work them to zero.
 - **Every commit is reviewed before it is pushed** (Framework F3, 2 Nov): the pre-push hook in every KOR repo refuses a
   commit (made after 2026-11-02 19:36) with no 'approve' in `oversight.Review`. Before pushing, run
-  `python -I "C:/VIsual Studio Projects/Framework/tools/kor_review.py" review` in the repo: one fresh `claude -p`
-  session reviews each unpushed commit (about $0.3-0.6 each) and records its verdict. On 'changes', fix and commit
-  again - never `--no-verify`. Verdicts: `kor_review.py verdicts`, or `oversight.vw_ReviewNow`.
+  `python -I "C:/VIsual Studio Projects/Framework/tools/kor_review.py" review` in the repo ONCE over your whole
+  unpushed range, before push: one fresh `claude -p` session reviews the range (one session per linear unpushed
+  range, #132094) and records its verdict. Never review after each commit: the rule is kor enforce R5, which refuses
+  that in every KOR folder (row 10474; it has a known false allow, #158854); a re-review after 'changes' is allowed.
+  On 'changes', fix and commit again - never `--no-verify`. Verdicts: `kor_review.py verdicts`, or
+  `oversight.vw_ReviewNow`.
 - The full test suite takes about **7 minutes** because ~20 of its tests rebuild both reference
   buildings from real drawings. Do not start one and then keep editing.
 
