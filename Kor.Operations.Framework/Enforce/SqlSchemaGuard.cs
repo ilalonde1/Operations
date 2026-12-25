@@ -13,6 +13,18 @@ namespace Kor.Operations.Framework.Enforce;
 /// db.schema.table) in SQL the command RUNS - read by <see cref="SqlWriteCutGuard.SqlRuns"/> (sqlcmd / Invoke-Sqlcmd -Q/-i,
 /// oq.py -q/-Q/-i, Invoke-KorSqlScript -Path; strings and comments stripped by SqlIdentifiers) - when nothing in this session
 /// inspected that table's columns.
+/// ALSO REFUSES (row 10355, Ian 17 Dec 12:3x: "YOU FUCKING GUESSED THE COLUMN NAMES??????? ... HOW DOES THAT MAKE IT THROUGH OUR
+/// FRAMEWORK"; the lead's sqlcmd SELECT on KorTransmittals.dbo.Transmittals named CreatedUtc / SentUtc copied from C# parameter
+/// names, Msg 207): a SELECT statement in SQL that runs which reads a schema-qualified table (FROM / JOIN) and names ANY column
+/// anywhere in that statement (select list, WHERE, ORDER BY, GROUP BY, ON - judged per statement: split at ';', GO, and a second
+/// top-level SELECT no UNION / EXCEPT / INTERSECT joins), when that table was not inspected - the same evidence and the same
+/// cannot-know allows as the writes. `SELECT * ... WHERE Id = N` names a column and is judged. The rule is "the TABLE was
+/// inspected", not "these columns were": inspection marks names coarsely, so any column of an inspected table passes, and a
+/// table whose name was merely mentioned after a dot in a text that also holds sys.columns counts as inspected.
+/// MEASURED (kor sql-schema selects --since 2026-12-18, 25 Dec, Framework / Operations / StandardDetails transcripts): 145 of 439
+/// answered column-naming SELECT calls would have been refused; 11 of the 145 judged wrong (every refused table had been seen by
+/// a SELECT * or a CREATE TABLE / VIEW read the rule does not count), 134 right (5 of them answered Msg 207). The hook now reads
+/// the transcript on such SELECTs: median 48 ms, worst 285 ms per call (judgement plus the transcript read).
 /// INSPECTION (generous, as the Python: a false allow costs a loud run-time error, a false deny a blocked command): a text holding
 /// sys.columns, INFORMATION_SCHEMA.COLUMNS or sp_help marks every 'quoted' word and every name after a dot in it as inspected. The
 /// texts read: this command and the SQL it runs; every earlier Bash / PowerShell command of the caller's own transcript, and of
@@ -20,7 +32,9 @@ namespace Kor.Operations.Framework.Enforce;
 /// that file gave it or else as on disk; any file the transcript wrote whose name an earlier command names. A table the same
 /// script CREATEs before writing it is inspected.
 /// ALLOWS: temp tables and table variables, unqualified names, SQL as text (a heredoc body written to a file, a commit message,
-/// echo / printf, a grep pattern, a --says / --note, a SendMessage), SELECTs; and when it cannot know - an input it cannot read
+/// echo / printf, a grep pattern, a --says / --note, a SendMessage), a SELECT naming no column (SELECT [TOP n] [DISTINCT] * or
+/// COUNT(*) FROM one table [alias] [WITH (NOLOCK)], nothing after), reads of sys.* and INFORMATION_SCHEMA.* (that IS the
+/// inspection), a statement with no SELECT, table-valued functions; and when it cannot know - an input it cannot read
 /// (a missing file, a .sql the same command writes before it runs it, -Q $var), no transcript, or a transcript longer than
 /// <see cref="StallTranscript.TailBytes"/> (the session's early inspections may lie beyond what a hook reads).
 /// WIDER THAN THE PYTHON: the SQL of an -i file is read (the Python left -i out, its header lines 32-33).
@@ -28,7 +42,13 @@ namespace Kor.Operations.Framework.Enforce;
 /// procedure, dynamic SQL, oqwide.py); see an INSERT without INTO, a DELETE without FROM, or db..T. History limits that can
 /// refuse wrongly (review 5334): an earlier command's relative -i path is resolved from THIS call's cwd; a transcript Write
 /// is read as written (clipped at 20,000 characters, later Edits not applied) in preference to the disk copy.
-/// SAME-CLASS FAULT IT WOULD MISS: `python -I tools/SqlQuery/oqwide.py -q "UPDATE x.T SET ..."` (oqwide.py is not read).
+/// SELECTS IT DOES NOT SEE: a column of an unqualified table (FROM Transmittals), of a table listed after a comma in FROM
+/// (FROM a.T, b.U: only a.T), or of the joined tables of an UPDATE ... FROM / DELETE ... FROM (no SELECT keyword); a wrong column
+/// of an inspected table; a SELECT run through oqwide.py or a program. It does not count as inspection a SELECT * whose output
+/// showed the columns, or a read of the migration's CREATE TABLE (the replay's star / ddl evidence) - those are refused.
+/// SAME-CLASS FAULT IT WOULD MISS: `python -I tools/SqlQuery/oqwide.py -q "UPDATE x.T SET ..."` (oqwide.py is not read); for
+/// SELECTs, `python -I tools/SqlQuery/oqwide.py -q "SELECT t.CreatedUtc FROM dbo.Transmittals t"` - the 17 Dec guess through
+/// oqwide.py instead of sqlcmd passes.
 /// </summary>
 public static class SqlSchemaGuard
 {
@@ -122,7 +142,7 @@ public static class SqlSchemaGuard
     /// <summary>(table, schema.table) of each schema-qualified table a SELECT in <paramref name="sql"/> reads (FROM / JOIN) while
     /// naming columns somewhere in that statement (row 10355). Not judged: a statement with no SELECT, a SELECT * / COUNT(*)
     /// naming no column, sys.* and INFORMATION_SCHEMA.*, a DELETE's own target, table-valued functions.</summary>
-    internal static IEnumerable<(string Table, string Shown)> Reads(string sql)
+    public static IEnumerable<(string Table, string Shown)> Reads(string sql)
     {
         var code = SqlWriteCutGuard.SqlIdentifiers(sql);
         foreach (var statement in Statements(code))

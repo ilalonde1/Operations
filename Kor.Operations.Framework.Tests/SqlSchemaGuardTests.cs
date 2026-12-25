@@ -14,7 +14,11 @@ namespace Kor.Operations.Framework.Tests;
 /// still refuses); the narrowing (heredoc bodies, grep patterns, messages, python heredocs never judged); the widening (an
 /// oq.py -i body is read) and what counts as inspection (a prior command, an -i file's text on disk or as the transcript wrote
 /// it, the parent's transcript for a helper, a CREATE earlier in the script); the cannot-know allows (no transcript, a cut
-/// transcript, an input the same command writes); --only as a comma list.
+/// transcript, an input the same command writes); --only as a comma list. Row 10355 (SELECTs naming columns): the exact 17 Dec
+/// command of session 43ffaf60 refused (three tables, Ian's words), allowed after an INFORMATION_SCHEMA.COLUMNS read of its
+/// tables (one read table leaves the other two refused), both ways through the hook; SELECT * / COUNT(*) / sys.* /
+/// INFORMATION_SCHEMA.* / temp / unqualified / text allowed; SELECT * WHERE Id = N judged; an inspected table allowed (in the
+/// command, earlier, in the parent); statements judged apart, a DELETE target kept a write.
 /// DOES NOT COVER: the replay against the real transcripts (lanes/2026-12-14/sql-schema-port); the installed kor.exe.
 /// SAME-CLASS MISS (documented in the guard): oqwide.py -q "UPDATE ..." is not read (#17105).
 /// </summary>
