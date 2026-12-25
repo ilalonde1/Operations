@@ -15,13 +15,29 @@ namespace Kor.Operations.Framework.Enforce;
 /// NOT REFUSED: another repo (cd, Set-Location, pushd, git -C and literal variables followed by the role guard's ShellWalk); a step
 /// whose failure exits (`step || { ...; exit 1; }`); a later step under an `if` or `[ ]` on the earlier one's result ($?,
 /// PIPESTATUS, LASTEXITCODE, a variable set since, its output file); after a test or build, a later test or build joined with &amp;&amp;.
+/// Since row 10824 also NOT REFUSED: a step after a gate that exits on the earlier step's failure - its status kept by the next step
+/// (x=$?, x=${PIPESTATUS[0]}, $x = $LASTEXITCODE) or read there, then `if [ $x -ne 0 ]; then ...; exit N; fi`, `[ $x -ne 0 ] &amp;&amp;
+/// exit N`, `(( x != 0 )) &amp;&amp; exit N`, `[ $x -eq 0 ] || exit N` or PowerShell's `if ($x -ne 0) { ...; exit N }` (replay: 2 of
+/// the 3 wrong refusals, StandardDetails 22 Dec); and a push behind `grep -q ... APPROVE ... F` where F is the file a kor_review
+/// step after the commit wrote (&gt;, tee, Out-File: KOR.Drafter 15 Dec, the third). Still refused: an if-block that does not exit, an
+/// x kept from another step, an x set again before the gate, $? kept after a pipe, a grep of a file no review in the command wrote.
+/// KNOWN MISS (older than row 10824, tested as such): PowerShell has no fi, so any `if (...)` on the result before the step is read
+/// as gating it, whatever its block does.
+/// R3 SAME-CLASS MISS: `dotnet test X; t=$?; if [ $t -ne 0 ]; then exit 1; fi; ...` where `...` is a script that commits - not git.
 ///
-/// R4 REVIEW YOUR OWN SHA. `kor_review.py review` given a HEAD-relative revision (HEAD, HEAD~1, X..HEAD).
+/// R4 REVIEW YOUR OWN SHA. `kor_review.py review` given a HEAD-relative revision (HEAD, HEAD~1, X..HEAD), in a SHARED main checkout
+/// only (row 10824: the replay's 9 R4 would-refusals were all workers' range reviews in their own worktrees, 0 of 9 right). The
+/// folder is R5's (--repo-root, else the walk to the review step); shared = it exists and its git root holds a .git FOLDER
+/// (<see cref="BashGuard.SharedCheckout"/>, through <see cref="ReviewWorld.Shared"/> for tests). Allowed: a linked worktree (.git
+/// file), a folder under no git root, a folder that does not exist. R4 DOES NOT SEE: whose commit HEAD is in a shared checkout that
+/// one session alone uses; a private full clone is refused like a main checkout. R4 SAME-CLASS MISS: `review origin/develop..main`
+/// in a shared checkout - the range ends at another lane's tip without naming HEAD, and is allowed.
 ///
 /// R5 ONE REVIEW PER RANGE (row 10474): CommitProofGuard.Once.cs states it, its N, what it does not see and its same-class miss.
 ///
-/// WHERE: R3 and R4 in sessions whose --module is Framework, whatever repo they commit in, as the Python hook was wired; widening them
-/// to the other KOR folders is a separate decision of Ian's. R5 in every KOR repo session (Ian 21 Dec 19:3x, row 10474).
+/// WHERE: R3, R4 and R5 in every KOR module's sessions, whatever repo they commit in (R5 since 21 Dec, row 10474; R3 and R4 since
+/// row 10824, Ian 25 Dec "R3 to all folders after one fix; R4 narrowed first" - Framework only before). The personal folders' line
+/// runs --only bash,sql-schema,asked, so none of the three runs there.
 /// DOES NOT SEE: a step inside ( ), { } or a called script; a step behind timeout (R4 and R5 read `timeout N python ...`), then or
 /// another wrapper, git with an option other than -C, a python test script whose path holds a space (a quoted kor_review.py path is
 /// read since row 10474), a quoted "HEAD" (the Python's limits); which branch of an
@@ -36,9 +52,6 @@ public static partial class CommitProofGuard
 
     /// <summary>kor enforce --only commit-proof: this guard alone (the replay).</summary>
     public const string OnlyName = "commit-proof";
-
-    /// <summary>R3 and R4 run only in this module's sessions; R5 runs in every module's.</summary>
-    public const string Module = "Framework";
 
     public sealed record Refusal(string Rule, string Why);
 
@@ -67,8 +80,9 @@ public static partial class CommitProofGuard
     private static readonly Regex Output = new(@"(?:>>?(?!>)|\btee(?:\s+-a)?|Out-File|Tee-Object)\s*(?!/dev/null|\$null)(""[^""]+""|'[^']+'|[^\s""'&|;]+)", I, T);
 
     /// <summary>The refusal for a Bash / PowerShell command, or null (allow).</summary>
-    public static Refusal? Decide(string tool, string command, string? cwd)
+    public static Refusal? Decide(string tool, string command, string? cwd, ReviewWorld? world = null)
     {
+        var shared = world?.Shared ?? BashGuard.SharedCheckout;
         if (tool is not ("Bash" or "PowerShell")) return null;
         if (!command.Contains("git", StringComparison.OrdinalIgnoreCase) && !command.Contains("kor_review", StringComparison.OrdinalIgnoreCase)) return null;
         var steps = Steps(command, tool);
@@ -78,9 +92,10 @@ public static partial class CommitProofGuard
                     return new("R3 NO STEP AFTER A FAILURE",
                         $"`{Head(steps[later])}` comes after `{Head(steps[j])}` across a ';' or newline, so it runs even when that step failed. "
                         + "Join them with && (or if ...; then ...; fi).");
-        return steps.Any(s => Review.Match(s.Text) is { Success: true } m && HeadRev.IsMatch(m.Groups["args"].Value))
+        // row 10824 item 2: only in a shared main checkout - the review's folder as R5 resolves it (--repo-root, else the walk to the step)
+        return steps.Any(s => Review.Match(s.Text) is { Success: true } m && HeadRev.IsMatch(m.Groups["args"].Value) && shared(ReviewFolder(command, s, tool, cwd)))
             ? new("R4 REVIEW YOUR OWN SHA", "kor_review given a HEAD-relative revision reviews whatever commit landed last in a shared checkout. "
-                + "Take your sha from `git log -1 --format=%H -- <your path>` and pass it.")
+                + "Take your sha from `git log -1 --format=%H -- <your path>` and pass it. In your own worktree it is allowed.")
             : null;
     }
 
@@ -109,9 +124,11 @@ public static partial class CommitProofGuard
         var cut = Enumerable.Range(j + 1, k - j).FirstOrDefault(x => s[x].Before is ";" or "\n", -1);
         if (cut < 0) return false;
         if (Enumerable.Range(j + 1, cut - j - 1).Any(x => s[x].Before == "||" && Regex.IsMatch(s[x].Text, @"(?:\A|[;{&|\n])\s*(?:exit|return)\b", I, T))) return false;
-        // the && chain k ends: a condition on j's result, or (after a test or build) a later test or build whose own exit code counts
+        if (ExitsOnFailure(s, j, k)) return false;
+        // the && chain k ends: a condition on j's result, or (after a test or build) a later test or build whose own exit code counts,
+        // or a grep -q for APPROVE in the file a kor_review after j wrote (row 10824)
         for (var x = k; x - 1 > j && s[x].Before is "&&" or "|"; x--)
-            if (s[x].Before == "&&" && (test && Test.IsMatch(s[x - 1].Text) || OnResult(s, j, x - 1))) return false;
+            if (s[x].Before == "&&" && (test && Test.IsMatch(s[x - 1].Text) || OnResult(s, j, x - 1) || ReviewApproved(s, j, x - 1))) return false;
         // an if opened after j and not closed before k
         var open = new Stack<int>();
         for (var x = j + 1; x < k; x++)
@@ -130,6 +147,72 @@ public static partial class CommitProofGuard
         return pipe.SelectMany(y => Output.Matches(s[y].Text)).Any(m => text.Contains(m.Groups[1].Value.Trim('"', '\''), StringComparison.Ordinal))
                || Enumerable.Range(j + 1, x - j - 1).Select(y => Assigned.Match(s[y].Text)).Any(m => m.Success
                    && Regex.IsMatch(text, @"\$\{?" + m.Groups[1].Value + @"\b", RegexOptions.None, T));
+    }
+
+    // row 10824 item 1: j's exit status kept the moment it ends, and a gate on it that exits when it is not 0
+    private static readonly Regex StatusKept = new(@"\A(?:export\s+|local\s+)?\$?(?<n>[A-Za-z_]\w*)\s*=\s*[""']?(?:\$\?|\$\{PIPESTATUS\[0\]\}(?<p>)|\$LASTEXITCODE)[""']?\s*\z", I, T);
+    private static readonly Regex NotZero = new(@"(?:-ne|-gt|!=)\s*(?:""0""|'0'|0)(?![\w.])", I, T);
+    private static readonly Regex IsZero = new(@"(?:-eq|(?<![!<>=])==?)\s*(?:""0""|'0'|0)(?![\w.])", I, T);
+    private static readonly Regex Exit = new(@"\A(?:then\s+)?exit\b", RegexOptions.CultureInvariant, T);
+    private static readonly Regex PsExitBlock = new(@"\{(?:[^{}]*[;\n])?\s*exit\b[^{}]*\}\s*\z", I, T);
+
+    /// <summary>Row 10824 item 1: whether, between j and k, a gate exits when j failed. j's status is kept by the step right after
+    /// its pipeline (x=$?, x=${PIPESTATUS[0]} - the only one read after a pipe - or $x = $LASTEXITCODE; or that step's own condition
+    /// reads $? / PIPESTATUS / LASTEXITCODE), and the gate is `if [ $x -ne 0 ]; then ...; exit N; fi` closed before k (an exit in its
+    /// then-branch, at its own depth, not after ||), PowerShell's `if ($x -ne 0) { ...; exit N }`, `[ $x -ne 0 ] &amp;&amp; exit N`,
+    /// `(( x != 0 )) &amp;&amp; exit N` or `[ $x -eq 0 ] || exit N`. A variable set again before the gate is no longer j's.</summary>
+    private static bool ExitsOnFailure(List<Step> s, int j, int k)
+    {
+        var n = j + 1;
+        while (n < k && s[n].Before == "|") n++;
+        if (n >= k || s[n].Before is not (";" or "\n")) return false;
+        var piped = n > j + 1 || s[j].Before == "|";
+        var kept = StatusKept.Match(s[n].Text);
+        var name = kept.Success && (!piped || kept.Groups["p"].Success) ? kept.Groups["n"].Value : null;
+        if (kept.Success && name is null) return false;   // $? after a pipe is the last command's
+        for (var g = name is null ? n : n + 1; g < k; g++)
+        {
+            var text = s[g].Text;
+            if (name is not null && Assigned.Match(text) is { Success: true } again && again.Groups[1].Value == name) return false;
+            var ps = Regex.IsMatch(text, @"\Aif\s*\(", RegexOptions.None, T) && text.Contains('{');
+            var cond = ps ? text[..text.IndexOf('{')] : text;
+            var reads = name is null
+                ? g == n && (piped ? cond.Contains("PIPESTATUS[0]", StringComparison.Ordinal) : Status.IsMatch(cond))
+                : Regex.IsMatch(cond, @"\$\{?" + name + @"\b", RegexOptions.None, T) || cond.StartsWith("((", StringComparison.Ordinal) && Regex.IsMatch(cond, @"\b" + name + @"\b", RegexOptions.None, T);
+            if (!reads) continue;
+            if (ps) { if (NotZero.IsMatch(cond) && PsExitBlock.IsMatch(text)) return true; continue; }
+            if (Regex.IsMatch(text, @"\A(?:\[\[?\s|test\s|\(\()", RegexOptions.None, T) && g + 1 < k && Exit.IsMatch(s[g + 1].Text)
+                && (s[g + 1].Before == "&&" && NotZero.IsMatch(cond) || s[g + 1].Before == "||" && IsZero.IsMatch(cond))) return true;
+            if (!Regex.IsMatch(text, @"\Aif\s", RegexOptions.None, T) || !NotZero.IsMatch(cond)) continue;
+            int depth = 1, close = -1;
+            var exits = false;
+            var branch = true;   // still in the then-branch
+            for (var y = g + 1; y < k && close < 0; y++)
+            {
+                var t = s[y].Text;
+                if (Regex.IsMatch(t, @"\A(?:then\s+)?if\s", RegexOptions.None, T)) depth++;
+                else if (Regex.IsMatch(t, @"\Afi\b", RegexOptions.None, T) && --depth == 0) close = y;
+                else if (depth == 1 && Regex.IsMatch(t, @"\A(?:else|elif)\b", RegexOptions.None, T)) branch = false;
+                else if (depth == 1 && branch && Exit.IsMatch(t) && (s[y].Before is ";" or "\n" or "&&" || t.StartsWith("then", StringComparison.Ordinal))) exits = true;
+            }
+            if (close > 0 && exits) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Row 10824 item 1: step x is `grep -q ... APPROVE ... F` and F is a file a kor_review step after j (or the pipe it
+    /// feeds) wrote with &gt;, &gt;&gt;, tee, Out-File or Tee-Object: the step after it runs only on that review's approve.</summary>
+    private static bool ReviewApproved(List<Step> s, int j, int x)
+    {
+        var w = s[x].Words;
+        if (w.Count < 3 || w[0] != "grep" || !w.Skip(1).Any(a => Regex.IsMatch(a, @"\A(?:-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)\z", RegexOptions.None, T))
+            || !w.Skip(1).Any(a => a.Contains("APPROVE", StringComparison.Ordinal))) return false;
+        var files = new List<string>();
+        for (var r = j + 1; r < x; r++)
+            if (Review.IsMatch(s[r].Text))
+                for (var p = r; p < x && (p == r || s[p].Before == "|"); p++)
+                    files.AddRange(Output.Matches(s[p].Text).Select(m => m.Groups[1].Value.Trim('"', '\'')));
+        return files.Count > 0 && w.Skip(1).Any(a => files.Contains(a, StringComparer.Ordinal));
     }
 
     /// <summary>The folder a step works in, git -C applied: the role guard's walk of the command up to and with the step's verb.</summary>

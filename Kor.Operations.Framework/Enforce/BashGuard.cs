@@ -194,6 +194,19 @@ public static partial class BashGuard
 
     private static bool Rooted(string p) => Regex.IsMatch(p, @"\A(?:[A-Za-z]:|/[A-Za-z]/|/[A-Za-z]\z|\\\\|//|~)", RegexOptions.None, Rx);
 
+    /// <summary>Whether a folder's git root is a linked worktree (its .git is a FILE): the discard rule's test, and R4's.</summary>
+    internal static bool InWorktree(string? path) => GitRoot(path) is { } root && File.Exists(Path.Combine(root, ".git"));
+
+    /// <summary>Row 10824 (commit-proof R4): whether a folder is in a SHARED main checkout - it exists and its git root holds a .git
+    /// FOLDER. Not one: a linked worktree (<see cref="InWorktree"/>), a folder under no git root, and a folder that does not exist
+    /// (a removed worktree, or one never made: the command fails there or runs elsewhere). A separate full clone counts as shared.</summary>
+    internal static bool SharedCheckout(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || GitRoot(path) is not { } root || File.Exists(Path.Combine(root, ".git"))) return false;
+        try { return Directory.Exists(Path.GetFullPath(Win(path))) && Directory.Exists(Path.Combine(root, ".git")); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>The git root above a folder (a .git folder, or the .git FILE of a worktree), or null.</summary>
     internal static string? GitRoot(string? path)
     {
@@ -341,7 +354,7 @@ public static partial class BashGuard
             if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
                 dir = CommandSegments.ResolvePath(c[0], dir ?? "C:/");
             var root = GitRoot(dir);
-            if (root is not null && File.Exists(Path.Combine(root, ".git"))) continue;   // a worktree: not a shared checkout
+            if (InWorktree(dir)) continue;   // a worktree: not a shared checkout
             if (paths.Count > 0 && paths.All(p => !p.Contains('$')) && OwnPaths(ctx.TranscriptPath, command) is { } own
                 && paths.All(p => own.Contains(p, root, dir))) continue;
             return Refuse(DiscardReason, head);

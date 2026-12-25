@@ -44,8 +44,10 @@ public static partial class CommitProofGuard
     public const string OnceRule = "R5 ONE REVIEW PER RANGE";
     public const string OverrideRule = "R5 OVERRIDE (allowed)";
 
-    /// <summary>What R5 reads: git in a folder (null = it failed), the board's newest verdicts, and the clock. Tests fake them.</summary>
-    public sealed record ReviewWorld(Func<string, string[], string?> Git, BoardTimeGuard.BoardReader Board, Func<DateTimeOffset> Now)
+    /// <summary>What R5 reads: git in a folder (null = it failed), the board's newest verdicts, and the clock; and what R4 reads (row
+    /// 10824): whether a folder is in a shared main checkout (null = <see cref="BashGuard.SharedCheckout"/>, the disk). Tests fake them.</summary>
+    public sealed record ReviewWorld(Func<string, string[], string?> Git, BoardTimeGuard.BoardReader Board, Func<DateTimeOffset> Now,
+        Func<string?, bool>? Shared = null)
     {
         public static ReviewWorld Live(BoardTimeGuard.BoardReader? board = null) =>
             new((dir, args) => Capture.Git.Run(dir, TimeSpan.FromSeconds(5), args), board ?? BoardTimeGuard.ReadBoard, () => DateTimeOffset.UtcNow);
@@ -117,12 +119,17 @@ public static partial class CommitProofGuard
         new CoordinatorRoleGuard.ShellWalk(command[..Math.Min(command.Length, start)] + "true", tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, cwd)
             .Steps().LastOrDefault(x => x.Segment.Depth == 0 && !x.Assigned)?.Dir ?? cwd;
 
+    /// <summary>The folder kor_review works in, as its select() reads it: --repo-root (against the walked folder), else the walked one.</summary>
+    private static string? Root(Args a, string? walked) => a.RepoRoot is { } r ? CoordinatorRoleGuard.Resolve(r, walked) ?? r : walked;
+
+    /// <summary>R4's folder for a top-level review step (row 10824): the same as R5's.</summary>
+    private static string? ReviewFolder(string command, Step s, string tool, string? cwd) => Root(ReviewArgs(s.Words), DirAt(command, s.Start, tool, cwd));
+
     /// <summary>The refusal's text for the review step, or null (allow). Throws when git or the board cannot be read.</summary>
     private static string? Judge(ReviewAt at, ReviewWorld w)
     {
         var a = ReviewArgs(at.Step.Words);
-        var walked = at.Dir;
-        var dir = a.RepoRoot is { } r ? CoordinatorRoleGuard.Resolve(r, walked) ?? r : walked;
+        var dir = Root(a, at.Dir);
         if (dir is null || !Directory.Exists(dir)) throw new InvalidOperationException($"R5: the review's folder is unknown or missing ({dir ?? "-"})");
         string G(params string[] args) => w.Git(dir, args) ?? throw new InvalidOperationException($"R5: git {string.Join(' ', args)} failed in {dir}");
         var common = G("rev-parse", "--path-format=absolute", "--git-common-dir").Trim().Replace('\\', '/').TrimEnd('/');

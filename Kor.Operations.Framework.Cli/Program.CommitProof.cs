@@ -5,8 +5,8 @@ namespace Kor.Operations.Framework.Cli;
 
 /// <summary>
 /// IAN'S PLAN step 6 (row 9657): kor enforce refuses a commit or push that runs after a failed step, and a kor_review of HEAD
-/// (<see cref="CommitProofGuard"/>, which states the rules, the Framework-only scope of R3/R4 and what it does not see); row 10474:
-/// in every module, a kor_review per commit (R5, CommitProofGuard.Once.cs). --only commit-proof runs this guard alone (the replay);
+/// (<see cref="CommitProofGuard"/>, which states the rules and what it does not see); row 10474: a kor_review per commit (R5,
+/// CommitProofGuard.Once.cs). All three in every module's sessions since row 10824 (R3/R4 were Framework only until then). --only commit-proof runs this guard alone (the replay);
 /// --no-log writes no row, nor does a payload without hook_event_name. A fault in deciding is logged and allows; so is R5's git or
 /// board read failing (with an override too: the failure is logged, never an override row). R5's override is allowed, and logged as
 /// its own row ('R5 OVERRIDE (allowed)') only when R5 would have refused without it.
@@ -22,11 +22,8 @@ public static partial class Program
     {
         CommitProofGuard.Refusal? r = null;
         var logs = o.Get("--no-log") is null && !string.IsNullOrEmpty(hookEvent);
-        if (module.Equals(CommitProofGuard.Module, StringComparison.OrdinalIgnoreCase))
-        {
-            try { r = CommitProofGuard.Decide(tool, input, cwd); }
-            catch (Exception e) { log(e); return false; }
-        }
+        try { r = CommitProofGuard.Decide(tool, input, cwd, CommitProofWorld.Value); }   // R3, R4: every module (row 10824)
+        catch (Exception e) { log(e); return false; }
         if (r is null)
         {
             CommitProofGuard.Once? once;

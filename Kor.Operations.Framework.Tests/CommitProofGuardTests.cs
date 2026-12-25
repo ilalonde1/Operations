@@ -11,7 +11,10 @@ namespace Kor.Operations.Framework.Tests;
 /// COVERS: every case of Framework tools/commit_proof_guard_test.py, the changed ones named; the 86 real refusals of 11 Nov to
 /// 14 Dec with the verdict each was judged (Fixtures/commit-proof/judged.jsonl: full commands off the transcripts, heredoc bodies
 /// and messages over 200 characters cut to their first line, `pwd=` written `pwd` in one so the secret guard passes it); each
-/// narrowing both ways, on two folders holding a .git; the kor enforce wiring, its row, --no-log and the Framework-only scope.
+/// narrowing both ways, on two folders holding a .git; the kor enforce wiring, its row, --no-log and (row 10824) every module; R3's
+/// exit gates and review-APPROVE gate with their near misses; R4 in a main checkout, a worktree (.git file) and a missing folder;
+/// the 15-25 Dec replay's 3 wrong R3 refusals and 9 R4 worktree range reviews (Fixtures/commit-proof/r3-wrong-replay.jsonl,
+/// r4-worktree-replay.jsonl).
 /// DOES NOT COVER: the installed kor.exe under the real settings; a command whose folder is built at run time in both steps.
 /// Same-class fault it would miss: a new failing step (say `cargo test`) that STEP_FAILS never listed.
 /// </summary>
@@ -165,6 +168,103 @@ public sealed class CommitProofGuardTests : IDisposable
     [InlineData(false, "dotnet test X; if ($LASTEXITCODE -eq 0) { git commit -m x; git push }")]
     [InlineData(false, "git commit -m @'\na; git push\n'@ && git push")]
     public void PowerShell(bool refused, string command) => Assert.Equal(refused, Rule(command, "PowerShell") is not null);
+
+    // ---- row 10824: R3's exit gates and the review's APPROVE; R4 in a shared main checkout only -----------------------------------
+
+    [Theory]
+    // allowed: the step's status kept by the very next step, then a gate on it that exits when it is not 0
+    [InlineData(false, "dotnet test X > o.txt 2>&1; t=$?; echo \"TEST EXIT $t\"; date; if [ $t -ne 0 ]; then grep -E '^ Failed' o.txt | cut -c1-200; exit 1; fi; unset TMP; cd ..; git push")]
+    [InlineData(false, "dotnet build X > b.log 2>&1; b=$?; echo \"BUILD EXIT $b\"; [ $b -ne 0 ] && exit 1; date; git commit -m x")]
+    [InlineData(false, "dotnet test X; t=$?; (( t != 0 )) && exit 2; git commit -m x")]
+    [InlineData(false, "dotnet test X; t=$?; [ \"$t\" -eq 0 ] || exit 1; git commit -m x")]
+    [InlineData(false, "set -o pipefail; dotnet test X | tail -3; t=${PIPESTATUS[0]}; if [ $t -ne 0 ]; then exit 1; fi; git commit -m x")]
+    [InlineData(false, "dotnet test X; if [ $? -ne 0 ]; then echo bad; exit 1; fi; git commit -m x")]
+    [InlineData(false, "git commit -m x; c=$?; if [ $c -ne 0 ]\nthen\n  exit 1\nfi\ngit push")]
+    // still refused: the near misses
+    [InlineData(true, "dotnet test X; t=$?; if [ $t -ne 0 ]; then echo bad; fi; git commit -m x")]                  // the if-block does not exit
+    [InlineData(true, "dotnet test X; echo done; t=$?; if [ $t -ne 0 ]; then exit 1; fi; git commit -m x")]         // x kept from another step
+    [InlineData(true, "dotnet test X; t=$?; t=0; if [ $t -ne 0 ]; then exit 1; fi; git commit -m x")]               // x set again
+    [InlineData(true, "dotnet test X | tail -3; t=$?; if [ $t -ne 0 ]; then exit 1; fi; git commit -m x")]          // $? after a pipe is tail's
+    [InlineData(true, "dotnet test X; t=$?; if [ $t -eq 0 ]; then exit 1; fi; git commit -m x")]                    // it exits on a pass
+    [InlineData(true, "dotnet test X; t=$?; [ $t -ne 0 ] && echo bad; git commit -m x")]
+    [InlineData(true, "dotnet test X; t=$?; if [ $t -ne 0 ]; then echo a; else exit 1; fi; git commit -m x")]      // the exit is in else
+    [InlineData(true, "dotnet test X; t=$?; if [ $t -ne 0 ]; then echo a || exit 1; fi; git commit -m x")]         // an exit only after ||
+    [InlineData(true, "dotnet test X; t=$?; git commit -m x; if [ $t -ne 0 ]; then exit 1; fi")]                    // the gate comes after
+    [InlineData(true, "dotnet test X; t=$?; if [ $t -ne 0 ]; then if [ -f y ]; then exit 1; fi; fi; git commit -m x")]   // the exit is nested
+    // a push behind grep -q APPROVE in the file a kor_review after the commit wrote
+    [InlineData(false, "git commit -q -F m.txt 2>&1 | tail -1\npython -I tools/kor_review.py review > $P/r.txt 2>&1; grep -oE \" (APPROVE|CHANGES) \" $P/r.txt; grep -q \" APPROVE \" $P/r.txt && git push fs01 HEAD:x > $P/p.txt 2>&1; echo \"push $?\"")]
+    [InlineData(false, "git commit -m x; python -I tools/kor_review.py review 2>&1 | tee \"$S/r.txt\"; grep -qE 'APPROVE' \"$S/r.txt\" && git push")]
+    [InlineData(true, "git commit -m x; python -I tools/kor_review.py review > r.txt 2>&1; grep -q APPROVE other.txt && git push")]   // another file
+    [InlineData(true, "git commit -m x; echo APPROVE > r.txt; grep -q APPROVE r.txt && git push")]                                       // no review wrote it
+    [InlineData(true, "git commit -m x; python -I tools/kor_review.py review > r.txt 2>&1; grep APPROVE r.txt && git push")]           // no -q
+    [InlineData(true, "git commit -m x; python -I tools/kor_review.py review > r.txt 2>&1; grep -q CHANGES r.txt && git push")]        // not APPROVE
+    [InlineData(true, "python -I tools/kor_review.py review > r.txt 2>&1; git commit -m x; grep -q APPROVE r.txt && git push")]       // the review came first
+    public void R3_AGateThatExitsOnTheFailure_OrTheReviewsApprove_Passes(bool refused, string command) => Assert.Equal(refused, Rule(command) is not null);
+
+    [Theory]
+    [InlineData(false, "dotnet test X; $t = $LASTEXITCODE; if ($t -ne 0) { Write-Host bad; exit 1 }; git commit -m x")]
+    [InlineData(false, "dotnet test X; if ($LASTEXITCODE -ne 0) { exit 1 }; git commit -m x")]
+    // KNOWN MISS from before row 10824: PowerShell has no fi, so an if on the result before the commit is read as gating it,
+    // whatever its block does
+    [InlineData(false, "dotnet test X; $t = $LASTEXITCODE; if ($t -ne 0) { Write-Host bad }; git commit -m x")]
+    public void R3_PowerShellsExitGate(bool refused, string command) => Assert.Equal(refused, Rule(command, "PowerShell") is not null);
+
+    /// <summary>The 3 wrong R3 refusals of the 15-25 Dec replay (StandardDetails 22 Dec 18:18 and 19:27: the if-exit gate; KOR.Drafter
+    /// 15 Dec 21:30: the push behind grep -q APPROVE): Fixtures/commit-proof/r3-wrong-replay.jsonl, commands and folders off the
+    /// transcripts. All three pass now.</summary>
+    [Fact]
+    public void R3_TheReplaysThreeWrongRefusals_NowPass()
+    {
+        var rows = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "commit-proof", "r3-wrong-replay.jsonl"))
+            .Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+        Assert.Equal(3, rows.Count);
+        foreach (var r in rows)
+            Assert.True(CommitProofGuard.Decide(r["tool"]!.ToString(), r["command"]!.ToString(), r["cwd"]!.ToString()) is null, $"{r["id"]} still refused");
+    }
+
+    [Fact]
+    public void R4_OnlyInASharedMainCheckout_AWorktreeOrAMissingFolderPasses()
+    {
+        Directory.CreateDirectory($"{_t}/w/tools");
+        File.WriteAllText($"{_t}/w/.git", "gitdir: C:/x/.git/worktrees/w");
+        const string review = "python -I tools/kor_review.py review HEAD~3..HEAD";
+        Assert.Equal("R4", Rule(review));                                      // {T}/a holds a .git folder
+        Assert.Equal("R4", Rule("cd {T}/a/tools && " + review));
+        Assert.Null(Rule("cd {T}/w && " + review));                            // a worktree: its .git is a file
+        Assert.Null(Rule("cd \"{T}/w/tools\"; " + review));
+        Assert.Null(Rule("cd {T}/gone && " + review));                         // a folder that does not exist (a removed worktree)
+        Assert.Null(Rule("cd {T} && " + review));                              // under no git root
+        Assert.Null(Rule(review + " --repo-root {T}/w"));                      // --repo-root, as R5 reads it
+        Assert.Equal("R4", Rule("cd {T}/w && " + review + " --repo-root {T}/a"));
+        Assert.True(BashGuard.SharedCheckout($"{_t}/a"));
+        Assert.False(BashGuard.SharedCheckout($"{_t}/w/tools"));
+        Assert.False(BashGuard.SharedCheckout($"{_t}/gone"));
+        Assert.False(BashGuard.SharedCheckout(null));
+        // through the seam: the folder asked is the review's, and the answer is the seam's
+        var asked = new List<string?>();
+        var world = new CommitProofGuard.ReviewWorld((_, _) => null, _ => Array.Empty<IReadOnlyDictionary<string, object?>>(), () => At, d => { asked.Add(d); return true; });
+        Assert.Equal("R4", CommitProofGuard.Decide("Bash", $"cd {_t}/w && {review}", $"{_t}/a", world)?.Rule[..2]);
+        Assert.Equal($"{_t}/w", Assert.Single(asked)?.Replace('\\', '/'));
+    }
+
+    /// <summary>The 9 R4 would-refusals of the 15-25 Dec replay (Operations 21-24 Dec, all workers' range reviews in their own
+    /// worktrees, judged 0 of 9 right): Fixtures/commit-proof/r4-worktree-replay.jsonl, commands off the transcripts. Allowed with
+    /// the seam saying "not a shared checkout" (the live disk agrees today: the 9 folders are gone); the same commands with the seam
+    /// saying "shared" are still R4 - the narrowing, not a matcher change, is what lets them pass.</summary>
+    [Fact]
+    public void R4_TheReplaysNineWorktreeRangeReviews_Pass_AndInASharedCheckoutStayRefused()
+    {
+        var rows = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "commit-proof", "r4-worktree-replay.jsonl"))
+            .Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
+        Assert.Equal(9, rows.Count);
+        CommitProofGuard.ReviewWorld World(bool shared) => new((_, _) => null, _ => Array.Empty<IReadOnlyDictionary<string, object?>>(), () => At, _ => shared);
+        foreach (var r in rows)
+        {
+            var (tool, command, cwd) = (r["tool"]!.ToString(), r["command"]!.ToString(), r["cwd"]!.ToString());
+            Assert.True(CommitProofGuard.Decide(tool, command, cwd, World(false)) is null, $"{r["id"]} refused in a worktree");
+            Assert.True(CommitProofGuard.Decide(tool, command, cwd, World(true))?.Rule.StartsWith("R4", StringComparison.Ordinal) == true, $"{r["id"]} not R4 when shared");
+        }
+    }
 
     // ---- through kor enforce ---------------------------------------------------------------------------------------------------
 
@@ -378,7 +478,7 @@ public sealed class CommitProofGuardTests : IDisposable
     }
 
     [Fact]
-    public void ThroughTheHook_R5_FiresInEveryModule_WhileR3AndR4StayInFramework()
+    public void ThroughTheHook_R5_AndSinceRow10824R3AndR4_FireInEveryModule()
     {
         Program.CommitProofWorld.Value = new FakeRepo().World;
         try
@@ -391,9 +491,11 @@ public sealed class CommitProofGuardTests : IDisposable
                     j.RootElement.GetProperty("hookSpecificOutput").GetProperty("permissionDecisionReason").GetString());
                 Assert.Equal(1, logged);
             }
-            Assert.Equal(("", 0), Enforce("dotnet test X; git commit -m x -- y", true, "Operations", "--only", "commit-proof"));   // R3: Framework only
-            Assert.Equal(("", 0), Enforce("python -I tools/kor_review.py review HEAD~1", true, "Operations", "--only", "commit-proof")); // R4: Framework only
-            Assert.StartsWith("{", Enforce("dotnet test X; git commit -m x -- y", true, "Framework", "--only", "commit-proof").Output);
+            foreach (var module in new[] { "Operations", "StandardDetails", "KOR.Drafter", "Framework" })
+            {
+                Assert.Contains(": R3 NO STEP AFTER A FAILURE", Enforce("dotnet test X; git commit -m x -- y", true, module, "--only", "commit-proof").Output);
+                Assert.Contains(": R4 REVIEW YOUR OWN SHA", Enforce("python -I tools/kor_review.py review HEAD~1", true, module, "--only", "commit-proof").Output);   // {T}/a: a main checkout
+            }
             // the whole hook, not only --only: R5 denies there too
             Assert.Contains("R5 ONE REVIEW PER RANGE", Enforce(Quoted, true, "Operations").Output);
             // the override is allowed and logged as its own row
@@ -601,7 +703,7 @@ public sealed class CommitProofGuardTests : IDisposable
     }
 
     [Fact]
-    public void ThroughTheHook_ItDeniesAndLogsOnce_InFrameworkOnly()
+    public void ThroughTheHook_ItDeniesAndLogsOnce_InEveryModule()
     {
         const string bad = "dotnet test X; git commit -m x -- y";
         string[] only = { "--only", "commit-proof" };
@@ -615,7 +717,7 @@ public sealed class CommitProofGuardTests : IDisposable
             Assert.Equal(1, logged);
         }
         Assert.Equal(("", 0), Enforce("dotnet test X && git commit -m x -- y", true, "Framework", only));
-        Assert.Equal(("", 0), Enforce(bad, true, "Operations", only));
+        Assert.Equal(1, Enforce(bad, true, "Operations", only).Logged);   // every module since row 10824
         Assert.Equal(("", 0), Enforce("echo 'unclosed; dotnet test X; git commit", true, "Framework", only));   // a fault allows
         Assert.Equal(0, Enforce(bad, true, "Framework", "--only", "commit-proof", "--no-log").Logged);
         var (stands, none) = Enforce(bad, false, "Framework", only);
