@@ -199,6 +199,9 @@ public sealed class CommitProofGuardTests : IDisposable
     [InlineData(true, "git commit -m x; python -I tools/kor_review.py review > r.txt 2>&1; grep APPROVE r.txt && git push")]           // no -q
     [InlineData(true, "git commit -m x; python -I tools/kor_review.py review > r.txt 2>&1; grep -q CHANGES r.txt && git push")]        // not APPROVE
     [InlineData(true, "python -I tools/kor_review.py review > r.txt 2>&1; git commit -m x; grep -q APPROVE r.txt && git push")]       // the review came first
+    [InlineData(true, "dotnet test X; python ... kor_review.py review > r.txt; grep -q APPROVE r.txt && git push")]                   // review 6904: after a test, not a commit
+    [InlineData(true, "dotnet test X; python -I tools/kor_review.py review > r.txt 2>&1; grep -q APPROVE r.txt && git push")]
+    [InlineData(false, "git commit -q -m x; python -I tools/kor_review.py review > r.txt 2>&1; grep -q APPROVE r.txt && git push")]  // the commit-first shape (KOR.Drafter #10)
     public void R3_AGateThatExitsOnTheFailure_OrTheReviewsApprove_Passes(bool refused, string command) => Assert.Equal(refused, Rule(command) is not null);
 
     [Theory]

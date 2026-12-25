@@ -201,9 +201,11 @@ public static partial class CommitProofGuard
     }
 
     /// <summary>Row 10824 item 1: step x is `grep -q ... APPROVE ... F` and F is a file a kor_review step after j (or the pipe it
-    /// feeds) wrote with &gt;, &gt;&gt;, tee, Out-File or Tee-Object: the step after it runs only on that review's approve.</summary>
+    /// feeds) wrote with &gt;, &gt;&gt;, tee, Out-File or Tee-Object: the step after it runs only on that review's approve. Only after a
+    /// commit (review 6904's minor): after a failed test the review approves what was already committed and says nothing of the test.</summary>
     private static bool ReviewApproved(List<Step> s, int j, int x)
     {
+        if (!Commit.IsMatch(s[j].Text)) return false;
         var w = s[x].Words;
         if (w.Count < 3 || w[0] != "grep" || !w.Skip(1).Any(a => Regex.IsMatch(a, @"\A(?:-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)\z", RegexOptions.None, T))
             || !w.Skip(1).Any(a => a.Contains("APPROVE", StringComparison.Ordinal))) return false;
