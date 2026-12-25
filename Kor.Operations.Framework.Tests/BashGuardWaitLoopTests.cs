@@ -78,6 +78,8 @@ public sealed class BashGuardWaitLoopTests
     [InlineData("timeout 1800 bash -c 'until grep -q DONE f; do sleep 30; done'")]
     [InlineData("n=0; until grep -q DONE f || [ $n -ge 60 ]; do sleep 30; n=$((n+1)); done")]
     [InlineData("SECONDS=0; until grep -q DONE f; do sleep 30; [ $SECONDS -gt 1800 ] && break; done")]
+    // dry run #121 (judged wrong on the first cut): the counter moved and compared in one $((++k))
+    [InlineData("until [ -s out.txt ]; do sleep 2; [ $((++k)) -gt 45 ] && break; done; date +%T")]
     [InlineData("i=0; while (( i < 60 )); do grep -q DONE f && break; sleep 30; ((i++)); done")]
     [InlineData("end=$(( $(date +%s) + 600 )); while [ $(date +%s) -lt $end ]; do sleep 60; done")]
     // an input loop, a loop with no sleep, a loop that is data

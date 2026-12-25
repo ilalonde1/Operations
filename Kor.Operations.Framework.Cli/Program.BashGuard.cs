@@ -15,7 +15,8 @@ namespace Kor.Operations.Framework.Cli;
 /// Replay: <c>kor enforce --emit-bash-replay rows.jsonl [--timeouts] [--projects-dir D]</c> writes, per GuardRefusal row
 /// (Id, Rule, Session, Matched, RefusedAtUtc, Judgement - one JSON object a line), the hook JSON Claude Code sent for that
 /// call, its full command recovered from the session's own transcripts (Matched is clipped at 400); with --timeouts, every
-/// Bash/PowerShell call over two minutes in those sessions' transcripts instead. Pipe each line back into
+/// Bash/PowerShell call over two minutes in those sessions' transcripts instead; with --loops [--since ISO], every Bash call
+/// holding until/while and sleep (row 9645's dry run; rows need only a Session). Pipe each line back into
 /// <c>kor enforce --hook --only bash --no-log</c> (no GuardRefusal row is written).
 /// </summary>
 public static partial class Program
@@ -77,7 +78,8 @@ public static partial class Program
 
     // ---- the replay emitter -------------------------------------------------------------------------------------------------
 
-    private static int EmitBashReplay(string rowsFile, string? projectsDir, bool timeouts, TextWriter output, TextWriter error)
+    private static int EmitBashReplay(string rowsFile, string? projectsDir, bool timeouts, TextWriter output, TextWriter error,
+        bool loops = false, string? since = null)
     {
         var projects = projectsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
         var rows = File.ReadLines(rowsFile).Where(l => l.TrimStart().StartsWith('{')).Select(l => JsonNode.Parse(l)!.AsObject()).ToList();
@@ -118,6 +120,22 @@ public static partial class Program
             }.ToJsonString();
         var found = 0;
         var missing = new List<string>();
+        if (loops)
+        {
+            // row 9645's dry run: every Bash call in those sessions whose command holds an until/while and a sleep word, at or
+            // after --since (ISO UTC) - the only calls the wait-loop rule can refuse
+            var from = since is not null && DateTimeOffset.TryParse(since, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var s) ? s : DateTimeOffset.MinValue;
+            var sessions = rows.Select(r => r["Session"]?.ToString()).Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var session in sessions)
+                foreach (var c in CallsOf(session!).Where(c => c.At >= from && c.Use["name"]?.ToString() == "Bash"
+                                                              && System.Text.RegularExpressions.Regex.IsMatch(c.Use["input"]!["command"]!.ToString(), @"\b(?:until|while)\b[\s\S]*\bsleep\b")))
+                {
+                    output.WriteLine(Hook(c.Use, c.Cwd, session!, c.File, null));
+                    found++;
+                }
+            error.WriteLine($"emit --loops: {found} Bash call(s) holding until/while and sleep since {(since ?? "the start")} in the transcripts of {sessions.Count} session(s)");
+            return 0;
+        }
         if (timeouts)
         {
             foreach (var session in rows.Select(r => r["Session"]?.ToString()).Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase))

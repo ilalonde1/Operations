@@ -23,7 +23,7 @@ public static partial class BashGuard
     /// <see cref="ShellText.Neutralise"/>'s copy, so a loop inside quotes, a heredoc body or a comment is data - whose condition
     /// or body runs `sleep` at command position, with NO time bound. A bound is: the bash -c it runs in started under
     /// `timeout N`; `SECONDS`, `EPOCHSECONDS` or `date +%s` in its condition or body; or a counter - a variable compared
-    /// (-ge/-gt/-le/-lt/-eq, or &lt; &gt; &lt;= &gt;= == in (( ))) in the condition, or in the body when the body can break/exit/return,
+    /// (-ge/-gt/-le/-lt/-eq, $((++v)) -gt N, or &lt; &gt; &lt;= &gt;= == in (( ))) in the condition, or in the body when the body can break/exit/return,
     /// AND incremented in the loop (v=$((v+1)), ((v++)), ((v+=n)), let v++, $((v++)), v=$(expr $v + 1)). A for/select loop
     /// is never checked (its list or (( )) is its bound). A `while read` loop is an input loop, not a wait: allowed.
     /// DOES NOT: run on the PowerShell tool (`while (-not (Test-Path f)) { Start-Sleep 5 }` is the same hang and passes); read
@@ -72,6 +72,8 @@ public static partial class BashGuard
     {
         new(@"\$\{?(?<v>[A-Za-z_]\w*)\}?[""']?\s+-(?:ge|gt|le|lt|eq)\b", RegexOptions.CultureInvariant, Rx),
         new(@"-(?:ge|gt|le|lt|eq)\s+[""']?\$\{?(?<v>[A-Za-z_]\w*)", RegexOptions.CultureInvariant, Rx),
+        // [ $((++k)) -gt 45 ] (dry run #121, missed by the first cut)
+        new(@"\$\(\(\s*(?:\+\+|--)?\s*\$?(?<v>[A-Za-z_]\w*)\s*(?:\+\+|--)?\s*\)\)[""']?\s+-(?:ge|gt|le|lt|eq)\b", RegexOptions.CultureInvariant, Rx),
         new(@"\(\(\s*\$?(?<v>[A-Za-z_]\w*)\s*(?:<=|>=|==|<|>)", RegexOptions.CultureInvariant, Rx),
         new(@"(?:<=|>=|==|<|>)\s*\$?(?<v>[A-Za-z_]\w*)\s*\)\)", RegexOptions.CultureInvariant, Rx),
     };

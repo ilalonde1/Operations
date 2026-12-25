@@ -26,7 +26,8 @@ public static partial class Program
     private static int EnforceVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
         if (o.Get("--emit-bash-replay") is { } rowsFile)
-            return EmitBashReplay(rowsFile, o.Get("--projects-dir"), o.Get("--timeouts") is not null, output, Console.Error);
+            return EmitBashReplay(rowsFile, o.Get("--projects-dir"), o.Get("--timeouts") is not null, output, Console.Error,
+                                  o.Get("--loops") is not null, o.Get("--since"));
         var module = o.Get("--module") ?? throw new ArgumentException("enforce needs --module <lane>");
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
