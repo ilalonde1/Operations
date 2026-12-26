@@ -173,6 +173,12 @@ public static partial class Program
         var src = o.Get("--source") ?? throw new ArgumentException("record needs --source git:path[@rev] | run:<event id> | query:SELECT ...");
         var session = o.Get("--session") ?? BrainStore.CurrentSession();
         var by = Who(session);
+        // row 9725: a capability/absence claim cites the code it is about - before any DB read, and before a lesson's CHECK
+        // line is added; this one path covers a new record and the restate of a live name below
+        var srcKind = src.StartsWith("git:", StringComparison.Ordinal) ? "git" : src.StartsWith("query:", StringComparison.Ordinal) ? "query"
+                    : src.StartsWith("run:", StringComparison.Ordinal) ? "run" : null;
+        if (Enforce.CapabilityClaimGuard.Refusal(kind, srcKind, says + "\n" + body) is { } claim)
+            throw new RecordRefusedException(Enforce.CapabilityClaimGuard.Reason(claim, srcKind));
         if (kind == "lesson")
         {
             // row 1997, Office #131857: the check is named and proven to exist BEFORE anything is written; it lands on the record
@@ -306,6 +312,49 @@ public static partial class Program
             sb.Append('\u001e');
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// Row 9725's dry run and sweep, read-only: <c>kor record-claims --since D [--days N]</c> - every record of a kor record kind
+    /// written in the window, through the SAME rule kor record now applies (<see cref="Enforce.CapabilityClaimGuard"/>);
+    /// <c>kor record-claims --current</c> - every current, live record of those kinds. One line per record that would be
+    /// refused (id, kind, lane, source, class, phrase, sentence), then "X of Y would refuse". Writes nothing.
+    /// </summary>
+    private static int RecordClaims(Options o, TextWriter output, BrainDb? db)
+    {
+        var current = o.Get("--current") is not null;
+        var since = o.Get("--since");
+        if (!current && since is null) throw new ArgumentException("record-claims needs --since <date> [--days N] or --current");
+        DateTimeOffset? from = since is null ? null : DateTimeOffset.Parse(since, CultureInfo.InvariantCulture);
+        DateTimeOffset? until = o.Int("--days") is { } days && from is { } f0 ? f0.AddDays(days) : null;
+        var rows = BrainDb.Use(db, d =>
+        {
+            using var c = d.Command(
+                "SELECT Id, Lane, Kind, ISNULL(SourceKind, N''), Description, Body, Status, CreatedAtUtc FROM brain.Memory WHERE Kind IN " +
+                "(SELECT value FROM OPENJSON(@k)) AND " +
+                (current ? "Status = N'current' AND RetiredAtUtc IS NULL" : "CreatedAtUtc >= @s AND (@u IS NULL OR CreatedAtUtc < @u)") +
+                " ORDER BY Id", 60);
+            c.Parameters.AddWithValue("@k", JsonSerializer.Serialize(RecordKinds));
+            c.Parameters.AddWithValue("@s", from is null ? DBNull.Value : from.Value);
+            c.Parameters.AddWithValue("@u", until is null ? DBNull.Value : until.Value);
+            var list = new List<(int Id, string Lane, string Kind, string Source, string Says, string Body)>();
+            using var r = c.ExecuteReader();
+            while (r.Read()) list.Add((r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+            return list;
+        });
+        var refused = 0;
+        var applies = 0;
+        foreach (var r in rows)
+        {
+            var sk = r.Source.Length == 0 ? null : r.Source;
+            if (Enforce.CapabilityClaimGuard.Applies(r.Kind, sk)) applies++;
+            if (Enforce.CapabilityClaimGuard.Refusal(r.Kind, sk, r.Says + "\n" + r.Body) is not { } h) continue;
+            refused++;
+            output.WriteLine(SecretGuard.Mask($"#{r.Id}\t{r.Kind}\t{r.Lane}\t{sk ?? "none"}\t{h.Class}\t{h.Phrase}\t{Head(h.Sentence, 220)}"));
+        }
+        output.WriteLine($"record-claims: {refused} of {rows.Count} would refuse ({applies} of {rows.Count} not git/query-sourced and not a decision; " +
+                         $"kinds {string.Join("|", RecordKinds)}; {(current ? "current and live" : $"written {from:O} to {(until is null ? "now" : until.Value.ToString("O"))}")})");
+        return 0;
     }
 
     /// <summary>The 'record' event: the K4 marker (capture-check asks only about commits after it).</summary>

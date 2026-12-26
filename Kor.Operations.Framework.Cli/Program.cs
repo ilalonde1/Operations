@@ -62,6 +62,7 @@ public static partial class Program
                 "fresh" => Fresh(o, stdin, output, hook, db),
                 "recheck" => Recheck(o, output, db),
                 "record" => Record(o, output, error, db, board),
+                "record-claims" => RecordClaims(o, output, db),
                 "memory" => Memory(o, output, db),
                 "capture-start" => CaptureStart(o, stdin, output, hook, db),
                 "capture-check" => CaptureCheck(o, stdin, output, hook, db, hookErrorLog),
@@ -358,7 +359,8 @@ public static partial class Program
         return 0;
     }
 
-    /// <summary>kor recheck &lt;id&gt; confirm|supersede|withdraw --because "..." [--body-file F] [--says D] [--source-path P] [--dir D]</summary>
+    /// <summary>kor recheck &lt;id&gt; confirm|supersede|withdraw --because "..." [--body-file F] [--says D] [--source-path P] [--dir D];
+    /// kor recheck &lt;id&gt; supersede --by &lt;successor id&gt; --because "..." for a non-git record (row 9725, RecordStore.SupersedeBy).</summary>
     private static int Recheck(Options o, TextWriter output, BrainDb? db)
     {
         if (!int.TryParse(o.Positional.ElementAtOrDefault(1), out var id)) throw new ArgumentException("recheck needs a record id");
@@ -376,8 +378,17 @@ public static partial class Program
                 return ($"#{id} withdrawn (retired, no replacement): {because}");
             }
             if (action is not ("confirm" or "supersede")) throw new ArgumentException($"unknown recheck action '{action}' (confirm|supersede|withdraw)");
+            if (o.Get("--by") is { } byText)
+            {
+                // row 9725 part 3: a run-sourced (or unsourced) record pointed at its successor, which already exists
+                if (action != "supersede") throw new ArgumentException("--by goes with supersede: kor recheck <id> supersede --by <successor id> --because \"...\"");
+                if (!int.TryParse(byText.TrimStart('#'), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var target))
+                    throw new ArgumentException($"--by takes a record id, not '{byText}'");
+                RecordStore.SupersedeBy(d, id, target, by, $"recheck supersede --by #{target}: {because}");
+                return $"#{id} superseded by #{target} (--by): {old.Kind} {old.Name} ({old.SourceKind ?? "unsourced"}-sourced) is no longer recalled";
+            }
             if (old.SourceKind != "git" || old.SourceRepo is null || old.SourcePath is null)
-                throw new RecordRefusedException($"#{id} is {old.SourceKind ?? "unsourced"}-sourced: only a git-sourced record is rechecked against HEAD");
+                throw new RecordRefusedException($"#{id} is {old.SourceKind ?? "unsourced"}-sourced: only a git-sourced record is rechecked against HEAD - point it at its successor with `kor recheck {id} supersede --by <id> --because \"...\"`, or withdraw it");
             var repoDir = RepoLocator.Find(old.SourceRepo, o.Get("--dir"))
                           ?? throw new RecordRefusedException($"repo {old.SourceRepo} is not on this machine beside the current one - cannot recheck");
             var body = old.Body;

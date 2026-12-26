@@ -45,7 +45,7 @@ public sealed class RecordRefusedException(string message) : InvalidOperationExc
 /// THE record writer (KNOWLEDGE-IDE-SPEC-K5-K6.md, shared plumbing; <c>kor record</c>, <c>kor recheck</c>, <c>kor issue</c>,
 /// <c>kor check</c>, <c>kor resolve</c> and capture-tool go through it). Every write runs in the caller's
 /// <see cref="BrainDb"/> - the caller commits, or (a test) never does.
-/// Non-issues: <see cref="Insert"/> (a git source verified against git), <see cref="Supersede"/>, <see cref="Withdraw"/>.
+/// Non-issues: <see cref="Insert"/> (a git source verified against git), <see cref="Supersede"/>, <see cref="SupersedeBy"/> (row 9725), <see cref="Withdraw"/>.
 /// Issues (171, K5b): <see cref="InsertIssue"/>, <see cref="RestateIssue"/> (ONE insert with RestatesId - the trigger
 /// TR_Memory_Restate supersedes the old one in the same statement), <see cref="Resolve"/> / <see cref="ResolveBySource"/>
 /// (a resolution row, then the issue superseded by it), <see cref="OpenRegression"/>. Each takes the app lock
@@ -249,6 +249,36 @@ public static class RecordStore
         c.Parameters.Add("@o", SqlDbType.Int).Value = oldId;
         c.ExecuteNonQuery();
         return newId;
+    }
+
+    /// <summary>
+    /// Board row 9725 part 3: a run-sourced (or other non-git) record superseded by a record that already exists - its
+    /// successor, typically a git-sourced correction - in the caller's transaction. The old one is retired with Status
+    /// superseded and points at <paramref name="targetId"/>, so recall stops returning it; nothing is inserted. The target
+    /// must be another live record of the same lane with Status 'current' (a stale or superseded one would point recall at
+    /// something itself out of date), and neither may be an issue or a resolution. A git-sourced record is rechecked against
+    /// HEAD instead (`kor recheck &lt;id&gt; confirm|supersede`).
+    /// </summary>
+    public static void SupersedeBy(BrainDb db, int oldId, int targetId, string by, string because)
+    {
+        var old = Get(db, oldId) ?? throw new RecordRefusedException($"no record #{oldId}");
+        RefuseIssueKinds(old, "superseded");
+        if (old.SourceKind == "git")
+            throw new RecordRefusedException($"#{oldId} is git-sourced: it is rechecked against HEAD (`kor recheck {oldId} confirm` or supersede --body-file F), not pointed at another record");
+        if (!old.Live) throw new RecordRefusedException($"#{oldId} is not live (status {old.Status}{(old.RetiredAtUtc is null ? "" : ", retired")}) - nothing to supersede");
+        if (targetId == oldId) throw new RecordRefusedException($"#{oldId} cannot be superseded by itself");
+        var target = Get(db, targetId) ?? throw new RecordRefusedException($"--by #{targetId}: no such record");
+        RefuseIssueKinds(target, "the successor of a superseded record");
+        if (target.Lane != old.Lane) throw new RecordRefusedException($"--by #{targetId} is in lane {target.Lane}, #{oldId} in {old.Lane}: a successor is in the same lane");
+        if (target.RetiredAtUtc is not null || target.Status != "current")
+            throw new RecordRefusedException($"--by #{targetId} is {target.Status}{(target.RetiredAtUtc is null ? "" : ", retired")}: the successor must be current" +
+                                             (target.SupersededBy is { } next ? $" - it was superseded by #{next}; point at that one" : " - recheck it first"));
+        Need(because, 400, "reason (--because)");
+        Retire(db, oldId, by, because, superseded: true);
+        using var c = db.Command("UPDATE brain.Memory SET SupersededBy = @n, UpdatedAtUtc = SYSDATETIMEOFFSET() WHERE Id = @o");
+        c.Parameters.Add("@n", SqlDbType.Int).Value = targetId;
+        c.Parameters.Add("@o", SqlDbType.Int).Value = oldId;
+        c.ExecuteNonQuery();
     }
 
     /// <summary>

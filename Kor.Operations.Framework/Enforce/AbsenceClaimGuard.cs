@@ -109,7 +109,7 @@ public static class AbsenceClaimGuard
     private static readonly Regex SessionClaim = new(SessionSubject + @"(?<gap>(?:\s*\([^)\n]{0,60}\))?(?:\s+[\w'-]+){0,3}?)\s+" + SessionState, Ci, T);
 
     // ---- (F) ---------------------------------------------------------------------------------------------------------
-    private static readonly Regex ThingClaim = new(
+    internal static readonly Regex ThingClaim = new(
         @"\b(?:couldn't|could\s+not|can't|cannot|can\s+not|didn't|did\s+not|unable\s+to|failed\s+to)\s+(?:find|locate)\b" +
         @"|\b(?:does\s+not|doesn't|do\s+not|don't|did\s+not|didn't)\s+exist\b|\bnon-?existent\b" +
         @"|\b(?:is|are|was|were)\s+(?:missing|absent|not\s+there|nowhere)\b|\b(?:isn't|aren't|wasn't|weren't)\s+there\b" +
@@ -178,8 +178,8 @@ public static class AbsenceClaimGuard
         @"(?:(?:a|an|any|every|each|the|such)\s+)?(?:claims?|repl(?:y|ies))\s+(?:that|saying)\b" +
         // a clause's words: no , ; : ! ? newline, and no full stop before a space (the dot of "oq.py" is not an end - ClauseEnd)
         @"(?:(?:[^.,;:!?\n]|\.(?=\S)){0,100},\s*(?:or|and)\s+(?:that|saying)\b)*(?:[^.,;:!?\n]|\.(?=\S)){0,100}$", Ci, T);
-    private static readonly Regex YetAfter = new(@"^[^.,;:!?\n]{0,25}?\byet\b", Ci, T);
-    private static readonly Regex YetBefore = new(@"\b(?:not\s+)?yet\s+$", Ci, T);
+    internal static readonly Regex YetAfter = new(@"^[^.,;:!?\n]{0,25}?\byet\b", Ci, T);
+    internal static readonly Regex YetBefore = new(@"\b(?:not\s+)?yet\s+$", Ci, T);
     // repo rule 12: a truncated command cannot support a claim about the whole - and an absence claim is one (16308's grep |
     // head -3; 17098's guard_log.py recent | head)
     private static readonly Regex Truncated = new(
@@ -289,7 +289,7 @@ public static class AbsenceClaimGuard
         return claims.OrderBy(c => c.At).ToList();
     }
 
-    private static bool Excused(string reply, int start, int end, string before, bool session)
+    internal static bool Excused(string reply, int start, int end, string before, bool session)
     {
         if (Condition.IsMatch(before)) return true;
         if (Described.IsMatch(reply[Math.Max(0, start - 300)..start])) return true;
