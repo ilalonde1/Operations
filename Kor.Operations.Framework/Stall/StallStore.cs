@@ -1,5 +1,6 @@
 using System.Data;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Recall;
 
 namespace Kor.Operations.Framework.Stall;
 
@@ -38,6 +39,34 @@ public static class StallStore
         }
         return null;
     }
+
+    /// <summary>HARD's live read (board row 2251), only when a call records a dead end: the module's CURRENT dead-end records
+    /// (RetiredAtUtc NULL, Status not superseded - the filter BrainRecall.Build uses), Description + Body up to
+    /// <see cref="BrainRecall.DecisionTextChars"/> as Build keeps a dead end's text. Now, not as of a moment: the replay
+    /// reads them as of each call through BrainRecall.Build.</summary>
+    public static IReadOnlyList<DeadEnd> DeadEnds(BrainDb db, string module)
+    {
+        using var c = db.Command(
+            "SELECT Id, Lane, Name, Description, LEFT(Body, @chars) FROM brain.Memory WHERE Kind = N'dead-end' AND Lane = @m " +
+            "AND RetiredAtUtc IS NULL AND Status <> N'superseded' ORDER BY Id", 5);
+        c.Parameters.Add("@m", SqlDbType.NVarChar, 80).Value = module;
+        c.Parameters.Add("@chars", SqlDbType.Int).Value = BrainRecall.DecisionTextChars;
+        using var r = c.ExecuteReader();
+        var list = new List<DeadEnd>();
+        string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
+        while (r.Read())
+        {
+            var whole = $"{S(3)}\n{S(4)}";
+            list.Add(new DeadEnd(r.GetInt32(0), S(1), S(2), whole[..Math.Min(whole.Length, BrainRecall.DecisionTextChars)]));
+        }
+        return list;
+    }
+
+    /// <summary>The dead ends of an index built as of a moment (<see cref="BrainRecall.Build"/>: retired and superseded already
+    /// left out), for the replay - no second as-of reader.</summary>
+    public static IReadOnlyList<DeadEnd> DeadEnds(BrainRecall.Index ix, string module) =>
+        ix.Docs.Where(d => !d.Board && d.Kind == "dead-end" && d.Where.Equals(module, StringComparison.OrdinalIgnoreCase))
+               .Select(d => new DeadEnd(d.Id, d.Where, d.Name, d.Text)).ToList();
 
     /// <summary>A LIKE pattern's text with its wildcards escaped (\ is the escape).</summary>
     public static string Like(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");

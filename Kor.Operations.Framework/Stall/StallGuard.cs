@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Recall;
 
 namespace Kor.Operations.Framework.Stall;
 
@@ -20,7 +21,19 @@ public sealed record StallDecision(bool Refuse, string Reason, StallTarget? Targ
 {
     /// <summary>The other targets this call touches that are stalled too (each needs naming in the record).</summary>
     public IReadOnlyList<StallTarget> Also { get; init; } = Array.Empty<StallTarget>();
+
+    /// <summary>The HARD notice (board row 2251), when this call records a dead end that makes two or more current dead ends
+    /// on one subject. Never a refusal: G1's Refuse and Reason are decided without it.</summary>
+    public HardNotice? Hard { get; init; }
 }
+
+/// <summary>A dead-end record as the HARD rule reads it: brain.Memory Id, Lane (the module), Name, its Description + Body
+/// (<paramref name="Text"/>), and whether it is CURRENT (not retired, Status not superseded). Id 0 = the record being made.</summary>
+public sealed record DeadEnd(int Id, string Module, string Name, string Text, bool Current = true);
+
+/// <summary>HARD (board row 2251): the problem named, the brief to write (docs/codex/CODEX-HARD-&lt;Topic&gt;.md), the dead ends
+/// that make it hard (the new one last, Id 0) and the input shas their texts carry - the evidence pack.</summary>
+public sealed record HardNotice(string Subject, string Topic, IReadOnlyList<DeadEnd> DeadEnds, IReadOnlyList<string> Shas, string Text);
 
 /// <summary>
 /// G1, the stall guard (board row 1308; Ian said YES 3 Nov via the OverLORD, from the NetworkOps session's proposal):
@@ -706,9 +719,20 @@ public static class StallGuard
     /// The decision for <paramref name="next"/>, given the calls of the session that RAN before it (in order; calls a hook
     /// refused and calls with no result yet are skipped as no outcome). <paramref name="diagnosed"/> answers "is there a
     /// diagnosis naming this target made after this time?" with the record that clears it, or null.
+    /// <paramref name="deadEnds"/> (board row 2251): the dead-end records of a module (as of now); given, a <c>kor record --kind
+    /// dead-end</c> call is read for HARD (<see cref="Hard"/>) BEFORE G1's record-call early return, and the notice rides on the
+    /// decision. G1's own decision is the same with or without it (the replay counts that: X of Y changed, must be 0).
     /// </summary>
     public static StallDecision Decide(StallCall next, IReadOnlyList<StallCall> history, Func<StallTarget, DateTimeOffset, string?> diagnosed,
-                                       DateTimeOffset now, TimeSpan? window = null)
+                                       DateTimeOffset now, TimeSpan? window = null, Func<string, IReadOnlyList<DeadEnd>>? deadEnds = null)
+    {
+        var hard = deadEnds is null ? null : Hard(next, deadEnds);
+        var g1 = DecideG1(next, history, diagnosed, now, window);
+        return hard is null ? g1 : g1 with { Hard = hard };
+    }
+
+    private static StallDecision DecideG1(StallCall next, IReadOnlyList<StallCall> history, Func<StallTarget, DateTimeOffset, string?> diagnosed,
+                                          DateTimeOffset now, TimeSpan? window)
     {
         if (!Judged(next.Tool) || string.IsNullOrEmpty(next.Text)) return new StallDecision(false, "not a judged tool");
         // the diagnosis itself (kor record, kor_brain.py note) is never refused, whatever it names
@@ -820,4 +844,117 @@ public static class StallGuard
     }
 
     private static string Clip(string s, int max) => s.Length <= max ? s : s[..(max - 3)] + "...";
+
+    // ---- HARD: the hard-problem lane's trigger (board row 2251, plan item B5) ----------------------------------------------
+    //
+    // WHAT IT CHECKS. A shell call that runs `kor record ... --kind dead-end` (the step whose program is kor and verb record,
+    // with --module, --name and --says) is compared with the module's CURRENT dead-end records (deadEnds(module): not
+    // retired, Status not superseded; live from brain.Memory, in the replay BrainRecall.Build as of the call). When the new
+    // dead end and at least one current one are on ONE SUBJECT - two or more current dead ends - the decision carries a
+    // NON-REFUSING HARD notice: the problem's name, the brief to write (docs/codex/CODEX-HARD-<TOPIC>.md in the repo, on
+    // the KOR.Drafter docs/codex/CODEX-HARD-SAFE-DUPLICATE-MESH.md pattern) and the evidence pack (the dead-end ids and the
+    // input shas their texts carry). It is evaluated before G1's record-call early return; G1's refuse/allow is unchanged.
+    // Why the ledger and not G1's count: the 20 Nov row 2249 dead ends were refuted hypotheses from runs that COMPLETED
+    // (PASS-CHAIN), so no call failed twice and G1 never fires on them (replay of e7287342: refused 0 of 476).
+    //
+    // SUBJECT RULE (dead end to dead end; RepeatGate's intent parser needs a work word, RepeatGate.cs:209, and a record
+    // has none). Two dead ends A and B of one module are on one subject when BOTH hold:
+    //   1. an ANCHOR is shared: the same board row cited ("Row 2249", "row #2249": HardRow), or the same NAME STEM - the
+    //      first two '-' parts of the slug ("safe227-dupmesh-..."), each holding a letter, neither a stop word;
+    //   2. at least HardSharedWords (4) distinct content words are shared (BrainRecall.Words of name + text; a word that
+    //      holds a digit - a job number, a storey, a sha, a time - and HardStop's office-generic words do not count).
+    // So a shared job number alone (31097) is never a subject, nor is a shared row with nothing else in common. The same
+    // NAME as the new record is not a second dead end (kor record supersedes a live name: a restatement).
+    // Measured: #135760 + #135761 share row 2249, stem safe227-dupmesh and 8 content words (row 2249's replay: StallTests).
+    //
+    // WHAT IT DOES NOT CHECK. The new record's --body-file (name and --says only; the stored records are read whole up to
+    // 3000 chars); kor_brain.py notes, or a dead end written any way but `kor record`; dead ends in other modules (one
+    // problem recorded under two lanes is two half-ledgers); whether the experiments really refuted anything (a record is
+    // taken as written); a subject named with different words each time. A record's Status 'stale' counts as current
+    // (the brief's CURRENT = not retired/superseded). No database: no notice (fails open, logged).
+    // Same-class miss: three dead ends on one problem whose records cite no board row and whose slugs start differently
+    // ("dupmesh-...", "safe-mesh-...", "pad-overlap-...") share no anchor, so HARD is never named however many pile up.
+
+    public const int HardSharedWords = 4;
+
+    private static readonly Regex HardRow = new(@"\brows?\s+#?(\d{3,6})\b", I);
+    private static readonly Regex HardSha = new(@"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", RegexOptions.CultureInvariant);
+
+    private static readonly HashSet<string> HardStop = new(StringComparer.Ordinal)
+    {
+        "row", "kor", "board", "record", "ian", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "dead", "end", "no", "not",
+        "did", "gave", "give", "still", "same", "new", "run", "change",
+    };
+
+    /// <summary>The dead end a call records: (module, name, says) of its <c>kor record --kind dead-end</c> step, or null.</summary>
+    public static DeadEnd? RecordedDeadEnd(StallCall c)
+    {
+        if (!IsShell(c.Tool) || string.IsNullOrEmpty(c.Text) || !RecordCmd.IsMatch(c.Text)) return null;
+        foreach (var seg in Segments(c))
+        {
+            if (!(FamilyOfSegment(seg) is { } f && f.Equals("kor record", StringComparison.OrdinalIgnoreCase))) continue;
+            var w = Words(seg);
+            string? Arg(string flag)
+            {
+                var i = w.FindIndex(x => x.Equals(flag, StringComparison.OrdinalIgnoreCase));
+                return i >= 0 && i + 1 < w.Count ? w[i + 1] : null;
+            }
+            if (!string.Equals(Arg("--kind"), "dead-end", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Arg("--module") is not { Length: > 0 } module || Arg("--name") is not { Length: > 0 } name) continue;
+            return new DeadEnd(0, module, name, Arg("--says") ?? "");
+        }
+        return null;
+    }
+
+    private static HashSet<string> HardRows(DeadEnd d) =>
+        HardRow.Matches(d.Name.Replace('-', ' ') + "\n" + d.Text).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>The slug's first two '-' parts ("safe227-dupmesh"), or null when either holds no letter or is a stop word.</summary>
+    public static string? HardStem(string name)
+    {
+        var parts = name.ToLowerInvariant().Split('-', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 3) return null;   // a two-part slug is all stem: no problem named apart from the record itself
+        var stem = parts.Take(2).ToList();
+        return stem.All(p => p.Any(char.IsLetter) && p.Length >= 3 && !HardStop.Contains(p)) ? string.Join("-", stem) : null;
+    }
+
+    private static HashSet<string> HardWords(DeadEnd d) =>
+        BrainRecall.Words(d.Name.Replace('-', ' ') + "\n" + d.Text)
+                   .Where(x => !x.Any(char.IsDigit) && !HardStop.Contains(x)).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Are two dead ends on one subject (the rule above)? The anchor shared, or null.</summary>
+    public static string? HardSubject(DeadEnd a, DeadEnd b)
+    {
+        string? anchor = null;
+        if (HardStem(a.Name) is { } sa && sa == HardStem(b.Name)) anchor = sa;
+        else if (HardRows(a).Intersect(HardRows(b)).OrderBy(r => r, StringComparer.Ordinal).FirstOrDefault() is { } row) anchor = "row " + row;
+        if (anchor is null) return null;
+        return HardWords(a).Intersect(HardWords(b)).Count() >= HardSharedWords ? anchor : null;
+    }
+
+    /// <summary>The HARD notice for <paramref name="next"/>, or null: see the rule above.</summary>
+    public static HardNotice? Hard(StallCall next, Func<string, IReadOnlyList<DeadEnd>> deadEnds)
+    {
+        if (RecordedDeadEnd(next) is not { } made) return null;
+        var current = deadEnds(made.Module)
+            .Where(d => d.Current && d.Module.Equals(made.Module, StringComparison.OrdinalIgnoreCase)
+                        && !d.Name.Equals(made.Name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var same = current.Select(d => (D: d, Anchor: HardSubject(made, d))).Where(x => x.Anchor is not null).OrderBy(x => x.D.Id).ToList();
+        if (same.Count == 0) return null;
+        var anchor = same.GroupBy(x => x.Anchor!).OrderByDescending(g => g.Count()).First().Key;
+        var pack = same.Select(x => x.D).Append(made).ToList();
+        var shas = pack.SelectMany(d => HardSha.Matches(d.Text).Select(m => m.Value.ToLowerInvariant())).Distinct().ToList();
+        var topic = Regex.Replace(anchor.ToUpperInvariant(), @"[^A-Z0-9]+", "-").Trim('-');
+        var ids = string.Join(", ", same.Select(x => $"#{x.D.Id} {x.D.Name}"));
+        var text =
+            $"kor stall HARD (hard-problem lane, board row 2251): '{anchor}' now has {pack.Count} current dead-end records in {made.Module} " +
+            $"({ids}, and this one: {made.Name}). It is a HARD problem: stop trying single fixes. Write ONE targeted brief, " +
+            $"docs/codex/CODEX-HARD-{topic}.md in this repo, on the KOR.Drafter docs/codex/CODEX-HARD-SAFE-DUPLICATE-MESH.md pattern " +
+            "(one model, one question; each input file with its sha256; ranked candidates; the cheapest discriminating run), with the " +
+            $"evidence pack: dead ends {string.Join(", ", same.Select(x => "#" + x.D.Id))} and this one; input shas {(shas.Count == 0 ? "(none in the records - add them)" : string.Join(", ", shas))}. " +
+            "Every finding from it becomes a brain record, a check or a KorStandards ruling - never only the .md; RepeatGate refuses repeating a dead end. " +
+            "Not a refusal: this record goes ahead.";
+        return new HardNotice(anchor, topic, pack, shas, text);
+    }
 }

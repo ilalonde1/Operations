@@ -18,7 +18,8 @@ public static partial class Program
     /// </summary>
     private static int StallVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
-        if (o.Get("--replay") is { } replay) return StallReplay(replay, o.Get("--since"), o.Get("--window-hours"), o.Get("--never-records") is not null, output);
+        if (o.Get("--replay") is { } replay) return StallReplay(replay, o.Get("--since"), o.Get("--window-hours"), o.Get("--never-records") is not null, output,
+                                                                        o.Get("--ledger") is not null ? (db, board) : null);
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
         string? tool, session, transcript, agent, cwd, useId;
@@ -65,12 +66,30 @@ public static partial class Program
                 return "no database (fails open)";
             }
         }
-        var d = StallGuard.Decide(next, history, Diagnosed, now);
+        // HARD (board row 2251): read only when the call records a dead end; no database = no notice (fails open, logged)
+        IReadOnlyList<DeadEnd> DeadEnds(string module)
+        {
+            try
+            {
+                return db is not null ? StallStore.DeadEnds(db, module) : BrainDb.Read3s(d => StallStore.DeadEnds(d, module));
+            }
+            catch (Exception e)
+            {
+                Log(new InvalidOperationException($"kor stall: the dead ends of '{module}' could not be read ({e.GetType().Name}: {e.Message}) - no HARD notice (fails open)"));
+                return Array.Empty<DeadEnd>();
+            }
+        }
+        var d = StallGuard.Decide(next, history, Diagnosed, now, deadEnds: DeadEnds);
         if (!d.Refuse)
         {
-            if (!hook) output.WriteLine($"allow: {d.Reason}{(dbDown ? " [db unreadable]" : "")}");
+            if (d.Hard is { } h)
+                output.WriteLine(hook
+                    ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = h.Text } })
+                    : $"allow: {d.Reason}\nHARD: {h.Text}");
+            else if (!hook) output.WriteLine($"allow: {d.Reason}{(dbDown ? " [db unreadable]" : "")}");
             return 0;
         }
+        if (d.Hard is { } hard) d = d with { Reason = d.Reason + " " + hard.Text };
         int? logged = null;
         try
         {
@@ -103,9 +122,17 @@ public static partial class Program
     /// refused and never runs.</item>
     /// </list>
     /// One JSON line per refusal and per call a transcript diagnosis cleared, then one summary line. Reads only.
+    /// <c>--ledger</c> (board row 2251, HARD): each call is decided twice, without and with the dead-end ledger; a
+    /// <c>kor record --kind dead-end</c> call reads the module's dead ends AS OF the call through
+    /// <see cref="Recall.BrainRecall.Build"/> (the reader <c>kor repeat --as-of</c> uses; one build per such call, kept).
+    /// One "hard" JSON line per HARD notice, and the summary counts the G1 decisions the ledger changed (must be 0).
+    /// The as-of index keeps today's Status: a dead end retired or superseded since is left out of the past too.
     /// </summary>
-    private static int StallReplay(string what, string? sinceText, string? windowText, bool neverRecords, TextWriter output)
+    private static int StallReplay(string what, string? sinceText, string? windowText, bool neverRecords, TextWriter output,
+                                   (BrainDb? Db, BrainDb? Board)? ledger = null)
     {
+        var asOfIndex = new Dictionary<DateTime, Recall.BrainRecall.Index>();
+        int hardNamed = 0, ledgerCalls = 0, g1Changed = 0, deadEndCalls = 0;
         var files = what.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
             ? File.ReadAllLines(what).Select(l => l.Trim()).Where(l => l.Length > 0).ToList()
             : new List<string> { what };
@@ -133,8 +160,32 @@ public static partial class Program
                     // how long the previous call's result had been on disk when this call was made (the lag question)
                     if (prev?.ResultAt is { } pr) { gaps++; var g = now - pr; if (g < TimeSpan.FromSeconds(1)) gapUnder1++; if (g < TimeSpan.FromSeconds(3)) gapUnder3++; }
                     var snapshot = ran;
-                    var d = StallGuard.Decide(c, ran, (t, after) =>
-                        !neverRecords && recordedAt.TryGetValue(t.Key, out var r) && r > after ? RecordedOnRefusal : StallGuard.DiagnosedInTranscript(snapshot, t, after), now, window);
+                    string? Diag(StallTarget t, DateTimeOffset after) =>
+                        !neverRecords && recordedAt.TryGetValue(t.Key, out var r) && r > after ? RecordedOnRefusal : StallGuard.DiagnosedInTranscript(snapshot, t, after);
+                    var d = StallGuard.Decide(c, ran, Diag, now, window);
+                    if (ledger is { } lg)
+                    {
+                        ledgerCalls++;
+                        var asOf = now.UtcDateTime;
+                        var withLedger = StallGuard.Decide(c, ran, Diag, now, window, module =>
+                        {
+                            deadEndCalls++;
+                            if (!asOfIndex.TryGetValue(asOf, out var ix))
+                                asOfIndex[asOf] = ix = WithStores((b, w) => Recall.BrainRecall.Build(b, w, asOf), lg.Db, lg.Board, 15);
+                            return StallStore.DeadEnds(ix, module);
+                        });
+                        if (withLedger.Refuse != d.Refuse || withLedger.Reason != d.Reason) g1Changed++;
+                        if (withLedger.Hard is { } h)
+                        {
+                            hardNamed++;
+                            output.WriteLine(JsonSerializer.Serialize(new
+                            {
+                                verdict = "hard", transcript = f, line = c.Line, at = c.At, subject = h.Subject, brief = $"docs/codex/CODEX-HARD-{h.Topic}.md",
+                                dead_ends = h.DeadEnds.Select(x => x.Id == 0 ? $"this call: {x.Name}" : $"#{x.Id} {x.Name}").ToList(), shas = h.Shas,
+                                text = Head(SecretGuard.Mask(c.Text) ?? "", 200),
+                            }, ReplayJson));
+                        }
+                    }
                     if (d.Refuse)
                     {
                         refused++;
@@ -171,7 +222,8 @@ public static partial class Program
                          $"refused {refused} of {judged}, allowed {judged - refused} ({cleared} of them after a diagnosis in the transcript); window {(window ?? StallGuard.Window).TotalHours} h; " +
                          $"refusals by class/target: {string.Join(", ", byClass.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}"))}; " +
                          $"failures by class: {string.Join(", ", failures.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}"))}; " +
-                         $"previous result on disk when the next call was made: under 1 s {gapUnder1} of {gaps}, under 3 s {gapUnder3} of {gaps}");
+                         $"previous result on disk when the next call was made: under 1 s {gapUnder1} of {gaps}, under 3 s {gapUnder3} of {gaps}" +
+                         (ledger is null ? "" : $"; ledger (HARD, row 2251): G1 decisions changed {g1Changed} of {ledgerCalls}, dead-end record calls {deadEndCalls}, HARD named {hardNamed}"));
         return 0;
     }
 }
