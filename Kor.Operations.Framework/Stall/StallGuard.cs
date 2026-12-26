@@ -110,6 +110,10 @@ public sealed record HardNotice(string Subject, string Topic, IReadOnlyList<Dead
 /// TOOLS: Bash, PowerShell, WebFetch and every MCP tool (mcp__*: the NetworkOps run/run_fix loops on KOR-302N). An MCP
 /// or WebFetch error counts only when its input names a resource (a host, a URL): the tool alone is too wide a target.
 ///
+/// HARD (board row 2251): a call that records a dead end making two or more current dead ends on one subject carries a
+/// non-refusing HARD notice (the hard-problem lane); what it checks, what it does not and its same-class miss are in the
+/// HARD section at the end of this class.
+///
 /// MEASURED (kor stall --replay, 3 Nov, 565 main transcripts of the 13 KOR folders since 4 Oct): see board row 1308's
 /// Evidence for the counts and the judges' verdicts; every refusal judged legitimate work was fixed or is named there.
 ///

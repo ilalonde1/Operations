@@ -47,6 +47,15 @@ Two faults of one shape: stop, name the class in one sentence, write the check t
 once (CLAUDE.md rules 10 and 11). A measured cause before any code; if the measurement refutes the stated cause,
 close it on the measurement and write no fix.
 
+**The hard-problem lane** (board row 2251; Ian 20 Nov: "TARGET tough problems ... codex targeted just at those hard but
+focused problems"). The LEDGER is the dead-end records: each refuted experiment is `kor record --kind dead-end` with its
+input sha, and RepeatGate refuses repeating one. The TRIGGER is two of them: when a dead-end record makes two or more
+current dead ends in the module on one subject (a shared name stem or board row, plus shared content words), the stall
+guard names the problem HARD - a notice, not a refusal. The BRIEF is one `docs/codex/CODEX-HARD-<topic>.md` in the
+repo with the evidence pack (the dead-end ids and their input shas), on the KOR.Drafter
+`docs/codex/CODEX-HARD-SAFE-DUPLICATE-MESH.md` pattern: one model, one question, ranked candidates, the cheapest
+discriminating run. Every finding from it becomes a brain record, a check or a KorStandards ruling - never only an .md.
+
 ## 5. Every piece of work starts with three lines
 
 Goal; done-when; budget (time, runs, and what it may read). One owner. A finish line written before the work.
