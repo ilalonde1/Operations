@@ -91,6 +91,11 @@ public class CapabilityClaimGuardTests
     [InlineData("the ramps verb does not exist yet")]                     // yet
     [InlineData("426 of 426 tests pass at 6c7a2aeb; the build is green")] // no claim
     [InlineData("Ian approved only the first two")]                       // a bare "only" with no capability verb
+    [InlineData("It read only the first 40 lines of one unrelated doc")]  // what a session read (sweep #140523)
+    [InlineData("Read-only check 4 Nov 09:4x.")]                          // a hyphen (sweep #124887)
+    [InlineData("Worker job is dry-run only.")]                           // a hyphen (sweep #118338)
+    [InlineData("I cannot see Anthropic's account records")]             // a person (sweep #118365)
+    [InlineData("We can't have a wall")]                                  // a person (sweep #118299)
     public void ExcusedOrNoClaim(string text) => Assert.Null(CapabilityClaimGuard.Claim(text));
 
     // ---- kor record (live, rolled back) --------------------------------------------------------------------------------

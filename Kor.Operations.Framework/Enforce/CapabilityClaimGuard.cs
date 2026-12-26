@@ -29,7 +29,11 @@ namespace Kor.Operations.Framework.Enforce;
 /// capture, a direct INSERT); records already stored (the row's sweep, lanes/2026-12-26/SWEEP-C7.md, read them once). Same-
 /// class miss: "the bridge has no way to slope a floor" is refused, but "the bridge offers flat floors and nothing else" is
 /// not, though it is the same claim.
-/// DRY RUN (26 Dec, `kor record-claims --since 2026-12-19 --until 2026-12-27`): see lanes/2026-12-26/PROGRESS-C7.md.
+/// DRY RUN (26 Dec 16:2x, `kor record-claims --since 2026-12-19T00:00:00-07:00 --days 8`): would refuse 4 of 708 records
+/// written 19-26 Dec (28 of 708 not git/query-sourced and not a decision); judged right 3 of 4 (#157895 "no API found",
+/// #159181 kor_review "cannot start", #159634 the extractor "reads page 1 only"), wrong 1 of 4 (#157889 a registry value
+/// that "was absent" - a machine's state the run then fixed, not code). SWEEP (`--current`): 128 of 3170 current records,
+/// after the person-pronoun, hyphen and past-tense 'read' excuses took 22 of the first 150.
 /// </summary>
 public static class CapabilityClaimGuard
 {
@@ -41,16 +45,19 @@ public static class CapabilityClaimGuard
     private const RegexOptions Ci = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private static readonly TimeSpan T = TimeSpan.FromMilliseconds(500);
 
+    // 'read' only as "reads" (the sweep, 26 Dec: "it read only the first 40 lines", "Claude read only a crop" are what a session
+    // read, not what code can do); never after a hyphen ("Read-only check", "dry-run only" - 6 of 150 sweep hits)
     private const string CapVerb =
-        @"(?:support|accept|handle|take|read|write|work|build|slope|draw|create|return|know|see|cover|model|place|cut|run|parse|emit|match|check)(?:s|es)?";
+        @"(?<![\w-])(?:reads|(?:support|accept|handle|take|write|work|build|slope|draw|create|return|know|see|cover|model|place|cut|run|parse|emit|match|check)(?:s|es)?)";
 
     private static readonly (string Class, Regex Rx)[] Claims =
     {
-        ("cannot", new Regex(@"\b(?:cannot|can't|can\s+not|(?:is|are)\s+unable\s+to|no\s+way\s+to)\b", Ci, T)),
+        // not after a person pronoun ("I cannot see", "We can't have a wall", "you cannot look it up" - the sweep, 26 Dec)
+        ("cannot", new Regex(@"(?<!\b(?:I|we|you|he|she|they)\s+)\b(?:cannot|can't|can\s+not|(?:is|are)\s+unable\s+to|no\s+way\s+to)\b", Ci, T)),
         ("support", new Regex(@"\bnot\s+supported\b|\bunsupported\b|\b(?:does\s+not|doesn't|do\s+not|don't)\s+support\b|\bhas\s+no\s+support\b", Ci, T)),
         ("no-verb", new Regex(@"\bno\s+(?:[\w-]+\s+){0,2}?(?:verbs?|commands?|flags?|options?|switch(?:es)?|parameters?|endpoints?|apis?|modes?)\b", Ci, T)),
         // #151047 "newfloor slopes one flat plane only"; "only accepts", "supports only"
-        ("only", new Regex($@"\bonly\s+{CapVerb}\b|\b{CapVerb}\s+(?:[\w-]+\s+){{0,4}}?only\b", Ci, T)),
+        ("only", new Regex($@"(?<![\w-])only\s+{CapVerb}\b|{CapVerb}\s+(?:[\w-]+\s+){{0,4}}?only\b(?!-)", Ci, T)),
         ("absence", AbsenceClaimGuard.ThingClaim),
     };
 
