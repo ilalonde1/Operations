@@ -886,14 +886,18 @@ public static class StallGuard
         "did", "gave", "give", "still", "same", "new", "run", "change",
     };
 
-    /// <summary>The dead end a call records: (module, name, says) of its <c>kor record --kind dead-end</c> step, or null.</summary>
+    /// <summary>The dead end a call records: (module, name, says) of its <c>kor record --kind dead-end</c> step, or null. The
+    /// step is the word "record" right after kor - by name or path (kor, kor.exe, "C:/.../kor.exe", <c>&amp; "...kor.exe"</c>) or
+    /// through a shell variable (<c>$K record</c>, <c>timeout 60 "$K" record</c>: the 19-20 Dec replay's two real dead ends,
+    /// which G1's own RecordCmd does not read as records).</summary>
     public static DeadEnd? RecordedDeadEnd(StallCall c)
     {
-        if (!IsShell(c.Tool) || string.IsNullOrEmpty(c.Text) || !RecordCmd.IsMatch(c.Text)) return null;
+        if (!IsShell(c.Tool) || string.IsNullOrEmpty(c.Text) || !c.Text.Contains("dead-end", StringComparison.OrdinalIgnoreCase)) return null;
         foreach (var seg in Segments(c))
         {
-            if (!(FamilyOfSegment(seg) is { } f && f.Equals("kor record", StringComparison.OrdinalIgnoreCase))) continue;
             var w = Words(seg);
+            var at = w.FindIndex(x => x.Equals("record", StringComparison.OrdinalIgnoreCase));
+            if (at < 1 || !(Base(w[at - 1]) == "kor" || w[at - 1].StartsWith('$'))) continue;
             string? Arg(string flag)
             {
                 var i = w.FindIndex(x => x.Equals(flag, StringComparison.OrdinalIgnoreCase));

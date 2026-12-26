@@ -53,6 +53,16 @@ public class StallHardTests
         Assert.Contains("CODEX-HARD-SAFE-DUPLICATE-MESH.md", d.Hard.Text);
     }
 
+    [Theory]
+    [InlineData("K=\"C:/KOR-Operations/kor/kor.exe\"; $K record --module Framework --kind dead-end --name {0} --says \"{1}\" --source git:x")]
+    [InlineData("timeout 60 \"$K\" record --session s --module Framework --kind dead-end --name {0} --says \"{1}\" --source git:x")]
+    [InlineData("& \"C:/KOR-Operations/kor/kor.exe\" record --module Framework --kind dead-end --name {0} --says \"{1}\" --source git:x")]
+    public void MustName_TheRecordStepThroughAVariableOrCallOperator(string shape)
+    {
+        var call = new StallCall(1, T0, "id", shape.StartsWith('&') ? "PowerShell" : "Bash", string.Format(shape, Name61, Says61.Replace("$", "")), null, false, null);
+        Assert.NotNull(Decide(call, Rec(135760, Name60, Says60)).Hard);
+    }
+
     [Fact]
     public void MustNotName_TheFirstDeadEndAlone()
     {
