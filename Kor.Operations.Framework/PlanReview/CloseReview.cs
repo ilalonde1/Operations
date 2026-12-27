@@ -90,7 +90,7 @@ THE CLOSE:
     public static int Review(string path, string text, List<BoardClose.Close> closes, TextWriter output, Reviewer.RunProcess run,
                              BoardClose.IResolver resolve, BoardTimeGuard.BoardReader board)
     {
-        var refusals = closes.Select(c => BoardClose.Judge(c, resolve)).Where(r => r is not null).ToList();
+        var refusals = closes.Select(c => BoardClose.Judge(c, resolve, output.WriteLine)).Where(r => r is not null).ToList();
         if (refusals.Count > 0)
         {
             foreach (var r in refusals) output.WriteLine(r);

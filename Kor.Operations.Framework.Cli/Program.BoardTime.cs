@@ -28,7 +28,8 @@ public static partial class Program
 
     /// <summary>The board time guard on one hook payload: true when it answered (deny, and one GuardRefusal row). A fault in
     /// deciding is logged and allows.</summary>
-    private static bool BoardTimeRefusal(Options o, JsonElement payload, TextWriter output, bool hook, BrainDb? board, Action<Exception> log)
+    private static bool BoardTimeRefusal(Options o, JsonElement payload, TextWriter output, bool hook, BrainDb? board, Action<Exception> log,
+                                         Action<string>? warn = null)
     {
         var tool = Str(payload, "tool_name");
         if (!BoardTimeGuard.Judges(tool) || !payload.TryGetProperty("tool_input", out var ti) || ti.ValueKind != JsonValueKind.Object) return false;
@@ -37,7 +38,7 @@ public static partial class Program
         try
         {
             r = BoardTimeGuard.Decide(tool!, ti, new BoardTimeGuard.Context(BoardTimeNow(o), cwd, Str(payload, "transcript_path"), Str(payload, "agent_id"),
-                                                                            Log: log));
+                                                                            Log: log, Warn: warn));
         }
         catch (Exception e) when (e is not OutOfMemoryException) { log(e); return false; }
         if (r is null) return false;
@@ -109,11 +110,12 @@ public static partial class Program
             {
                 n++;
                 var ps = Kor.Operations.Framework.Board.BoardClose.Pointers(string.Join("\n", c.Evidence));
-                var why = Kor.Operations.Framework.Board.BoardClose.Judge(c, resolve);
+                string? warned = null;
+                var why = Kor.Operations.Framework.Board.BoardClose.Judge(c, resolve, w => warned = w);
                 if (why is null) pass++;
                 output.WriteLine($"{Path.GetFileName(f)} | rows {string.Join(",", c.Rows)} | {c.State} | {ps.Count} pointers: " +
                                  string.Join(" ", ps.Select(p => $"{p.Kind}:{p.Id}{(p.History ? "(history)" : "")}")) +
-                                 $" | {(why is null ? "pass" : "REFUSED: " + OneLine(why))}");
+                                 $" | {(why is null ? (warned is null ? "pass" : "pass, WARNING: " + OneLine(warned)) : "REFUSED: " + OneLine(why))}");
             }
         }
         output.WriteLine($"{pass} of {n} closes would pass");

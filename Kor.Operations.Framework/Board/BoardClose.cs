@@ -25,7 +25,7 @@ namespace Kor.Operations.Framework.Board;
 /// row N; lists and ranges); a board row (row(s) N); an oversight.GuardRefusal (GuardRefusal #N, as W7 reads it).
 /// The Evidence judged is the text the close writes; a close that writes no Evidence text is judged on the row's stored
 /// Evidence. Dropped rows and Evidence-only updates pass. A git, fs01 or SQL read that fails or times out is "could not
-/// check" (refused, retry), never "does not exist".
+/// check", never "does not exist" - and (lead's ruling 27 Dec, rule 4) it never refuses: the close passes with a one-line warning naming it.
 /// DOES NOT CHECK: that a pointer is about THIS row or proves its DoneWhen (kor plan-review's close review asks that); a
 /// sha's labelled repo when it exists in another; an unlabelled hex; times (board_time does); an INSERT that creates a row
 /// already done; a close through any other client (SSMS, sqlcmd -Q, kor.exe, a script that builds the SQL).
@@ -296,8 +296,12 @@ public static class BoardClose
     /// <summary>A lookup that failed or timed out: the pointer is reported "could not check", never "does not exist".</summary>
     public sealed class CouldNotCheck(string message) : Exception(message);
 
-    /// <summary>One close's verdict: null = allowed; else the reason (its first line names rule 3).</summary>
-    public static string? Judge(Close close, IResolver resolve)
+    /// <summary>One close's verdict: null = allowed; else the reason (its first line names rule 3). LEAD'S RULING 27 Dec (Ian
+    /// #164099 rule 4, a guard must not refuse legitimate work): a pointer that COULD NOT BE CHECKED (a timeout, a deadline,
+    /// an ambiguous short sha, a store or the database unreachable) never refuses - the close passes and
+    /// <paramref name="warn"/> gets one line naming it. Only a pointer read as definitely absent (or a record not current)
+    /// refuses, and a close needs at least one pointer that resolves or could not be checked.</summary>
+    public static string? Judge(Close close, IResolver resolve, Action<string>? warn = null)
     {
         if (close.State != "done") return null;   // dropped passes the pointer check (kor plan-review's close review still reads it)
         var texts = close.Evidence.Where(e => e.Trim().Length > 0).ToList();
@@ -307,7 +311,11 @@ public static class BoardClose
             if (close.Rows.Count == 0)
                 return Refuse(close, "it writes no Evidence text and pins no row by Id, so there is no Evidence to read a pointer from", new());
             try { texts = resolve.StoredEvidence(close.Rows).Values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).ToList(); }
-            catch (CouldNotCheck e) { return Refuse(close, $"its row's stored Evidence could not be read ({e.Message}) - could not check; run it again", new()); }
+            catch (CouldNotCheck e)
+            {
+                warn?.Invoke($"BOARD CLOSE PROOF (rule 3): row {string.Join(", ", close.Rows)}'s stored Evidence could not be read ({e.Message}); its pointers were NOT checked - the close passes.");
+                return null;
+            }
             source = $"row {string.Join(", ", close.Rows)}'s stored Evidence (this close writes none)";
         }
         // a close citing its own row ("row 9725 closed") points at nothing: that row is not counted, nor checked
@@ -318,23 +326,23 @@ public static class BoardClose
         var bad = new List<string>();
         var unknown = new List<string>();
         var resolved = 0;
-        try
+        var shas = ps.Where(p => p.Kind == Kind.Commit).Select(p => (p.Id, p.Repo)).ToList();
+        if (shas.Count > 0)
         {
-            var shas = ps.Where(p => p.Kind == Kind.Commit).Select(p => (p.Id, p.Repo)).ToList();
-            if (shas.Count > 0)
+            IReadOnlyDictionary<string, bool>? c = null;
+            try { c = resolve.Commits(shas); }
+            catch (CouldNotCheck e) { unknown.Add($"commits {string.Join(", ", shas.Select(s => s.Id))} ({e.Message})"); }
+            foreach (var (sha, repo) in c is null ? new() : shas)
             {
-                IReadOnlyDictionary<string, bool>? c = null;
-                try { c = resolve.Commits(shas); }
-                catch (CouldNotCheck e) { unknown.Add($"commits {string.Join(", ", shas.Select(s => s.Id))} ({e.Message})"); }
-                foreach (var (sha, repo) in c is null ? new() : shas)
-                {
-                    if (!c!.TryGetValue(sha, out var ok)) unknown.Add($"commit {sha}");
-                    else if (ok) resolved++;
-                    else bad.Add($"commit {sha} (in {(repo is null ? "no KOR repo" : repo + " or any other KOR repo")})");
-                }
+                if (!c!.TryGetValue(sha, out var ok)) unknown.Add($"commit {sha} (a store timed out or failed, or the short sha is ambiguous - a longer one settles it)");
+                else if (ok) resolved++;
+                else bad.Add($"commit {sha} (in {(repo is null ? "no KOR repo" : repo + " or any other KOR repo")})");
             }
-            var recIds = ps.Where(p => p.Kind == Kind.Record).Select(p => int.Parse(p.Id, CultureInfo.InvariantCulture)).ToList();
-            if (recIds.Count > 0)
+        }
+        var recIds = ps.Where(p => p.Kind == Kind.Record).Select(p => int.Parse(p.Id, CultureInfo.InvariantCulture)).ToList();
+        if (recIds.Count > 0)
+        {
+            try
             {
                 var r = resolve.Records(recIds);
                 foreach (var p in ps.Where(p => p.Kind == Kind.Record))
@@ -346,23 +354,26 @@ public static class BoardClose
                     else bad.Add($"record #{id} (not current{(st.SupersededBy is { } s ? $": superseded by #{s} - cite that one" : ": retired")})");
                 }
             }
-            foreach (var kind in new[] { Kind.Review, Kind.Row, Kind.Refusal })
+            catch (CouldNotCheck e) { unknown.Add($"records {string.Join(", ", recIds.Select(i => "#" + i))} ({e.Message})"); }
+        }
+        foreach (var kind in new[] { Kind.Review, Kind.Row, Kind.Refusal })
+        {
+            var ids = ps.Where(p => p.Kind == kind).Select(p => int.Parse(p.Id, CultureInfo.InvariantCulture)).ToList();
+            if (ids.Count == 0) continue;
+            try
             {
-                var ids = ps.Where(p => p.Kind == kind).Select(p => int.Parse(p.Id, CultureInfo.InvariantCulture)).ToList();
-                if (ids.Count == 0) continue;
                 var have = resolve.Existing(kind, ids);
                 foreach (var id in ids)
                     if (have.Contains(id)) resolved++;
                     else bad.Add($"{Name(kind)} {id} (no such {Name(kind)})");
             }
+            catch (CouldNotCheck e) { unknown.Add($"{Name(kind)} {string.Join(", ", ids)} ({e.Message})"); }
         }
-        catch (CouldNotCheck e) { unknown.Add(e.Message); }
-        if (bad.Count == 0 && unknown.Count == 0 && resolved > 0) return null;
-        var why = new List<string>();
-        if (bad.Count > 0) why.Add("it names pointers that do not exist: " + string.Join("; ", bad));
-        if (unknown.Count > 0) why.Add("these could not be checked (a git, fs01 or SQL read failed or timed out - nothing is claimed about them; run it again): " + string.Join("; ", unknown));
-        if (resolved == 0 && bad.Count == 0 && unknown.Count == 0) why.Add("none of its pointers resolves");
-        return Refuse(close, string.Join("; and ", why), ps);
+        if (bad.Count > 0) return Refuse(close, "it names pointers that do not exist: " + string.Join("; ", bad), ps);
+        if (resolved == 0 && unknown.Count == 0) return Refuse(close, "none of its pointers resolves", ps);
+        if (unknown.Count > 0)
+            warn?.Invoke($"BOARD CLOSE PROOF (rule 3): row {string.Join(", ", close.Rows)} closes; NOT checked (nothing is claimed about them): {string.Join("; ", unknown)}.");
+        return null;
     }
 
     private static string Name(Kind k) => k switch { Kind.Review => "oversight.Review row", Kind.Row => "board row", Kind.Refusal => "GuardRefusal", _ => k.ToString() };
@@ -374,10 +385,12 @@ public static class BoardClose
         "('review 7260'), a board row ('row 9657') or 'GuardRefusal #N' - and only pointers that exist. A record cited as history " +
         "('#N superseded by #M') need only exist." + (ps.Count > 0 ? $" Pointers read: {string.Join(", ", ps.Select(p => p.Kind + " " + p.Id))}." : "");
 
-    /// <summary>Every refusal for a command's closes (null = allow): <see cref="InCommand"/>, then <see cref="Judge"/> on each.</summary>
-    public static string? JudgeCommand(string? command, IResolver resolve, string? cwd = null, Func<string, string?, List<string>>? oq = null)
+    /// <summary>Every refusal for a command's closes (null = allow): <see cref="InCommand"/>, then <see cref="Judge"/> on each;
+    /// a pointer that could not be checked goes to <paramref name="warn"/>, one line per close.</summary>
+    public static string? JudgeCommand(string? command, IResolver resolve, string? cwd = null, Func<string, string?, List<string>>? oq = null,
+                                       Action<string>? warn = null)
     {
-        var reasons = InCommand(command, cwd, oq).Select(c => Judge(c, resolve)).Where(r => r is not null).ToList();
+        var reasons = InCommand(command, cwd, oq).Select(c => Judge(c, resolve, warn)).Where(r => r is not null).ToList();
         return reasons.Count == 0 ? null : string.Join("\n", reasons);
     }
 }

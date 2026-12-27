@@ -21,7 +21,7 @@ public static partial class BoardTimeGuard
     /// and where a fault in deciding is logged.</summary>
     public sealed record Context(DateTime Now, string? Cwd = null, string? TranscriptPath = null, string? AgentId = null, string? Until = null,
                                  BoardReader? Board = null, Func<string, string?, List<string>>? Oq = null, Action<Exception>? Log = null,
-                                 Kor.Operations.Framework.Board.BoardClose.IResolver? Close = null);
+                                 Kor.Operations.Framework.Board.BoardClose.IResolver? Close = null, Action<string>? Warn = null);
 
     /// <summary>A board reader that answers nothing: W7 then never finds a control row (replay only).</summary>
     public static readonly BoardReader NoBoard = _ => Array.Empty<IReadOnlyDictionary<string, object?>>();
@@ -75,7 +75,7 @@ public static partial class BoardTimeGuard
                 // with W7 under NoBoard (the replay); a fault in deciding is logged and allows, a lookup that fails refuses itself.
                 if (reason is null && !ReferenceEquals(ctx.Board, NoBoard))
                 {
-                    try { reason = Kor.Operations.Framework.Board.BoardClose.JudgeCommand(command, ctx.Close ?? new Kor.Operations.Framework.Board.BoardCloseResolver(), ctx.Cwd, ctx.Oq); }
+                    try { reason = Kor.Operations.Framework.Board.BoardClose.JudgeCommand(command, ctx.Close ?? new Kor.Operations.Framework.Board.BoardCloseResolver(), ctx.Cwd, ctx.Oq, ctx.Warn); }
                     catch (Exception e) when (e is not OutOfMemoryException) { Log(e); }
                 }
                 return reason is null ? null : new Refusal(reason, command);

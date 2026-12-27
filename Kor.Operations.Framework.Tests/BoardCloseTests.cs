@@ -191,11 +191,25 @@ public sealed class BoardCloseTests : IDisposable
     }
 
     [Fact]
-    public void ALookupThatFailsIsCouldNotCheckNeverDoesNotExist()
+    public void ALookupThatFailsNeverRefusesItPassesWithAWarningNamingIt()
     {
-        var why = BoardClose.JudgeCommand(Close("Operations develop 1a2b3c4d; review 7260"), new Fake { Down = true });
-        Assert.Contains("could not be checked", why);
-        Assert.DoesNotContain("do not exist", why);
+        // lead's ruling 27 Dec (rule 4): "could not check" never refuses; it is said in one line
+        string? warned = null;
+        Assert.Null(BoardClose.JudgeCommand(Close("Operations develop 1a2b3c4d; review 7260"), new Fake { Down = true }, warn: w => warned = w));
+        Assert.Contains("NOT checked", warned);
+        Assert.Contains("1a2b3c4d", warned);
+        Assert.Contains("7260", warned);
+        // a definitely-absent pointer still refuses beside one that could not be checked
+        Assert.Contains("do not exist", BoardClose.JudgeCommand(Close("Operations develop 1a2b3c4d; GuardRefusal #5591"), new PartlyDown()));
+    }
+
+    /// <summary>git cannot be read; the GuardRefusal table answers that nothing exists.</summary>
+    private sealed class PartlyDown : BoardClose.IResolver
+    {
+        public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => throw new BoardClose.CouldNotCheck("git timed out");
+        public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => new Dictionary<int, BoardClose.RecordState>();
+        public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => new HashSet<int>();
+        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> rows) => new Dictionary<int, string?>();
     }
 
     [Fact]
@@ -333,9 +347,10 @@ public sealed class BoardCloseTests : IDisposable
         {
             var r = new BoardCloseResolver(root, fs01: null);
             Assert.False(r.Commits(new[] { ("abc1234", (string?)"Operations") }).ContainsKey("abc1234"));
-            var why = BoardClose.JudgeCommand(Close("Operations develop abc1234"), new Delegating(r));
-            Assert.Contains("could not be checked", why);
-            Assert.DoesNotContain("do not exist", why);
+            string? warned = null;
+            Assert.Null(BoardClose.JudgeCommand(Close("Operations develop abc1234"), new Delegating(r), warn: w => warned = w));
+            Assert.Contains("commit abc1234", warned);
+            Assert.Contains("a longer one settles it", warned);
             Git.TestRunner.Value = (_, _, _) => new Git.Result(0, "abc1234^{commit} missing\n", false);
             Assert.False(new BoardCloseResolver(root, fs01: null).Commits(new[] { ("abc1234", (string?)"Operations") })["abc1234"]);
         }
@@ -353,6 +368,32 @@ public sealed class BoardCloseTests : IDisposable
             var c = new BoardCloseResolver(root, fs01: null, localDeadline: TimeSpan.FromMilliseconds(300)).Commits(new[] { ("abc1234", (string?)null) });
             Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
             Assert.Empty(c);   // could not check, not "missing"
+        }
+        finally { Git.TestRunner.Value = null; try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    [Fact]
+    public void ASlowStoreBesideAFastOneKeepsTheFastOnesCommitAndThePassWarnsOnlyForTheRest()
+    {
+        var root = FakeCheckout();
+        Directory.CreateDirectory(Path.Combine(root, "Framework", ".git"));
+        Git.TestRunner.Value = (dir, _, _) =>
+        {
+            if (dir.EndsWith("Framework", StringComparison.Ordinal)) { Thread.Sleep(3000); return new Git.Result(0, "x missing\ny missing\n", false); }
+            return new Git.Result(0, "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d commit 300\nbeef123^{commit} missing\n", false);
+        };
+        try
+        {
+            var r = new BoardCloseResolver(root, fs01: null, localDeadline: TimeSpan.FromMilliseconds(500));
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var c = r.Commits(new[] { ("1a2b3c4d", (string?)"Operations"), ("beef123", (string?)"Operations") });
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
+            Assert.True(c["1a2b3c4d"]);                 // found in the fast store: kept although the slow one missed the deadline
+            Assert.False(c.ContainsKey("beef123"));     // the slow store may hold it: could not check, not "does not exist"
+            string? warned = null;
+            Assert.Null(BoardClose.JudgeCommand(Close("Operations develop 1a2b3c4d, beef123"), new Delegating(r), warn: w => warned = w));
+            Assert.Contains("commit beef123", warned);
+            Assert.DoesNotContain("1a2b3c4d", warned);
         }
         finally { Git.TestRunner.Value = null; try { Directory.Delete(root, true); } catch (IOException) { } }
     }

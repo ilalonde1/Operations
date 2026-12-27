@@ -61,28 +61,29 @@ public sealed class BoardCloseResolver : BoardClose.IResolver
     }
 
     /// <summary>The stores <paramref name="stores"/> lists, each one batch-check, in parallel, all (the listing included) held
-    /// to <paramref name="deadline"/>. False when the listing or any store failed or did not finish in time.</summary>
+    /// to <paramref name="deadline"/>. Every store that answered in time counts, even when another misses the deadline (review
+    /// row 7274: a commit found in the named checkout was lost to one slow store). False when the listing or any store failed
+    /// or did not finish in time.</summary>
     private static bool Stage(Func<List<(string Dir, string? GitDir)>> stores, TimeSpan deadline, List<string> todo,
                               Dictionary<string, bool> found, HashSet<string> unsure)
     {
         var asked = todo.ToList();
+        var answers = new System.Collections.Concurrent.ConcurrentQueue<(bool Ok, List<string> Hits, List<string> Ambiguous)>();
         var work = Task.Run(() =>
         {
-            var tasks = stores().Select(s => Task.Run(() => Batch(s.Dir, s.GitDir, asked))).ToArray();
+            var tasks = stores().Select(s => Task.Run(() => answers.Enqueue(Batch(s.Dir, s.GitDir, asked)))).ToArray();
             Task.WaitAll(tasks);
-            return tasks.Select(t => t.Result).ToList();
         });
-        bool done;
-        try { done = work.Wait(deadline); }
-        catch (AggregateException) { return false; }   // the listing failed (fs01 not reachable)
-        if (!done) return false;
         var ok = true;
-        foreach (var (readOk, hits, ambiguous) in work.Result)
+        try { ok = work.Wait(deadline); }
+        catch (AggregateException) { ok = false; }   // the listing failed (fs01 not reachable)
+        var answered = answers.ToArray();
+        foreach (var (readOk, hits, _) in answered)
         {
             ok &= readOk;
             foreach (var sha in hits) { found[sha] = true; todo.Remove(sha); unsure.Remove(sha); }
-            foreach (var sha in ambiguous.Where(s => !found.ContainsKey(s))) unsure.Add(sha);
         }
+        foreach (var sha in answered.SelectMany(a => a.Ambiguous).Where(s => !found.ContainsKey(s))) unsure.Add(sha);
         return ok;
     }
 

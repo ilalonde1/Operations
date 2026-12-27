@@ -102,7 +102,7 @@ public static partial class Program
         // --only bash / sql-schema / asked, or any of them together: those guards alone (the replays; the personal folders' line runs
         // bash,sql-schema,asked); every other guard and check is skipped
         var onlyBash = only.Contains("bash") || only.Contains(SqlSchemaGuard.OnlyName) || only.Contains(AskedGuard.OnlyName);
-        string? pythonWarning = null, scratchWarning = null, budgetWarning = null;
+        string? pythonWarning = null, scratchWarning = null, budgetWarning = null, closeWarning = null;
         if (!onlyBash)
         {
             if (RunSampleRefusal(o, tool, toolInput, cwd, session, transcript, hookEvent, output, hook, db, board, Log)) return 0;
@@ -132,7 +132,8 @@ public static partial class Program
             // (a fixture with no hook_event_name, as kor's tests and replays send, spends no record and runs no git)
             var dirty = onlyBash || string.IsNullOrEmpty(hookEvent) ? null : CommitScopeWarning(o, tool, toolInput, cwd, session, transcript, toolUseId);
             if (!hook && dirty is not null) output.WriteLine("additionalContext: " + dirty);
-            var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning, overdue, dirty }.Where(w => w is not null));
+            if (!hook && closeWarning is not null) output.WriteLine("additionalContext: " + closeWarning);
+            var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning, closeWarning, overdue, dirty }.Where(w => w is not null));
             if (!hook)
             {
                 output.WriteLine(message);
@@ -150,7 +151,7 @@ public static partial class Program
         if (!onlyBash && BoardTimeGuard.Judges(tool))
         {
             using var whole = JsonDocument.Parse(raw);
-            if (BoardTimeRefusal(o, whole.RootElement, output, hook, board, Log)) return 0;
+            if (BoardTimeRefusal(o, whole.RootElement, output, hook, board, Log, w => closeWarning = closeWarning is null ? w : closeWarning + "\n" + w)) return 0;
         }
         if (!onlyBash && CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log)) return 0;
         if ((!onlyBash || only.Contains("bash")) && BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
