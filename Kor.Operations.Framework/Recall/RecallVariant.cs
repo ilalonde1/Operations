@@ -33,6 +33,16 @@ public static class RecallVariants
 
     public static string Name(RecallVariant v) => Names[(int)v];
 
+    /// <summary>What <c>kor recall --hook</c> runs with no <c>--variant</c> - the one place the live hook's variant is chosen, so no repo's
+    /// settings.json changes. Row 9680 (Ian 26 Dec 18:2x "as recommended"): specific, measured 41 of 86 relevant on held-back (48%) against the
+    /// logged base 9 of 112 (8%), at the cost of traps A and D (pinned in RecallVariantTrapTests) and recall 2 of 45 against 9 of 45.
+    /// <c>--variant base</c> is the old hook. The replay (<c>--replay --variant</c>) names its variants and does not read this. Only the
+    /// UserPromptSubmit/PreToolUse word results change: the Stop push-back reads no variant, and job fix lists are kept by specific.</summary>
+    public const RecallVariant HookDefault = RecallVariant.Specific;
+
+    /// <summary>The hook's variant: <paramref name="given"/> (<c>--variant</c>) when present, else <see cref="HookDefault"/>.</summary>
+    public static RecallVariant ForHook(string? given) => given is null ? HookDefault : Parse(given);
+
     /// <summary>The words of a prompt that a "current" result must share: the ones that name one thing.</summary>
     public static IEnumerable<string> ContextWords(string prompt) => BrainRecall.Words(prompt ?? "").Where(BrainRecall.Names).Distinct(StringComparer.Ordinal);
 
@@ -56,7 +66,8 @@ public static class RecallVariants
     /// date, exempt from the age test); within 7 days 19 of 25. A word in hundreds of docs (review, commit, kor, row) is what made 89% of
     /// the baseline's injections noise. THAT ESTIMATE DID NOT HOLD when the variant ran (filtering lets lower-ranked results into the top
     /// 3): judged as run, specific was 11 of 21 on tuning and 41 of 86 on held-back (48%), specific-week 42 of 98 held-back; recall on the
-    /// held-back pool fell from base 9 of 45 to 2 of 45; traps A and D lost (both targets match on common words). Not installed.</summary>
+    /// held-back pool fell from base 9 of 45 to 2 of 45; traps A and D lost (both targets match on common words). The live hook's default
+    /// since 26 Dec (<see cref="HookDefault"/>); row 9680 stays open toward 80% and traps A and D.</summary>
     public const int SpecificWords = 3, SpecificDf = 40;
     public const double SpecificAgeDays = 1, SpecificWeekAgeDays = 7;
 

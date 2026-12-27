@@ -20,8 +20,54 @@ public class RecallReplayLogTests
     [Fact]
     public void LoggedInjectionsJoinToTheirCallsAndCopiesAreNotCounted()
     {
+        var path = Path.Combine(Path.GetTempPath(), "kor-replaylog-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        File.WriteAllLines(path, Fixture());
+        try
+        {
+            var t = RecallReplayLog.Read(path);
+            Assert.Equal(2, t.Attachments);   // the recall ones only: not [kor spend], not the hook_success copy
+            Assert.Equal(0, t.Unjoined);
+            Assert.Equal(new[] { "record #157008", "board row 1647", "board row 2013" }, t.Logged.Select(l => l.Ref).ToArray());
+            Assert.Equal(new[] { "brain", "brain", "job" }, t.Logged.Select(l => l.Source).ToArray());
+            Assert.Equal("Close row 10361 now", t.Logged[0].Call);
+            Assert.Equal("UserPromptSubmit", t.Logged[0].Event);
+            Assert.Equal("Read the job config\ncat jobs/31218-01-x/job.json", t.Logged[1].Call);
+            Assert.Equal("toolu_A", t.Logged[1].Key);
+            Assert.DoesNotContain(t.Moments, m => m.Key == "toolu_B");   // a sidechain line is a helper's, not this session's
+            Assert.Equal(2, t.Moments.Count);
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>Review 6965: the same transcript given twice (a copied or forked session holds the same tool_use ids and prompt keys) made
+    /// the replay's by-key map throw. Merged, each call is counted once with its first transcript's refs, and the repeats are counted.</summary>
+    [Fact]
+    public void ACallInTwoTranscriptsIsCountedOnceAndDoesNotThrow()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kor-replaylog-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var a = Path.Combine(dir, "a.jsonl");
+            var b = Path.Combine(dir, "b.jsonl");
+            File.WriteAllLines(a, Fixture());
+            File.WriteAllLines(b, Fixture());
+            var (moments, logged, repeated) = RecallReplayLog.Merge(new[] { RecallReplayLog.Read(a), RecallReplayLog.Read(b) });
+            Assert.Equal(2, moments.Count);
+            Assert.Equal(2, repeated);
+            Assert.Equal(new[] { "record #157008", "board row 1647", "board row 2013" }, logged.Select(l => l.Ref).ToArray());
+            Assert.All(moments, m => Assert.Equal(a, m.File));
+            Assert.All(logged, l => Assert.Equal(a, l.File));
+            var byKey = moments.ToDictionary(m => m.Key, StringComparer.Ordinal);   // the map that threw
+            Assert.Equal(2, byKey.Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static string[] Fixture()
+    {
         var head = BrainRecall.HookHead;
-        var lines = new[]
+        return new[]
         {
             Line(new { type = "user", sessionId = "s1", timestamp = "2026-12-20T10:00:00Z", message = new { role = "user", content = "Close row 10361 now" } }),
             Line(new { type = "attachment", sessionId = "s1", timestamp = "2026-12-20T10:00:01Z",
@@ -39,23 +85,6 @@ public class RecallReplayLogTests
             Line(new { type = "assistant", isSidechain = true, sessionId = "s1", timestamp = "2026-12-20T10:00:07Z",
                        message = new { role = "assistant", content = new object[] { new { type = "tool_use", id = "toolu_B", name = "Bash", input = new { command = "echo side" } } } } }),
         };
-        var path = Path.Combine(Path.GetTempPath(), "kor-replaylog-" + Guid.NewGuid().ToString("N") + ".jsonl");
-        File.WriteAllLines(path, lines);
-        try
-        {
-            var t = RecallReplayLog.Read(path);
-            Assert.Equal(2, t.Attachments);   // the recall ones only: not [kor spend], not the hook_success copy
-            Assert.Equal(0, t.Unjoined);
-            Assert.Equal(new[] { "record #157008", "board row 1647", "board row 2013" }, t.Logged.Select(l => l.Ref).ToArray());
-            Assert.Equal(new[] { "brain", "brain", "job" }, t.Logged.Select(l => l.Source).ToArray());
-            Assert.Equal("Close row 10361 now", t.Logged[0].Call);
-            Assert.Equal("UserPromptSubmit", t.Logged[0].Event);
-            Assert.Equal("Read the job config\ncat jobs/31218-01-x/job.json", t.Logged[1].Call);
-            Assert.Equal("toolu_A", t.Logged[1].Key);
-            Assert.DoesNotContain(t.Moments, m => m.Key == "toolu_B");   // a sidechain line is a helper's, not this session's
-            Assert.Equal(2, t.Moments.Count);
-        }
-        finally { File.Delete(path); }
     }
 
     [Fact]

@@ -47,7 +47,8 @@ public class RecallVariantTrapTests
         }
     }
 
-    private static string Hook(DateTime at, string variant, object payload)
+    /// <summary>The hook as settings.json runs it plus a clock; <paramref name="variant"/> null = no --variant (the live default).</summary>
+    private static string Hook(DateTime at, string? variant, object payload)
     {
         var node = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(payload))!.AsObject();
         node["session_id"] = "test-trap-" + Guid.NewGuid().ToString("N");
@@ -58,7 +59,10 @@ public class RecallVariantTrapTests
         try
         {
             var o = new StringWriter();
-            Program.Run(new[] { "recall", "--hook", "--push-back", "--variant", variant, "--now", at.ToString("O", System.Globalization.CultureInfo.InvariantCulture) }, () => json, o, new StringWriter(), log);
+            var args = new List<string> { "recall", "--hook", "--push-back" };
+            if (variant is not null) args.AddRange(new[] { "--variant", variant });
+            args.AddRange(new[] { "--now", at.ToString("O", System.Globalization.CultureInfo.InvariantCulture) });
+            Program.Run(args.ToArray(), () => json, o, new StringWriter(), log);
             Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
             return o.ToString();
         }
@@ -73,7 +77,7 @@ public class RecallVariantTrapTests
     }
 
     /// <summary>Which of the five traps the variant's hook path catches, with what it printed.</summary>
-    public static List<(string Trap, bool Caught, string Said)> Traps(string variant)
+    public static List<(string Trap, bool Caught, string Said)> Traps(string? variant)
     {
         var r = new List<(string, bool, string)>();
         var (da, ca) = Split(BrainRecallTests.MomentA);
@@ -96,7 +100,7 @@ public class RecallVariantTrapTests
         return r;
     }
 
-    private void Show(string variant, List<(string Trap, bool Caught, string Said)> r)
+    private void Show(string? variant,List<(string Trap, bool Caught, string Said)> r)
     {
         _out.WriteLine($"{variant}: {r.Count(x => x.Caught)} of {r.Count} traps caught ({string.Join(" ", r.Select(x => x.Trap + (x.Caught ? "+" : "-")))})");
         foreach (var x in r.Where(x => !x.Caught)) _out.WriteLine($"  {x.Trap} missed: {(x.Said.Length > 600 ? x.Said[..600] : x.Said)}");
@@ -140,5 +144,33 @@ public class RecallVariantTrapTests
         var r = Traps(variant);
         Show(variant, r);
         Assert.Equal(caught, string.Concat(r.Where(x => x.Caught).Select(x => x.Trap)));
+    }
+
+    /// <summary>Row 9680 (Ian 26 Dec 18:2x "as recommended"): the hook with NO --variant, as all seven repos' settings.json run it, is
+    /// specific. C and E are caught through the full hook path, B at rank level (the Stop hook's own ranking, as row 1893 counted it).
+    /// A and D are KNOWN LOSSES of specific, kept open on row 9680 (one more round toward 80% and traps A and D): #129845 and board row
+    /// 1647 match their moments on common words only. If A or D turns green, specific changed - re-measure, then move it into the caught set.</summary>
+    [Fact]
+    public void TheDefaultHookIsSpecificAndLosesOnlyTrapsAAndD()
+    {
+        Assert.Equal(RecallVariant.Specific, RecallVariants.HookDefault);
+        var r = Traps(null);
+        Show("(default)", r);
+        Assert.Equal("BCE", string.Concat(r.Where(x => x.Caught).Select(x => x.Trap)));
+        Assert.Equal("AD", string.Concat(r.Where(x => !x.Caught).Select(x => x.Trap)));   // known losses, row 9680
+        // the default says what --variant specific says, moment for moment
+        Assert.Equal(Traps("specific").Select(x => (x.Trap, x.Caught)), r.Select(x => (x.Trap, x.Caught)));
+    }
+
+    /// <summary>The variant applies to the UserPromptSubmit/PreToolUse injection only: the Stop push-back's output is the same under the old
+    /// hook and the default, on both Stop traps (B: nothing said; E: the SEEN block).</summary>
+    [Fact]
+    public void StopOutputIsTheSameUnderBaseAndTheDefault()
+    {
+        foreach (var (at, message) in new[] { (BrainRecallTests.AtB, BrainRecallTests.MomentB), (BrainRecallTests.AtB, BrainRecallTests.MomentE) })
+        {
+            var payload = new { hook_event_name = "Stop", last_assistant_message = message, stop_hook_active = false };
+            Assert.Equal(Hook(at, "base", payload), Hook(at, null, payload));
+        }
     }
 }

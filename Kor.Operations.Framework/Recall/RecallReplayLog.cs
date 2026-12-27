@@ -141,6 +141,28 @@ public static class RecallReplayLog
         return new Transcript(moments.Select(m => m with { Session = session }).ToList(), logged.Select(l => l with { Session = session }).ToList(), attachments, unjoined);
     }
 
+    /// <summary>Several transcripts read as one population, each call once (review 6965: a tool_use id or prompt key in two transcripts - a
+    /// copied or forked session - made the replay's by-key map throw). The first transcript that holds a key keeps its moment and its logged
+    /// refs; a later transcript's moment with the same key, and the refs logged against it there, are dropped and counted.
+    /// Same-class miss: a copy whose keys differ (a re-run that drew new ids) is two calls, as it would have been two hook moments.</summary>
+    public static (List<Moment> Moments, List<Logged> Logged, int Repeated) Merge(IEnumerable<Transcript> reads)
+    {
+        var owner = new Dictionary<string, string>(StringComparer.Ordinal);
+        var moments = new List<Moment>();
+        var logged = new List<Logged>();
+        var repeated = 0;
+        foreach (var t in reads)
+        {
+            foreach (var m in t.Moments)
+            {
+                if (owner.TryAdd(m.Key, m.File)) moments.Add(m);
+                else repeated++;
+            }
+            logged.AddRange(t.Logged.Where(l => owner.TryGetValue(l.Key, out var f) && f == l.File));
+        }
+        return (moments, logged, repeated);
+    }
+
     /// <summary>A fixed-seed sample of <paramref name="n"/> (all when fewer), and a split BY SESSION: sessions in a seeded order go to
     /// "held-back" until it holds at least half the sample, the rest to "tuning". Returns (item, split).</summary>
     public static List<(T Item, string Split)> SampleSplit<T>(IReadOnlyList<T> population, Func<T, string> session, int n, int seed)

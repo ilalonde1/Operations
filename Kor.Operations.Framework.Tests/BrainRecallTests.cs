@@ -245,7 +245,7 @@ public class BrainRecallTests
     // ---- the hook, end to end on the real database ----
 
     /// <summary>The hook's output. The hook fails open, so its error log is asserted empty, or a crash would read as "nothing to add" (review row 1246).</summary>
-    private static (string Out, string Session) Hook(string ev, object payload, string? session = null, bool fromLocalIndex = false)
+    private static (string Out, string Session) Hook(string ev, object payload, string? session = null, bool fromLocalIndex = false, string? variant = null)
     {
         var log = Path.Combine(Path.GetTempPath(), "kor-test-recall-" + Guid.NewGuid().ToString("N") + ".log");
         session ??= "test-brain-" + Guid.NewGuid().ToString("N");
@@ -257,22 +257,24 @@ public class BrainRecallTests
         // Live calls use the supplied read-only stores (review row 1240); fixture calls use the test's KOR_RECALL_INDEX.
         using var b = fromLocalIndex ? null : BrainDb.OpenRead(KorStandardsConnection.Login.Brain, true, 15);
         using var w = fromLocalIndex ? null : BrainDb.OpenRead(KorStandardsConnection.Login.Board, true, 15);
-        Program.Run(new[] { "recall", "--hook", "--push-back" }, () => json, o, new StringWriter(), log, b, w);
+        Program.Run(variant is null ? new[] { "recall", "--hook", "--push-back" } : new[] { "recall", "--hook", "--push-back", "--variant", variant }, () => json, o, new StringWriter(), log, b, w);
         Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
         return (o.ToString(), session);
     }
 
+    /// <summary>Runs --variant base (row 9680, 26 Dec): this moment matches records older than a day on common words, which the live default
+    /// (specific) drops by design; the size and once-per-session properties are base's and stay pinned on it.</summary>
     [Fact]
     public void TheHookAddsTheTopRecordsOnceAndUnderTwoKilobytes()
     {
-        var (first, session) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { command = "echo x", description = "cover 3D pictures from the HTML viewer snapshot for the cover sheet, no bridge verb" } });
+        var (first, session) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { command = "echo x", description = "cover 3D pictures from the HTML viewer snapshot for the cover sheet, no bridge verb" } }, variant: "base");
         Assert.Contains("additionalContext", first);
         Assert.Contains(BrainRecall.HookHead, first);
         Assert.True(Encoding.UTF8.GetByteCount(first) < 2_048, $"{Encoding.UTF8.GetByteCount(first)} bytes: {first}");
         var refs = System.Text.RegularExpressions.Regex.Matches(first, @"(record #\d+|board row \d+) \[").Select(m => m.Groups[1].Value).ToList();
         Assert.InRange(refs.Count, 1, 3);
         // the same moment again in the same session: what was shown is not shown again
-        var (second, _) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { command = "echo x", description = "cover 3D pictures from the HTML viewer snapshot for the cover sheet, no bridge verb" } }, session);
+        var (second, _) = Hook("PreToolUse", new { tool_name = "Bash", tool_input = new { command = "echo x", description = "cover 3D pictures from the HTML viewer snapshot for the cover sheet, no bridge verb" } }, session, variant: "base");
         foreach (var r in refs) Assert.DoesNotContain(r + " [", second);
     }
 
@@ -324,10 +326,11 @@ public class BrainRecallTests
             Assert.False(File.Exists(index), "a live lock must stop the rebuild");
 
             // a hook with no index while the lock is held: built in memory for the call, nothing written, no crash
+            // (--variant base, row 9680: this moment's matches are old records on common words, which the specific default drops)
             var hook = new StringWriter();
             var json = "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"test-brain-" + Guid.NewGuid().ToString("N") +
                        "\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo\",\"description\":\"cover 3D pictures from the HTML viewer for the cover sheet\"}}";
-            Program.Run(new[] { "recall", "--hook" }, () => json, hook, new StringWriter(), log);
+            Program.Run(new[] { "recall", "--hook", "--variant", "base" }, () => json, hook, new StringWriter(), log);
             Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
             Assert.Contains(BrainRecall.HookHead, hook.ToString());
             Assert.False(File.Exists(index));

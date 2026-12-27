@@ -200,8 +200,9 @@ public static partial class Program
             output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
             return 0;
         }
-        // row 9680: the variant (default base, today's hook) decides which word results may be shown; RecallHookCore is shared with the replay
-        var variant = RecallVariants.Parse(o.Get("--variant"));
+        // row 9680: the variant (default RecallVariants.HookDefault = specific since 26 Dec; --variant base is the old hook) decides which word
+        // results may be shown; RecallHookCore is shared with the replay
+        var variant = RecallVariants.ForHook(o.Get("--variant"));
         if (variant == RecallVariant.Current && ev == "UserPromptSubmit") AddLedger(session, "ctx ", RecallVariants.ContextWords(text));
         var (terms, worked) = RecallHookCore.TermsFor(text, jobText ?? "");
         if (BrainRecall.QueryWords(text).Count < BrainRecall.MinTermsHit && worked.Count == 0) return 0;

@@ -51,7 +51,9 @@ public static partial class Program
         var files = ReplayFiles(spec);
         var reads = files.Select(RecallReplayLog.Read).ToList();
         bool In(DateTime t) => t >= since && t < until;
-        var logged = reads.SelectMany(r => r.Logged).Where(l => In(l.Ts)).ToList();
+        // review 6965: a call in two transcripts (a copied or forked session) is one call, its first transcript's
+        var (allMoments, allLogged, repeated) = RecallReplayLog.Merge(reads);
+        var logged = allLogged.Where(l => In(l.Ts)).ToList();
         var attachments = reads.Sum(r => r.Attachments);
         var unjoined = reads.Sum(r => r.Unjoined);
         WriteJsonl(Path.Combine(outDir, "logged.jsonl"), logged.Select(l => new { pair = PairId(l.Key, l.Ref), l.Session, l.File, l.Line, ts = l.Ts.ToString("O", CultureInfo.InvariantCulture), l.Event, l.Tool, l.Ref, l.Source, l.Shown }));
@@ -59,7 +61,8 @@ public static partial class Program
         var split = sample.GroupBy(x => x.Item.Session).ToDictionary(g => g.Key, g => g.First().Split, StringComparer.Ordinal);
         string SplitOf(string session) => split.GetValueOrDefault(session, "tuning");
         WriteJsonl(Path.Combine(outDir, "sample.jsonl"), sample.Select(x => new { pair = PairId(x.Item.Key, x.Item.Ref), split = x.Split, x.Item.Session, x.Item.Event, x.Item.Tool, x.Item.Ref, x.Item.Source }));
-        output.WriteLine($"LOGGED: {files.Count} transcripts, {attachments} recall attachments ({unjoined} not joined to a call), {logged.Count} injected refs in " +
+        output.WriteLine($"LOGGED: {files.Count} transcripts, {attachments} recall attachments ({unjoined} not joined to a call), " +
+                         $"{repeated} moments repeated in an earlier transcript (counted once), {logged.Count} injected refs in " +
                          $"[{(since == DateTime.MinValue ? "start" : since.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}, {(until == DateTime.MaxValue ? "end" : until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}) UTC, " +
                          $"{logged.Select(l => l.Key).Distinct().Count()} calls, {logged.Select(l => l.Session).Distinct().Count()} sessions; sample {sample.Count} (seed {seed}): " +
                          $"{sample.Count(x => x.Split == "held-back")} held-back in {split.Count(kv => kv.Value == "held-back")} sessions, {sample.Count(x => x.Split == "tuning")} tuning.");
@@ -91,8 +94,8 @@ public static partial class Program
             var shown = new Dictionary<(RecallVariant, string), List<(string Ref, string Shown, string Source)>>();
             var rows = new List<object>();
             // the sessions with a moment in the window, every moment of theirs before its end (an earlier one fills the session's ledger)
-            var live = reads.SelectMany(r => r.Moments).Where(m => In(m.Ts)).Select(m => m.Session).ToHashSet(StringComparer.Ordinal);
-            var moments = reads.SelectMany(r => r.Moments).Where(m => m.Ts < until && live.Contains(m.Session)).ToList();
+            var live = allMoments.Where(m => In(m.Ts)).Select(m => m.Session).ToHashSet(StringComparer.Ordinal);
+            var moments = allMoments.Where(m => m.Ts < until && live.Contains(m.Session)).ToList();
             foreach (var group in moments.GroupBy(m => m.Session))
                 foreach (var v in variants)
                 {
