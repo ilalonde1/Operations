@@ -79,7 +79,7 @@ public static class TurnCapture
         public DateTimeOffset? CompletedAt { get; init; }
         public int? ResultLine { get; init; }
         /// <summary>The call's whole input as JSON (Glob's pattern and path, Grep's, Read's file_path, ListAgents' none) -
-        /// what <see cref="Enforce.AbsenceClaimGuard"/> matches a claimed name against (#150931). Null when it had none.</summary>
+        /// what the absence Stop rule matched a claimed name against (#150931; that rule is cut, D9 26 Dec). Null when it had none.</summary>
         public string? Input { get; init; }
     }
 

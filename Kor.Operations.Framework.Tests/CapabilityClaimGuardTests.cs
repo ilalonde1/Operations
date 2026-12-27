@@ -83,6 +83,10 @@ public class CapabilityClaimGuardTests
     [InlineData("the reader only accepts DXF", "only")]
     [InlineData("the ramps command does not exist", "absence")]
     [InlineData("there is no ramp verb in the bridge", "absence")]
+    // AbsenceClaimGuard kept as this rule's library (D9 W6 cut its Stop rule): its pins, from the cut AbsenceClaimGuardTests
+    [InlineData("`Kor.Foo.cs` doesn't exist.", "absence")]                           // a backticked NAME is no quote of the phrase
+    [InlineData("I found that the verb does not exist.", "absence")]                 // a plain 'that' is no description
+    [InlineData("A check refuses a claim that a file is gone, but the tool is missing.", "absence")]   // 'but' ends the description
     public void EachClassIsAClaim(string text, string cls) => Assert.Equal(cls, CapabilityClaimGuard.Claim(text)?.Class);
 
     [Theory]
@@ -96,6 +100,10 @@ public class CapabilityClaimGuardTests
     [InlineData("Worker job is dry-run only.")]                           // a hyphen (sweep #118338)
     [InlineData("I cannot see Anthropic's account records")]             // a person (sweep #118365)
     [InlineData("We can't have a wall")]                                  // a person (sweep #118299)
+    // AbsenceClaimGuard.Excused, kept as this rule's library (D9 W6): described not made (17654), curly-quoted
+    [InlineData("A new check blocks a reply saying a named file doesn't exist.")]
+    [InlineData("It refused a reply saying the verb is missing, or that the file tools/kor_x.py is missing.")]
+    [InlineData("The old note said \u201cthe file does not exist\u201d at 16:25.")]
     public void ExcusedOrNoClaim(string text) => Assert.Null(CapabilityClaimGuard.Claim(text));
 
     // ---- kor record (live, rolled back) --------------------------------------------------------------------------------

@@ -110,8 +110,8 @@ public class GatesTests
         // kor context carries three logged gates
         foreach (var n in new[] { Context.ContextGuard.GuardName, Context.ReadGuard.GuardName, Whole.WholeGate.GuardName })
             Assert.Equal(new[] { "PreToolUse[*]" }, Of(r, n).Fires);
-        // capture-check: the absence guard plus its own block, which logs nothing; push-back logs nothing
-        Assert.Contains("kor capture-check", Of(r, AbsenceClaimGuard.GuardName).Carriers);
+        // capture-check: its own block, which logs nothing (the absence guard it carried is cut, D9); push-back logs nothing
+        Assert.DoesNotContain("absence", names);
         Assert.True(Of(r, "kor capture-check").LogsNothing);
         Assert.True(Of(r, "kor recall --push-back").LogsNothing);
         Assert.True(Of(r, "kor capture-start").LogsNothing);

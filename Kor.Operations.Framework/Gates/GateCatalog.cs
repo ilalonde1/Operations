@@ -74,8 +74,8 @@ public static class GateCatalog
         ["kor whole"] = new[] { new GateName(WholeGate.GuardName, true) },
         ["kor start-docs"] = new[] { new GateName(StartDocs.GuardName, true) },
         ["kor repeat"] = new[] { new GateName(RepeatGate.GuardName, true), new GateName(RepeatGate.ReasonGuardName, true) },
-        // capture-check blocks a turn until its findings are recorded (logs nothing) and runs the absence claim guard
-        ["kor capture-check"] = new[] { new GateName(AbsenceClaimGuard.GuardName, true), new GateName("kor capture-check", false) },
+        // capture-check blocks a turn until its findings are recorded (logs nothing); the absence claim guard it ran is cut (D9, #164098)
+        ["kor capture-check"] = new[] { new GateName("kor capture-check", false) },
         // push-back (R1-R4) refuses once per key and logs nothing (record #151939)
         ["kor recall --push-back"] = new[] { new GateName("kor recall --push-back", false) },
         ["kor budget"] = new[] { new GateName(BudgetStore.GuardName, true) },
