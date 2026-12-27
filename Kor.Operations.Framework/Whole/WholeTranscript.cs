@@ -15,6 +15,11 @@ public enum WholeKind { Prompt, Text, Call }
 public sealed record WholeEv(int Line, WholeKind Kind, string Tool, string Input, string? Output, string? FilePath, bool Partial, string? Cwd = null)
 {
     public bool Answered => Output is not null;
+    // PushBack RULE 6 (PushBack.Undone.cs) needs a completed, not-failed call before the reply, the SendMessage addressee and the prompt instant.
+    public int? AnswerLine { get; init; }
+    public bool Failed { get; init; }
+    public string? Addressee { get; init; }
+    public DateTimeOffset? Timestamp { get; init; }
     /// <summary>The command reads stored prose through a SQL or transcript-reader script written earlier in this transcript.
     /// This says where its output came from; it does not assert that the prose is true or complete.</summary>
     public bool ReadsStoredText { get; init; }
@@ -121,7 +126,11 @@ public static class WholeTranscript
                               || said.StartsWith("This session is being continued", StringComparison.Ordinal)
                               || said.StartsWith("<system-reminder>", StringComparison.Ordinal) || said.StartsWith("Caveat:", StringComparison.Ordinal);
                     if (kind is "human" or "peer" && !own && sidechainMode != true)
-                        evs.Add(new WholeEv(no, WholeKind.Prompt, kind, said, null, null, false));
+                        evs.Add(new WholeEv(no, WholeKind.Prompt, kind, said, null, null, false)
+                        {
+                            Timestamp = d.TryGetProperty("timestamp", out var stamp) && stamp.ValueKind == JsonValueKind.String &&
+                                stamp.TryGetDateTimeOffset(out var instant) ? instant : null,
+                        });
                     continue;
                 }
                 if (content.ValueKind != JsonValueKind.Array) continue;
@@ -146,6 +155,7 @@ public static class WholeTranscript
                         var cwd = S(d, "cwd");
                         var call = new WholeEv(no, WholeKind.Call, name, text, null, FileOf(input), partial, cwd)
                         {
+                            Addressee = name == "SendMessage" && input.ValueKind == JsonValueKind.Object ? S(input, "to") ?? S(input, "recipient") : null,
                             ReadsStoredText = WholeGate.ReadsStoredText(name, text, cwd, p => written.GetValueOrDefault(p)) ||
                                 WholeGate.ReadsStoredResult(name, text, cwd, storedResults),
                         };
@@ -161,6 +171,7 @@ public static class WholeTranscript
                         var call = evs[k];
                         var failed = b.TryGetProperty("is_error", out var err) && err.ValueKind == JsonValueKind.True;
                         failed |= result.StartsWith("PreToolUse:", StringComparison.Ordinal) || result.StartsWith("PostToolUse:", StringComparison.Ordinal);
+                        evs[k] = evs[k] with { AnswerLine = no, Failed = failed };
                         if (call.Tool is "Bash" or "PowerShell")
                         {
                             // Nonzero exit is still a run (tests commonly fail). A hook denial is not.
