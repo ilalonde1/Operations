@@ -221,7 +221,7 @@ public static class CommandSegments
             if (depth >= MaxDepth) continue;
             if (ChangeDir.Match(seg) is { Success: true } cd && dir is not null)
             {
-                var d = ResolvePath(Unquote(cd.Groups["d"].Value.Trim()), dir);
+                var d = ResolvePath(Unquote(cd.Groups["d"].Value.Trim()), dir, shell);
                 if (d is not null && Directory.Exists(d)) dir = d;
                 continue;
             }
@@ -237,7 +237,7 @@ public static class CommandSegments
             if (!readScripts || dir is null) continue;
             var script = ScriptOf(seg);
             if (script is null) continue;
-            var path = ResolvePath(script, dir);
+            var path = ResolvePath(script, dir, shell);
             if (path is null || !File.Exists(path) || !seen.Add(Path.GetFullPath(path)) || budget[0] <= 0) continue;
             var info = new FileInfo(path);
             if (info.Length > MaxScriptBytes) continue;
@@ -327,11 +327,21 @@ public static class CommandSegments
     private static string Unquote(string s) =>
         s.Length >= 2 && (s[0] is '"' or '\'') && s[^1] == s[0] ? s[1..^1] : s;
 
-    /// <summary>A path as the shell would read it: Git Bash's /c/x is C:/x, ~ is home, relative is under <paramref name="dir"/>.</summary>
-    internal static string? ResolvePath(string p, string dir)
+    /// <summary>A path as the shell would read it: Git Bash's /c/x is C:/x, ~ is home, relative is under <paramref name="dir"/>.
+    /// D9 W9.5 (Q3.3 ii): when <paramref name="shell"/> is Bash, /tmp and /tmp/x are read through Git Bash's OWN mount table
+    /// (<see cref="GitBashTmp"/>), not as Windows' rooted \tmp on the current drive (21493, 22871, 23233, 23421-23424, 23077
+    /// were logged as C:\tmp, so a new /tmp/x.ps1 was judged at the wrong file). An unknown mount = null (not read), never
+    /// C:\tmp. No shell (a file tool's path, a Read): unchanged - Claude Code's Write of /tmp/x IS the current drive's \tmp.
+    /// Does NOT map any other MSYS mount (a custom /scratch in fstab stays the drive's \scratch).</summary>
+    internal static string? ResolvePath(string p, string dir, Shell? shell = null)
     {
         if (string.IsNullOrWhiteSpace(p)) return null;
         p = p.Trim();
+        if (shell == Shell.Bash && Regex.Match(p, @"\A/tmp(?<rest>/.*)?\z") is { Success: true } t)
+        {
+            if (GitBashTmp() is not { } tmp) return null;
+            p = tmp.TrimEnd('\\', '/') + (t.Groups["rest"].Success ? t.Groups["rest"].Value : "/");
+        }
         if (Regex.Match(p, @"\A/([A-Za-z])(/.*)?\z") is { Success: true } m) p = m.Groups[1].Value + ":" + (m.Groups[2].Success ? m.Groups[2].Value : "/");
         if (p == "~" || p.StartsWith("~/") || p.StartsWith("~\\"))
             p = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + p[1..];
@@ -339,5 +349,56 @@ public static class CommandSegments
         try { return Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(dir, p)); }
         catch (ArgumentException) { return null; }
         catch (NotSupportedException) { return null; }
+    }
+
+    private static readonly Lazy<string?> BashTmp = new(() =>
+    {
+        try
+        {
+            foreach (var fstab in FstabCandidates())
+                if (File.Exists(fstab))
+                    return TmpFromFstab(File.ReadAllText(fstab), Path.GetDirectoryName(Path.GetDirectoryName(fstab))!, Path.GetTempPath());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        return null;
+    });
+
+    /// <summary>The Windows folder Git Bash mounts at /tmp on this machine, or null when its mount table cannot be found. Read
+    /// once per process from Git for Windows' etc/fstab (found beside a git.exe or bash.exe on PATH, else C:\Program Files\Git).
+    /// Measured 26 Dec on the office workstation: `none /tmp usertemp binary,posix=0,noacl 0 0`, and `cygpath -w /tmp` printed
+    /// C:\Users\ilalonde\AppData\Local\Temp - the user's TEMP, which is <see cref="Path.GetTempPath"/> here.</summary>
+    internal static string? GitBashTmp() => BashTmp.Value;
+
+    private static IEnumerable<string> FstabCandidates()
+    {
+        foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+        {
+            if (d.Length == 0 || !(File.Exists(Path.Combine(d, "git.exe")) || File.Exists(Path.Combine(d, "bash.exe")))) continue;
+            // <root>/cmd, <root>/bin, <root>/usr/bin, <root>/mingw64/bin: the root is one or two levels up
+            for (var up = Path.GetDirectoryName(d.TrimEnd('\\', '/')); up is not null; up = Path.GetDirectoryName(up))
+            {
+                var f = Path.Combine(up, "etc", "fstab");
+                if (File.Exists(f)) { yield return f; break; }
+                if (up.Length <= 3) break;
+            }
+        }
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "etc", "fstab");
+    }
+
+    /// <summary>/tmp from an fstab's text: a `none /tmp usertemp` line is the user's TEMP (<paramref name="userTemp"/>); a line
+    /// naming a Windows folder is that folder; no /tmp line is MSYS's default, &lt;root&gt;/tmp.</summary>
+    internal static string? TmpFromFstab(string fstab, string root, string userTemp)
+    {
+        foreach (var raw in fstab.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            var f = Regex.Split(line, @"\s+");
+            if (f.Length < 3 || f[1] != "/tmp") continue;
+            if (f[2].Equals("usertemp", StringComparison.OrdinalIgnoreCase)) return userTemp;
+            var src = f[0].Replace("\\040", " ");
+            return Regex.IsMatch(src, @"\A[A-Za-z]:[\\/]") ? src : null;
+        }
+        return Path.Combine(root, "tmp");
     }
 }
