@@ -13,7 +13,7 @@ namespace Kor.Operations.Framework.Tests;
 /// group. Does not cover: the installed hook lines, or a command run for real (each command here is text, never executed).
 /// Same-class fault it would miss: a share path held in a variable (stated below as a test).
 /// </summary>
-public sealed class AskedGuardTests : IDisposable
+public sealed partial class AskedGuardTests : IDisposable
 {
     private const string Session = "zz-test-asked";
     private const string RealAsk = "Can you check PCs 202, 204 and 208N to see if they're using it, and then get it ready - remove existing files " +

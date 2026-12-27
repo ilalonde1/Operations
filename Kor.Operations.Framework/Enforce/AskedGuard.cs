@@ -32,6 +32,13 @@ namespace Kor.Operations.Framework.Enforce;
 ///   assigns it once, to a literal). Move-Item, xcopy, Expand-Archive, robocopy /MOV /MOVE /MIR /PURGE, an unknown option, or a
 ///   destination that cannot be read: refused. A fetched event log is still refused by the event-log rule.
 /// - read method: Invoke-CimMethod or Invoke-WmiMethod whose literal method name starts with Get.
+/// - D9 W10 (26 Dec): literal data at the place it matched - an action name inside a quoted literal (no $( )) that is the
+///   value of an assignment or the operand of -match/-like/-replace/-split, when nothing outside quotes in the command could
+///   run a stored string (iex, Invoke-Command/-CimMethod, a shell, a script, &amp;, ScriptBlock, -ArgumentList ...): 20821
+///   ($pat = '(copy-item|robocopy|invoke-cimmethod)') and 21037 (a probe's $swap fixture). A fetch destination held in a
+///   PowerShell variable assigned more than once resolves from the last top-level assignment before the copy (23104: $o=$_
+///   in an earlier Where-Object block); a use inside a loop with a later assignment, or a $script:/$global: one, still
+///   cannot be read.
 /// Anything inside a nested shell string (pwsh -Command "...") is judged as the Python judged it: none of these passes
 /// apply there.
 ///
@@ -408,10 +415,84 @@ public static class AskedGuard
         {
             if (!_proved || _writesToShare) return null;
             if (!_runsText && (InBody(at) || _carried.Any(c => at >= c.A && at < c.B && (c.Prints || kind != Kind.EventLog)))) return "mention";
+            if (kind != Kind.EventLog && LiteralData(at)) return "mention";
             if (kind is not (Kind.Copy or Kind.Process) || !CommandStartsAt(at)) return null;
             var words = Statement(at);
             if (words is null) return null;
             return kind == Kind.Process ? IsGetRead(words) ? "read method" : null : IsFetch(words, at) ? "fetch" : null;
+        }
+
+        // D9 W10 (F6.1/F6.2, 20821 21037): what could run a stored string, anywhere OUTSIDE quotes in the command. When none is
+        // there, an action name inside a quoted literal that is assigned or used as a regex/like operand is data.
+        private static readonly Regex Evaluates = new(
+            @"(?<![\w$-])(?:iex|Invoke-Expression|Invoke-Command|Invoke-CimMethod|Invoke-WmiMethod|Start-Process|Start-Job|Register-\w+|eval|source|exec|bash|sh|zsh|pwsh|powershell|cmd|wsl|psexec|xargs|ScriptBlock|AddScript|NewScriptBlock|CommandLine)(?:\.exe)?(?![\w-])" +
+            @"|-(?:Command|EncodedCommand|ArgumentList|Arguments|ScriptBlock|FilePath)\b|\.Invoke\w*\(|\.(?:ps1|psm1|sh|bash|cmd|bat)\b|(?<![&>\d])&(?!&)|(?<![\w-])\.\s+[$""'\w]|`", Opt);
+
+        private List<(int A, int B, bool Code)>? _quotes;
+        private bool? _evaluates;
+
+        /// <summary>The top-level quoted strings: [A, B) with the quotes, and whether text inside can run (a "..." with $( ) or a
+        /// bash backtick). Heredoc and here-string bodies are skipped (they are already data).</summary>
+        private List<(int A, int B, bool Code)> Quotes()
+        {
+            if (_quotes is not null) return _quotes;
+            var list = new List<(int, int, bool)>();
+            var c = _text.ToCharArray();
+            ToolClassifier.BlankHeredocs(c);
+            var t = new string(c);
+            var ps = _shell == Shell.PowerShell;
+            for (var i = 0; i < t.Length; i++)
+            {
+                var ch = t[i];
+                if ((ps && ch == '`') || (!ps && ch == '\\')) { i++; continue; }
+                if (ch == '#' && (i == 0 || char.IsWhiteSpace(t[i - 1]))) { while (i < t.Length && t[i] != '\n') i++; continue; }
+                if (ch is not ('\'' or '"')) continue;
+                var j = i + 1;
+                var code = false;
+                for (; j < t.Length; j++)
+                {
+                    if (ch == '\'' && t[j] == '\'') { if (ps && j + 1 < t.Length && t[j + 1] == '\'') { j++; continue; } break; }
+                    if (ch == '"')
+                    {
+                        if ((ps && t[j] == '`') || (!ps && t[j] == '\\')) { j++; continue; }
+                        if (ps && t[j] == '"' && j + 1 < t.Length && t[j + 1] == '"') { j++; continue; }
+                        if (t[j] == '"') break;
+                        if (t[j] == '$' && j + 1 < t.Length && t[j + 1] == '(') code = true;
+                        if (!ps && t[j] == '`') code = true;
+                    }
+                }
+                if (j >= t.Length) { list.Clear(); _quotes = list; return list; }   // never closed: nothing is proved data
+                list.Add((i, j + 1, code));
+                i = j;
+            }
+            return _quotes = list;
+        }
+
+        /// <summary>Is the action name at this place inside a quoted literal that is only data: the whole value of an assignment
+        /// ($pat = '...', x='...') or the right side of -match / -like / -replace / -split, with no $( ) in it, and nothing
+        /// outside quotes anywhere in the command that could run a stored string (<see cref="Evaluates"/>; a bash segment run
+        /// from a variable counts too). Same-class miss kept: a function the command defines that runs its argument through a
+        /// .NET call this list does not name.</summary>
+        private bool LiteralData(int at)
+        {
+            var q = Quotes().FirstOrDefault(s => at > s.A && at < s.B - 1);
+            if (q == default || q.Code) return false;
+            var i = q.A - 1;
+            while (i >= 0 && _text[i] is ' ' or '\t') i--;
+            var before = _text[..(i + 1)];
+            var assigned = _shell == Shell.PowerShell
+                ? Regex.IsMatch(before, @"(?:\A|[;\n{(]|\|)\s*\$\w+\s*=\z|-(?:[ic])?(?:not)?(?:match|like|replace|split)\z", Opt)
+                : Regex.IsMatch(before, @"(?:\A|[;\n&|(]|\b(?:then|do|else))\s*(?:export\s+|local\s+)?[A-Za-z_]\w*=\z", RegexOptions.CultureInvariant);
+            if (!assigned) return false;
+            if (_evaluates is null)
+            {
+                var outside = _text.ToCharArray();
+                foreach (var s in Quotes()) for (var k = s.A; k < s.B; k++) if (outside[k] != '\n') outside[k] = ' ';
+                var o = new string(outside);
+                _evaluates = Evaluates.IsMatch(o)
+                    || (_shell == Shell.Bash && _segments.Any(s => Regex.IsMatch(s.Text, @"\A""?\$")));
+            }
+            return _evaluates == false;
         }
 
         /// <summary>In a heredoc, here-string or comment: the letters there are blanked in the neutral copy (an escaped character
@@ -624,18 +705,43 @@ public static class AskedGuard
             return failed is null ? s : null;
         }
 
+        /// <summary>How many ( { are open at this place, on the neutral copy (quoted and body brackets are blanked there).</summary>
+        private int Depth(int at)
+        {
+            var d = 0;
+            for (var i = 0; i < at && i < _neutral.Length; i++)
+                if (_neutral[i] is '(' or '{') d++;
+                else if (_neutral[i] is ')' or '}') d--;
+            return d;
+        }
+
         private string? Literal(string name, int before, int depth)
         {
             var ps = _shell == Shell.PowerShell;
             var opt = RegexOptions.CultureInvariant | (ps ? RegexOptions.IgnoreCase : RegexOptions.None);
             var n = Regex.Escape(name);
-            var assigned = Regex.Matches(_text, ps ? $@"\$(?:\w+:)?{n}\s*(?:[-+*/%]|\?\?)?=(?!=)" : $@"(?<![\w$-]){n}\+?=", opt);
-            if (assigned.Count != 1 || assigned[0].Index >= before) return null;
+            var assigned = Regex.Matches(_text, ps ? $@"\$(?:\w+:)?{n}\s*(?:[-+*/%]|\?\?)?=(?!=)" : $@"(?<![\w$-]){n}\+?=", opt)
+                .Where(m => !(_neutral[m.Index] == ' ' && _text[m.Index] != ' ')).ToList();   // in a heredoc/here-string body: data
+            Match a;
+            if (!ps || assigned.Count == 1)
+            {
+                if (assigned.Count != 1 || assigned[0].Index >= before) return null;
+                a = assigned[0];
+            }
+            else
+            {
+                // D9 W10 (F6.3, 23104): PowerShell, more than one assignment - the LAST one before the use reaches it when that one
+                // is a top-level statement (no block around it), no assignment carries a scope ($script:x set by a function), and,
+                // when the use sits inside a block (a loop), no assignment comes after it (the next pass would see that one)
+                var prior = assigned.Where(m => m.Index < before).ToList();
+                if (prior.Count == 0 || assigned.Any(m => m.Value.Contains(':'))) return null;
+                a = prior[^1];
+                if (Depth(a.Index) != 0 || (assigned.Count > prior.Count && Depth(Math.Min(before, _neutral.Length)) != 0)) return null;
+            }
             if (Regex.IsMatch(_text, ps
                     ? $@"\$\{{?{n}\}}?\s*,[^;\n]*=|foreach\s*\(\s*\$\{{?{n}\b|\$\{{{n}\}}\s*=|\[ref\]\s*\$\{{?{n}\b|\bparam\s*\([^)]*\${n}\b|\b(?:Set|New|Clear|Remove)-Variable\b|\b[sn]v\b|-(?:ov|ev|wv|iv|pv|\w*Variable)\s+[""']?\+?{n}\b"
                     : $@"\b(?:for|select|read|unset|declare|local|export|typeset|mapfile|readarray|getopts|printf\s+-v)\b[^;\n]*\b{n}\b", opt)) return null;
             if (_segments.Any(s => Regex.IsMatch(s.Text, @"\A(?:\.|source|eval|iex|Invoke-Expression)\s", Opt))) return null;
-            var a = assigned[0];
             if (a.Value.TrimEnd()[^2] is '+' or '-' or '*' or '/' or '%' or '?') return null;
             var i = a.Index - 1;
             while (i >= 0 && _neutral[i] is ' ' or '\t') i--;
