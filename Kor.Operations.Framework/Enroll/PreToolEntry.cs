@@ -110,9 +110,8 @@ public static class PreToolEntry
         var clock = Stopwatch.StartNew();
         var tasks = fired.Select(c => Task.Run(() =>
         {
-            var t = Stopwatch.StartNew();
-            try { var (o, e) = run(c); return (o, e, t.ElapsedMilliseconds); }
-            catch (Exception x) { return ("", $"{x.GetType().Name}: {x.Message}", t.ElapsedMilliseconds); }
+            try { var (o, e) = run(c); return (o, e, clock.ElapsedMilliseconds); }
+            catch (Exception x) { return ("", $"{x.GetType().Name}: {x.Message}", clock.ElapsedMilliseconds); }
         })).ToList();
         var results = new List<Result>();
         for (var i = 0; i < fired.Count; i++)
@@ -244,6 +243,9 @@ public static class PreToolEntry
         return "\"" + word + "\"";
     }
 
+    /// <summary>The entry's own timeout for its checks' limits: the longest + 5 s, so Claude Code never ends it before its last check.</summary>
+    public static int EntryTimeout(IEnumerable<int?> limits) => limits.Max(l => l ?? EnrollCheck.DefaultHookTimeout) + 5;
+
     /// <summary>A settings.json with its separate PreToolUse kor lines of the six verbs replaced by the one entry (matcher "*",
     /// timeout = the longest check limit + 5 s, so the entry outlives every check's own limit), placed where the first of them
     /// was. A group that held other hooks too keeps them; a group left empty goes. Every other part of the file is kept, in
@@ -287,7 +289,7 @@ public static class PreToolEntry
             {
                 ["type"] = "command",
                 ["command"] = line,
-                ["timeout"] = found.Max(f => f.Timeout ?? EnrollCheck.DefaultHookTimeout) + 5,
+                ["timeout"] = EntryTimeout(found.Select(f => f.Timeout)),
                 ["statusMessage"] = $"The per-call kor checks in ONE process, each on its own matcher and time limit: {string.Join(", ", found.Select(f => f.Verb))} (Framework BRIEF-ONE-PROCESS, 27 Dec)",
             }),
         };

@@ -72,14 +72,7 @@ public static class WholeTranscript
         return n;
     }
 
-    public static List<WholeEv> ReadAll(string path)
-    {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var r = new StreamReader(fs, new UTF8Encoding(false));
-        var lines = new List<string>();
-        for (string? l; (l = r.ReadLine()) is not null;) lines.Add(l);
-        return Parse(lines, 1);
-    }
+    public static List<WholeEv> ReadAll(string path) => Parse(Start.StartGate.ReadLines(path).ToList(), 1);
 
     /// <param name="firstLineNo">the 1-based number of lines[0]; negative = unknown, lines are numbered -N from the end.</param>
     public static List<WholeEv> Parse(IReadOnlyList<string> lines, int firstLineNo)

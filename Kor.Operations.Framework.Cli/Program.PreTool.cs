@@ -69,7 +69,7 @@ public static partial class Program
     internal static int PreToolSay(List<PreToolEntry.Result> results, TextWriter output, TextWriter error, bool hook, string hookErrorLog)
     {
         foreach (var r in results.Where(r => r.TimedOut))
-            LogPreTool(hookErrorLog, $"pretool: {r.Check.Verb} over its {r.Check.WithinSeconds} s limit - not waited for, its output dropped");
+            LogHookLine(hookErrorLog, Options.Parse(new[] { PreToolEntry.Verb }), $"{r.Check.Verb} over its {r.Check.WithinSeconds} s limit - not waited for, its output dropped");
         var notes = new List<string>();
         var merged = PreToolEntry.Merge(results.Where(r => !r.TimedOut).Select(r => r.Output), notes);
         foreach (var r in results.Where(r => r.Error.Length > 0)) error.Write(r.Error);
@@ -91,15 +91,6 @@ public static partial class Program
         JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext =
             $"kor pretool: COULD NOT RUN - {why} (logged). NO per-call kor check ({string.Join(", ", PreToolEntry.Verbs)}) ran on this call." } });
 
-    private static void LogPreTool(string path, string line)
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.AppendAllText(path, $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} {line} cwd={Environment.CurrentDirectory}{Environment.NewLine}");
-        }
-        catch { /* a hook never fails, not even on its own log */ }
-    }
 
     /// <summary>The repo's separate PreToolUse kor lines of the six verbs, in settings order, and the one-entry line for them.</summary>
     internal static (List<EnrollCheck.KorCall> Lines, string Program, string Line) PreToolLinesOf(string settingsJson)
@@ -116,7 +107,7 @@ public static partial class Program
     {
         var settings = File.ReadAllText(Path.Combine(repoDir, ".claude", "settings.json"));
         var (lines, _, line) = PreToolLinesOf(settings);
-        output.WriteLine($"{lines.Count} separate line(s): {string.Join(", ", lines.Select(l => l.Verb))}; timeout {lines.Max(l => l.Timeout ?? EnrollCheck.DefaultHookTimeout)} s");
+        output.WriteLine($"{lines.Count} separate line(s): {string.Join(", ", lines.Select(l => l.Verb))}; timeout {PreToolEntry.EntryTimeout(lines.Select(l => l.Timeout))} s");
         output.WriteLine(line);
         return 0;
     }
@@ -247,10 +238,7 @@ public static partial class Program
         foreach (var file in ReplayFiles(spec))
         {
             if (calls >= max || allowed >= allowedMax) break;
-            var lines = new List<string>();
-            using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var rd = new StreamReader(fs, new UTF8Encoding(false)))
-                for (string? l; (l = rd.ReadLine()) is not null;) lines.Add(l);
+            var lines = Start.StartGate.ReadLines(file).ToList();
             var real = SessionOfLines(lines);
             var all = ReplayCalls(lines).Where(c => (since is null || c.At >= since) && (until is null || c.At < until) && c.Cwd is not null
                                                     && (tools is null || tools.Contains(c.Tool))).ToList();
@@ -394,10 +382,7 @@ public static partial class Program
         var gaps = new Dictionary<string, List<long>>(StringComparer.Ordinal);
         foreach (var file in ReplayFiles(spec))
         {
-            var lines = new List<string>();
-            using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var rd = new StreamReader(fs, new UTF8Encoding(false)))
-                for (string? l; (l = rd.ReadLine()) is not null;) lines.Add(l);
+            var lines = Start.StartGate.ReadLines(file).ToList();
             var calls = ReplayCalls(lines).Where(c => (since is null || c.At >= since) && (until is null || c.At < until)).ToList();
             var lone = calls.GroupBy(c => c.Line).Where(g => g.Count() == 1).ToDictionary(g => g.First().Id, g => g.First(), StringComparer.Ordinal);
             for (var i = 0; i < lines.Count; i++)

@@ -381,7 +381,11 @@ public class PreToolEntryTests
         var text = File.ReadAllText(path);
         var module = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(path)))!;
         var one = PreToolEntry.Rewrite(text, out var line);
-        if (one is null) return;   // already the one entry: nothing to compare against
+        if (one is null)
+        {
+            text = PreToolEntry.Split(text);   // already switched: its separate form is what the entry is compared against
+            one = PreToolEntry.Rewrite(text, out line)!;
+        }
         Assert.Contains(" pretool --check ", line);
         // a kor line that is none of the six stays its own line, and beside the one entry it is a finding
         var left = EnrollCheck.KorCalls(one).Calls.Where(c => c.Event == "PreToolUse" && c.Entry is null).Select(c => $"PreToolUse kor {c.Verb} is a separate line").ToList();
@@ -407,9 +411,9 @@ public class PreToolEntryTests
     public void DroppingOneGroupFromTheOneEntryIsAnEnrollFindingNamingIt()
     {
         var path = Path.Combine(@"C:\VIsual Studio Projects", "Framework", ".claude", "settings.json");
-        if (!File.Exists(path)) return;
-        var one = PreToolEntry.Rewrite(File.ReadAllText(path), out var line);
-        if (one is null) one = File.ReadAllText(path);
+        // with no Framework checkout beside this one, a line of its own: the test never passes without checking
+        var text = File.Exists(path) ? File.ReadAllText(path) : "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"C:/KOR-Operations/kor/kor.exe pretool --check enforce --when \\\"*\\\" --within 15 --check stall --when \\\"*\\\" --within 15 --hook\"}]}]}}";
+        var one = PreToolEntry.Rewrite(text, out _) ?? text;
         var root = JsonNode.Parse(one)!;
         var entry = root["hooks"]!["PreToolUse"]!.AsArray().SelectMany(g => g!["hooks"]!.AsArray()).First(h => h!["command"]!.GetValue<string>().Contains(" pretool "))!;
         var cmd = entry["command"]!.GetValue<string>();

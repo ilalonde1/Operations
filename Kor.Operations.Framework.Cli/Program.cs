@@ -676,7 +676,7 @@ public static partial class Program
         error.WriteLine("       kor pretool --line-for <repo dir> | --rewrite <repo dir> [--write]   (the one-entry line for a repo; its settings.json with that line in place of the separate ones, printed or written)");
         error.WriteLine("       kor pretool --replay @list.txt|file|dir --cache-dir D [--since ISO] [--until ISO] [--per-file N (15)] [--max N (330)] [--tools T,T] [--repos-root R] [--docs-read] [--allowed N] [--timing] [--out F.jsonl]   (the differential replay, rolled back)");
         error.WriteLine("       kor pretool --replay @list.txt|file|dir --gaps [--since ISO] [--until ISO]   (what a tool call cost in real sessions, per tool)");
-        error.WriteLine("       kor statusline --hook  (row 1892: Claude Code's status line command; JSON on stdin; stores the real weekly percent at most once per 5 minutes)");
+        error.WriteLine("       kor statusline --hook   (row 1892: Claude Code's status line command; JSON on stdin; stores the real weekly percent at most once per 5 minutes)");
         error.WriteLine("       kor spend   (G6, board row 1559: the one spend line: the real weekly percent when one is stored, else an estimate; kor context's hooks carry it; warns only)");
         error.WriteLine("       kor budget check --row N --step kor210-run [--ref tag] [--session id]   (records one spend or refusal; nonzero refuses)");
         error.WriteLine("       kor budget show --row N   (Budget text, parsed limits, ledger and remainder)");
