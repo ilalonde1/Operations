@@ -229,7 +229,8 @@ public static partial class Program
         var ix = HookIndex(terms, db, board);
         if (variant == RecallVariant.Cited && (db is null || board is null)) LoadIdPostings(ix, text);
         // row 2031 (trap c): the first moment in a session that WORKS a job (row 2042: a job folder, --job, "job NNNNN"; not any 5-digit
-        // number) brings that job's fix list - the open rows naming it that quote Ian; Ian's standing asks once per session as one line
+        // number) brings Ian's standing asks once per session as one line, with the count of open rows naming the job and the
+        // `kor recall --job` command that lists them (D9 W8.2: the naming rows themselves are no longer printed, JobAsks.HookText)
         var said = RecallHookCore.Say(ev!, text, jobText ?? "", ix, ReadLedger(session, "deliver "), ReadLedger(session, "job "), o.Int("--top") ?? HookTop,
                                       HookLeadChars, variant, ReadLedger(session, "ctx "), id => RecallVariants.CitedByOpenRow(ix, id), null, HookClock(o));
         if (said is null) return 0;

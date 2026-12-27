@@ -117,8 +117,8 @@ public sealed class ReadGuardTests : IDisposable
     [Fact]
     public void AReviewSessionsHookAllowsTheImageAndLogsNoRow()
     {
-        // KOR_REVIEWER_SESSION is process-wide: this class and AbsenceClaimHookTests (which also sets it) share the LiveDb
-        // collection, so they never run at the same time
+        // KOR_REVIEWER_SESSION is process-wide: this test sets it and restores it; no other test class sets it since the absence
+        // guard and its AbsenceClaimHookTests were cut (D9), and the LiveDb collection keeps this class serial with the hook tests
         using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var session = $"zz-read-{Guid.NewGuid():N}";
         var png = File_("after-16-corners.png", 139_079);   // 23070

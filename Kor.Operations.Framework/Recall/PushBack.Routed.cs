@@ -63,9 +63,10 @@ public static partial class PushBack
         @"script|implementation|refactor|PR|pull request|migration|verb)";
 
     // D9 W8.1 (review 6990: "Does the change to the screen look right to you?" was refused as a reviewer's): a verdict word right
-    // after "look(s)" is the LOOK form, judged by LookAsk below, never by this one
+    // after "look(s)" is the LOOK form, judged by LookAsk below, never by this one; D9 GA (review 7179): so is one up to two words
+    // after it ("look all right", "look completely right")
     private static readonly Regex ReviewAsk = new(
-        @"(?i)\b(?:is|are|does|do|did|was|were)\b[^?]*\b" + WorkNoun + @"\b[^?]*(?<!\blooks?\s)\b(?:right|correct|sound|ok|okay|safe|wrong|broken|enough|complete)\b" +
+        @"(?i)\b(?:is|are|does|do|did|was|were)\b[^?]*\b" + WorkNoun + @"\b[^?]*(?<!\blooks?\s+(?:\w+\s+){0,2})\b(?:right|correct|sound|ok|okay|safe|wrong|broken|enough|complete)\b" +
         @"|\b(?:can|could|would|will) you\b[^?]*\b(?:review|check|look over|sanity[- ]check|second[- ]read|audit)\b[^?]*\b" + WorkNoun + @"\b",
         RegexOptions.CultureInvariant);
 
@@ -76,7 +77,7 @@ public static partial class PushBack
     // "does/is the <technical target> ... look right/good/ok" - and no appearance word in the sentence (a screen, page, picture or
     // layout is what Ian looks at: an appearance question is his)
     private static readonly Regex LookAsk = new(
-        @"(?i)\b(?:is|are|does|do|did|was|were)\b[^?]*\b" + TechNoun + @"\b[^?]*\blooks?\s(?:right|good|ok|okay)\b",
+        @"(?i)\b(?:is|are|does|do|did|was|were)\b[^?]*\b" + TechNoun + @"\b[^?]*\blooks?\s+(?:\w+\s+){0,2}?(?:right|good|ok|okay)\b",
         RegexOptions.CultureInvariant);
     private static readonly Regex Appearance = new(
         @"(?i)\b(?:screens?|pages?|layout|pictures?|images?|screenshots?|renders?|rendering|sheets?|views?|UI|colou?rs?|fonts?|design|" +

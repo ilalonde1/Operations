@@ -202,12 +202,13 @@ public static class GateList
             .OrderBy(a => a.Unmapped ? 2 : a.CheckId is not null || a.Name == Unattributed ? 1 : 0)
             .ThenBy(a => a.CheckId ?? int.MaxValue)
             .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(a => new Gate(a.Name, new string(a.Sources.ToArray()), a.Carriers.ToList(),
-                                  a.Fires.Select(f => $"{f.Key}[{string.Join("|", f.Value)}]").ToList(),
-                                  (x.Repo is null ? a.Repos : a.Repos.Where(r => r.Equals(x.Repo, StringComparison.OrdinalIgnoreCase))).ToList(),
-                                  a.Refusals, a.Right, a.Wrong, a.Unjudged, a.Unmapped,
-                                  a.Notes.Any(n => n.StartsWith("logs nothing", StringComparison.Ordinal)), a.CheckId, a.Compiled, a.Notes.ToList(),
-                                  VerdictOf(a.Right, a.Wrong, a.Unjudged, Wired(a)).Verdict, VerdictOf(a.Right, a.Wrong, a.Unjudged, Wired(a)).Text))
+            .Select(a => (a, v: VerdictOf(a.Right, a.Wrong, a.Unjudged, Wired(a))))   // one call per row (review 7179)
+            .Select(t => new Gate(t.a.Name, new string(t.a.Sources.ToArray()), t.a.Carriers.ToList(),
+                                  t.a.Fires.Select(f => $"{f.Key}[{string.Join("|", f.Value)}]").ToList(),
+                                  (x.Repo is null ? t.a.Repos : t.a.Repos.Where(r => r.Equals(x.Repo, StringComparison.OrdinalIgnoreCase))).ToList(),
+                                  t.a.Refusals, t.a.Right, t.a.Wrong, t.a.Unjudged, t.a.Unmapped,
+                                  t.a.Notes.Any(n => n.StartsWith("logs nothing", StringComparison.Ordinal)), t.a.CheckId, t.a.Compiled, t.a.Notes.ToList(),
+                                  t.v.Verdict, t.v.Text))
             .ToList();
         var totals = new GateTotals(rows.Count, rows.SelectMany(g => g.Repos).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                                     rows.Sum(g => g.Refusals), rows.Sum(g => g.Right), rows.Sum(g => g.Wrong), rows.Sum(g => g.Unjudged),

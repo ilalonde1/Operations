@@ -57,8 +57,9 @@ public sealed class PushBackLogTests : IDisposable
     [Fact]
     public void ARefusalWritesOneRowUnderTheGuardNameOnceAndNotWithNoLog()
     {
-        // the index from a one-row fixture file (KOR_RECALL_INDEX is process-wide: BrainRecallTests and RecallVariantTrapTests,
-        // its other users, share this LiveDb collection); no brain read, so the only transaction is the board's
+        // the index from a one-row fixture file (KOR_RECALL_INDEX is process-wide: BrainRecallTests, RecallVariantTrapTests,
+        // PushBackActionTests and PushBackSearchTests, its other users, share this LiveDb collection); no brain read, so the only
+        // transaction is the board's
         var index = Path.Combine(_dir, "index.txt");
         BrainRecall.Save(new BrainRecall.Index
         {

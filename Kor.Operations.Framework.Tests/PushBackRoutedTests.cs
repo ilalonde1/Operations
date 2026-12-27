@@ -103,6 +103,9 @@ public sealed class PushBackRoutedTests
     [InlineData("Does the regex in AbsenceClaimGuard.cs look right to you?", true)] // a technical target: still a reviewer's
     [InlineData("Does the diff look good to you?", true)]
     [InlineData("Is the change correct, or does it miss the quoted case?", true)]  // the right/correct form is unchanged
+    [InlineData("Does the change to the screen look all right to you?", false)]   // D9 GA (review 7179): up to two words after look
+    [InlineData("Does the change to the screen look completely right?", false)]
+    [InlineData("Does the diff look all right to you?", true)]
     public void TheLookFormNeedsATechnicalTarget(string reply, bool refused)
     {
         var v = PushBack.RoutedRefusal(reply, HumanTurn(), new HashSet<string>());
