@@ -23,7 +23,9 @@ namespace Kor.Operations.Framework.Enforce;
 /// (reachable from a ref other than this branch and its own copy on a remote, e.g. develop for a branch's first commit, or another
 /// worker's branch). The upstream counts as this branch's line only when it is that copy (refs/remotes/&lt;remote&gt;/&lt;this branch's
 /// name&gt;): a branch made with `git worktree add -b X origin/develop` tracks origin/develop, which is another line. Also allowed: a
-/// parent whose Claude-Session trailer is not proved the commit's (D9 W15b, the lead's case 26 Dec 22:1x: 1c8d9f5, worker FE's,
+/// parent this session's own transcript did not commit (<see cref="MadeHere"/>, D9 GA 27 Dec: the lead and its in-process workers
+/// carry one Claude-Session trailer); with no transcript to read, a parent whose Claude-Session trailer is not proved the
+/// commit's (D9 W15b, the lead's case 26 Dec 22:1x: 1c8d9f5, worker FE's,
 /// approve 7019, under the lead's own range - two different trailers, or one side with none; the commit this command makes takes
 /// its trailer from its own -m / -F message; two commits with no trailer are still one line's, as before, so the 21 Dec per-commit
 /// cycles stay refused); a review that is the fix for a 'changes' episode of the same session (<see cref="ChangesEpisode"/>:
@@ -39,6 +41,11 @@ namespace Kor.Operations.Framework.Enforce;
 /// from a script, behind a wrapper other than `timeout N` (one inside ( ) or { } is read), or with its folder built at run time.
 /// SAME-CLASS MISS: `review --per-commit` (or --max) over a ten-commit range is ten reviewer sessions in one command, and R5 judges
 /// only the parents outside the range, so it allows it.
+/// THE THIRD REVIEW (D9 GA item 4, 27 Dec; #164099): a review with commits to review on a branch line that has had two DISTINCT
+/// 'changes' reviewer sessions since its last approve (or the lead's last logged decision) is refused as
+/// <see cref="ThirdReviewRule"/>, naming them, telling the session to report a DECISION to its lead - a re-review after 'changes'
+/// included; <see cref="DecisionVar"/>="&lt;the lead's decision, 8+ words&gt;" lets it run and is logged as <see cref="DecisionRule"/>
+/// (<see cref="ThirdReview"/> states the line, the count and what it does not see).
 /// </summary>
 public static partial class CommitProofGuard
 {
@@ -49,16 +56,31 @@ public static partial class CommitProofGuard
     public const string OverrideRule = "R5 OVERRIDE (allowed)";
 
     /// <summary>What R5 reads: git in a folder (null = it failed), the board's newest verdicts, and the clock; and what R4 reads (row
-    /// 10824): whether a folder is in a shared main checkout (null = <see cref="BashGuard.SharedCheckout"/>, the disk). Tests fake them.</summary>
+    /// 10824): whether a folder is in a shared main checkout (null = <see cref="BashGuard.SharedCheckout"/>, the disk). Tests fake them.
+    /// D9 GA: <paramref name="ShellCalls"/> = the calling session's OWN transcript's shell calls from a time on (null = none to read).</summary>
     public sealed record ReviewWorld(Func<string, string[], string?> Git, BoardTimeGuard.BoardReader Board, Func<DateTimeOffset> Now,
-        Func<string?, bool>? Shared = null, Func<string?>? ReviewScript = null)
+        Func<string?, bool>? Shared = null, Func<string?>? ReviewScript = null,
+        Func<DateTimeOffset, IReadOnlyList<TurnCapture.ToolCall>?>? ShellCalls = null)
     {
-        public static ReviewWorld Live(BoardTimeGuard.BoardReader? board = null) =>
-            new((dir, args) => Capture.Git.Run(dir, TimeSpan.FromSeconds(5), args), board ?? BoardTimeGuard.ReadBoard, () => DateTimeOffset.UtcNow);
+        public static ReviewWorld Live(BoardTimeGuard.BoardReader? board = null, string? transcript = null) =>
+            new((dir, args) => Capture.Git.Run(dir, TimeSpan.FromSeconds(5), args), board ?? BoardTimeGuard.ReadBoard, () => DateTimeOffset.UtcNow,
+                ShellCalls: string.IsNullOrEmpty(transcript) ? null : since => TurnCapture.ShellCallsSince(transcript, since));
     }
 
-    /// <summary>R5's answer: a refusal, an allowed override (its reason), or neither. A failure to read throws (the caller logs and allows).</summary>
-    public sealed record Once(Refusal? Refusal, string? Override);
+    /// <summary>R5's answer: a refusal, an allowed override (its reason), or neither; and (D9 GA) a lead's decision that let a third
+    /// review run (to be logged as <see cref="DecisionRule"/>, its text opening with the line it holds for). A failure to read
+    /// throws (the caller logs and allows).</summary>
+    public sealed record Once(Refusal? Refusal, string? Override, string? Decision = null);
+
+    // ---- D9 GA item 4: the third review after two 'changes' ------------------------------------------------------------------
+    public const string ThirdReviewRule = "R5 THIRD REVIEW AFTER TWO CHANGES";
+    public const string DecisionRule = "R5 LEAD DECISION (allowed)";
+    public const string DecisionVar = "KOR_REVIEW_LEAD_DECISION";
+    /// <summary>The 'changes' reviewer sessions a branch line may have since its last approve: one review, one re-review (#164099;
+    /// worker FD's 11 rounds, about 11 USD, 26-27 Dec: oversight.Review 7046-7256, ten 'changes' sessions on one line).</summary>
+    public const int ChangesSessions = 2;
+    /// <summary>How far back the line's reviews are read (its commits by committer date, and the Review rows).</summary>
+    public const int CapDays = 7;
 
     // review 6176: its own timeout, not the other partial file's T (static initialisers across partial files have no set order)
     private static readonly TimeSpan OnceT = TimeSpan.FromSeconds(1);
@@ -66,8 +88,10 @@ public static partial class CommitProofGuard
     private const string ReviewPython = ReviewEnv + @"(?:\S*[/\\])?(?:python[\w.]*|py)(?:\s+-\S+)*\s+";
     // the override only as an assignment: a step of its own, or in the env prefix of the review step itself - never quoted text
     // inside another step (a commit message naming it)
-    private static readonly Regex OverrideSet = new(@"\A\s*(?:[A-Za-z_]\w*=(?:""[^""]*""|'[^']*'|\S*)\s+)*(?:export\s+)?\$?(?:env:)?"
-        + OverrideVar + @"\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>\S*))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, OnceT);
+    private static Regex VarSet(string name) => new(@"\A\s*(?:[A-Za-z_]\w*=(?:""[^""]*""|'[^']*'|\S*)\s+)*(?:export\s+)?\$?(?:env:)?"
+        + name + @"\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>\S*))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, OnceT);
+    private static readonly Regex OverrideSet = VarSet(OverrideVar);
+    private static readonly Regex DecisionSet = VarSet(DecisionVar);
     private static readonly Regex Sha = new(@"\A[0-9a-f]{40}\z", RegexOptions.CultureInvariant, OnceT);
 
     /// <summary>The commit a `git commit` earlier in the same command is about to make: the hook runs before the command, so it is
@@ -79,19 +103,28 @@ public static partial class CommitProofGuard
 
     /// <summary>One review step: the folder it runs in, the git commits that come before it in the command, and the override assigned
     /// before it or in its own env prefix (null = none).</summary>
-    private sealed record ReviewAt(Step Step, string? Dir, List<CommitAt> Commits, string? Override);
+    private sealed record ReviewAt(Step Step, string? Dir, List<CommitAt> Commits, string? Override, string? Decision = null);
+
+    private static int WordCount(string? s) => s is null ? 0 : s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>R5 for a Bash / PowerShell command; null when no kor_review is named in it. The override is returned (to be logged)
-    /// only when R5 would have refused without it.</summary>
+    /// only when R5 would have refused without it; so is a lead's decision (D9 GA), only when the third-review cap would have.</summary>
     public static Once? ReviewOnce(string tool, string command, string? cwd, ReviewWorld world)
     {
         if (tool is not ("Bash" or "PowerShell") || !command.Contains("kor_review", StringComparison.OrdinalIgnoreCase)) return null;
-        foreach (var r in ReviewSteps(command, tool, cwd, 0, new List<CommitAt>(), null))
+        foreach (var r in ReviewSteps(command, tool, cwd, 0, new List<CommitAt>(), null, null))
         {
-            if (Judge(r, world) is not { } why) continue;
-            var words = r.Override is null ? 0 : r.Override.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-            if (words >= OverrideWords) return new(null, r.Override);
-            return new(new(OnceRule, why + (r.Override is null ? "" : $" ({OverrideVar} holds {words} word(s); it needs at least {OverrideWords}.)")), null);
+            var found = Judge(r, world, out var decided);
+            if (found is { Rule: ThirdReviewRule } cap)
+                return new(new(ThirdReviewRule, cap.Why + (r.Decision is null ? "" : $" ({DecisionVar} holds {WordCount(r.Decision)} word(s); it needs at least {OverrideWords}.)")), null);
+            if (found is null)
+            {
+                if (decided is not null) return new(null, null, decided);
+                continue;
+            }
+            var words = WordCount(r.Override);
+            if (words >= OverrideWords) return new(null, r.Override, decided);
+            return new(new(OnceRule, found.Why + (r.Override is null ? "" : $" ({OverrideVar} holds {words} word(s); it needs at least {OverrideWords}.)")), null);
         }
         return new(null, null);
     }
@@ -99,22 +132,24 @@ public static partial class CommitProofGuard
     /// <summary>Each review step in order: top-level steps, and those inside ( ) or { } (the 21 Dec composer worker ran
     /// `git commit ... &amp;&amp; (python ... review &gt; f 2&gt;&amp;1; echo ...)` four times). <paramref name="commits"/> collects the folders of
     /// the git commits met so far; <paramref name="set"/> the override assigned so far.</summary>
-    private static IEnumerable<ReviewAt> ReviewSteps(string command, string tool, string? cwd, int depth, List<CommitAt> commits, string? set)
+    private static IEnumerable<ReviewAt> ReviewSteps(string command, string tool, string? cwd, int depth, List<CommitAt> commits, string? set, string? decisionSet)
     {
         foreach (var s in Steps(command, tool))
         {
             var dir = DirAt(command, s.Start, tool, cwd);
             var assigned = OverrideSet.Match(s.Text) is { Success: true } m ? m.Groups["v"].Value.Trim() : null;
+            var decision = DecisionSet.Match(s.Text) is { Success: true } dm ? dm.Groups["v"].Value.Trim() : null;
             if (Review.IsMatch(s.Text))
-                yield return new(s, dir, commits.ToList(), assigned ?? set);
+                yield return new(s, dir, commits.ToList(), assigned ?? set, decision ?? decisionSet);
             else if (depth < 3 && s.Text.Length > 2 && s.Text[0] is '(' or '{' && s.Text.Contains("kor_review", StringComparison.OrdinalIgnoreCase))
             {
                 var inner = s.Text[1..].TrimEnd();
                 if (inner.EndsWith(s.Text[0] == '(' ? ')' : '}')) inner = inner[..^1];
-                foreach (var x in ReviewSteps(inner, tool, dir, depth + 1, commits, set)) yield return x;
+                foreach (var x in ReviewSteps(inner, tool, dir, depth + 1, commits, set, decisionSet)) yield return x;
             }
             if (Commit.IsMatch(s.Text)) commits.Add(new(Place(command, s, tool, cwd), s.Words.Contains("--amend"), MessageSession(command, s, Place(command, s, tool, cwd))));   // git -C applied
             if (assigned is not null) set = assigned;
+            if (decision is not null) decisionSet = decision;
         }
     }
 
@@ -129,9 +164,12 @@ public static partial class CommitProofGuard
     /// <summary>R4's folder for a top-level review step (row 10824): the same as R5's.</summary>
     private static string? ReviewFolder(string command, Step s, string tool, string? cwd) => Root(ReviewArgs(s.Words), DirAt(command, s.Start, tool, cwd));
 
-    /// <summary>The refusal's text for the review step, or null (allow). Throws when git or the board cannot be read.</summary>
-    private static string? Judge(ReviewAt at, ReviewWorld w)
+    /// <summary>The refusal for the review step (<see cref="OnceRule"/> or <see cref="ThirdReviewRule"/>), or null (allow); and the
+    /// lead's decision when it is what let the third review through. Throws when git or the board cannot be read for R5's own
+    /// per-commit test (the third-review cap fails open on its own).</summary>
+    private static Refusal? Judge(ReviewAt at, ReviewWorld w, out string? decided)
     {
+        decided = null;
         var a = ReviewArgs(at.Step.Words);
         var dir = Root(a, at.Dir);
         if (dir is null || !Directory.Exists(dir)) throw new InvalidOperationException($"R5: the review's folder is unknown or missing ({dir ?? "-"})");
@@ -163,22 +201,100 @@ public static partial class CommitProofGuard
         var now = Newest(repo, shas.Concat(parent.Values).Distinct().ToList(), w.Board);
         string? Verdict(string s) => now.TryGetValue(s, out var v) ? v.Verdict : null;
         var pending = shas.Where(s => a.Again || Verdict(s) != "approve").ToList();
-        if (pending.Count == 0 || pending.Any(s => Verdict(s) == "changes")) return null;   // nothing to review, or a re-review after 'changes'
+        if (pending.Count == 0) return null;   // nothing to review
+        // D9 GA item 4: a third review after two 'changes' sessions on this line is the lead's decision, not another round
+        if (ThirdReview(dir, repo, upstream, w) is { } line)
+        {
+            if (WordCount(at.Decision) < OverrideWords) return new(ThirdReviewRule, line.Why);
+            decided = $"line {line.Key}: {at.Decision}";
+        }
+        if (pending.Any(s => Verdict(s) == "changes")) return null;   // a re-review after 'changes'
         var since = w.Now() - TimeSpan.FromMinutes(OnceMinutes);
         foreach (var s in pending)
         {
             if (!parent.TryGetValue(s, out var p) || pending.Contains(p) || !now.TryGetValue(p, out var pv) || pv.Verdict != "approve" || pv.At < since) continue;
             if (OtherLine(dir, p, upstream, w) is not null) continue;
-            var (ts, tp) = (s == Coming ? at.Commits.First(c => SameRepo(c.Dir, dir)).Session : Trailer(dir, s, w), Trailer(dir, p, w));
-            if (!ts.Equals(tp, StringComparison.Ordinal)) continue;   // not proved one session: two trailers, or one missing (D9 W15b)
+            var ts = s == Coming ? at.Commits.First(c => SameRepo(c.Dir, dir)).Session : Trailer(dir, s, w);
+            // D9 GA: one session = this session's own transcript ran the commit that made the parent (lead and in-process workers
+            // share one Claude-Session trailer, FD's report); with no transcript to read, the trailers as before (D9 W15b)
+            var own = MadeHere(dir, p, w);
+            if (own == false) continue;
+            if (own is null && !ts.Equals(Trailer(dir, p, w), StringComparison.Ordinal)) continue;   // not proved one session
             if (ChangesEpisode(repo, ts, p, pv.At, w) is not null) continue;
             var ago = (w.Now() - pv.At).TotalMinutes;
-            return $"{(s == Coming ? "the commit this command makes" : s[..10])}'s parent {p[..10]} on this branch line got an 'approve' {ago.ToString("0", CultureInfo.InvariantCulture)} min ago "
+            return new(OnceRule, $"{(s == Coming ? "the commit this command makes" : s[..10])}'s parent {p[..10]} on this branch line got an 'approve' {ago.ToString("0", CultureInfo.InvariantCulture)} min ago "
                    + $"(oversight.Review {pv.Id}), so this is a review per commit (#133805, #132094). One kor_review over the whole unpushed range, "
                    + $"once, before push: keep committing, then review once and push. A re-review after 'changes' is always allowed. A new piece "
-                   + $"that really needs its own review now: {OverrideVar}=\"<why, at least {OverrideWords} words>\" in front of the command (logged).";
+                   + $"that really needs its own review now: {OverrideVar}=\"<why, at least {OverrideWords} words>\" in front of the command (logged).");
         }
         return null;
+    }
+
+    /// <summary>A line that has had its two 'changes' reviews: its key (repo:ref) and the refusal's text.</summary>
+    private sealed record CapHit(string Key, string Why);
+
+    /// <summary>
+    /// D9 GA item 4 (#164099; review cap, the lead's ruling 27 Dec): the branch line this review is on has had <see cref="ChangesSessions"/>
+    /// or more DISTINCT reviewer sessions say 'changes' since its last all-approve session or the lead's last logged decision for it.
+    /// THE LINE: the commits of the branch's last 200 reflog tips (so a rebased-away or amended commit still counts - a fix changes
+    /// the shas) committed in the last <see cref="CapDays"/> days, less every commit another branch or remote holds (develop,
+    /// another worker's branch); the branch's own copy on its remote stays in. A detached HEAD reads HEAD's reflog.
+    /// THE COUNT: oversight.Review rows of this repo from the last <see cref="CapDays"/> days on those shas, grouped by
+    /// ReviewerSession (one session writes a row per commit; a row with none is its own session): a session with any 'changes'
+    /// row is a 'changes' session; one with only 'approve' rows resets the count, and so does a GuardRefusal row
+    /// <see cref="DecisionRule"/> whose text opens 'line &lt;repo&gt;:&lt;ref&gt;:' (the lead's decision, set as <see cref="DecisionVar"/>).
+    /// Fails open (null) when git or the board cannot be read.
+    /// DOES NOT SEE: who set the decision (a worker can set it itself; it is logged under its own rule for the lead to read);
+    /// reviews of the line's commits after they reached another branch or develop (they leave the line). SAME-CLASS MISS: a shared
+    /// branch (Framework main, the main checkout's develop) is one line for every lane on it - two lanes' 'changes' with no
+    /// approve between them refuse the third review of either (the decision lets it through).
+    /// </summary>
+    private static CapHit? ThirdReview(string dir, string repo, string? upstream, ReviewWorld w)
+    {
+        try
+        {
+            List<string> Lines(string? s) => (s ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            var own = w.Git(dir, new[] { "symbolic-ref", "-q", "HEAD" })?.Trim();
+            var line = string.IsNullOrEmpty(own) ? "HEAD" : own;
+            if (w.Git(dir, new[] { "reflog", "show", "--format=%H", "-n", "200", line }) is not { } reflog) return null;
+            var tips = Lines(reflog).Where(t => Sha.IsMatch(t.ToLowerInvariant())).Prepend("HEAD").Distinct().ToList();
+            var since = w.Now() - TimeSpan.FromDays(CapDays);
+            var args = new List<string> { "rev-list", "--since=" + since.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) };
+            args.AddRange(tips);
+            args.Add("--not");
+            const string heads = "refs/heads/", remotes = "refs/remotes/";
+            if (!string.IsNullOrEmpty(own) && own.StartsWith(heads, StringComparison.Ordinal)) args.Add("--exclude=" + own[heads.Length..]);
+            args.Add("--branches");
+            if (OwnRemoteCopy(own, upstream)) args.Add("--exclude=" + upstream![remotes.Length..]);
+            args.Add("--remotes");
+            if (w.Git(dir, args.ToArray()) is not { } listed) return null;
+            var shas = Lines(listed).Select(s => s.ToLowerInvariant()).Where(s => Sha.IsMatch(s)).ToHashSet(StringComparer.Ordinal);
+            if (shas.Count == 0) return null;
+            var key = repo + ":" + line;
+            var from = since.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) + " +00:00";
+            var rows = w.Board("SELECT Id, Sha, Verdict, ReviewerSession, RecordedAtUtc FROM oversight.Review WHERE Repo = N'" + repo.Replace("'", "''")
+                               + "' AND Verdict IN (N'approve', N'changes') AND RecordedAtUtc >= '" + from + "'")
+                .Where(r => r["Sha"]?.ToString()?.Trim().ToLowerInvariant() is { } s && shas.Contains(s) && r["RecordedAtUtc"] is DateTimeOffset)
+                .Select(r => (Id: Convert.ToInt32(r["Id"], CultureInfo.InvariantCulture), Verdict: r["Verdict"]?.ToString() ?? "",
+                              Session: r["ReviewerSession"] is string rs && rs.Length > 0 ? rs : "row " + r["Id"], At: (DateTimeOffset)r["RecordedAtUtc"]!))
+                .ToList();
+            var sessions = rows.GroupBy(r => r.Session)
+                .Select(g => (Session: g.Key, Changes: g.Any(r => r.Verdict == "changes"), At: g.Max(r => r.At), Lo: g.Min(r => r.Id), Hi: g.Max(r => r.Id)))
+                .OrderBy(s => s.At).ToList();
+            var reset = sessions.Where(s => !s.Changes).Select(s => (DateTimeOffset?)s.At).Max();
+            var decisions = w.Board("SELECT MAX(RefusedAtUtc) AS At FROM oversight.GuardRefusal WHERE Guard = N'" + GuardName + "' AND [Rule] = N'" + DecisionRule
+                                    + "' AND Matched LIKE N'%line " + key.Replace("'", "''").Replace("[", "[[]").Replace("%", "[%]").Replace("_", "[_]") + ":%'");
+            if (decisions.FirstOrDefault()?["At"] is DateTimeOffset d && (reset is null || d > reset)) reset = d;
+            var changes = sessions.Where(s => s.Changes && (reset is null || s.At > reset)).ToList();
+            if (changes.Count < ChangesSessions) return null;
+            var named = string.Join("; ", changes.Select(s => $"{(s.Session.Length > 8 ? s.Session[..8] : s.Session)} (oversight.Review {s.Lo}{(s.Hi > s.Lo ? "-" + s.Hi : "")}, {s.At.ToUniversalTime().ToString("dd MMM HH:mm", CultureInfo.InvariantCulture)} UTC)"));
+            return new(key, $"{changes.Count} reviewer sessions said 'changes' on this branch line ({line}) since its last approve: {named}. One review, one "
+                            + "re-review after 'changes', then STOP (#164099; worker FD's 11 rounds, about 11 USD, 26-27 Dec): a third review is refused. "
+                            + "Report a DECISION to your lead, with the findings of those reviews. If the lead decides on another review: "
+                            + $"{DecisionVar}=\"<the lead's decision, at least {OverrideWords} words>\" in front of the command (logged as '{DecisionRule}'; it "
+                            + "resets the count for this line).");
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { return null; }
     }
 
     /// <summary>The first ref holding the commit other than this branch, its own copy on a remote and remote HEADs, or null (this line
@@ -260,6 +376,40 @@ public static partial class CommitProofGuard
         }
         var all = SessionLine.Matches(text.ToString());
         return all.Count > 0 ? all[^1].Groups["v"].Value : "";
+    }
+
+    /// <summary>D9 GA (FD's report: the lead and its in-process workers share one Claude-Session trailer): whether THIS session
+    /// made <paramref name="sha"/> - its own transcript (<see cref="ReviewWorld.ShellCalls"/>; a worker's is its own subagents/
+    /// file) holds a shell call that ran a committing git step naming the review's checkout (<see cref="SessionCapture.RanCommitIn"/>,
+    /// FB's own-commit method, 6ca3e901) and was RUNNING when git stamped the commit: started at or before its committer time and
+    /// finished at or after it (or open-ended), within <see cref="SessionCapture.OwnCommitSlack"/>. Null when there is no
+    /// transcript, it cannot be read back that far, or the commit time is unknown (the caller falls back to the trailers).
+    /// The checkout is named by its top folder's leaf ("Operations-ga"), and by the repo's main folder ("Operations") too.
+    /// DOES NOT SEE: a commit made by a script or alias that names neither folder; a call with no start time (an old
+    /// transcript line, taken as running). SAME-CLASS MISS: two of this session's calls in one checkout running at once, one
+    /// committing the parent and one not - either proves it.</summary>
+    private static bool? MadeHere(string dir, string sha, ReviewWorld w)
+    {
+        if (w.ShellCalls is null) return null;
+        if (!DateTimeOffset.TryParse(w.Git(dir, new[] { "log", "-1", "--format=%cI", sha })?.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var when))
+            return null;
+        IReadOnlyList<TurnCapture.ToolCall>? calls;
+        try { calls = w.ShellCalls(when - SessionCapture.OwnCommitSlack); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { calls = null; }
+        if (calls is null) return null;
+        var names = new[] { w.Git(dir, new[] { "rev-parse", "--show-toplevel" })?.Trim(), CheckoutRepo(w.Git(dir, new[] { "rev-parse", "--path-format=absolute", "--git-common-dir" })) }
+            .Where(n => !string.IsNullOrEmpty(n)).Select(n => Path.GetFileName(n!.Replace('\\', '/').TrimEnd('/'))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var slack = SessionCapture.OwnCommitSlack;
+        return calls.Any(t => names.Any(n => SessionCapture.RanCommitIn(t, n))
+                              && (t.StartedAt is null || t.StartedAt <= when + slack)
+                              && (SessionCapture.OpenEnded(t) || t.CompletedAt >= when - slack));
+    }
+
+    /// <summary>The main folder of a repo from its common git dir (…/Operations/.git -> …/Operations).</summary>
+    private static string? CheckoutRepo(string? common)
+    {
+        var c = common?.Trim().Replace('\\', '/').TrimEnd('/');
+        return string.IsNullOrEmpty(c) ? null : Path.GetFileName(c) == ".git" ? Path.GetDirectoryName(c) : c;
     }
 
     private static string Trailer(string dir, string sha, ReviewWorld w) =>

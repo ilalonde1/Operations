@@ -77,6 +77,8 @@ public static class TurnCapture
                                   bool IsError, string? BackgroundTaskId)
     {
         public DateTimeOffset? CompletedAt { get; init; }
+        /// <summary>D9 GA: the time of the assistant line that made the call (R5 asks whether a call was running when a commit was made).</summary>
+        public DateTimeOffset? StartedAt { get; init; }
         public int? ResultLine { get; init; }
         /// <summary>The call's whole input as JSON (Glob's pattern and path, Grep's, Read's file_path, ListAgents' none) -
         /// what the absence Stop rule matched a claimed name against (#150931; that rule is cut, D9 26 Dec). Null when it had none.</summary>
@@ -310,7 +312,7 @@ public static class TurnCapture
                             // the input, clipped: a Write's content can be megabytes and is never a listing (#150931)
                             var inputJson = input.ValueKind == JsonValueKind.Object ? input.GetRawText() : null;
                             p.Tools.Add(new ToolCall(no, id, S(b, "name") ?? "", cmd, S(d, "cwd"), bg, null, false, null)
-                                        { Input = inputJson is { Length: > InputClip } ? inputJson[..InputClip] : inputJson });
+                                        { Input = inputJson is { Length: > InputClip } ? inputJson[..InputClip] : inputJson, StartedAt = at });
                         }
                     }
                     p.End = no;

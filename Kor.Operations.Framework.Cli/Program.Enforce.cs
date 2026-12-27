@@ -95,7 +95,7 @@ public static partial class Program
         // commit_proof_guard.py's port (IAN'S PLAN step 6): --only commit-proof runs this guard alone (the replay)
         if (only.Contains(CommitProofGuard.OnlyName))
         {
-            if (!CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log) && !hook)
+            if (!CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log, transcript) && !hook)
                 output.WriteLine("allow: the commit proof guard allows");
             return 0;
         }
@@ -107,7 +107,7 @@ public static partial class Program
         {
             if (RunSampleRefusal(o, tool, toolInput, cwd, session, transcript, hookEvent, output, hook, db, board, Log)) return 0;
             if (KorInstallRefusal(o, tool, input, cwd, session, hookEvent, output, hook, board, Log)) return 0;
-            if (CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log)) return 0;
+            if (CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log, transcript)) return 0;
             if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out pythonWarning, db, transcript)) return 0;
             if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
             if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out scratchWarning)) return 0;

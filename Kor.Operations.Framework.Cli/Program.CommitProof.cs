@@ -19,7 +19,7 @@ public static partial class Program
 
     /// <summary>True when it answered (deny, and one GuardRefusal row).</summary>
     private static bool CommitProofRefusal(Options o, string module, string tool, string input, string? cwd, string? session, string? hookEvent,
-        TextWriter output, bool hook, BrainDb? board, Action<Exception> log)
+        TextWriter output, bool hook, BrainDb? board, Action<Exception> log, string? transcript = null)
     {
         CommitProofGuard.Refusal? r = null;
         var logs = o.Get("--no-log") is null && !string.IsNullOrEmpty(hookEvent);
@@ -28,8 +28,12 @@ public static partial class Program
         if (r is null)
         {
             CommitProofGuard.Once? once;
-            try { once = CommitProofGuard.ReviewOnce(tool, input, cwd, CommitProofWorld.Value ?? CommitProofGuard.ReviewWorld.Live(board is null ? null : s => BoardTimeGuard.ReadRows(board, s))); }
+            try { once = CommitProofGuard.ReviewOnce(tool, input, cwd, CommitProofWorld.Value ?? CommitProofGuard.ReviewWorld.Live(board is null ? null : s => BoardTimeGuard.ReadRows(board, s), transcript)); }
             catch (Exception e) { log(e); return false; }
+            // D9 GA item 4: a lead's decision that let a third review run is logged under its own rule (its text opens with the
+            // line, so the next review of that line counts from it)
+            if (once?.Decision is { } decision && logs)
+                LogCwdGuardRefusal(CommitProofGuard.GuardName, CommitProofGuard.DecisionRule, $"{tool}: {Clip(decision, 380)}", session, cwd, board, log);
             if (once?.Override is { } why)
             {
                 if (logs) LogCwdGuardRefusal(CommitProofGuard.GuardName, CommitProofGuard.OverrideRule, $"{tool}: {Clip(why, 380)}", session, cwd, board, log);

@@ -230,15 +230,24 @@ public static class SessionCapture
         try { calls = (readShellCalls ?? (s => TurnCapture.ShellCallsSince(h.TranscriptPath, s)))(mine.Min(c => c.AtUtc) - OwnCommitSlack); }
         catch (Exception) { calls = null; }
         if (calls is null) return commits;
-        // a PATH segment: after a '/' (so a commit message's "fix Operations docs" is no match), not inside a longer name
-        bool Names(string? text, string repo) =>
-            text is not null && Regex.IsMatch(text.Replace('\\', '/'), $@"(?<=/){Regex.Escape(repo)}(?![\w.-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         // a background call's CompletedAt is its launch acknowledgement, not its end: open-ended (review 7068)
         bool Made(StoredEvent c) => c.Repo is { Length: > 0 } repo && calls.Any(t =>
-            t.Command is { } cmd && GitCommitStep.IsMatch(cmd) && (Names(t.Cwd, repo) || Names(cmd, repo))
-            && (t.Background || t.BackgroundTaskId is not null || t.CompletedAt is null || t.CompletedAt >= c.AtUtc - OwnCommitSlack));
+            RanCommitIn(t, repo) && (OpenEnded(t) || t.CompletedAt >= c.AtUtc - OwnCommitSlack));
         return commits.Where(c => c.Session != session || Made(c)).ToList();
     }
+
+    /// <summary>The own-commit test's call match, shared with commit-proof R5 (D9 GA): the shell call ran a committing git step
+    /// naming <paramref name="repo"/> as a PATH segment - after a '/' (so a commit message's "fix Operations docs" is no match),
+    /// not inside a longer name - in its cwd or its command.</summary>
+    public static bool RanCommitIn(TurnCapture.ToolCall t, string repo)
+    {
+        bool Names(string? text) =>
+            text is not null && Regex.IsMatch(text.Replace('\\', '/'), $@"(?<=/){Regex.Escape(repo)}(?![\w.-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return t.Command is { } cmd && GitCommitStep.IsMatch(cmd) && (Names(t.Cwd) || Names(cmd));
+    }
+
+    /// <summary>A call whose end the transcript does not give: in the background, or not finished.</summary>
+    public static bool OpenEnded(TurnCapture.ToolCall t) => t.Background || t.BackgroundTaskId is not null || t.CompletedAt is null;
 
     /// <summary>The block reason: each commit (sha10, module, subject, paths) and the exact command to record what it taught.</summary>
     public static string Reason(IReadOnlyList<StoredEvent> commits, string session) =>
