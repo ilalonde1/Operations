@@ -67,15 +67,10 @@ public sealed class PushBackRoutedTests
     [Theory]
     [InlineData("I changed the absence guard. Does the new regex in AbsenceClaimGuard.cs look right to you?")]
     [InlineData("The fix is on the branch. Is the change correct, or does it miss the quoted case?")]
-    [InlineData("Could you review the diff for the migration before I commit it?")]
+    [InlineData("Could you review the diff for the migration please?")]
     public void ReviewersQuestionsAreRefusedWithTheReviewRoute(string reply)
     {
         var v = PushBack.RoutedRefusal(reply, HumanTurn(), new HashSet<string>());
-        if (reply.Contains("commit", StringComparison.Ordinal))
-        {
-            Assert.False(v.Refuse);   // 'commit' is Ian's word: fail open, his
-            return;
-        }
         Assert.True(v.Refuse, v.Reason);
         Assert.Contains("reviewer's question", v.Reason);
         Assert.Contains("kor_review", v.Reason);
@@ -87,6 +82,7 @@ public sealed class PushBackRoutedTests
     [InlineData("JM's package passes all 14 checks, Rd and Ro included. Do you want it sent tonight or tomorrow?")]
     [InlineData("Omar's run and JM's seismic model both need KOR-210. Which goes first?")]
     [InlineData("The 01819 letter is rebuilt. Anything else before I stop for the night?")]
+    [InlineData("Could you review the diff for the migration before I commit it?")]   // 'commit' is his word: fail open
     public void IansQuestionsPass(string reply) =>
         Assert.False(PushBack.RoutedRefusal(reply, HumanTurn(), new HashSet<string>()).Refuse);
 
