@@ -28,12 +28,13 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--out", "--dirty-state-dir",                                    // kor commit-scope emit; kor enforce's first-edit records (row 9657)
         "--installed-sha",                                               // kor enforce --only kor-install, the installed commit in a replay (row 9657)
         "--by",                                                          // kor recheck <id> supersede --by <id> (row 9725)
+        "--variant", "--seed", "--sample",                               // kor recall --hook / --replay --logged (row 9680)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
     private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--oq", "--timeouts", "--loops", "--w7", "--ledger", "--current" };
+    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--oq", "--timeouts", "--loops", "--w7", "--ledger", "--current", "--logged" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();
