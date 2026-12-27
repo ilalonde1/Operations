@@ -441,7 +441,8 @@ public sealed class BashGuardTests : IDisposable
         Assert.Null(D("Bash", $"cd \"{wt}\" && OLD=$(git rev-parse HEAD) && git reset -q --hard HEAD", Ctx()));
         Assert.Null(D("Bash", $"S=C:/x; W=\"{wt}\"; cd \"$W\"; git reset -q --hard HEAD~0; git log --oneline -1 | cat", Ctx()));
         Assert.Null(D("Bash", $"git -C \"{wt}\" reset --hard HEAD", Ctx()));
-        Assert.Null(D("Bash", $"cd \"{main}\" && git worktree add --detach \"../Operations-fin-fix22e-scratch\" HEAD 2>&1 | tail -1; cd ../Operations-fin-fix22e-scratch && git reset -q --hard HEAD", Ctx()));
+        // 22338 (a worktree the same command makes, then a relative cd): KEPT refused since review 7178 - not safe lexically
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach \"../Operations-fin-fix22e-scratch\" HEAD 2>&1 | tail -1; cd ../Operations-fin-fix22e-scratch && git reset -q --hard HEAD", Ctx()));
         // MustRefuse: the main checkout however clean, a dirty worktree, a missing folder no step makes, a literal $W of the main
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"W=\"{main}\"; cd \"$W\"; git reset -q --hard HEAD", Ctx()));
@@ -476,8 +477,13 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new; git reset --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && git log -1; git reset --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && for c in a b; do echo $c; done; git reset --hard HEAD", Ctx()));
-        // 22338's loop shape, under the && from the cd, still passes (the earlier assertion); and one inside an if
-        Assert.Null(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && if true; then git log -1; git reset -q --hard HEAD; fi", Ctx()));
+        // a worktree-add then cd (22338's shapes): refused since review 7178, also inside an if
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && if true; then git log -1; git reset -q --hard HEAD; fi", Ctx()));
+        // review 7178: a relative cd inheriting one that did not persist, a cd inside a multi-line brace group, a /tmp worktree
+        Assert.NotNull(D("Bash", $"(cd \"{wt}\" && git status); cd tools; git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"test -d x && {{\ncd \"{wt}\"\n}}\ngit reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", "git worktree add /tmp/wt HEAD; cd /tmp/wt && git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"cd \"{wt}\"; cd sub; git reset --hard HEAD", Ctx(cwd: main)));   // two cds: not the grammar
     }
 
     [Fact]
@@ -498,6 +504,10 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep -v '^ D' | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D'; git -C \"$O\" status --porcelain | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | sed s/a/b/ | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        // review 7178: the list and the restore must be the same checkout (same -C text, no cd anywhere)
+        var (_, wt2) = (main, $"{main}-fin-audit");
+        Assert.NotNull(D("Bash", $"git -C \"{wt2}\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do git -C \"{main}\" checkout -- \"$f\"; done", Ctx()));
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do cd /tmp; git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         // review 7108: a deleted-list loop earlier in the command does not vouch for a checkout in a later loop, or after done
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done; git -C \"$O\" status --porcelain | grep '^ M' | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do echo $f; done; git -C \"$O\" checkout -- \"$f\"", Ctx()));

@@ -192,7 +192,7 @@ public static partial class BashGuard
             var w = Words(cd.Groups["d"].Value, shell);
             if (w.Count == 0) continue;
             var target = command is null ? w[0] : Expand(w[0], command[..Math.Min(command.Length, pieces[k].Start)]);
-            dir = dir is null && !Rooted(target) ? null : CommandSegments.ResolvePath(target, dir ?? "C:/");
+            dir = dir is null && !Rooted(target) ? null : CommandSegments.ResolvePath(target, dir ?? "C:/", shell);
         }
         return dir;
     }
@@ -359,12 +359,12 @@ public static partial class BashGuard
                 paths.All(p => Regex.IsMatch(before, @"(?<![\w./\\-])" + Regex.Escape(p) + @"(?![\w./\\-])", RegexOptions.None, Rx))) continue;
             var dir = DirAt(pieces, k, ctx.Cwd, shell, command);
             if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
-                dir = CommandSegments.ResolvePath(Expand(c[0], before), dir ?? "C:/");
+                dir = CommandSegments.ResolvePath(Expand(c[0], before), dir ?? "C:/", shell);
             var root = GitRoot(dir);
             if (InWorktree(dir)) continue;   // a worktree: not a shared checkout
             if (paths.Count > 0 && paths.All(p => !p.Contains('$')) && OwnPaths(ctx.TranscriptPath, command) is { } own
                 && paths.All(p => own.Contains(p, root, dir))) continue;
-            if (RestoresOnlyDeleted(paths, command, shell, dir, at)) continue;
+            if (RestoresOnlyDeleted(paths, command, shell, dir, at, m.Groups["c"].Success ? m.Groups["c"].Value : "")) continue;
             return Refuse(DiscardReason, head);
         }
         return null;
@@ -389,7 +389,8 @@ public static partial class BashGuard
     public const string ResetReason =
         "git reset --hard / git clean destroys uncommitted work with no undo. Use: git stash push. Allowed: in a clean agent " +
         "worktree (.claude/worktrees/agent-*, git status shows nothing), where there is nothing to lose; since 26 Dec (D9) a " +
-        "reset --hard (not a clean) in any clean linked worktree, or in one this same command makes with git worktree add.";
+        "reset --hard (not a clean) in a clean linked worktree reached by git -C <rooted folder>, or by one rooted cd that is the " +
+        "command's first statement (literal assignments only before it).";
 
     private static readonly Regex ResetCall = new(
         @"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+))?\s+(?:reset\b(?=[^\n]*?\s--hard\b)|clean\s+-\w*[dfx])", I, Rx);
@@ -400,7 +401,8 @@ public static partial class BashGuard
     /// ALLOWS: a target folder under .claude/worktrees/agent-* that is clean (git status --porcelain prints nothing) or no
     /// longer exists (the command fails at cd and destroys nothing). A mention in quotes is no segment. D9 W15.1 (26 Dec): also a
     /// `reset --hard` - never a `git clean`, whose -x deletes ignored files git status does not list - in any linked worktree (its
-    /// .git is a file) whose status is clean, or in a folder a `git worktree add` earlier in the command makes; $W is expanded.
+    /// .git is a file) whose status is clean, reached by a rooted git -C or by ONE rooted cd that is the command's first statement
+    /// (only literal assignments before it; see the grammar at the call). $W is expanded. 22338 (worktree add, then cd) stays refused.
     /// DOES NOT: check the worktree belongs to THIS agent (a clean worktree has nothing to lose either way); allow a reset in a
     /// main checkout, however clean; see ignored files (a reset keeps them). SAME-CLASS MISS: git checkout -f / git switch --discard-changes destroy work too and are
     /// not looked at.
@@ -413,116 +415,58 @@ public static partial class BashGuard
             if (ResetCall.Match(head) is not { Success: true } m) continue;
             var dir = DirAt(pieces, k, ctx.Cwd, shell, command);
             if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
-                dir = CommandSegments.ResolvePath(Expand(c[0], command[..pieces[k].Start]), dir ?? "C:/");
+                dir = CommandSegments.ResolvePath(Expand(c[0], command[..pieces[k].Start]), dir ?? "C:/", shell);
             if (dir is not null && dir.Replace('\\', '/').Contains("/.claude/worktrees/agent-", StringComparison.OrdinalIgnoreCase)
                 && (!Directory.Exists(dir) || Git.Run(dir, "status", "--porcelain") is { } s && s.Trim().Length == 0))
                 continue;
-            // D9 W15.1 (F5.3: 21371, 22338, 22768, 23220 - named fin-* worktrees): any LINKED worktree (its .git is a file)
-            // that is clean now, or a folder this same command makes with `git worktree add` (fresh, so nothing to lose)
-            // a reset only: `git clean -x` deletes ignored files, which status --porcelain does not list (review 7053)
+            // D9 W15.1 (F5.3: 21371, 22768, 23220 - named fin-* worktrees). After seven review rounds (7046-7178) each found another
+            // way a cd may not be in force at the reset, the class is stated once (office rule 10) and the pass is a GRAMMAR that is
+            // safe by construction: a reset --hard (never a clean) in a LINKED worktree (its .git is a file) that is clean now, whose
+            // folder is set either by a rooted `git -C <folder>`, or by exactly ONE cd in the command that is its first statement
+            // (only literal assignments before it), has a rooted target, and ends with ; newline or &&. Nothing can skip that cd or
+            // undo it: no condition, brace, subshell, earlier cd or popd exists in front of it. 22338 (a worktree made by the same
+            // command, then a relative cd) is KEPT refused: its pass could not be made safe lexically (reviews 7082, 7133, 7178).
             var reset = Regex.IsMatch(m.Value, @"\sreset\b", RegexOptions.None, Rx);
-            // git -C with a rooted folder: no cd decides where it runs
-            var placed = m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } cw && Rooted(Expand(cw[0], command[..pieces[k].Start])) || CdInScope(pieces, k);
-            // review 7120: only when the cd that put the reset there is still in force at the reset (not in a ( ) or $( ) that
-            // closed before it, not undone by popd); a cd into a folder that exists now does not fail, so ';' after it is safe
-            if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir) && placed
+            var rootedC = m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } cw && Rooted(Expand(cw[0], command[..pieces[k].Start]));
+            if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir) && (rootedC || OneFirstCd(pieces, k, command, shell))
                 && Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "status", "--porcelain") is { Ok: true } st && st.Stdout!.Trim().Length == 0)
                 continue;
-            if (reset && dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)
-                && placed && (m.Groups["c"].Success || OnlyIfTheCdWorked(pieces, k))) continue;
             return Refuse(ResetReason, head);
         }
         return null;
     }
 
-    /// <summary>Review 7082: the reset runs only if the last cd before it worked - the cd is joined by &amp;&amp; and so is every step
-    /// after it at the top level, up to the reset; steps inside a for/while/until/if/case that the &amp;&amp; guards may use ; (22338:
-    /// `cd ../x &amp;&amp; for c in ...; do ...; git reset -q --hard HEAD; done`). A failed `git worktree add` leaves no folder, so the
-    /// cd fails and the reset never runs in the checkout the command started in.</summary>
-    private static bool OnlyIfTheCdWorked(List<Piece> pieces, int k)
-    {
-        var cd = Enumerable.Range(0, k).LastOrDefault(x => ChangeDir.IsMatch(pieces[x].Head), -1);
-        if (cd < 0 || pieces[cd].After != "&&") return false;
-        var depth = 0;
-        var parens = 0;   // inside a $( ) or ( ) opened after the cd: its own ; and | are one step of the && chain
-        for (var x = cd + 1; x < k; x++)
-        {
-            var h = pieces[x].Head;
-            if (Regex.IsMatch(h, @"\A(?:for|while|until|if|select|case)\b", RegexOptions.None, Rx)) depth++;
-            else if (Regex.IsMatch(h, @"\A(?:done|fi|esac)\b", RegexOptions.None, Rx)) depth--;
-            var after = pieces[x].After;
-            if (after is "(" or "{") { parens++; continue; }
-            if (after is ")" or "}") { if (--parens < 0) return false; continue; }
-            if (depth <= 0 && parens == 0 && after is not ("&&" or "|")) return false;
-        }
-        return true;
-    }
+    private static readonly Regex LiteralAssignment = new(
+        @"\A\s*(?:export\s+)?[A-Za-z_]\w*=(?:""[^""$`\\]*""|'[^']*'|[^\s;&|$`""'\\()]*)\s*\z", RegexOptions.CultureInvariant, Rx);
 
-    /// <summary>Review 7120: is the last cd before piece k still in force at k? Not when it is a popd / Pop-Location / bare cd, or
-    /// when it sits inside a ( ), $( ) or { } (PowerShell) that closes before k (a subshell's cd does not persist). No cd: true
-    /// (the hook's cwd or git -C decides). DOES NOT model: cd inside a function body, exec, or a cd in a sourced script.</summary>
-    private static bool CdInScope(List<Piece> pieces, int k)
+    /// <summary>D9 W15.1: is the folder piece k runs in set by exactly one cd, the command's first statement after literal
+    /// assignments only, rooted (after a literal $W is expanded), ended by ; newline or &amp;&amp;?</summary>
+    private static bool OneFirstCd(List<Piece> pieces, int k, string command, Shell shell)
     {
-        var depthAt = new int[k + 1];
-        for (var x = 0; x < k; x++)
-            depthAt[x + 1] = depthAt[x] + (pieces[x].After is "(" or "{" ? 1 : pieces[x].After is ")" or "}" ? -1 : 0);
-        var c = Enumerable.Range(0, k).LastOrDefault(x => ChangeDir.IsMatch(pieces[x].Head)
-            || Regex.IsMatch(pieces[x].Head, @"\A(?:popd|Pop-Location|cd)\s*\z", I, Rx), -1);
-        if (c < 0) return true;
-        if (!ChangeDir.IsMatch(pieces[c].Head)) return false;
-        for (var x = c + 1; x <= k; x++)
-            if (depthAt[x] < depthAt[c]) return false;
-        // review 7133 (the class, stated once: the pass holds only when the cd is REACHED UNCONDITIONALLY and its folder PERSISTS
-        // to the reset): the cd is a statement of its own at the top level - no ( ) $( ) { } around it, no if/for/while/case
-        // open, nothing in front of it (then, do, &&, ||, | or & before it), and itself ended by ; newline or &&
-        if (depthAt[c] != 0 || !Regex.IsMatch(pieces[c].Text.TrimStart(), @"\A(?:cd|pushd|chdir|Set-Location|sl)\b", I, Rx)) return false;
-        if (c > 0 && pieces[c - 1].After is not (";" or "\n")) return false;
-        if (pieces[c].After is not (";" or "\n" or "&&" or "")) return false;
-        var open = 0;
+        var cds = Enumerable.Range(0, k).Where(x => ChangeDir.IsMatch(pieces[x].Head)
+            || Regex.IsMatch(pieces[x].Head, @"\A(?:popd|Pop-Location|cd)\b", I, Rx)).ToList();
+        if (cds.Count != 1) return false;
+        var c = cds[0];
+        if (ChangeDir.Match(pieces[c].Head) is not { Success: true } cd
+            || !Regex.IsMatch(pieces[c].Text, @"\A\s*(?:cd|pushd|chdir|Set-Location|sl)\s", I, Rx)) return false;
+        if (pieces[c].After is not (";" or "\n" or "&&")) return false;
         for (var x = 0; x < c; x++)
-        {
-            var h = pieces[x].Head;
-            if (Regex.IsMatch(h, @"\A(?:for|while|until|if|select|case)\b", RegexOptions.None, Rx)) open++;
-            else if (Regex.IsMatch(h, @"\A(?:done|fi|esac)\b", RegexOptions.None, Rx)) open--;
-        }
-        return open == 0;
-    }
-
-    private static readonly Regex WorktreeAdd = new(@"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+))?\s+worktree\s+add\b(?<rest>.*)\z", RegexOptions.Singleline | I, Rx);
-
-    /// <summary>D9 W15.1: does a `git [-C d] worktree add [options] &lt;path&gt;` earlier in the command make <paramref name="dir"/>?</summary>
-    private static bool MadeByWorktreeAdd(string command, Shell shell, List<Piece> pieces, int k, string? cwd, string dir)
-    {
-        var want = Path.GetFullPath(Win(dir)).TrimEnd('\\', '/');
-        for (var j = 0; j < k; j++)
-        {
-            if (WorktreeAdd.Match(pieces[j].Head) is not { Success: true } m) continue;
-            var at = DirAt(pieces, j, cwd, shell, command);
-            if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
-                at = CommandSegments.ResolvePath(Expand(c[0], command[..pieces[j].Start]), at ?? "C:/");
-            var words = Words(m.Groups["rest"].Value, shell);
-            for (var i = 0; i < words.Count; i++)
-            {
-                if (words[i] is "-b" or "-B" or "--reason" or "--orphan") { i++; continue; }
-                if (words[i].StartsWith('-')) continue;
-                var p = CommandSegments.ResolvePath(Expand(words[i], command[..pieces[j].Start]), at ?? "C:/");
-                if (p is not null && string.Equals(Path.GetFullPath(p).TrimEnd('\\', '/'), want, StringComparison.OrdinalIgnoreCase)) return true;
-                break;   // the first plain word is the path
-            }
-        }
-        return false;
+            if (pieces[x].After is not (";" or "\n") || (pieces[x].Text.Trim().Length > 0 && !LiteralAssignment.IsMatch(pieces[x].Text)))
+                return false;
+        var w = Words(cd.Groups["d"].Value, shell);
+        return w.Count == 1 && Rooted(Expand(w[0], command[..pieces[c].Start]));
     }
 
     private static readonly Regex DeletedList = new(
         // exactly these listings, no other flag (review 7053: `grep -v '^ D'` is the opposite list); then at most `| cut -c N-`
         // and straight into the loop, in ONE pipeline (no ; or & between: a harmless listing must not vouch for another)
-        @"(?:status\s+--porcelain\s*\|\s*grep\s+['""]\^ D['""]|ls-files\s+(?:-d|--deleted)|diff\s+--name-only\s+--diff-filter=D)(?:\s*\|\s*cut\s+-c\s*\d+-)?\s*\|\s*", I, Rx);
+        @"\bgit(?:\s+-C\s+(?<lc>""[^""]*""|'[^']*'|\S+))?\s+(?:status\s+--porcelain\s*\|\s*grep\s+['""]\^ D['""]|ls-files\s+(?:-d|--deleted)|diff\s+--name-only\s+--diff-filter=D)(?:\s*\|\s*cut\s+-c\s*\d+-)?\s*\|\s*", I, Rx);
 
     /// <summary>D9 W15.2 (F5.5, 20803): a restore that loses nothing - every path tracked, MISSING from the working tree and with
     /// its index entry the same as HEAD's (the restored file is exactly the committed one, and no working-tree edit exists to be
     /// lost); or a loop variable fed only from a list of deleted files (`git status --porcelain | grep '^ D' | ... | while read -r
     /// f`, `ls-files -d`, `diff --diff-filter=D`). Kept refused: 20790 (`git checkout -- $f` of a file that exists, edited).</summary>
-    private static bool RestoresOnlyDeleted(List<string> paths, string command, Shell shell, string? dir, int at)
+    private static bool RestoresOnlyDeleted(List<string> paths, string command, Shell shell, string? dir, int at, string checkoutC = "")
     {
         if (paths.Count == 0 || dir is null || !Directory.Exists(dir)) return false;
         var before = command[..Math.Min(at, command.Length)];
@@ -536,7 +480,12 @@ public static partial class BashGuard
                 var loops = Regex.Matches(before, @"while\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?" + n + @"\b", I, Rx);
                 if (loops.Count == 0) return false;
                 var loop = loops[^1];
-                if (!Regex.IsMatch(before[..loop.Index], DeletedList + @"\z", I, Rx)) return false;
+                if (Regex.Match(before[..loop.Index], DeletedList + @"\z", I, Rx) is not { Success: true } list) return false;
+                // review 7178: the list must be of the SAME checkout the restore writes - the same -C folder text (or neither has
+                // one), and no cd / pushd / Set-Location anywhere in the command to move either of them
+                if (!string.Equals(list.Groups["lc"].Value, checkoutC, StringComparison.Ordinal)
+                    || Regex.IsMatch(command, @"(?:\A|[;&|(\n{]|\b(?:do|then|else))\s*(?:cd|pushd|popd|chdir|Set-Location|sl|Push-Location|Pop-Location)\b", I, Rx))
+                    return false;
                 var inside = before[(loop.Index + loop.Length)..];
                 if (Regex.IsMatch(inside, @"\bdone\b|(?:^|[\s;&|(])" + n + @"=|\bread\b", I, Rx)) return false;
                 continue;
