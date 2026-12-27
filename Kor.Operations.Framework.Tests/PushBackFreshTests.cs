@@ -18,12 +18,14 @@ internal static class FreshReaderOff
 
 /// <summary>
 /// RULE 8, the fresh reader (PushBack.Fresh.cs, D9 rule 2). COVERS: the trigger (done claims incl. "I read back", short "Done, it's
-/// live.", questions; negated, future, conditional and quoted ones not); the turn's opener read from raw lines (human,
+/// live.", questions; negated, future, conditional and quoted ones not); the turn's opener from TurnCapture's turns (human,
 /// task-notification, stop-hook, peer); the turn text the reader gets (calls after the opener, "NO tool calls" said); the decided
 /// set (every Office decision naming Ian, then the nearest others, the asOf cut); the reader's verdict line; FreshRefusal's paths
-/// (REFUSE once per key, PASS, fail open on a fault or no verdict, a pointer that does not exist refuses with no reader started,
+/// (REFUSE once per key, PASS, fail open on a fault or no verdict, a pointer not found or not current told to the reader and never
+/// refused alone,
 /// decisions given only for a question); the Stop hook's FreshStop writing the block JSON and its log line, and passing when the
-/// turn is a peer's; the reader runner sets KOR_REVIEWER_SESSION in the child only. DOES NOT COVER: the real claude reader's
+/// turn is a peer's; the time bound on the pointer check's database lookups; the reader runner sets KOR_REVIEWER_SESSION in the
+/// child only. DOES NOT COVER: the real claude reader's
 /// judgement (measured by the replay, lanes/2026-12-27/PROGRESS-RULE2.md); the live BoardCloseResolver (BoardClose's tests);
 /// the GuardRefusal row write (PushBackLogTests covers BlockStop's log path, shared). SAME-CLASS MISS: a done claim in words
 /// outside DoneWord ("all green now") is never judged, and no test here would notice.
@@ -76,7 +78,7 @@ public sealed class PushBackFreshTests : IDisposable
     };
 
     [Fact]
-    public void TheOpenerIsReadFromTheRawLines()
+    public void TheOpenerIsTheTurnReadersOwn()
     {
         var lines = new List<string> { User("What is left?", "human") };
         lines.AddRange(Call("t1", "Bash", new { command = "git log -1" }, "abc"));
@@ -87,16 +89,17 @@ public sealed class PushBackFreshTests : IDisposable
         lines.Add(Said("three"));
         lines.Add(User("Another Claude session sent a message: hi", "peer"));
         lines.Add(Said("four"));
-        Assert.Equal(("human", 1), Pick(PushBack.TurnOpenerAt(lines, 4)));
-        Assert.Equal(("task-notification", 5), Pick(PushBack.TurnOpenerAt(lines, 6)));
-        Assert.Equal("stop-hook", PushBack.TurnOpener(lines, 8));
-        Assert.Equal("peer", PushBack.TurnOpener(lines, 10));
+        var turns = Capture.TurnCapture.TurnsOf(lines);
+        Assert.Equal(("human", 1), Pick(PushBack.OpenerOf(turns, 4)));
+        Assert.Equal(("task-notification", 5), Pick(PushBack.OpenerOf(turns, 6)));
+        Assert.Equal("stop-hook", PushBack.OpenerOf(turns, 8).Kind);
+        Assert.Equal("peer", PushBack.OpenerOf(turns, 10).Kind);
         Assert.True(PushBack.JudgedOpener("human") && PushBack.JudgedOpener("task-notification"));
         Assert.False(PushBack.JudgedOpener("peer") || PushBack.JudgedOpener("stop-hook") || PushBack.JudgedOpener(null));
-        Assert.Equal(DateTimeOffset.Parse("2026-12-27T19:43:39Z", System.Globalization.CultureInfo.InvariantCulture), PushBack.LineTime(lines, 4));
+        Assert.Null(PushBack.OpenerOf(turns, 1).Kind);
     }
 
-    private static (string?, int) Pick((string? Kind, int Line, string Text) o) => (o.Kind, o.Line);
+    private static (string?, int) Pick(PushBack.Opener o) => (o.Kind, o.Line);
 
     [Fact]
     public void TheTurnTextHoldsTheCallsAfterTheOpenerOnly()
@@ -109,7 +112,7 @@ public sealed class PushBackFreshTests : IDisposable
         lines.Add(Said("It is installed."));
         var evs = Whole.WholeTranscript.Parse(lines, 1);
         var at = evs.FindLastIndex(e => e.Kind == Whole.WholeKind.Text);
-        var o = PushBack.TurnOpenerAt(lines, evs[at].Line);
+        var o = PushBack.OpenerOf(Capture.TurnCapture.TurnsOf(lines), evs[at].Line);
         var turn = PushBack.TurnText(o.Kind, o.Text, o.Line, evs.GetRange(0, at));
         Assert.Contains("IAN'S PROMPT: Is it installed?", turn);
         Assert.Contains("kor 1.0.0+47216415", turn);
@@ -137,6 +140,7 @@ public sealed class PushBackFreshTests : IDisposable
 
     [Theory]
     [InlineData("(a) fine\nVERDICT: PASS", "PASS", "")]
+    [InlineData("VERDICT: PASS\nVERDICT: REFUSE - x", "REFUSE", "x")]
     [InlineData("VERDICT: PASS\nthen\n**VERDICT: REFUSE - \"Yes?\" goes against #132943**", "REFUSE", "\"Yes?\" goes against #132943**")]
     public void TheLastVerdictLineIsTheAnswer(string text, string verdict, string reason)
     {
@@ -204,11 +208,46 @@ public sealed class PushBackFreshTests : IDisposable
         var v = PushBack.FreshRefusal(bad, "x", Decided, new HashSet<string>(), r => PushBack.ReplyPointers(r, resolver),
             p => { seen = p; return new PushBack.FreshAnswer("VERDICT: PASS", 0.01, 1, null); });
         Assert.False(v.Verdict.Refuse);
-        Assert.Contains("NOT FOUND as the kind the check read them as: board row 9999 (no such board row)", seen);
-        var (refusal, note) = PushBack.ReplyPointers("Row 9725 is closed.", resolver);
-        Assert.Null(refusal);
+        Assert.Contains("NOT FOUND, or not current, as the kind the check read them as: board row 9999 (no such board row)", seen);
+        var note = PushBack.ReplyPointers("Row 9725 is closed.", resolver);
         Assert.Contains("Row 9725", note);
-        Assert.Contains("cites no commit", PushBack.ReplyPointers("It is closed.", resolver).Note);
+        Assert.Contains("cites no commit", PushBack.ReplyPointers("It is closed.", resolver));
+    }
+
+    /// <summary>Record 101 is retired; every database lookup takes <paramref name="wait"/>.</summary>
+    private sealed class SlowResolver(TimeSpan wait) : BoardClose.IResolver
+    {
+        public int Reads;
+        private T After<T>(T value) { Interlocked.Increment(ref Reads); Thread.Sleep(wait); return value; }
+        public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => shas.ToDictionary(s => s.Sha, _ => true);
+        public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => After(ids.ToDictionary(i => i, i => new BoardClose.RecordState(i != 101, null)));
+        public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => After(ids.ToHashSet());
+        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> r) => After(r.ToDictionary(i => i, _ => (string?)null));
+    }
+
+    [Fact]
+    public void SlowDatabaseLookupsShareOneBudgetAndAreSaidNotChecked()
+    {
+        const string reply = "Row 9725 is closed; record #150000 and review row 7297 say so.";
+        var slow = new SlowResolver(TimeSpan.FromSeconds(8));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var note = PushBack.ReplyPointers(reply, new Program.SqlBound(slow, TimeSpan.FromMilliseconds(200)));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}");
+        Assert.Equal(1, slow.Reads);   // the first spent the budget: the later lookups never started
+        Assert.Contains("NOT checked", note);
+        Assert.Contains("#150000", note);
+        Assert.DoesNotContain("NOT FOUND", note);
+        var quick = PushBack.ReplyPointers(reply, new Program.SqlBound(new SlowResolver(TimeSpan.Zero), TimeSpan.FromSeconds(30)));
+        Assert.Contains("every one that could be checked EXISTS", quick);
+        Assert.DoesNotContain("NOT checked", quick);
+    }
+
+    [Fact]
+    public void ARecordNotCurrentIsSaidToExist()
+    {
+        var note = PushBack.ReplyPointers("It is fixed, see record #101.", new SlowResolver(TimeSpan.Zero));
+        Assert.Contains("record #101 (not current: retired)", note);
+        Assert.Contains("DOES exist", note);
     }
 
     private string Transcript(string opener, string? origin, string reply)

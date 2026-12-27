@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Board;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Context;
 using Kor.Operations.Framework.PlanReview;
 using Kor.Operations.Framework.Recall;
@@ -31,6 +32,8 @@ public static partial class Program
     public const string FreshOffEnv = "KOR_FRESH_READER";
     /// <summary>Below this much time left in the hook's inner deadline no reader is started (the reply passes, logged).</summary>
     private static readonly TimeSpan FreshMinReaderTime = TimeSpan.FromSeconds(4);
+    /// <summary>All SQL of the live pointer check together (<see cref="SqlBound"/>); with its git part's 2 s + 2 s the check never passes 6 s.</summary>
+    internal static readonly TimeSpan FreshSqlTime = TimeSpan.FromSeconds(2);
 
     internal static bool FreshSkipped() =>
         Environment.GetEnvironmentVariable(ReadGuard.ReviewerEnv) == "1"
@@ -46,12 +49,12 @@ public static partial class Program
         {
             var shape = PushBack.FreshShape(text);
             if (!shape.Any || string.IsNullOrEmpty(transcript) || !File.Exists(transcript)) return;
-            var lines = ReadSharedLines(transcript);
-            var history = WholeTranscript.Parse(lines, 1);
+            var history = WholeTranscript.ReadAll(transcript);
+            var turns = TurnCapture.Turns(transcript);
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
-            var replyLine = current >= 0 ? history[current].Line : lines.Count + 1;
+            var replyLine = current >= 0 ? history[current].Line : int.MaxValue;
             if (current >= 0) history.RemoveRange(current, history.Count - current);
-            var opener = PushBack.TurnOpenerAt(lines, replyLine);
+            var opener = PushBack.OpenerOf(turns, replyLine);
             if (!PushBack.JudgedOpener(opener.Kind)) return;
             IReadOnlyList<BrainRecall.Doc> decisions = new List<BrainRecall.Doc>();
             if (shape.Asks.Count > 0)
@@ -59,7 +62,7 @@ public static partial class Program
                 var ix = HookIndex(BrainRecall.QueryWords(text), db, board);
                 decisions = PushBack.Decisions(ix, BrainRecall.Rank(text, ix));
             }
-            resolver ??= new BoardCloseResolver(localDeadline: TimeSpan.FromSeconds(2), fs01Deadline: TimeSpan.FromSeconds(2));
+            resolver = new SqlBound(resolver ?? new BoardCloseResolver(localDeadline: TimeSpan.FromSeconds(2), fs01Deadline: TimeSpan.FromSeconds(2)), FreshSqlTime);
             var turn = PushBack.TurnText(opener.Kind, opener.Text, opener.Line, history);
             var o8 = PushBack.FreshRefusal(text, turn, decisions, ReadLedger(session, "refuse "), r => PushBack.ReplyPointers(r, resolver), prompt =>
             {
@@ -90,16 +93,30 @@ public static partial class Program
         catch { /* a hook never fails on its own log */ }
     }
 
-    private static List<string> ReadSharedLines(string path)
+    /// <summary>A resolver whose database lookups share one time budget: BoardCloseResolver allows each 3 s to connect and 10 s to
+    /// read, up to four in a row, which would outlast the 15 s hook line. A lookup still running when the budget ends is left behind
+    /// and reported "could not check"; Commits passes through (the inner resolver has its own git deadlines).</summary>
+    internal sealed class SqlBound(BoardClose.IResolver inner, TimeSpan budget) : BoardClose.IResolver
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var r = new StreamReader(fs, new UTF8Encoding(false));
-        var lines = new List<string>();
-        for (string? l; (l = r.ReadLine()) is not null;) lines.Add(l);
-        return lines;
+        private TimeSpan _left = budget;
+
+        private T Within<T>(Func<T> read)
+        {
+            if (_left <= TimeSpan.Zero) throw new BoardClose.CouldNotCheck("out of time");
+            var clock = Stopwatch.StartNew();
+            var task = Task.Run(read);
+            var done = Task.WaitAny(new Task[] { task }, _left) == 0;
+            _left -= clock.Elapsed;
+            return done ? task.GetAwaiter().GetResult() : throw new BoardClose.CouldNotCheck("out of time");
+        }
+
+        public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => inner.Commits(shas);
+        public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => Within(() => inner.Records(ids));
+        public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => Within(() => inner.Existing(kind, ids));
+        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> rows) => Within(() => inner.StoredEvidence(rows));
     }
 
-    private sealed record FreshCandidate(string Path, int At, int Line, DateTimeOffset? Time, string Text, PushBack.FreshCase Shape, string Turn);
+    private sealed record FreshCandidate(string Path, int Line, DateTimeOffset? Time, string Text, PushBack.FreshCase Shape, string Turn);
 
     private static int RecallFreshReplay(string target, Options o, TextWriter output, BrainDb? db, BrainDb? board)
     {
@@ -113,28 +130,27 @@ public static partial class Program
         if (outDir is not null) Directory.CreateDirectory(outDir);
         var timeout = TimeSpan.FromSeconds(o.Int("--timeout") ?? (int)PushBack.FreshDeadline.TotalSeconds);
         var candidates = new List<FreshCandidate>();
-        var events = new Dictionary<string, List<WholeEv>>();
         var replies = 0;
         foreach (var f in files)
         {
-            var lines = ReadSharedLines(f);
-            var evs = WholeTranscript.Parse(lines, 1);
-            events[f] = evs;
-            for (var at = 0; at < evs.Count; at++)
+            var evs = WholeTranscript.ReadAll(f);
+            var turns = TurnCapture.Turns(f);
+            for (var i = 0; i < turns.Count; i++)
             {
-                // a turn's last reply: no call or text follows it before the next prompt of ANY kind (WholeTranscript keeps no
-                // task-notification prompt, so the raw lines are read for one between this reply and the next event)
-                if (evs[at].Kind != WholeKind.Text) continue;
-                if (at + 1 < evs.Count && evs[at + 1].Kind != WholeKind.Prompt
-                    && PushBack.TurnOpenerAt(lines, evs[at + 1].Line).Line <= evs[at].Line) continue;
+                // the reply the turn's FIRST Stop saw (a rewrite after a Stop hook's refusal is never judged live): the turn's last
+                // event, when it is a text, before that hook's feedback or the next turn
+                var t = turns[i];
+                var end = t.FirstStopLine ?? (i + 1 < turns.Count ? turns[i + 1].Start.Line : int.MaxValue);
+                var at = evs.FindLastIndex(e => e.Line < end);
+                if (at < 0 || evs[at].Line <= t.Start.Line || evs[at].Kind != WholeKind.Text) continue;
                 var text = evs[at].Input;
                 replies++;
                 if (line is not null && evs[at].Line != line) continue;
                 var shape = PushBack.FreshShape(text);
                 if (!shape.Any || (shape.Done.Count == 0 && text.Length < PushBack.MinReplyChars)) continue;
-                var opener = PushBack.TurnOpenerAt(lines, evs[at].Line);
+                var opener = PushBack.OpenerOf(turns, evs[at].Line);
                 if (!PushBack.JudgedOpener(opener.Kind)) continue;
-                candidates.Add(new FreshCandidate(f, at, evs[at].Line, PushBack.LineTime(lines, evs[at].Line), text, shape,
+                candidates.Add(new FreshCandidate(f, evs[at].Line, t.FirstStopAt ?? t.EndAt, text, shape,
                     PushBack.TurnText(opener.Kind, opener.Text, opener.Line, evs.GetRange(0, at))));
             }
         }
@@ -168,7 +184,8 @@ public static partial class Program
             else passed++;
             cost += a?.CostUsd ?? 0;
             ms += a?.Ms ?? 0;
-            var id = $"{Path.GetFileNameWithoutExtension(c.Path)[..8]}-L{c.Line}";
+            var name = Path.GetFileNameWithoutExtension(c.Path);
+            var id = $"{name[..Math.Min(8, name.Length)]}-L{c.Line}";
             if (outDir is not null)
                 File.WriteAllText(Path.Combine(outDir, $"rule2-{id}.txt"),
                     $"VERDICT: {(o8.Verdict.Refuse ? "REFUSE" : "PASS")} ({o8.Verdict.Reason})\n\n=== READER ANSWER ===\n{a?.Text}\n\n=== PROMPT ===\n{prompt ?? "(no reader: " + o8.Verdict.Reason + ")"}\n",

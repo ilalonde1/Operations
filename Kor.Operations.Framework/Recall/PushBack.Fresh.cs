@@ -40,8 +40,9 @@ namespace Kor.Operations.Framework.Recall;
 /// DOES NOT: judge a reply in a turn opened by a peer session, a SubagentStop, or a reply written after any
 /// Stop hook's refusal (stop_hook_active); see a done claim worded outside <see cref="DoneWord"/> ("it works", "all green") or a
 /// request without '?' ("Tell me which you want."); give the reader tool output past <see cref="FreshTurnChars"/> (it is told how
-/// many calls were cut) or anything from earlier turns; know Ian's decisions beyond the <see cref="FreshDecisions"/> nearest by
-/// shared words (a decision under other words is unseen); check that the reader is right (a reader that says PASS on a weak
+/// many calls were cut) or anything from earlier turns; know, beyond Ian's Office-wide decisions (all given), more than the
+/// <see cref="FreshDecisions"/> others nearest by shared words (one under other words is unseen); check that the reader is right
+/// (a reader that says PASS on a weak
 /// claim passes it). In a replay the decided set is the index as built now, filtered to records written before the reply.
 /// SAME-CLASS MISS: "I checked it read-only: X is on develop" passes when this turn has ANY git call whose output shows X,
 /// even if the claim is about a different repo - the reader sees text, not which repo a command ran in.
@@ -103,56 +104,19 @@ public static partial class PushBack
         return new FreshCase(done, asks);
     }
 
-    /// <summary>Who opened the turn that the reply at transcript line <paramref name="replyLine"/> ends: "human", "peer",
-    /// "task-notification", "command", or null when no prompt is found. Read from the raw lines (WholeTranscript keeps no
-    /// task-notification prompt), skipping tool results, reminders and the main file's sidechain lines. "stop-hook" when the
-    /// nearest is a Stop hook's feedback: that reply is a rewrite after a refusal, which the live hook never judges
-    /// (stop_hook_active).</summary>
-    public static string? TurnOpener(IReadOnlyList<string> lines, int replyLine) => TurnOpenerAt(lines, replyLine).Kind;
+    /// <summary>Who opened the turn that the reply at transcript line <paramref name="replyLine"/> ends, read from
+    /// <see cref="Capture.TurnCapture.TurnsOf"/>'s turns (the capture check's own turn reader: a task-notification opens a turn
+    /// there, a Stop hook's feedback does not): its Origin ("human", "peer", "task-notification", "command"), line and text;
+    /// Kind "stop-hook" when a Stop hook already blocked in that turn before the reply (a rewrite after a refusal, which
+    /// the live hook never judges: stop_hook_active); Kind null when no turn starts before the reply.</summary>
+    public sealed record Opener(string? Kind, int Line, string Text);
 
-    /// <summary><see cref="TurnOpener"/> with the opener's 1-based line (0 when none).</summary>
-    public static (string? Kind, int Line, string Text) TurnOpenerAt(IReadOnlyList<string> lines, int replyLine)
+    public static Opener OpenerOf(IReadOnlyList<Capture.TurnCapture.Turn> turns, int replyLine)
     {
-        for (var i = Math.Min(replyLine, lines.Count) - 2; i >= 0; i--)
-        {
-            var raw = lines[i];
-            if (!raw.Contains("\"type\":\"user\"", StringComparison.Ordinal)) continue;
-            try
-            {
-                using var doc = JsonDocument.Parse(raw);
-                var d = doc.RootElement;
-                if (d.ValueKind != JsonValueKind.Object || Str(d, "type") != "user") continue;
-                if (d.TryGetProperty("isSidechain", out var sc) && sc.ValueKind == JsonValueKind.True) continue;
-                if (!d.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object || !msg.TryGetProperty("content", out var c)) continue;
-                string said;
-                if (c.ValueKind == JsonValueKind.String) said = c.GetString() ?? "";
-                else if (c.ValueKind == JsonValueKind.Array)
-                {
-                    if (c.EnumerateArray().Any(b => b.ValueKind == JsonValueKind.Object && Str(b, "type") == "tool_result")) continue;
-                    said = string.Join("\n", c.EnumerateArray().Where(b => b.ValueKind == JsonValueKind.Object && Str(b, "type") == "text").Select(b => Str(b, "text") ?? ""));
-                }
-                else continue;
-                said = said.TrimStart();
-                if (said.StartsWith("Stop hook feedback", StringComparison.Ordinal)) return ("stop-hook", i + 1, said);
-                if (said.Length == 0 || said.StartsWith("<system-reminder>", StringComparison.Ordinal)
-                    || said.StartsWith("Caveat:", StringComparison.Ordinal) || said.StartsWith("This session is being continued", StringComparison.Ordinal)) continue;
-                var origin = d.TryGetProperty("origin", out var o) && o.ValueKind == JsonValueKind.Object ? Str(o, "kind") : null;
-                var meta = d.TryGetProperty("isMeta", out var im) && im.ValueKind == JsonValueKind.True;
-                var compact = d.TryGetProperty("isCompactSummary", out var ic) && ic.ValueKind == JsonValueKind.True;
-                var kind = Capture.TurnCapture.PromptOrigin(origin, meta, compact, said);
-                if (kind is not null) return (kind, i + 1, said);
-            }
-            catch (JsonException) { }
-        }
-        return (null, 0, "");
-    }
-
-    /// <summary>The reply's transcript line's own "timestamp", or null.</summary>
-    public static DateTimeOffset? LineTime(IReadOnlyList<string> lines, int line)
-    {
-        if (line < 1 || line > lines.Count) return null;
-        var m = Regex.Match(lines[line - 1], "\"timestamp\":\"([^\"]+)\"");
-        return m.Success && DateTimeOffset.TryParse(m.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+        var t = turns.LastOrDefault(x => x.Start.Line < replyLine);
+        if (t is null) return new Opener(null, 0, "");
+        if (t.FirstStopLine is { } s && s < replyLine) return new Opener("stop-hook", s, "");
+        return new Opener(t.Start.Origin, t.Start.Line, t.Start.Text);
     }
 
     private static string? Str(JsonElement e, string n) =>
@@ -277,7 +241,7 @@ THE REPLY:
         }
     }
 
-    private static readonly Regex FreshVerdictLine = new(@"(?im)^\W*VERDICT:\s*(PASS|REFUSE)\b\s*[-–—:]?\s*(.*)$", RegexOptions.CultureInvariant);
+    private static readonly Regex FreshVerdictLine = new(@"(?im)^\W*VERDICT:[ \t]*(PASS|REFUSE)\b[ \t]*[-–—:]?[ \t]*(.*)$", RegexOptions.CultureInvariant);
 
     /// <summary>The reader's last verdict: ("PASS"|"REFUSE", reason), or null when it gave none.</summary>
     public static (string Verdict, string Reason)? ReaderVerdict(string? text)
@@ -289,16 +253,16 @@ THE REPLY:
         return (m.Groups[1].Value.ToUpperInvariant(), m.Groups[2].Value.Trim());
     }
 
-    /// <summary>The pointer check on a done-claim reply: (refusal or null, the note the reader is given). Reuses
-    /// <see cref="BoardClose.Judge"/> on the reply as Evidence; "names no pointer" is no refusal here (a reply need not cite one).</summary>
-    public static (string? Refusal, string Note) ReplyPointers(string reply, BoardClose.IResolver resolve)
+    /// <summary>The pointer check on a done-claim reply: the note the reader is given; it never refuses. Reuses
+    /// <see cref="BoardClose.Judge"/> on the reply as Evidence; a reply need not cite a pointer.</summary>
+    public static string ReplyPointers(string reply, BoardClose.IResolver resolve)
     {
         var ps = BoardClose.Pointers(reply);
-        if (ps.Count == 0) return (null, "(the reply cites no commit, record, row or review)");
+        if (ps.Count == 0) return "(the reply cites no commit, record, row or review)";
         var warnings = new List<string>();
         string? refused;
         try { refused = BoardClose.Judge(new BoardClose.Close("reply", "done", Array.Empty<int>(), new[] { reply }, 0), resolve, warnings.Add); }
-        catch (Exception e) when (e is not OutOfMemoryException) { return (null, $"(the pointer check failed: {e.GetType().Name}; nothing is claimed about the pointers)"); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return $"(the pointer check failed: {e.GetType().Name}; nothing is claimed about the pointers)"; }
         var named = string.Join(", ", ps.Select(p => p.Kind + " " + p.Id));
         if (refused is not null && refused.Contains("do not exist", StringComparison.Ordinal))
         {
@@ -306,11 +270,12 @@ THE REPLY:
             why = why[..Math.Max(0, why.IndexOf(". Done means", StringComparison.Ordinal) is var k and >= 0 ? k : why.Length)];
             // Replay 27 Dec: 2 of 2 refusals made here were wrong ("check #7400" read as a brain record, a content set's "sha
             // 66d1f760" as a commit), so a pointer not found is said to the reader, never refused on its own
-            return (null, $"pointers read: {named}. NOT FOUND as the kind the check read them as: {why}. The check takes any labelled " +
-                          "hex for a commit and any #N for a brain record, so one of these may be another kind of id (a check, a file-set " +
-                          "hash): judge from the reply's own words whether it is the claimed proof. The others that could be checked exist.");
+            return $"pointers read: {named}. NOT FOUND, or not current, as the kind the check read them as: {why}. The check takes any labelled " +
+                   "hex for a commit and any #N for a brain record, so one of these may be another kind of id (a check, a file-set " +
+                   "hash): judge from the reply's own words whether it is the claimed proof. The others that could be checked exist. " +
+                   "One marked 'not current' DOES exist: it is a record retired or superseded since, weak proof only if the claim rests on it standing.";
         }
-        return (null, $"pointers read: {named} - every one that could be checked EXISTS" + (warnings.Count > 0 ? "; " + string.Join(" ", warnings) : ""));
+        return $"pointers read: {named} - every one that could be checked EXISTS" + (warnings.Count > 0 ? "; " + string.Join(" ", warnings) : "");
     }
 
     public static string FreshKey(string reply) =>
@@ -323,7 +288,7 @@ THE REPLY:
     /// <summary>Rule 8 on a reply whose turn Ian opened (the caller checks the opener and the reviewer-session skip).
     /// <paramref name="pointers"/> is the pointer check (null = skip it), <paramref name="ask"/> the reader call.</summary>
     public static FreshOutcome FreshRefusal(string reply, string turn, IReadOnlyList<BrainRecall.Doc> decisions,
-        ISet<string> alreadyRefused, Func<string, (string? Refusal, string Note)>? pointers, Func<string, FreshAnswer> ask)
+        ISet<string> alreadyRefused, Func<string, string>? pointers, Func<string, FreshAnswer> ask)
     {
         var shape = FreshShape(reply);
         if (!shape.Any) return new FreshOutcome(new Verdict(false, null, "no done claim and no question"), null, shape);
@@ -331,12 +296,7 @@ THE REPLY:
         var key = FreshKey(reply);
         if (alreadyRefused.Contains(key)) return new FreshOutcome(new Verdict(false, null, "already refused this reply"), null, shape);
         var note = "(no done claim: not run)";
-        if (shape.Done.Count > 0 && pointers is not null)
-        {
-            var (refusal, n) = pointers(reply);
-            if (refusal is not null) return new FreshOutcome(new Verdict(true, key, refusal, shape.Done[0]), null, shape);
-            note = n;
-        }
+        if (shape.Done.Count > 0 && pointers is not null) note = pointers(reply);
         var prompt = FreshPrompt(reply, turn, shape.Asks.Count > 0 ? decisions : Array.Empty<BrainRecall.Doc>(), note);
         var answer = ask(prompt);
         if (answer.Fault is not null) return new FreshOutcome(new Verdict(false, null, "fail open: " + answer.Fault), answer, shape);
