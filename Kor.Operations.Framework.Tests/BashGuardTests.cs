@@ -484,6 +484,10 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"test -d x && {{\ncd \"{wt}\"\n}}\ngit reset --hard HEAD", Ctx(cwd: main)));
         Assert.NotNull(D("Bash", "git worktree add /tmp/wt HEAD; cd /tmp/wt && git reset --hard HEAD", Ctx(cwd: main)));
         Assert.NotNull(D("Bash", $"cd \"{wt}\"; cd sub; git reset --hard HEAD", Ctx(cwd: main)));   // two cds: not the grammar
+        // review 7202: Push-Location is a folder change; a -C held in a variable a loop can rebind
+        Assert.NotNull(D("PowerShell", $"Set-Location '{wt}'; Push-Location '{main}'; git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"W=\"{wt}\"; git -C \"$W\" log -1; for W in \"{main}\"; do git -C \"$W\" reset --hard HEAD; done", Ctx(cwd: main)));
+        Assert.Null(D("PowerShell", $"Set-Location '{wt}'; git reset --hard HEAD", Ctx(cwd: main)));
     }
 
     [Fact]
@@ -504,6 +508,9 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep -v '^ D' | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D'; git -C \"$O\" status --porcelain | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | sed s/a/b/ | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        // review 7202: pathspec magic is not a file name (`:/` is every tracked file)
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- :/", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- ':(glob)**'", Ctx()));
         // review 7178: the list and the restore must be the same checkout (same -C text, no cd anywhere)
         var (_, wt2) = (main, $"{main}-fin-audit");
         Assert.NotNull(D("Bash", $"git -C \"{wt2}\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do git -C \"{main}\" checkout -- \"$f\"; done", Ctx()));

@@ -427,7 +427,8 @@ public static partial class BashGuard
             // undo it: no condition, brace, subshell, earlier cd or popd exists in front of it. 22338 (a worktree made by the same
             // command, then a relative cd) is KEPT refused: its pass could not be made safe lexically (reviews 7082, 7133, 7178).
             var reset = Regex.IsMatch(m.Value, @"\sreset\b", RegexOptions.None, Rx);
-            var rootedC = m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } cw && Rooted(Expand(cw[0], command[..pieces[k].Start]));
+            // review 7202: a LITERAL rooted folder only - a variable can be rebound by a loop or a read that Expand does not see
+            var rootedC = m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: 1 } cw && !cw[0].Contains('$') && !cw[0].Contains('%') && Rooted(cw[0]);
             if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir) && (rootedC || OneFirstCd(pieces, k, command, shell))
                 && Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "status", "--porcelain") is { Ok: true } st && st.Stdout!.Trim().Length == 0)
                 continue;
@@ -444,7 +445,7 @@ public static partial class BashGuard
     private static bool OneFirstCd(List<Piece> pieces, int k, string command, Shell shell)
     {
         var cds = Enumerable.Range(0, k).Where(x => ChangeDir.IsMatch(pieces[x].Head)
-            || Regex.IsMatch(pieces[x].Head, @"\A(?:popd|Pop-Location|cd)\b", I, Rx)).ToList();
+            || Regex.IsMatch(pieces[x].Head, @"\A(?:popd|pushd|Pop-Location|Push-Location|cd|chdir|sl)\b", I, Rx)).ToList();   // review 7202: every folder change counts
         if (cds.Count != 1) return false;
         var c = cds[0];
         if (ChangeDir.Match(pieces[c].Head) is not { Success: true } cd
@@ -490,7 +491,8 @@ public static partial class BashGuard
                 if (Regex.IsMatch(inside, @"\bdone\b|(?:^|[\s;&|(])" + n + @"=|\bread\b", I, Rx)) return false;
                 continue;
             }
-            if (p.Contains('$') || p.IndexOfAny(new[] { '*', '?', '[' }) >= 0) return false;
+            // review 7202: a pathspec with magic (:/, :(glob)...) or a leading - is not a file name
+            if (p.Contains('$') || p.StartsWith(':') || p.StartsWith('-') || p.IndexOfAny(new[] { '*', '?', '[' }) >= 0) return false;
             var full = CommandSegments.ResolvePath(p, dir, shell);
             if (full is null || File.Exists(full) || Directory.Exists(full)) return false;
             if (Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "ls-files", "--error-unmatch", "--", p) is not { Ok: true }) return false;
