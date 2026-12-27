@@ -11,7 +11,7 @@ namespace Kor.Operations.Framework.Cli;
 /// SAME command surface and the SAME store:
 ///   kor plan-review --hook                                  PreToolUse (Agent|Bash|PowerShell|SendMessage), its own hook line;
 ///                                                           a SendMessage is first judged by the board time guard (Program.BoardTime.cs)
-///   kor plan-review review &lt;file&gt; [--module M]              a fresh claude -p second reader; exit 0 GO, 3 CHANGE, 2 none, 4 already
+///   kor plan-review review &lt;file&gt; [--module M]              a fresh claude -p second reader; exit 0 GO, 3 CHANGE, 2 none, 4 already, 5 a board close whose pointers fail (no reviewer started)
 ///   kor plan-review accept &lt;file&gt; --because "..."            certify reviewed or edited text (8+ words)
 ///   kor plan-review replay &lt;transcripts|list.txt&gt; [--role R] [--full]   the Python's dry-run table, reads only
 ///   kor plan-review decide &lt;hook.jsonl&gt; [--role R]          decide() per emitted hook payload (no ledger, no log): the port's diff

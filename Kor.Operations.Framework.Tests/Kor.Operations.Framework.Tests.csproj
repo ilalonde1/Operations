@@ -27,6 +27,8 @@
     <None Include="Fixtures\bash-guard\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\board-time\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures\commit-proof\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
+    <!-- D9 rule 3: Framework lanes/2026-12-26/CLOSE-ROW-2251/9725/9680.sql as run 26 Dec (sha256 equal to the lane files when copied 27 Dec; git may change line ends). -->
+    <None Include="Fixtures\board-close\*.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Kor.Operations.Framework\Kor.Operations.Framework.csproj" />

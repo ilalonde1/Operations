@@ -168,8 +168,10 @@ THE TEXT:
     public static readonly string[] ReviewerArgs = { "-p", "--disallowedTools", "Bash,Edit,Write,Agent,WebFetch,WebSearch,NotebookEdit",
         "--allowedTools", "Read", "Grep", "Glob", "--add-dir", SearchRoot, "--permission-mode", "dontAsk", "--max-turns", "12" };
 
-    /// <summary>review(): exit 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed in this session.</summary>
-    public static int Review(string path, string module, TextWriter output, string korExe, RunProcess? run = null, Func<string, string>? prior = null)
+    /// <summary>review(): exit 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed in this session; a board close's file is
+    /// <see cref="CloseReview.Review"/>'s (5 = its pointer check refused, no reviewer started).</summary>
+    public static int Review(string path, string module, TextWriter output, string korExe, RunProcess? run = null, Func<string, string>? prior = null,
+                             Board.BoardClose.IResolver? close = null, Enforce.BoardTimeGuard.BoardReader? board = null)
     {
         run ??= Run;
         var earlier = ReviewStore.CompletedReview(path);
@@ -179,6 +181,9 @@ THE TEXT:
             return 4;
         }
         var text = Py.ReadText(path);
+        // D9 rule 2 for closes (CloseReview.cs): a board close is checked for pointers first (free), then read against DoneWhen
+        if (Board.BoardClose.InSql(text) is { Count: > 0 } closes)
+            return CloseReview.Review(path, text, closes, output, run, close ?? new Board.BoardCloseResolver(), board ?? Enforce.BoardTimeGuard.ReadBoard);
         string recall;
         try { recall = run(korExe, new[] { "recall", "--module", module, Py.Head(Py.Collapse(text), 400), "--budget", "2500" }, null, null, TimeSpan.FromSeconds(120)).Out ?? ""; }
         catch (Exception e) when (e is not OutOfMemoryException) { recall = $"(recall failed: {e.Message})"; }

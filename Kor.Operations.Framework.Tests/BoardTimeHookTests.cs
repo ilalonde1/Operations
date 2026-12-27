@@ -59,7 +59,13 @@ public sealed class BoardTimeHookTests
         Assert.Contains("'9 Nov 13:5x'", Reason(output));
         Assert.Equal(1, logged);
         // the fix as it was written: the time from $NOW, at 13:34
-        (output, logged) = Run(Enforce("2026-11-09T13:34:22"), Payload("Bash", new { command = Row1965.Replace("9 Nov 13:5x step-1 report in chat.", "Step-1 report written in chat, closed $NOW (date).") }));
+        // D9 rule 3 (Board/BoardClose.cs): that fix names no pointer a machine checks, so the close is refused for that now
+        // (logged as board_time, beside W7); with a real commit named it passes
+        var noPointer = Row1965.Replace("9 Nov 13:5x step-1 report in chat.", "Step-1 report written in chat, closed $NOW (date).");
+        (output, logged) = Run(Enforce("2026-11-09T13:34:22"), Payload("Bash", new { command = noPointer }));
+        Assert.StartsWith("BOARD CLOSE PROOF", Reason(output));
+        Assert.Equal(1, logged);
+        (output, logged) = Run(Enforce("2026-11-09T13:34:22"), Payload("Bash", new { command = noPointer.Replace("closed $NOW (date).", "closed $NOW (date); Operations develop bf22e5c23.") }));
         Assert.DoesNotContain("\"deny\"", output);
         Assert.Equal(0, logged);
     }

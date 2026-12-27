@@ -361,7 +361,8 @@ public sealed class PlanReviewD9Tests : IDisposable
     {
         // 20911 (wrong at the time, not reproducible at ee96514e): a Git Bash /c/ input path, re-cut with the path moved
         var close = Path.Combine(_store, "close10373.sql");   // the literal command quotes nothing: a path with no space
-        File.WriteAllText(close, "UPDATE oversight.Commitment SET State = 'done' WHERE Id = 10373;");
+        // an Evidence-only update: since D9 rule 2 a CLOSE in the file owes a GO (CloseReview), which is not what this case tests
+        File.WriteAllText(close, "UPDATE oversight.Commitment SET Evidence = N'x' WHERE Id = 10373;");
         var msys = "/" + char.ToLowerInvariant(close[0]) + close[2..].Replace('\\', '/');
         Case("20911 a /c/ input path is read", Bash($"cd \"/c/VIsual Studio Projects/Operations\" && python -I tools/SqlQuery/oq.py -i {msys} 2>&1 | tail -6"), "allow");
         // 20787: printf > "$TEMP/x.sql" then -i the same (an UPDATE, no board row) - re-cut, its file name moved under TEMP

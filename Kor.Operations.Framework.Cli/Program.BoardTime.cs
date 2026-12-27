@@ -86,9 +86,38 @@ public static partial class Program
                 return BoardTimeDecide(o.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("board-time decide needs <hooks.jsonl>"), o.Get("--w7") is not null, output);
             case "emit":
                 return BoardTimeEmit(o.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("board-time emit needs <refusals.json>"), o.Get("--projects-dir"), output, error);
+            case "close-check":
+                return BoardCloseCheck(o.Positional.Skip(2).ToList(), output);
             default:
-                throw new ArgumentException("board-time takes audit [--owner NAME], decide <hooks.jsonl> [--w7] or emit <refusals.json> [--projects-dir D]");
+                throw new ArgumentException("board-time takes audit [--owner NAME], decide <hooks.jsonl> [--w7], emit <refusals.json> [--projects-dir D] or close-check <file.sql>...");
         }
+    }
+
+    /// <summary>close-check (D9 rule 3's replay, read-only): per board close in each SQL file (Board/BoardClose.cs's detector),
+    /// one line - file | rows | state | pointers read | pass/REFUSED and why - against the live board, brain and git; then
+    /// "X of Y closes would pass". Exit 0 always (a replay, not a gate).</summary>
+    private static int BoardCloseCheck(List<string> files, TextWriter output)
+    {
+        if (files.Count == 0) throw new ArgumentException("board-time close-check needs <file.sql> [more files]");
+        var resolve = new Kor.Operations.Framework.Board.BoardCloseResolver();
+        int n = 0, pass = 0;
+        foreach (var f in files)
+        {
+            var closes = Kor.Operations.Framework.Board.BoardClose.InSql(File.ReadAllText(f));
+            if (closes.Count == 0) { output.WriteLine($"{Path.GetFileName(f)} | - | - | no close"); continue; }
+            foreach (var c in closes)
+            {
+                n++;
+                var ps = Kor.Operations.Framework.Board.BoardClose.Pointers(string.Join("\n", c.Evidence));
+                var why = Kor.Operations.Framework.Board.BoardClose.Judge(c, resolve);
+                if (why is null) pass++;
+                output.WriteLine($"{Path.GetFileName(f)} | rows {string.Join(",", c.Rows)} | {c.State} | {ps.Count} pointers: " +
+                                 string.Join(" ", ps.Select(p => $"{p.Kind}:{p.Id}{(p.History ? "(history)" : "")}")) +
+                                 $" | {(why is null ? "pass" : "REFUSED: " + OneLine(why))}");
+            }
+        }
+        output.WriteLine($"{pass} of {n} closes would pass");
+        return 0;
     }
 
     /// <summary>decide: one line per payload - refusal_id | judgement | tool | allow/deny | the reason's head. No log, no ledger.</summary>

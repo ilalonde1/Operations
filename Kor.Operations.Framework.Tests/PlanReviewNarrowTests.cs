@@ -178,7 +178,7 @@ public sealed class PlanReviewNarrowTests : IDisposable
         var underTmp = Path.GetRelativePath(tmp, _dir).Replace('\\', '/');
         Case("b10 $TMP, which the command never sets, is read from the environment", Bash($"python -I oq.py -i \"$TMP/{underTmp}/sel.sql\""), "allow");
         Case("b11 $env:TMP in PowerShell, INSERT", Pwsh($"python -I oq.py -i \"$env:TMP\\{underTmp.Replace('/', '\\')}\\row.sql\""), "deny");
-        Case("b12 printf > \"$TMP/f\" then -i the same", Bash($"printf '%s\\n' \"UPDATE oversight.Commitment SET State='done' WHERE Id = 1;\" > \"$TMP/{underTmp}/upd.sql\"; python oq.py -i \"$TMP/{underTmp}/upd.sql\""), "allow");
+        Case("b12 printf > \"$TMP/f\" then -i the same", Bash($"printf '%s\\n' \"UPDATE oversight.Commitment SET Evidence='x' WHERE Id = 1;\" > \"$TMP/{underTmp}/upd.sql\"; python oq.py -i \"$TMP/{underTmp}/upd.sql\""), "allow");   // Evidence-only: a close owes a GO since D9 rule 2
         Case("b12b a variable outside the environment list stays unresolved (refused)", Bash($"python -I oq.py -i \"${EnvName}/sel.sql\""), "deny");
         Case("b12c $TMP the command assigns by a substitution is not read from the environment (refused)", Bash($"TMP=$(mktemp -d); python -I oq.py -i \"$TMP/{underTmp}/sel.sql\""), "deny");
         // (4) for-loop values

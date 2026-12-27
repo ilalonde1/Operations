@@ -24,7 +24,8 @@ namespace Kor.Operations.Framework.PlanReview;
 ///    inside a job whose brief already holds a GO (row 10368, Ian #157387: to a helper this session launched on a GO'd
 ///    prompt, or naming a brief file whose text holds a GO; at most 2000 chars; no Cost:/Budget: number; no new board
 ///    row); a short order or a follow-up naming a product run owes Proves:/Cheaper proof:.
-///  * Bash/PowerShell: oq.py -i &lt;file&gt; whose file inserts a board row needs a GO review of the file's text (<see cref="Oq"/>);
+///  * Bash/PowerShell: oq.py -i &lt;file&gt; whose file inserts a board row needs a GO review of the file's text (<see cref="Oq"/>),
+///    and (D9 rule 2) one whose file CLOSES a board row - State done or dropped - too (<see cref="CloseReview"/>);
 ///    a command that also runs plan-review accept is told to run the accept as its own call (D9 F1.6).
 /// WHAT IT DOES NOT COVER (the Python's, unchanged): a short message that changes a helper's plan; a long order phrased
 /// outside starts_work(); a helper addressed by a name; a plan put to Ian in chat; a board row written by another route;
@@ -157,6 +158,10 @@ public static class PlanReviewGate
                 var command = S(inp, "command");
                 foreach (var text in Oq.BoardFiles(command, string.IsNullOrEmpty(cwd) ? null : cwd))
                     if (Needs(text, "board row", look.Verdict) is { } reason)
+                        return new(AcceptInSameCall.IsMatch(command) ? reason + AcceptRoute : reason, null);
+                // D9 rule 2: a board close (done or dropped) through oq.py -i needs a GO on its file too (CloseReview.cs)
+                foreach (var text in CloseReview.Files(command, string.IsNullOrEmpty(cwd) ? null : cwd))
+                    if (CloseReview.Needs(text, look.Verdict) is { } reason)
                         return new(AcceptInSameCall.IsMatch(command) ? reason + AcceptRoute : reason, null);
             }
             catch (InputNotChecked e) { return new(e.Message, null); }
