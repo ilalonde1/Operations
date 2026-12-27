@@ -42,7 +42,7 @@ namespace Kor.Operations.Framework.Recall;
 /// that is not phrased as a judgement ("Can you tell me the drift limit for Rd 4.0?"); read a question in a quote or code span;
 /// judge SubagentStop or peer turns; judge a drafter's question (tag families, view names): it goes to Ian. NOR a reply written
 /// after ANY Stop hook's refusal: Program.Recall.cs returns before PushBack when Claude Code sets stop_hook_active (so the push-back
-/// cannot loop), so when capture-check, the promise check or rule 1-4 has refused once, the rewritten reply reaches Ian unjudged,
+/// cannot loop), so when capture-check or rule 1-4 has refused once, the rewritten reply reaches Ian unjudged,
 /// question and all.
 /// SAME-CLASS MISS: "Should I run the drift check with Rd 4.0 or 3.5?" passes, because 'run' is an Ian word, though the choice of
 /// Rd is the engineer's.
