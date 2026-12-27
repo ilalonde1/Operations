@@ -315,7 +315,9 @@ public static partial class BashGuard
         "git checkout/restore -- discards uncommitted work with no undo, and another session may own it. Use: git stash push -- " +
         "<paths>, or save each path first in the same command (git diff -- <paths> > file, or cp). Allowed since 14 Dec: a " +
         "discard in a worktree (not a shared main checkout), or of paths this session itself edited (its Edit/Write calls or a " +
-        "write command naming the path, read from its own transcript), or after a whole-tree git diff > file.";
+        "write command naming the path, read from its own transcript), or after a whole-tree git diff > file; since 26 Dec (D9) " +
+        "a restore of tracked files that are deleted from the tree and unchanged in the index, by name or as the loop variable of " +
+        "`git status --porcelain | grep '^ D' | cut -c4- | while read -r f; do git checkout -- \"$f\"; done`.";
 
     private static readonly Regex DiscardCall = new(
         @"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+))?\s+(?:checkout|restore)\s+--(?=\s|\z)(?<paths>.*)\z", RegexOptions.Singleline | I, Rx);
@@ -362,20 +364,23 @@ public static partial class BashGuard
             if (InWorktree(dir)) continue;   // a worktree: not a shared checkout
             if (paths.Count > 0 && paths.All(p => !p.Contains('$')) && OwnPaths(ctx.TranscriptPath, command) is { } own
                 && paths.All(p => own.Contains(p, root, dir))) continue;
-            if (RestoresOnlyDeleted(paths, command, shell, dir)) continue;
+            if (RestoresOnlyDeleted(paths, command, shell, dir, at)) continue;
             return Refuse(DiscardReason, head);
         }
         return null;
     }
 
-    /// <summary>$name / ${name} from a literal name=value (bash) or $name = 'value' (PowerShell) earlier in the command.</summary>
+    /// <summary>$name / ${name} from a literal name=value (bash) or $name = 'value' (PowerShell) earlier in the command - only when
+    /// that literal is the LAST assignment of the name before here (review 7108: `W=C:/x; W=$(git rev-parse ...); cd "$W"` is
+    /// unknown, not C:/x).</summary>
     private static string Expand(string word, string before)
     {
         return Regex.Replace(word, @"\$\{?(?<n>[A-Za-z_]\w*)\}?", v =>
         {
             var n = Regex.Escape(v.Groups["n"].Value);
-            var a = Regex.Matches(before, @"(?:^|[\s;&|(])\$?" + n + @"\s*=\s*(?:""(?<v>[^""$`]*)""|'(?<v>[^']*)'|(?<v>[^\s;&|$`""']+))", RegexOptions.None, Rx);
-            return a.Count > 0 ? a[^1].Groups["v"].Value : v.Value;
+            var a = Regex.Matches(before, @"(?:^|[\s;&|(])\$?" + n + @"\s*=\s*(?:""(?<v>[^""$`]*)""|'(?<v>[^']*)'|(?<v>[^\s;&|$`""']+))(?=[\s;&|)]|\z)", RegexOptions.None, Rx);
+            var any = Regex.Matches(before, @"(?:^|[\s;&|(])\$?" + n + @"\s*=", RegexOptions.None, Rx);
+            return a.Count > 0 && any[^1].Index == a[^1].Index ? a[^1].Groups["v"].Value : v.Value;
         }, RegexOptions.None, Rx);
     }
 
@@ -479,15 +484,23 @@ public static partial class BashGuard
     /// its index entry the same as HEAD's (the restored file is exactly the committed one, and no working-tree edit exists to be
     /// lost); or a loop variable fed only from a list of deleted files (`git status --porcelain | grep '^ D' | ... | while read -r
     /// f`, `ls-files -d`, `diff --diff-filter=D`). Kept refused: 20790 (`git checkout -- $f` of a file that exists, edited).</summary>
-    private static bool RestoresOnlyDeleted(List<string> paths, string command, Shell shell, string? dir)
+    private static bool RestoresOnlyDeleted(List<string> paths, string command, Shell shell, string? dir, int at)
     {
         if (paths.Count == 0 || dir is null || !Directory.Exists(dir)) return false;
+        var before = command[..Math.Min(at, command.Length)];
         foreach (var p in paths)
         {
             if (Regex.Match(p, @"\A\$\{?(?<n>[A-Za-z_]\w*)\}?\z", RegexOptions.None, Rx) is { Success: true } v)
             {
+                // review 7108: the checkout must be INSIDE the loop the deleted list feeds - the last `while read f` before it,
+                // with that list straight in front of it, and no `done` and no other assignment of f between the loop and here
                 var n = Regex.Escape(v.Groups["n"].Value);
-                if (!Regex.IsMatch(command, DeletedList + @"while\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?" + n + @"\b", I, Rx)) return false;
+                var loops = Regex.Matches(before, @"while\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?" + n + @"\b", I, Rx);
+                if (loops.Count == 0) return false;
+                var loop = loops[^1];
+                if (!Regex.IsMatch(before[..loop.Index], DeletedList + @"\z", I, Rx)) return false;
+                var inside = before[(loop.Index + loop.Length)..];
+                if (Regex.IsMatch(inside, @"\bdone\b|(?:^|[\s;&|(])" + n + @"=|\bread\b", I, Rx)) return false;
                 continue;
             }
             if (p.Contains('$') || p.IndexOfAny(new[] { '*', '?', '[' }) >= 0) return false;

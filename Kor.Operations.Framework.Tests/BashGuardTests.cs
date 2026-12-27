@@ -445,6 +445,8 @@ public sealed class BashGuardTests : IDisposable
         // MustRefuse: the main checkout however clean, a dirty worktree, a missing folder no step makes, a literal $W of the main
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"W=\"{main}\"; cd \"$W\"; git reset -q --hard HEAD", Ctx()));
+        // review 7108: a literal $W overwritten at run time is unknown, not the literal
+        Assert.NotNull(D("Bash", $"cd \"{main}\"; W=\"{wt}\"; W=$(git rev-parse --show-toplevel); cd \"$W\"; git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}-nothing\" && git reset -q --hard HEAD", Ctx()));
         File.WriteAllText($"{wt}/a.txt", "uncommitted\n");
         Assert.NotNull(D("Bash", $"cd \"{wt}\" && git reset -q --hard HEAD", Ctx()));
@@ -480,6 +482,10 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep -v '^ D' | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D'; git -C \"$O\" status --porcelain | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | sed s/a/b/ | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        // review 7108: a deleted-list loop earlier in the command does not vouch for a checkout in a later loop, or after done
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done; git -C \"$O\" status --porcelain | grep '^ M' | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do echo $f; done; git -C \"$O\" checkout -- \"$f\"", Ctx()));
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do f=b.txt; git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         File.WriteAllText($"{main}/a.txt", "staged\n");
         G(main, "add", "a.txt");
         File.Delete($"{main}/a.txt");
