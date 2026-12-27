@@ -7,8 +7,8 @@ namespace Kor.Operations.Framework.Board;
 /// <summary>
 /// The live lookups of <see cref="BoardClose"/>'s pointer check. Commits: ONE <c>git cat-file --batch-check</c> per object
 /// store (row 9605's form) - the checkout of the repo the clause names, then every other KOR checkout under
-/// <see cref="Root"/>, then (only for shas still unfound) every bare repo under \\KOR-FS01\git in parallel, held to one 6 s
-/// deadline (about 1.6 s each, 27 Dec; kor enforce's hook line has 15 s);
+/// <see cref="Root"/>, then (only for shas still unfound) every bare repo under \\KOR-FS01\git in parallel, held to one 5 s
+/// deadline (about 1.6 s each, 27 Dec), the checkouts too in parallel under 3 s - kor enforce's hook line has 15 s;
 /// "missing" in every store read = does not exist; a store that failed or timed out while a sha is still unfound = could not
 /// check. Records: brain.Memory as korbrain_app; Review / Commitment / GuardRefusal ids and stored Evidence: oversight.* as the
 /// Board login - each a read-only, rolled-back unit of work, 3 s to connect, 10 s a command; a SQL fault = could not check.
@@ -18,23 +18,32 @@ public sealed class BoardCloseResolver : BoardClose.IResolver
     public const string Root = @"C:\VIsual Studio Projects";
     public const string Fs01Git = @"\\KOR-FS01\git";
     private static readonly TimeSpan GitTime = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan Fs01Deadline = TimeSpan.FromSeconds(6);
 
     private readonly string _root;
     private readonly string? _fs01;
+    private readonly TimeSpan _localDeadline, _fs01Deadline;
 
     /// <param name="root">where the KOR checkouts sit side by side</param>
     /// <param name="fs01">the fs01 bare-repo folder; null reads no fs01 store</param>
-    public BoardCloseResolver(string root = Root, string? fs01 = Fs01Git)
+    /// <param name="localDeadline">all local checkouts, read in parallel (default 3 s)</param>
+    /// <param name="fs01Deadline">all fs01 bare repos and their listing, in parallel (default 5 s): with the local 3 s the
+    /// git part never passes 8 s of kor enforce's 15 s hook line (review row 7270)</param>
+    public BoardCloseResolver(string root = Root, string? fs01 = Fs01Git, TimeSpan? localDeadline = null, TimeSpan? fs01Deadline = null)
     {
         _root = root;
         _fs01 = fs01;
+        _localDeadline = localDeadline ?? TimeSpan.FromSeconds(3);
+        _fs01Deadline = fs01Deadline ?? TimeSpan.FromSeconds(5);
     }
 
+    /// <summary>A sha is true when some store holds it as a commit, false when every store read answered "missing", and
+    /// absent (could not check) when a store failed, ran out of time, or answered "ambiguous" (a short sha naming several
+    /// objects: give a longer one) - never "does not exist" on those.</summary>
     public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas)
     {
         var found = new Dictionary<string, bool>(StringComparer.Ordinal);
         var todo = shas.Select(s => s.Sha).Distinct().ToList();
+        var unsure = new HashSet<string>(StringComparer.Ordinal);
         var failed = false;
         var local = new List<string>();
         foreach (var repo in shas.Select(s => s.Repo).Where(r => r is not null).Distinct().Concat(BoardClose.Repos))
@@ -43,55 +52,61 @@ public sealed class BoardCloseResolver : BoardClose.IResolver
             if (!local.Contains(dir, StringComparer.OrdinalIgnoreCase) && (Directory.Exists(Path.Combine(dir, ".git")) || File.Exists(Path.Combine(dir, ".git"))))
                 local.Add(dir);
         }
-        foreach (var dir in local)
-        {
-            if (todo.Count == 0) break;
-            failed |= !Batch(dir, null, todo, found);
-        }
+        failed |= !Stage(() => local.Select(d => (d, (string?)null)).ToList(), _localDeadline, todo, found, unsure);
         if (todo.Count > 0 && _fs01 is not null)
-        {
-            List<string> bare;
-            try { bare = Directory.EnumerateDirectories(_fs01, "*.git").OrderBy(d => d, StringComparer.OrdinalIgnoreCase).ToList(); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { bare = new(); failed = true; }
-            // in parallel, all held to one deadline: kor enforce's hook line has 15 s, and one bare repo costs about 1.6 s
-            var asked = todo.ToList();
-            var tasks = bare.Select(gitDir => Task.Run(() =>
-            {
-                var mine = asked.ToList();
-                var hits = new Dictionary<string, bool>(StringComparer.Ordinal);
-                return (Ok: Batch(Path.GetTempPath(), gitDir, mine, hits), Hits: hits);
-            })).ToArray();
-            var all = Task.WhenAll(tasks);
-            if (!all.Wait(Fs01Deadline)) failed = true;
-            foreach (var t in tasks.Where(t => t.IsCompletedSuccessfully))
-            {
-                if (!t.Result.Ok) failed = true;
-                foreach (var sha in t.Result.Hits.Keys) { found[sha] = true; todo.Remove(sha); }
-            }
-        }
-        if (!failed) foreach (var sha in todo) found[sha] = false;   // missing in every store read
+            failed |= !Stage(() => Directory.EnumerateDirectories(_fs01, "*.git").Select(g => (Path.GetTempPath(), (string?)g)).ToList(),
+                             _fs01Deadline, todo, found, unsure);
+        if (!failed) foreach (var sha in todo.Where(s => !unsure.Contains(s))) found[sha] = false;   // missing in every store read
         return found;
     }
 
-    /// <summary>One batch-check: each sha found as a commit leaves <paramref name="todo"/>. False when the read failed.</summary>
-    private static bool Batch(string dir, string? gitDir, List<string> todo, Dictionary<string, bool> found)
+    /// <summary>The stores <paramref name="stores"/> lists, each one batch-check, in parallel, all (the listing included) held
+    /// to <paramref name="deadline"/>. False when the listing or any store failed or did not finish in time.</summary>
+    private static bool Stage(Func<List<(string Dir, string? GitDir)>> stores, TimeSpan deadline, List<string> todo,
+                              Dictionary<string, bool> found, HashSet<string> unsure)
     {
-        var input = string.Join("\n", todo.Select(s => s + "^{commit}")) + "\n";
+        var asked = todo.ToList();
+        var work = Task.Run(() =>
+        {
+            var tasks = stores().Select(s => Task.Run(() => Batch(s.Dir, s.GitDir, asked))).ToArray();
+            Task.WaitAll(tasks);
+            return tasks.Select(t => t.Result).ToList();
+        });
+        bool done;
+        try { done = work.Wait(deadline); }
+        catch (AggregateException) { return false; }   // the listing failed (fs01 not reachable)
+        if (!done) return false;
+        var ok = true;
+        foreach (var (readOk, hits, ambiguous) in work.Result)
+        {
+            ok &= readOk;
+            foreach (var sha in hits) { found[sha] = true; todo.Remove(sha); unsure.Remove(sha); }
+            foreach (var sha in ambiguous.Where(s => !found.ContainsKey(s))) unsure.Add(sha);
+        }
+        return ok;
+    }
+
+    /// <summary>One batch-check: (read ok, the shas found as commits, the shas git called ambiguous).</summary>
+    private static (bool Ok, List<string> Hits, List<string> Ambiguous) Batch(string dir, string? gitDir, List<string> asked)
+    {
+        var hits = new List<string>();
+        var ambiguous = new List<string>();
+        var input = string.Join("\n", asked.Select(s => s + "^{commit}")) + "\n";
         var args = gitDir is null ? new[] { "cat-file", "--batch-check" } : new[] { "--git-dir=" + gitDir, "cat-file", "--batch-check" };
         Git.Result r;
         try { r = Git.ExecInput(dir, GitTime, input, args); }
-        catch (Exception e) when (e is not OutOfMemoryException) { return false; }
-        if (!r.Ok) return false;
+        catch (Exception e) when (e is not OutOfMemoryException) { return (false, hits, ambiguous); }
+        if (!r.Ok) return (false, hits, ambiguous);
         var lines = r.Stdout!.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
-        if (lines.Count != todo.Count) return false;
-        var asked = todo.ToList();
+        if (lines.Count != asked.Count) return (false, hits, ambiguous);
         for (var i = 0; i < asked.Count; i++)
         {
             var parts = lines[i].Split(' ');
-            if (parts.Length >= 2 && parts[1] == "commit") { found[asked[i]] = true; todo.Remove(asked[i]); }
-            else if (!lines[i].EndsWith(" missing", StringComparison.Ordinal) && !lines[i].EndsWith(" ambiguous", StringComparison.Ordinal)) return false;
+            if (parts.Length >= 2 && parts[1] == "commit") hits.Add(asked[i]);
+            else if (lines[i].EndsWith(" ambiguous", StringComparison.Ordinal)) ambiguous.Add(asked[i]);
+            else if (!lines[i].EndsWith(" missing", StringComparison.Ordinal)) return (false, hits, ambiguous);
         }
-        return true;
+        return (true, hits, ambiguous);
     }
 
     private static string Ids(IEnumerable<int> ids) => string.Join(",", ids.Distinct().Select(i => i.ToString(CultureInfo.InvariantCulture)));

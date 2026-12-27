@@ -183,7 +183,7 @@ public static class BoardClose
     private static readonly Regex Version = new(@"\d+\.\d+\.\d+\+\z", RegexOptions.CultureInvariant, T);
     private static readonly Regex NotASha = new(@"\b(?:sessions?|transcripts?|subagents?|agents?|seeds?|replay\s+of|of)\s*[:#]?\s*\z", I, T);
     private static readonly Regex ListGap = new(@"\A(?:\s*(?:\([^()\n]{0,80}\))?\s*(?:,|\+|/|&|\band\b)?)*\s*\z", I, T);
-    private static readonly Regex RecordRe = new(@"(?<![\w#])(?:(?<w>GuardRefusal|mistakes?|PR|rows?|reviews?)\s*)?#\s?(?<a>\d{3,7})(?:\s*[-–]\s*#?\s?(?<b>\d{3,7}))?\b|\brecords?\s+(?<a>\d{3,7})\b", I, T);
+    private static readonly Regex RecordRe = new(@"(?<![\w#])(?:(?<w>GuardRefusals?|mistakes?|issues?|jobs?|tickets?|PR|rows?|reviews?)\s*)?#\s?(?<a>\d{3,7})(?:\s*[-–]\s*#?\s?(?<b>\d{3,7}))?\b|\brecords?\s+(?<a>\d{3,7})\b", I, T);
     private static readonly Regex ReviewRe = new(@"(?:\breviews?|\bkor_review)(?:\s+rows?)?\s+(?<list>\d{3,6}(?:\s*(?:-|–|/|,|\band\b)\s*\d{3,6})*)", I, T);
     private static readonly Regex RowRe = new(@"(?<!review\s|reviews\s|kor_review\s|GuardRefusal\s)\b(?:board\s+)?rows?\s+(?<list>\d{3,6}(?:\s*(?:-|–|/|,|\band\b)\s*\d{3,6})*)", I, T);
     private static readonly Regex RefusalRe = new(@"\bGuardRefusals?(?:\s+rows?)?\s*#?\s*(?<list>\d{3,7}(?:\s*(?:-|–|/|,|\band\b)\s*#?\d{3,7})*)", I, T);
@@ -246,8 +246,12 @@ public static class BoardClose
             if (sha && !rest.StartsWith("...", StringComparison.Ordinal) && !rest.StartsWith("…", StringComparison.Ordinal))   // a stub is no pointer
                 Add(new Pointer(Kind.Commit, v.ToLowerInvariant(), repo, false, v));
         }
+        var refusalSpans = new List<(int From, int To)>();
         foreach (Match m in RefusalRe.Matches(text))
+        {
+            refusalSpans.Add((m.Index, m.Index + m.Length));
             foreach (var n in Numbers(m.Groups["list"].Value)) Add(new Pointer(Kind.Refusal, n.ToString(CultureInfo.InvariantCulture), null, false, m.Value));
+        }
         foreach (Match m in ReviewRe.Matches(text))
             foreach (var n in Numbers(m.Groups["list"].Value)) Add(new Pointer(Kind.Review, n.ToString(CultureInfo.InvariantCulture), null, false, m.Value));
         foreach (Match m in RowRe.Matches(text))
@@ -258,7 +262,9 @@ public static class BoardClose
         }
         foreach (Match m in RecordRe.Matches(text))
         {
-            if (m.Groups["w"].Success) continue;   // GuardRefusal #N, row #N, review #N, mistake #N, issue/PR #N: not a record pointer here
+            // GuardRefusal(s) #N, row #N, review #N, mistake #N, issue / job / ticket / PR #N: not a record pointer here; nor the
+            // later ids of a refusal list ('GuardRefusal #16659, #16660': the review of 1d4714b9, row 7270)
+            if (m.Groups["w"].Success || refusalSpans.Any(s => m.Index >= s.From && m.Index < s.To)) continue;
             var a = int.Parse(m.Groups["a"].Value, CultureInfo.InvariantCulture);
             var ids = m.Groups["b"].Success && int.Parse(m.Groups["b"].Value, CultureInfo.InvariantCulture) is var b && b > a && b - a <= 50
                 ? Enumerable.Range(a, b - a + 1) : new[] { a };

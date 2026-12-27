@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Board;
 using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.PlanReview;
@@ -300,5 +301,81 @@ public sealed class BoardCloseTests : IDisposable
         Assert.Contains("DoneWhen: y refuses z live", prompt);
         Assert.Contains("Operations develop 1a2b3c4d", prompt);
         Assert.Equal("GO", ReviewStore.StoredVerdict(text));
+    }
+
+    // ---- the lead's ruling after review row 7270: no false refusal, the hook's 15 s holds ----------------------------------
+
+    [Fact]
+    public void ARefusalListAndIssueOrJobNumbersAreNotReadAsRecords()
+    {
+        string Kinds(string t) => string.Join(" ", BoardClose.Pointers(t).Select(p => $"{p.Kind}:{p.Id}"));
+        Assert.Equal("Refusal:16659 Refusal:16660", Kinds("caught live: GuardRefusal #16659, #16660"));
+        Assert.Equal("Refusal:5591", Kinds("GuardRefusals #5591"));
+        Assert.Equal("", Kinds("issue #1234 and job #782 and ticket #55555"));
+        var f = new Fake { Refusals = { 16659, 16660 } };   // no brain record has either id
+        Assert.Null(BoardClose.JudgeCommand(Close("caught live: GuardRefusal #16659, #16660"), f));
+        Assert.Null(BoardClose.JudgeCommand(Close("GuardRefusal #16659; see issue #1234"), f));
+    }
+
+    private static string FakeCheckout()
+    {
+        var root = Directory.CreateTempSubdirectory("board-close-git-").FullName;
+        Directory.CreateDirectory(Path.Combine(root, "Operations", ".git"));
+        return root;
+    }
+
+    [Fact]
+    public void AnAmbiguousShortShaIsCouldNotCheckNeverDoesNotExist()
+    {
+        var root = FakeCheckout();
+        Git.TestRunner.Value = (_, _, _) => new Git.Result(0, "abc1234^{commit} ambiguous\n", false);
+        try
+        {
+            var r = new BoardCloseResolver(root, fs01: null);
+            Assert.False(r.Commits(new[] { ("abc1234", (string?)"Operations") }).ContainsKey("abc1234"));
+            var why = BoardClose.JudgeCommand(Close("Operations develop abc1234"), new Delegating(r));
+            Assert.Contains("could not be checked", why);
+            Assert.DoesNotContain("do not exist", why);
+            Git.TestRunner.Value = (_, _, _) => new Git.Result(0, "abc1234^{commit} missing\n", false);
+            Assert.False(new BoardCloseResolver(root, fs01: null).Commits(new[] { ("abc1234", (string?)"Operations") })["abc1234"]);
+        }
+        finally { Git.TestRunner.Value = null; Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public void ASlowCheckoutIsHeldToTheDeadlineAndIsCouldNotCheck()
+    {
+        var root = FakeCheckout();
+        Git.TestRunner.Value = (_, _, _) => { Thread.Sleep(3000); return new Git.Result(0, "abc1234^{commit} missing\n", false); };
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var c = new BoardCloseResolver(root, fs01: null, localDeadline: TimeSpan.FromMilliseconds(300)).Commits(new[] { ("abc1234", (string?)null) });
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"took {sw.Elapsed}");
+            Assert.Empty(c);   // could not check, not "missing"
+        }
+        finally { Git.TestRunner.Value = null; try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    /// <summary>The live resolver's Commits, everything else a stand-in that answers nothing exists.</summary>
+    private sealed class Delegating(BoardCloseResolver live) : BoardClose.IResolver
+    {
+        public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => live.Commits(shas);
+        public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => new Dictionary<int, BoardClose.RecordState>();
+        public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => new HashSet<int>();
+        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> rows) => new Dictionary<int, string?>();
+    }
+
+    [Fact]
+    public void ABriefThatQuotesACloseGetsThePlanReviewNotTheCloseReview()
+    {
+        var file = Path.Combine(_store, "BRIEF-X.md");
+        File.WriteAllText(file, "Brief. Cost: 1 h. Step 2 runs:\n" + Close("Operations develop deadbee1") + "\n");
+        string? prompt = null;
+        Reviewer.RunProcess run = (exe, _, input, _, _) => { if (exe != "kor.exe") prompt = input; return (0, "(1) none\nVERDICT: GO", ""); };
+        var o = new StringWriter();
+        Assert.Equal(0, Reviewer.Review(file, "Framework", o, "kor.exe", run, prior: _ => "", close: new Fake(), board: _ => throw new InvalidOperationException("no board read")));
+        Assert.Contains("a helper brief, a board row or a plan", prompt);
+        Assert.DoesNotContain("no reviewer was started", o.ToString());
     }
 }

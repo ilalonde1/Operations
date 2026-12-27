@@ -182,7 +182,8 @@ THE TEXT:
         }
         var text = Py.ReadText(path);
         // D9 rule 2 for closes (CloseReview.cs): a board close is checked for pointers first (free), then read against DoneWhen
-        if (Board.BoardClose.InSql(text) is { Count: > 0 } closes)
+        // - a .sql file only: a brief or plan (.md, .txt) that quotes a close is still a plan (review row 7270)
+        if (string.Equals(Path.GetExtension(path), ".sql", StringComparison.OrdinalIgnoreCase) && Board.BoardClose.InSql(text) is { Count: > 0 } closes)
             return CloseReview.Review(path, text, closes, output, run, close ?? new Board.BoardCloseResolver(), board ?? Enforce.BoardTimeGuard.ReadBoard);
         string recall;
         try { recall = run(korExe, new[] { "recall", "--module", module, Py.Head(Py.Collapse(text), 400), "--budget", "2500" }, null, null, TimeSpan.FromSeconds(120)).Out ?? ""; }
