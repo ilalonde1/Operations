@@ -28,6 +28,9 @@ namespace Kor.Operations.Framework.Recall;
 /// RULE 7, ROUTED (row 2318). A question to Ian that is the engineer's or the reviewer's is refused once with its route (an
 /// ASSUMED analysis.Ruling, a review). Classes, vocabulary and limits: PushBack.Routed.cs.
 ///
+/// RULE 8, FRESH READER (D9 rule 2): a done claim or a question to Ian, after rules 1-7 pass, is read by a fresh claude -p against
+/// the turn's tool results and Ian's decisions; logged under <see cref="FreshGuardName"/>. Trigger, prompt and limits: PushBack.Fresh.cs.
+///
 /// Each refusal fires once per session per key (a record id, rule 7's question set, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
 /// already active, so it cannot loop. Does NOT: judge whether the proposal really contradicts the decision (a shared-word match is
 /// not a contradiction, so rule 1 asks, it does not decide); see a decision recorded under other words; check a finding (reviews,
@@ -52,6 +55,7 @@ public static partial class PushBack
         "did" => "RULE 3 did",
         "searched" => "RULE 4 searched",
         "routed" => "RULE 7 routed",
+        "fresh" => "RULE 8 fresh reader",
         _ => "push-back " + (key ?? "(no key)"),
     };
 

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.PlanReview;
 using Kor.Operations.Framework.Recall;
 using Kor.Operations.Framework.Stall;
 using Kor.Operations.Framework.Whole;
@@ -23,6 +24,7 @@ namespace Kor.Operations.Framework.Cli;
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
 /// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run of both over a real transcript on the same index - bytes added per call,
 /// time per call, and every push-back it would have made (read them for false alarms). Hook mode fails OPEN: an error adds nothing, logged.
+/// After rules 1-7 pass on Stop, rule 8 (the fresh reader, Program.RecallFresh.cs) runs in the same hook call; <c>--replay X --fresh</c> replays it.
 /// Add <c>--push-back</c> to replay DID, SEARCHED and ROUTED (rule 7, turn-final replies only) without a database/index, printing each refusal's rule, file, line and sentence.
 /// The once-per-session ledger is a file per session under %TEMP%\kor-recall (lines "deliver REF" / "refuse KEY").
 /// </summary>
@@ -43,7 +45,8 @@ public static partial class Program
         if (o.Get("--module") is not null) return ModuleRecallVerb(o, output, db);
         if (o.Positional.ElementAtOrDefault(1) == "--rebuild" || o.Get("--rebuild") is not null) return RecallRebuild(output, db, board);
         if (o.Get("--replay") is { } replay)
-            return o.Get("--logged") is not null ? RecallLogged(replay, o, output, db, board)
+            return o.Get("--fresh") is not null ? RecallFreshReplay(replay, o, output, db, board)
+                : o.Get("--logged") is not null ? RecallLogged(replay, o, output, db, board)
                 : o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output)
                 : RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
         if (o.Get("--job") is { } job) return RecallJob(job, output, db, board);
@@ -190,36 +193,58 @@ public static partial class Program
         if (string.IsNullOrWhiteSpace(text)) return 0;
         if (ev is "Stop" or "SubagentStop")
         {
-            if (o.Get("--push-back") is null || stopActive || text.Length < PushBack.MinReplyChars) return 0;
-            var proposal = PushBack.ProposalText(text);
-            var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
-            // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
-            // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
-            // Rule 7 (row 2318) needs the turn's prompt only when the reply holds a question that is not Ian's.
-            var routed = ev == "Stop" && PushBack.Questions(text).Any(q => q.Owner != PushBack.QuestionOwner.Ian);
-            var history = (routed || PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
-                ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
-            var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
-            if (current >= 0) history.RemoveRange(current, history.Count - current);
-            // Rule 7 only on Stop: a helper's reply (SubagentStop) goes to its lead, not to Ian.
-            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history, questionsToIan: ev == "Stop");
-            if (!v.Refuse) return 0;
-            AddLedger(session, "refuse ", new[] { v.Key! });
-            output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
-            // D9 W8.3 (record #151939): one oversight.GuardRefusal row per refusal (not with --no-log, as kor enforce's guards); the block
-            // stands whether or not it is logged
-            if (o.Get("--no-log") is not null) return 0;
-            try
-            {
-                var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
-                var matched = v.ProposalSentence ?? v.Reason;
-                var rule = PushBack.RuleOf(v.Key);
-                if (board is not null) StallStore.LogGuardRefusal(board, PushBack.GuardName, rule, session, repo, matched);
-                else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, PushBack.GuardName, rule, session, repo, matched));
-            }
-            catch (Exception e) { LogHookError(hookErrorLog, o, e); }
+            if (o.Get("--push-back") is null || stopActive) return 0;
+            var hookClock = Stopwatch.StartNew();
+            if (text.Length >= PushBack.MinReplyChars && PushBackRules(o, text, ev, session, transcript, cwd, output, db, board, hookErrorLog)) return 0;
+            // RULE 8 (D9 rule 2): a fresh reader on a done claim or a question to Ian, after rules 1-7 passed; Stop only (a helper's
+            // reply goes to its lead)
+            if (ev == "Stop" && !FreshSkipped()) FreshStop(o, text, session, transcript, cwd, output, db, board, hookErrorLog, PushBack.FreshRun, hookClock);
             return 0;
         }
+        return RecallMomentHook(o, ev!, text, jobText, session, output, db, board);
+    }
+
+    /// <summary>Rules 1-7 on a Stop reply: true when it refused (the block is written and logged).</summary>
+    private static bool PushBackRules(Options o, string text, string ev, string? session, string? transcript, string? cwd, TextWriter output,
+                                      BrainDb? db, BrainDb? board, string hookErrorLog)
+    {
+        var proposal = PushBack.ProposalText(text);
+        var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
+        // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
+        // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
+        // Rule 7 (row 2318) needs the turn's prompt only when the reply holds a question that is not Ian's.
+        var routed = ev == "Stop" && PushBack.Questions(text).Any(q => q.Owner != PushBack.QuestionOwner.Ian);
+        var history = (routed || PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
+            ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
+        var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
+        if (current >= 0) history.RemoveRange(current, history.Count - current);
+        // Rule 7 only on Stop: a helper's reply (SubagentStop) goes to its lead, not to Ian.
+        var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history, questionsToIan: ev == "Stop");
+        if (!v.Refuse) return false;
+        BlockStop(o, v, PushBack.GuardName, session, cwd, output, board, hookErrorLog);
+        return true;
+    }
+
+    /// <summary>A Stop refusal: once per key (the ledger), the block JSON, and (D9 W8.3, record #151939) one oversight.GuardRefusal
+    /// row under <paramref name="guard"/> - not with --no-log, as kor enforce's guards; the block stands whether or not it is logged.</summary>
+    private static void BlockStop(Options o, PushBack.Verdict v, string guard, string? session, string? cwd, TextWriter output, BrainDb? board, string hookErrorLog)
+    {
+        AddLedger(session, "refuse ", new[] { v.Key! });
+        output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
+        if (o.Get("--no-log") is not null) return;
+        try
+        {
+            var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
+            var matched = v.ProposalSentence ?? v.Reason;
+            var rule = PushBack.RuleOf(v.Key);
+            if (board is not null) StallStore.LogGuardRefusal(board, guard, rule, session, repo, matched);
+            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, guard, rule, session, repo, matched));
+        }
+        catch (Exception e) { LogHookError(hookErrorLog, o, e); }
+    }
+
+    private static int RecallMomentHook(Options o, string ev, string text, string? jobText, string? session, TextWriter output, BrainDb? db, BrainDb? board)
+    {
         // row 9680: the variant (default RecallVariants.HookDefault = specific since 26 Dec; --variant base is the old hook) decides which word
         // results may be shown; RecallHookCore is shared with the replay
         var variant = RecallVariants.ForHook(o.Get("--variant"));

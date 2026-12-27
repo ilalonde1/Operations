@@ -72,7 +72,16 @@ THE TEXT:
     /// <summary>One child process: (exit code, stdout or null, stderr or null). Throws on a timeout or a start failure.</summary>
     public delegate (int Code, string? Out, string? Err) RunProcess(string exe, IReadOnlyList<string> args, string? input, string? cwd, TimeSpan timeout);
 
-    public static (int Code, string? Out, string? Err) Run(string exe, IReadOnlyList<string> args, string? input, string? cwd, TimeSpan timeout)
+    public static (int Code, string? Out, string? Err) Run(string exe, IReadOnlyList<string> args, string? input, string? cwd, TimeSpan timeout) =>
+        RunCore(exe, args, input, cwd, timeout, null);
+
+    /// <summary><see cref="Run"/> with extra environment variables for the child only (this process's environment is untouched,
+    /// so a test host's other classes never see them): the fresh reader's KOR_REVIEWER_SESSION=1.</summary>
+    public static RunProcess RunWith(IReadOnlyDictionary<string, string> env) =>
+        (exe, args, input, cwd, timeout) => RunCore(exe, args, input, cwd, timeout, env);
+
+    private static (int Code, string? Out, string? Err) RunCore(string exe, IReadOnlyList<string> args, string? input, string? cwd, TimeSpan timeout,
+                                                                IReadOnlyDictionary<string, string>? env)
     {
         var psi = new ProcessStartInfo(exe)
         {
@@ -80,6 +89,7 @@ THE TEXT:
             StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false), CreateNoWindow = true,
         };
         if (cwd is not null) psi.WorkingDirectory = cwd;
+        foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("could not start " + exe);
         var so = p.StandardOutput.ReadToEndAsync();
