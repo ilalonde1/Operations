@@ -137,7 +137,7 @@ public class PreToolEntryTests
             var checks = PreToolEntry.Parse(EnrollCheck.SplitArgs(
                 $"--check context --ceiling not-a-number --when \"*\" --within 10 --check start-docs --doc missing.md --cache-dir \"{dir}\" --when \"*\" --within 10"));
             var log = Path.Combine(dir, "hook-errors.log");
-            var results = Program.PreToolRun(checks, input, log, () => (null, BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board)), waitOut: true);
+            var results = Program.PreToolRun(checks, input, log, _ => (null, BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board)), waitOut: true);
             Assert.Equal("", results[0].Output);                                   // context threw: logged, said nothing
             Assert.Contains("context", File.ReadAllText(log));
             var merged = JsonNode.Parse(PreToolEntry.Merge(results.Select(r => r.Output))!)!["hookSpecificOutput"]!;
@@ -145,6 +145,21 @@ public class PreToolEntryTests
             Assert.Contains("missing.md (NOT FOUND", merged["permissionDecisionReason"]!.GetValue<string>());
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    [Theory]
+    [InlineData("1 min", "2 min", true)]
+    [InlineData("1 h 59 min", "2 h 0 min", true)]
+    [InlineData("59 min", "1 h 0 min", false)]   // the unit is not masked
+    public void TheReplayMasksOnlyTheAgeNumberOfTheSpendLine(string a, string b, bool same)
+    {
+        string Line(string age, string pct = "88", string stored = "14:28") =>
+            $"[kor spend] this PC since Mon 21 Dec 12:00: 6,315M raw tokens; REAL: {pct}% of the weekly limit, {age} old as stored, from Claude Code's status line; an idle session's can be older (stored 27 Dec {stored}).";
+        Assert.Equal(same, Program.MaskSpendAge(Line(a)) == Program.MaskSpendAge(Line(b)));
+        Assert.NotEqual(Program.MaskSpendAge(Line(a)), Program.MaskSpendAge(Line(a, pct: "89")));
+        Assert.NotEqual(Program.MaskSpendAge(Line(a)), Program.MaskSpendAge(Line(a, stored: "14:33")));
+        const string other = "a file 3 min old as stored, from Claude Code";
+        Assert.Equal(other, Program.MaskSpendAge(other));
     }
 
     [Fact]

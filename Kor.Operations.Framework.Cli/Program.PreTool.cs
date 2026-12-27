@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kor.Operations.Framework.Enroll;
+using Kor.Operations.Framework.Spend;
 
 namespace Kor.Operations.Framework.Cli;
 
@@ -47,14 +48,14 @@ public static partial class Program
     /// gives each check its own (brain, board) units of work and is called once per check (null: each opens its own, as the installed
     /// kor does); they are disposed when the check returns. With dbs given every check is waited out.</summary>
     internal static List<PreToolEntry.Result> PreToolRun(IReadOnlyList<PreToolEntry.Check> checks, string? raw, string hookErrorLog,
-                                                         Func<(BrainDb? Db, BrainDb? Board)>? dbs, bool waitOut)
+                                                         Func<PreToolEntry.Check, (BrainDb? Db, BrainDb? Board)>? dbs, bool waitOut)
     {
         var tool = PreToolToolOf(raw);
         return PreToolEntry.RunAll(checks, tool, c =>
         {
             var so = new StringWriter();
             var se = new StringWriter();
-            var (d, b) = dbs?.Invoke() ?? (null, null);
+            var (d, b) = dbs?.Invoke(c) ?? (null, null);
             try { Run(c.HookArgs, () => raw, so, se, hookErrorLog, d, b); }
             finally { d?.Dispose(); b?.Dispose(); }
             return (so.ToString(), se.ToString());
@@ -182,13 +183,20 @@ public static partial class Program
     /// the repo root its cwd is in), N calls in the window evenly spread over the file. Each call runs twice:
     /// A = each firing check alone, in settings order, through the dispatcher (the separate commands); B = the one entry
     /// (<see cref="PreToolRun"/>, concurrent). Each side has its own session id (onep-a-/onep-b-), its own transcript copy - the
-    /// file up to and including the call's tool_use line, every "sessionId" rewritten to the side's - its own --cache-dir, and every
-    /// check its own rolled-back brain and board units of work. Compared, after the side's session id, transcript path and cache dir
+    /// file up to and including the call's tool_use line, every "sessionId" rewritten to the side's - its own --cache-dir and
+    /// hook-error log, and every check but recall its own rolled-back brain and board units of work. Recall runs on its LIVE read path
+    /// (27 Dec: handed rolled-back READ COMMITTED connections it was a deadlock victim; the live path reads SNAPSHOT and retries): it
+    /// reads an index file, here the replay's own (KOR_RECALL_INDEX), rebuilt between calls so both sides read the same one. On every
+    /// tenth call that index is deleted and the entry runs once more on a spare side, so recall builds from the database beside the
+    /// other checks; that run is not compared, only its hook errors count. A row with any hook error, or an entry check over its own
+    /// limit, fails. Each row is written as it finishes. One text is masked, the age number of the spend line's stored reading
+    /// (<see cref="MaskSpendAge"/>: read off the clock, and the sides run one after the other); such rows are counted. Compared, after the side's session id, transcript path and cache dir
     /// are put back to one token: every check's raw output (A against B, byte for byte), and the merged decision, every deny reason
     /// and every additionalContext of A inside B's one output.
     /// COMPARES: per check stdout; the merged decision; reasons and contexts present. DOES NOT COMPARE: database rows a check writes
     /// (both roll back), files a check writes outside --cache-dir, timing (see --timing), the real session's role and markers (the
-    /// fake ids have none, so a role-gated guard is judged as for an unknown session on both sides). SAME-CLASS MISS: a race between
+    /// fake ids have none, so a role-gated guard is judged as for an unknown session on both sides), recall's detached index
+    /// rebuild (its own process, live). NOT FROZEN: a usage reading stored between the two sides shows as a difference. SAME-CLASS MISS: a race between
     /// two checks that this replay's calls never trigger, or one that only shows when a check opens its own connection (live).
     /// </summary>
     private static int PreToolReplay(string spec, Options o, TextWriter output)
@@ -203,8 +211,13 @@ public static partial class Program
         // --tools Bash,Write,...: only calls of these tools (the reviewer sessions are mostly Grep and Read, where two checks fire)
         var tools = o.Get("--tools")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
         var outPath = o.Get("--out");
-        using var outFile = outPath is null ? null : new StreamWriter(outPath, false, new UTF8Encoding(false));
-        var log = Path.Combine(cache, "pretool-replay-hook-errors.log");
+        using var outFile = outPath is null ? null : new StreamWriter(outPath, false, new UTF8Encoding(false)) { AutoFlush = true };
+        // this run's own ids, logs and recall index: a ledger, marker or log line of an earlier run never reaches it
+        var run = DateTime.UtcNow.ToString("MMddHHmmss", CultureInfo.InvariantCulture);
+        Directory.CreateDirectory(cache);
+        Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", Path.Combine(cache, $"recall-index-{run}.bin"));
+        int masked = 0, hookErrorRows = 0, cold = 0;
+        long coldRecallMax = 0;
         int calls = 0, same = 0, differ = 0, checkRuns = 0, checkSame = 0, denies = 0, contexts = 0, longest = 0;
         var byTool = new Dictionary<string, int>(StringComparer.Ordinal);
         var timeRows = new List<(string Tool, long Old, long New)>();
@@ -232,8 +245,8 @@ public static partial class Program
             if (wired is null) continue;
             var picked = Enumerable.Range(0, Math.Min(perFile, all.Count)).Select(k => all[(int)((long)k * all.Count / Math.Min(perFile, all.Count))]).ToList();
             var tag = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(file)))[..8].ToLowerInvariant();
-            var sides = new[] { "a", "b" }.Select(x => new ReplaySide(x, $"onep-{x}-{tag}", Path.Combine(cache, x))).ToArray();
-            foreach (var side in sides) { Directory.CreateDirectory(side.Dir); File.WriteAllText(side.Transcript, ""); }
+            var sides = new[] { "a", "b", "c" }.Select(x => new ReplaySide(x, $"onep-{x}-{tag}-{run}", Path.Combine(cache, x))).ToArray();
+            foreach (var side in sides) { Directory.CreateDirectory(side.Dir); File.WriteAllText(side.Transcript, ""); side.StartErrors(run); }
             var written = 0;
             foreach (var call in picked)
             {
@@ -242,36 +255,55 @@ public static partial class Program
                 foreach (var side in sides)
                     File.AppendAllLines(side.Transcript, lines.Skip(written).Take(call.Line - written).Select(l => l.Replace($"\"sessionId\":\"{real}\"", $"\"sessionId\":\"{side.Session}\"", StringComparison.Ordinal)), new UTF8Encoding(false));
                 written = call.Line;
-                var a = sides[0]; var b = sides[1];
+                var a = sides[0]; var b = sides[1]; var spare = sides[2];   // spare: timing and cold runs, never compared
+                ReplayFreezeInputs();
                 var checksA = wired.Value.Lines.Select(l => new PreToolEntry.Check(l.Verb, l.Args.Where(x => x != "--hook").Concat(new[] { "--cache-dir", a.Dir }).ToList(), string.IsNullOrEmpty(l.Matcher) ? "*" : l.Matcher, l.Timeout ?? EnrollCheck.DefaultHookTimeout)).ToList();
                 var checksB = PreToolEntry.Parse(EnrollCheck.SplitArgs(wired.Value.Line[(wired.Value.Program.Length + 1)..]).Skip(1).ToList())
                     .Select(c => c with { Args = c.Args.Concat(new[] { "--cache-dir", b.Dir }).ToList() }).ToList();
                 var rawA = Payload(a, call);
                 var rawB = Payload(b, call);
-                Func<(BrainDb?, BrainDb?)> dbs = () => (BrainDb.OpenRolledBack(KorStandardsConnection.Login.Brain), BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board));
+                Func<PreToolEntry.Check, (BrainDb?, BrainDb?)> dbs = c => c.Verb == "recall" ? (null, null) : (BrainDb.OpenRolledBack(KorStandardsConnection.Login.Brain), BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board));
                 // A: the separate commands, one after another, as six processes would each see the call
                 var outA = new List<(string Verb, string Output)>();
                 foreach (var c in checksA.Where(c => PreToolEntry.Fires(c.When, call.Tool)))
                 {
                     var so = new StringWriter(); var se = new StringWriter();
-                    var (d, bd) = dbs();
-                    try { Run(c.HookArgs, () => rawA, so, se, log, d, bd); }
+                    var (d, bd) = dbs(c);
+                    try { Run(c.HookArgs, () => rawA, so, se, a.Log(run), d, bd); }
                     finally { d?.Dispose(); bd?.Dispose(); }
                     outA.Add((c.Verb, so.ToString()));
                 }
                 // B: the one entry
-                var resB = PreToolRun(checksB, rawB, log, dbs, waitOut: true);
+                var resB = PreToolRun(checksB, rawB, b.Log(run), dbs, waitOut: true);
+                var checksSpare = checksB.Select(c => c with { Args = c.Args.Take(c.Args.Count - 1).Append(spare.Dir).ToList() }).ToList();
+                if (calls % 10 == 0 && resB.Any(r => r.Check.Verb == "recall"))
+                {
+                    File.Delete(IndexPath);
+                    cold++;
+                    var resCold = PreToolRun(checksSpare, Payload(spare, call), spare.Log(run), dbs, waitOut: true);
+                    coldRecallMax = Math.Max(coldRecallMax, resCold.First(r => r.Check.Verb == "recall").Ms);
+                }
                 var mergedB = PreToolEntry.Merge(resB.Select(r => r.Output));
-                string N(string t, ReplaySide side) => t.Replace(side.Session, "<session>").Replace(JsonEncodedText.Encode(side.Transcript).ToString(), "<transcript>")
+                string N(string t, ReplaySide side) => MaskSpendAge(Raw(t, side));
+                string Raw(string t, ReplaySide side) => t.Replace(side.Session, "<session>").Replace(JsonEncodedText.Encode(side.Transcript).ToString(), "<transcript>")
                     .Replace(side.Transcript, "<transcript>").Replace(JsonEncodedText.Encode(side.Dir).ToString(), "<cache>").Replace(side.Dir, "<cache>");
                 var diffs = new List<string>();
+                var hookErrors = sides.SelectMany(x => x.TakeErrors(run)).ToList();
+                if (hookErrors.Count > 0) hookErrorRows++;
+                diffs.AddRange(hookErrors.Select(e => "hook error, side " + e));
+                diffs.AddRange(resB.Where(r => r.TimedOut).Select(r => $"{r.Check.Verb}: {r.Ms} ms in the one entry, over its {r.Check.WithinSeconds} s limit"));
+                var rowMasked = false;
                 if (outA.Count != resB.Count || !outA.Select(x => x.Verb).SequenceEqual(resB.Select(r => r.Check.Verb)))
                     diffs.Add($"fired: A {string.Join(",", outA.Select(x => x.Verb))} vs B {string.Join(",", resB.Select(r => r.Check.Verb))}");
                 else
                     for (var k = 0; k < outA.Count; k++)
                     {
                         checkRuns++;
-                        if (N(outA[k].Output, a) == N(resB[k].Output, b)) checkSame++;
+                        if (N(outA[k].Output, a) == N(resB[k].Output, b))
+                        {
+                            checkSame++;
+                            rowMasked |= Raw(outA[k].Output, a) != Raw(resB[k].Output, b);
+                        }
                         else diffs.Add($"{outA[k].Verb}: A {Clip(N(outA[k].Output, a).Trim(), 400)} | B {Clip(N(resB[k].Output, b).Trim(), 400)}");
                     }
                 // the merged output against an independent reading of A: any deny -> deny, every reason and context inside
@@ -296,22 +328,31 @@ public static partial class Program
                 if (denyB) denies++;
                 if (contextB.Length > 0) contexts++;
                 longest = Math.Max(longest, one?["additionalContext"]?.ToString().Length ?? 0);
+                if (rowMasked) masked++;
                 if (diffs.Count == 0) same++; else differ++;
                 var row = JsonSerializer.Serialize(new
                 {
-                    transcript = file, line = call.Line, tool = call.Tool, at = call.At, fired = outA.Select(x => x.Verb), same = diffs.Count == 0, diffs,
+                    transcript = file, line = call.Line, tool = call.Tool, at = call.At, fired = outA.Select(x => x.Verb), same = diffs.Count == 0, masked = rowMasked, diffs,
                     deny = denyB, contextChars = one?["additionalContext"]?.ToString().Length ?? 0, msB = resB.Select(r => r.Ms),
                 });
                 outFile?.WriteLine(row);
                 if (diffs.Count > 0) output.WriteLine(row);
                 // timing: real processes, only for a call both sides allowed (a deny would write a live refusal row)
                 if (timing && !denyA && !denyB && call.Tool is "Bash" or "Read")
-                    timeRows.Add((call.Tool, TimeOld(checksA, call.Tool, rawA), TimeNew(wired.Value.Line, a.Dir, rawA)));
+                {
+                    // on the spare side, so nothing a timed process remembers reaches a compared one; which goes first alternates
+                    var rawSpare = Payload(spare, call);
+                    var newFirst = calls % 2 == 0;
+                    var newMs = newFirst ? TimeNew(wired.Value.Line, spare.Dir, rawSpare) : 0;
+                    var oldMs = TimeOld(checksSpare, call.Tool, rawSpare);
+                    timeRows.Add((call.Tool, oldMs, newFirst ? newMs : TimeNew(wired.Value.Line, spare.Dir, rawSpare)));
+                }
             }
-            foreach (var side in sides) { try { File.Delete(side.Transcript); } catch (IOException) { } }
+            foreach (var side in sides) { try { File.Delete(side.Transcript); File.Delete(LedgerPath(side.Session)); } catch (IOException) { } }
         }
         output.WriteLine($"kor pretool --replay: {calls} call(s) ({string.Join(", ", byTool.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}"))}); " +
                          $"{same} of {calls} identical, {differ} differ; check outputs identical {checkSame} of {checkRuns}; {denies} deny, {contexts} with additionalContext, longest joined context {longest} chars");
+        output.WriteLine($"spend-line age masked in {masked} of {calls} row(s); {hookErrorRows} row(s) with a hook error; {cold} cold run(s) (recall building from the database beside the others), slowest recall {coldRecallMax} ms");
         foreach (var g in timeRows.GroupBy(t => t.Tool))
             output.WriteLine($"timing {g.Key}: {g.Count()} call(s), median six-at-once {Median(g.Select(t => t.Old))} ms, median one entry {Median(g.Select(t => t.New))} ms");
         return differ == 0 ? 0 : 1;
@@ -362,8 +403,45 @@ public static partial class Program
         return 0;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex SpendAge = new(
+        @"(\[kor spend\] this PC since [^\r\n""]*?; REAL: [0-9.]+% of the weekly limit, )(?:\d+ h \d+ min|\d+ min|\d+ days)(?= old as stored, from Claude Code)");
+
+    /// <summary>The age NUMBER of the stored usage reading in the spend line (SpendMeter.RealText) as '#'; its unit and every other
+    /// word stay.</summary>
+    internal static string MaskSpendAge(string text) =>
+        SpendAge.Replace(text, m => m.Groups[1].Value + System.Text.RegularExpressions.Regex.Replace(m.Value[m.Groups[1].Length..], @"\d+", "#"));
+
+    /// <summary>Before a call: the replay's recall index and the shared token count are made young enough that neither side refreshes
+    /// them (a refresh between the sides is a changed input, not a difference of the entry).</summary>
+    private static void ReplayFreezeInputs()
+    {
+        if (!File.Exists(IndexPath) || DateTime.UtcNow - File.GetLastWriteTimeUtc(IndexPath) > IndexFreshFor - TimeSpan.FromMinutes(4))
+            RecallRebuild(TextWriter.Null, null, null);
+        var spend = Path.Combine(SpendMeter.DefaultCacheDir, "spend-cache.bin");
+        var age = File.Exists(spend) ? DateTime.UtcNow - File.GetLastWriteTimeUtc(spend) : SpendMeter.ScanEvery;
+        if (age < SpendMeter.ScanEvery - TimeSpan.FromSeconds(15)) return;
+        if (age < SpendMeter.ScanEvery) Thread.Sleep(SpendMeter.ScanEvery - age + TimeSpan.FromSeconds(1));
+        SpendMeter.Count(SpendMeter.DefaultProjectsRoot, SpendMeter.DefaultCacheDir, DateTimeOffset.Now, null, TimeSpan.FromSeconds(30));
+    }
+
     private sealed record ReplaySide(string Name, string Session, string Dir)
     {
+        private int _errorsRead;
+
+        public string Log(string run) => Path.Combine(Path.GetDirectoryName(Dir)!, $"hook-errors-{Name}-{run}.log");
+
+        /// <summary>The hook-error lines this run logged on this side's file since the last call, each with the side's name. A side is
+        /// one transcript's; the file is the run's, so a new side starts at the file's end.</summary>
+        public List<string> TakeErrors(string run)
+        {
+            if (!File.Exists(Log(run))) return new List<string>();
+            var fresh = File.ReadAllLines(Log(run)).Skip(_errorsRead).ToList();
+            _errorsRead += fresh.Count;
+            return fresh.Select(l => $"{Name}: {l}").ToList();
+        }
+
+        public void StartErrors(string run) => TakeErrors(run);
+
         public string Transcript => Path.Combine(Dir, Session + ".jsonl");
     }
 
