@@ -122,8 +122,10 @@ public sealed class CoordinatorRoleCasesTests
     {
         // Round 2 explicitly allows the whole TEMP tree, including another session's scratchpad.
         Assert.False(Evaluate("Write", Scratch.Replace(Session, "other-session") + "/x.cs").GetProperty("Refuse").GetBoolean());
+        // D9 F1.15 (26 Dec): a repo's exact docs/HANDOVER.md is now a coordinator file (CoordinatorRoleD9Tests); its lookalikes are not
+        Assert.False(Evaluate("Write", Repo + "/docs/HANDOVER.md").GetProperty("Refuse").GetBoolean());
         foreach (var path in new[] { Repo + "/docs/codex/CODEX-x.md.cs",
-                                    Framework + "/lanes/../tools/x.cs", Repo + "/docs/HANDOVER.md" })
+                                    Framework + "/lanes/../tools/x.cs", Repo + "/docs/HANDOVER.md.cs", Repo + "/docs/x/HANDOVER.md" })
             Assert.True(Evaluate("Write", path).GetProperty("Refuse").GetBoolean());
     }
 

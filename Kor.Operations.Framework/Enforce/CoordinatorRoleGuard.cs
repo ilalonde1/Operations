@@ -59,8 +59,12 @@ public static partial class CoordinatorRoleGuard
     public static string Says(Decision d) => d.Rule == ClaudeStartRule
         ? $"Coordinator role refuses {d.Rule}: {d.Target}. Ian opens worker windows (#146343, #148771); ask him in one line."
         : $"Coordinator role refuses {d.Rule}: {d.Target}. Delegate this work to a worker. " +
-        (d.Rule.StartsWith("unresolved", StringComparison.Ordinal) ? "Unresolved target: assign it in the same command or use a literal path. " : "") +
-        "You may write briefs and handovers, run git/kor, read files, and check a worker with dotnet build/test or install-kor.ps1. " +
+        (d.Rule.StartsWith("unresolved", StringComparison.Ordinal)
+            ? "Unresolved target: only a literal assignment earlier in the same command resolves (NAME=\"...\" or $name = '...', " +
+              "no other expression or substitution; $TEMP, $TMP and $env:USERPROFILE are read; a PowerShell \"literal\" + " +
+              "(Get-Date -Format 'yyyyMMdd-HHmmss') is read as its literal folder) - else use a literal path. " : "") +
+        "You may write briefs, Framework lanes, CODEX-*.md, a repo's docs/HANDOVER.md, your ~/.claude/plans/*.md and " +
+        "~/.claude.json (and its .bak copies), run git/kor, read files, and check a worker with dotnet build/test or install-kor.ps1. " +
         $"Only Ian's typed {Approval} in this session lifts this boundary for 12 hours; the lift is logged.";
 
     private static Decision? ShellDecision(string input, Shell shell, string? cwd, string? session)
@@ -229,7 +233,26 @@ public static partial class CoordinatorRoleGuard
         if (Regex.IsMatch(path, @"/Framework/(?:docs/HANDOVER\.md|lanes(?:/.+)?)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return true;
         if (path.Equals("C:/KOR-Operations/push-exceptions.txt", StringComparison.OrdinalIgnoreCase)) return true;
         if (TempRoots().Any(t => Under(path, t))) return true;
-        return RepositoryRoot(path) is { } repo && BuildOutput(path, repo);
+        if (UserClaudeFile(path)) return true;
+        if (RepositoryRoot(path) is not { } repo) return false;
+        // D9 F1.15 (part A 21328): ANY repo's own handover, exactly <repo>/docs/HANDOVER.md (not HANDOVER-NEXT.md, not docs/**)
+        return path.Equals(repo + "/docs/HANDOVER.md", StringComparison.OrdinalIgnoreCase) || BuildOutput(path, repo);
+    }
+
+    /// <summary>The current user's profile folder, forward slashes, or null.</summary>
+    internal static string? Profile() =>
+        Resolve(Environment.GetEnvironmentVariable("USERPROFILE") is { Length: > 0 } u ? u : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), null);
+
+    /// <summary>D9 F1.16/F1.17 (part A 21332, 21336, 21394): the user's Claude files, not project files - a plan draft
+    /// (<c>~/.claude/plans/**/*.md</c>), <c>~/.claude.json</c> and its backups (<c>~/.claude.json.bak&lt;letters, digits, - _ .&gt;</c>).
+    /// Not the rest of <c>~/.claude</c> (settings, hooks, memory stay coordinator-refused). DOES NOT COVER a junction under
+    /// the plans folder that points into a repo.</summary>
+    private static bool UserClaudeFile(string path)
+    {
+        if (Profile() is not { } home) return false;
+        if (Under(path, home + "/.claude/plans") && path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) return true;
+        return path.Length > home.Length && Under(path, home)
+            && Regex.IsMatch(path[(home.Length + 1)..], @"\A\.claude\.json(?:\.bak[\w.-]*)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static bool BuildOutput(string path, string repo) =>

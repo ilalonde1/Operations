@@ -147,7 +147,7 @@ public sealed class CoordinatorRoleRound3Tests : IClassFixture<CoordinatorRoleRo
         if (refuse && !command.Contains("{R}", StringComparison.Ordinal))
         {
             Assert.StartsWith("unresolved", d.Rule);
-            Assert.Contains("assign it in the same command or use a literal path", CoordinatorRoleGuard.Says(d));
+            Assert.Contains("else use a literal path", CoordinatorRoleGuard.Says(d));   // D9 F1.16 wording
         }
     }
 

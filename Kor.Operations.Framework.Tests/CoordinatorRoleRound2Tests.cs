@@ -192,7 +192,8 @@ public sealed class CoordinatorRoleRound2Tests
     {
         var text = CoordinatorRoleGuard.Says(Decide(tool, input));
         Assert.Contains(variable, text);
-        Assert.Contains("assign it in the same command or use a literal path", text);
+        Assert.Contains("only a literal assignment earlier in the same command resolves", text);   // D9 F1.16: the remedy says what resolves
+        Assert.Contains("else use a literal path", text);
     }
 
     [Theory]

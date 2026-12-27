@@ -139,8 +139,12 @@ public static partial class CoordinatorRoleGuard
         return TempRoots().Any(t => Under(path, t)) || repo is not null && BuildOutput(path, repo) || !Path.Exists(path);
     }
 
-    /// <summary>Only literal assignments earlier in this command. No process environment except TEMP/TMP; no execution
-    /// of substitutions. Loop assignments are tainted. Each shell/script child gets a copy; its changes cannot escape.</summary>
+    private static readonly Regex DatedLiteral = new(@"(?<head>(?:\A|[;\n{])[ \t]*\$[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*)(?<lit>""[^""`$]*(?:\$(?:env:)?[A-Za-z_][A-Za-z0-9_]*[^""`$]*)*""|'[^']*')" +
+                                                     @"[ \t]*\+[ \t]*\([ \t]*Get-Date[ \t]+-Format[ \t]+(?<q>['""])(?<fmt>[yMdHhms_.-]+)\k<q>[ \t]*\)(?=[ \t]*(?:;|\n|\z))",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Only literal assignments earlier in this command. No process environment except TEMP/TMP and (D9) USERPROFILE;
+    /// no execution of substitutions; a PowerShell "literal" + (Get-Date -Format '...') is its literal with the format letters. Loop assignments are tainted. Each shell/script child gets a copy; its changes cannot escape.</summary>
     internal sealed class ShellState
     {
         private static readonly Regex Variable = new(@"\$(?:env:)?[A-Za-z_][A-Za-z0-9_]*|\$\{(?:env:)?[A-Za-z_][A-Za-z0-9_]*\}|%[A-Za-z_][A-Za-z0-9_]*%",
@@ -160,7 +164,7 @@ public static partial class CoordinatorRoleGuard
             _source = ProtectAssignments(input, shell);
             _loops = new();
             Outputs = new();
-            foreach (var name in new[] { "TEMP", "TMP" }) _values[name] = Environment.GetEnvironmentVariable(name);
+            foreach (var name in new[] { "TEMP", "TMP", "USERPROFILE" }) _values[name] = Environment.GetEnvironmentVariable(name);
             // Find loop bodies in structural text, not quoted data. Bash done and PS closing brace bound the taint.
             var neutral = ShellText.Neutralise(_source, shell).Neutral;
             var loopTokens = Regex.Matches(neutral, @"(?:\A|[;{}\n&|])\s*(?:(?:do|then|else)\s+)*(?<kind>for|foreach|while|until|done)\b", RegexOptions.IgnoreCase).Cast<Match>().ToList();
@@ -209,6 +213,11 @@ public static partial class CoordinatorRoleGuard
         {
             if (shell == Shell.PowerShell)
                 input = Regex.Replace(input, @"\$\{((?:env:)?[A-Za-z_][A-Za-z0-9_]*)\}", "\uE001$1\uE002");
+            // D9 F1.16 (part A 21332): $x = "literal" + (Get-Date -Format 'yyyyMMdd-HHmmss') is the literal with the format's
+            // letters as its tail ("$p.bak-yyyyMMdd-HHmmss"): the folder is known, the leaf's date is not needed to judge it.
+            // Rewritten before the segmenter, which splits at the parentheses. Only date letters and - _ . in the format.
+            if (shell == Shell.PowerShell)
+                input = DatedLiteral.Replace(input, m => m.Groups["head"].Value + m.Groups["lit"].Value[..^1] + m.Groups["fmt"].Value + m.Groups["lit"].Value[^1]);
             if (shell != Shell.Bash) return input;
             // CommandSegments strips environment prefixes; a stand-alone quoted assignment can otherwise be mistaken
             // for an executable prefix and expose SQL/code inside the value as shell structure. Export keeps it intact.
@@ -262,7 +271,7 @@ public static partial class CoordinatorRoleGuard
             if (name.StartsWith("env:", StringComparison.OrdinalIgnoreCase))
             {
                 name = name[4..];
-                return name is "TEMP" or "TMP" ? Environment.GetEnvironmentVariable(name) ?? m.Value : m.Value;
+                return name.ToUpperInvariant() is "TEMP" or "TMP" or "USERPROFILE" ? Environment.GetEnvironmentVariable(name) ?? m.Value : m.Value;
             }
             return _values.TryGetValue(name, out var v) && v is not null ? v : m.Value;
         });
