@@ -25,7 +25,10 @@ namespace Kor.Operations.Framework.Recall;
 /// An exact normalised repeat of an earlier searched, explained proposal is exempt; a new sentence still needs its own turn's search.
 /// Quoted/code text and negated proposals are excluded. This checks observable calls and words, not relevance or search quality.
 ///
-/// Each refusal fires once per session per key (a record id, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
+/// RULE 7, ROUTED (row 2318). A question to Ian that is the engineer's or the reviewer's is refused once with its route (an
+/// ASSUMED analysis.Ruling, a review). Classes, vocabulary and limits: PushBack.Routed.cs.
+///
+/// Each refusal fires once per session per key (a record id, rule 7's question set, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
 /// already active, so it cannot loop. Does NOT: judge whether the proposal really contradicts the decision (a shared-word match is
 /// not a contradiction, so rule 1 asks, it does not decide); see a decision recorded under other words; check a finding (reviews,
 /// measurements: only Ian's decisions and dead ends); infer a paraphrase of a previous proposal.
@@ -34,7 +37,7 @@ namespace Kor.Operations.Framework.Recall;
 /// refusals: the trap-e claim, and #131858 (Ian: "I dont want this delaying the packages for omar and jm") on a reply proposing a new lane,
 /// judged plausibly right. Drafter lane fbcc2875, 7 replies: 0.
 /// </summary>
-public static class PushBack
+public static partial class PushBack
 {
     public const int Nearest = 5;
     public const double MinScore = 12.0;
@@ -357,8 +360,14 @@ public static class PushBack
     public sealed record Verdict(bool Refuse, string? Key, string Reason, string? ProposalSentence = null);
 
     public static Verdict Decide(string reply, IReadOnlyList<BrainRecall.Ranked> ranked, ISet<string> alreadyRefused,
-        IReadOnlyList<WholeEv>? history = null)
+        IReadOnlyList<WholeEv>? history = null, bool questionsToIan = true)
     {
+        // RULE 7 on any reply holding a question (questionsToIan: false for a helper's SubagentStop, whose reply goes to its lead).
+        if (questionsToIan)
+        {
+            var routed = RoutedRefusal(reply ?? "", history ?? Array.Empty<WholeEv>(), alreadyRefused);
+            if (routed.Refuse) return routed;
+        }
         if (string.IsNullOrWhiteSpace(reply) || reply.Length < MinReplyChars) return new Verdict(false, null, "reply too short to judge");
         var seen = SeenClaim(reply);
         if (seen is not null)

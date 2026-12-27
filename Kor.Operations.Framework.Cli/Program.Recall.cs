@@ -19,7 +19,7 @@ namespace Kor.Operations.Framework.Cli;
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
 /// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run of both over a real transcript on the same index - bytes added per call,
 /// time per call, and every push-back it would have made (read them for false alarms). Hook mode fails OPEN: an error adds nothing, logged.
-/// Add <c>--push-back</c> to replay DID and SEARCHED without a database/index, printing each refusal's rule, file, line and sentence.
+/// Add <c>--push-back</c> to replay DID, SEARCHED and ROUTED (rule 7, turn-final replies only) without a database/index, printing each refusal's rule, file, line and sentence.
 /// The once-per-session ledger is a file per session under %TEMP%\kor-recall (lines "deliver REF" / "refuse KEY").
 /// </summary>
 public static partial class Program
@@ -190,11 +190,14 @@ public static partial class Program
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
             // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
             // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
-            var history = (PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
+            // Rule 7 (row 2318) needs the turn's prompt only when the reply holds a question that is not Ian's.
+            var routed = ev == "Stop" && PushBack.Questions(text).Any(q => q.Owner != PushBack.QuestionOwner.Ian);
+            var history = (routed || PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
                 ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
             if (current >= 0) history.RemoveRange(current, history.Count - current);
-            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history);
+            // Rule 7 only on Stop: a helper's reply (SubagentStop) goes to its lead, not to Ian.
+            var v = PushBack.Decide(text, ranked, ReadLedger(session, "refuse "), history, questionsToIan: ev == "Stop");
             if (!v.Refuse) return 0;
             AddLedger(session, "refuse ", new[] { v.Key! });
             output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
@@ -263,7 +266,8 @@ public static partial class Program
             {
                 replies++;
                 var proposal = PushBack.ProposalText(text);
-                var v = PushBack.Decide(text, proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, ix), refused, events.GetRange(0, at));
+                var v = PushBack.Decide(text, proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, ix), refused, events.GetRange(0, at),
+                    questionsToIan: EndsTurn(events, at));
                 if (!v.Refuse) continue;
                 refused.Add(v.Key!);
                 refusals++;
@@ -310,6 +314,16 @@ public static partial class Program
         }
     }
 
+    /// <summary>A reply that ends its turn: the next prompt comes before any further call or text, or nothing follows. Rule 7 judges
+    /// only these in a replay (the live Stop hook sees only the last reply of a turn).</summary>
+    private static bool EndsTurn(IReadOnlyList<WholeEv> events, int at)
+    {
+        for (var i = at + 1; i < events.Count; i++)
+            if (events[i].Kind == WholeKind.Prompt) return true;
+            else if (events[i].Kind is WholeKind.Call or WholeKind.Text) return false;
+        return true;
+    }
+
     private static int RecallSearchReplay(string path, int? last, TextWriter output)
     {
         if (!File.Exists(path)) throw new ArgumentException($"no transcript at {path}");
@@ -318,20 +332,23 @@ public static partial class Program
         if (last is > 0) replies = replies.TakeLast(last.Value).ToList();
         var refused = new HashSet<string>();
         var count = 0;
+        var counts = new Dictionary<string, int> { ["did"] = 0, ["searched"] = 0, ["routed"] = 0 };
         foreach (var (_, text, at) in replies)
         {
             var history = events.GetRange(0, at);
+            var routed = EndsTurn(events, at) ? PushBack.RoutedRefusal(text, history, refused) : new PushBack.Verdict(false, null, "not turn-final");
             foreach (var (rule, v) in new[] { ("did", PushBack.ReadRefusal(text, history, refused)),
-                         ("searched", PushBack.SearchRefusal(text, history, refused)) })
+                         ("searched", PushBack.SearchRefusal(text, history, refused)), ("routed", routed) })
             {
                 if (!v.Refuse) continue;
                 count++;
+                counts[rule]++;
                 refused.Add(v.Key!);
                 output.WriteLine(JsonSerializer.Serialize(new { rule, transcript = path, line = events[at].Line,
                     proposal = v.ProposalSentence, reason = v.Reason }, RecallJson));
             }
         }
-        output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count }, RecallJson));
+        output.WriteLine(JsonSerializer.Serialize(new { transcript = path, replies = replies.Count, refused = count, rules = counts }, RecallJson));
         return 0;
     }
 
