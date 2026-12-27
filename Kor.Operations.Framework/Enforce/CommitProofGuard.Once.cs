@@ -23,7 +23,11 @@ namespace Kor.Operations.Framework.Enforce;
 /// (reachable from a ref other than this branch and its own copy on a remote, e.g. develop for a branch's first commit, or another
 /// worker's branch). The upstream counts as this branch's line only when it is that copy (refs/remotes/&lt;remote&gt;/&lt;this branch's
 /// name&gt;): a branch made with `git worktree add -b X origin/develop` tracks origin/develop, which is another line. Also allowed: a
-/// parent whose Claude-Session trailer differs from the commit's; an approve older than N minutes; the override
+/// parent whose Claude-Session trailer is not proved the commit's (D9 W15b, the lead's case 26 Dec 22:1x: 1c8d9f5, worker FE's,
+/// approve 7019, under the lead's own range - two different trailers, or one side with none; the commit this command makes takes
+/// its trailer from its own -m / -F message; two commits with no trailer are still one line's, as before, so the 21 Dec per-commit
+/// cycles stay refused); a review that is the fix for a 'changes' episode of the same session (<see cref="ChangesEpisode"/>:
+/// 22226, 22331); an approve older than N minutes; the override
 /// <see cref="OverrideVar"/>="&lt;a reason of at least 8 words&gt;" in front of the command or set earlier in it (kor_review never reads
 /// it; the allow is logged as 'R5 OVERRIDE (allowed)' only when R5 would have refused, else nothing is logged); and a git or DB
 /// failure (allowed, and the hook error log says why - with an override too, never logged as an override).
@@ -47,7 +51,7 @@ public static partial class CommitProofGuard
     /// <summary>What R5 reads: git in a folder (null = it failed), the board's newest verdicts, and the clock; and what R4 reads (row
     /// 10824): whether a folder is in a shared main checkout (null = <see cref="BashGuard.SharedCheckout"/>, the disk). Tests fake them.</summary>
     public sealed record ReviewWorld(Func<string, string[], string?> Git, BoardTimeGuard.BoardReader Board, Func<DateTimeOffset> Now,
-        Func<string?, bool>? Shared = null)
+        Func<string?, bool>? Shared = null, Func<string?>? ReviewScript = null)
     {
         public static ReviewWorld Live(BoardTimeGuard.BoardReader? board = null) =>
             new((dir, args) => Capture.Git.Run(dir, TimeSpan.FromSeconds(5), args), board ?? BoardTimeGuard.ReadBoard, () => DateTimeOffset.UtcNow);
@@ -71,7 +75,7 @@ public static partial class CommitProofGuard
     private const string Coming = "0000000000000000000000000000000000000000";
 
     /// <summary>A git commit earlier in the command: the folder it commits in (git -C applied) and whether it is `--amend`.</summary>
-    private sealed record CommitAt(string? Dir, bool Amend);
+    private sealed record CommitAt(string? Dir, bool Amend, string Session = "");
 
     /// <summary>One review step: the folder it runs in, the git commits that come before it in the command, and the override assigned
     /// before it or in its own env prefix (null = none).</summary>
@@ -109,7 +113,7 @@ public static partial class CommitProofGuard
                 if (inner.EndsWith(s.Text[0] == '(' ? ')' : '}')) inner = inner[..^1];
                 foreach (var x in ReviewSteps(inner, tool, dir, depth + 1, commits, set)) yield return x;
             }
-            if (Commit.IsMatch(s.Text)) commits.Add(new(Place(command, s, tool, cwd), s.Words.Contains("--amend")));   // git -C applied
+            if (Commit.IsMatch(s.Text)) commits.Add(new(Place(command, s, tool, cwd), s.Words.Contains("--amend"), MessageSession(command, s, Place(command, s, tool, cwd))));   // git -C applied
             if (assigned is not null) set = assigned;
         }
     }
@@ -165,8 +169,9 @@ public static partial class CommitProofGuard
         {
             if (!parent.TryGetValue(s, out var p) || pending.Contains(p) || !now.TryGetValue(p, out var pv) || pv.Verdict != "approve" || pv.At < since) continue;
             if (OtherLine(dir, p, upstream, w) is not null) continue;
-            var (ts, tp) = (s == Coming ? "" : Trailer(dir, s, w), Trailer(dir, p, w));
-            if (ts.Length > 0 && tp.Length > 0 && !ts.Equals(tp, StringComparison.Ordinal)) continue;   // two sessions' commits
+            var (ts, tp) = (s == Coming ? at.Commits.First(c => SameRepo(c.Dir, dir)).Session : Trailer(dir, s, w), Trailer(dir, p, w));
+            if (!ts.Equals(tp, StringComparison.Ordinal)) continue;   // not proved one session: two trailers, or one missing (D9 W15b)
+            if (ChangesEpisode(repo, ts, p, pv.At, w) is not null) continue;
             var ago = (w.Now() - pv.At).TotalMinutes;
             return $"{(s == Coming ? "the commit this command makes" : s[..10])}'s parent {p[..10]} on this branch line got an 'approve' {ago.ToString("0", CultureInfo.InvariantCulture)} min ago "
                    + $"(oversight.Review {pv.Id}), so this is a review per commit (#133805, #132094). One kor_review over the whole unpushed range, "
@@ -197,6 +202,52 @@ public static partial class CommitProofGuard
         var rest = upstream[remotes.Length..];
         var slash = rest.IndexOf('/');
         return slash > 0 && rest[(slash + 1)..] == own[heads.Length..];
+    }
+
+    /// <summary>D9 W15b (F5.11/F5.12, 22226 and 22331): the 'changes' episode this review is the fix for, or null. A 'changes' row in
+    /// the same repo whose CommitSession is the range's own (the session_... id in its Claude-Session trailer; no trailer matches a
+    /// row with none, as R5's own same-session test does), recorded from <see cref="EpisodeLeadMinutes"/> minutes before the parent's
+    /// approve (the same review run records them seconds apart: 6350-6353 then 6358) up to now, on another sha than the parent. Kept
+    /// refused, read on the real rows 26 Dec: 23456 (no 'changes' between 6803 and the call), 23482 (none in its repo), 23485 (the
+    /// only 'changes' after 6834 are another session's). Same-class misses: one session's two pieces in one repo inside the window
+    /// (its first piece's 'changes' carries the second's per-commit review); every remote-session helper shares one session id.</summary>
+    private static int? ChangesEpisode(string repo, string trailer, string parent, DateTimeOffset parentApproved, ReviewWorld w)
+    {
+        var id = Regex.Match(trailer, @"session_\w+", RegexOptions.None, OnceT) is { Success: true } m ? m.Value : "";
+        var from = parentApproved - TimeSpan.FromMinutes(EpisodeLeadMinutes);
+        var who = id.Length == 0 ? "(CommitSession IS NULL OR CommitSession = N'')" : "CommitSession = N'" + id.Replace("'", "''") + "'";
+        var rows = w.Board("SELECT Id, Sha, Verdict, RecordedAtUtc FROM oversight.Review WHERE Repo = N'" + repo.Replace("'", "''")
+                           + "' AND Verdict = N'changes' AND " + who + " AND RecordedAtUtc >= '" + from.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)
+                           + " +00:00' AND Sha <> '" + parent + "'");
+        foreach (var r in rows)
+            if (r["Verdict"]?.ToString() == "changes" && r["RecordedAtUtc"] is DateTimeOffset at && at >= from && at <= w.Now()
+                && !string.Equals(r["Sha"]?.ToString()?.Trim(), parent, StringComparison.OrdinalIgnoreCase))
+                return Convert.ToInt32(r["Id"], CultureInfo.InvariantCulture);
+        return null;
+    }
+
+    public const int EpisodeLeadMinutes = 2;
+
+    private static readonly Regex SessionLine = new(@"(?m)^[ \t]*Claude-Session:[ \t]*(?<v>\S+)[ \t]*\r?$", RegexOptions.CultureInvariant, OnceT);
+
+    /// <summary>D9 W15b: the Claude-Session trailer the commit a `git commit` step makes will carry, read from its message: -m
+    /// values, an -F file, or (-F -) the command's text after the step (its heredoc). "" when none is found.</summary>
+    private static string MessageSession(string command, Step s, string? dir)
+    {
+        var w = s.Words;
+        var text = new System.Text.StringBuilder();
+        for (var i = 0; i + 1 < w.Count; i++)
+        {
+            if (w[i] is "-m" or "--message") text.Append(w[i + 1]).Append('\n');
+            else if (w[i] is "-F" or "--file")
+            {
+                if (w[i + 1] == "-") text.Append(command[Math.Min(command.Length, s.Start)..]).Append('\n');
+                else if (CoordinatorRoleGuard.Resolve(w[i + 1], dir) is { } f && File.Exists(f))
+                    try { text.Append(File.ReadAllText(f)).Append('\n'); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+        var all = SessionLine.Matches(text.ToString());
+        return all.Count > 0 ? all[^1].Groups["v"].Value : "";
     }
 
     private static string Trailer(string dir, string sha, ReviewWorld w) =>

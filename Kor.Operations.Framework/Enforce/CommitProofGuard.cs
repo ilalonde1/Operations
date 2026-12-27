@@ -92,6 +92,7 @@ public static partial class CommitProofGuard
                     return new("R3 NO STEP AFTER A FAILURE",
                         $"`{Head(steps[later])}` comes after `{Head(steps[j])}` across a ';' or newline, so it runs even when that step failed. "
                         + "Join them with && (or if ...; then ...; fi).");
+        if (OverTheCap(steps, command, tool, cwd, world) is { } big) return big;
         // row 10824 item 2: only in a shared main checkout - the review's folder as R5 resolves it (--repo-root, else the walk to the step)
         return steps.Any(s => Review.Match(s.Text) is { Success: true } m && HeadRev.IsMatch(m.Groups["args"].Value) && shared(ReviewFolder(command, s, tool, cwd)))
             ? new("R4 REVIEW YOUR OWN SHA", "kor_review given a HEAD-relative revision reviews whatever commit landed last in a shared checkout. "
@@ -100,6 +101,74 @@ public static partial class CommitProofGuard
     }
 
     public static string Says(Refusal r) => $"COMMIT PROOF GUARD (row 2033): {r.Rule}: {r.Why}";
+
+    public const string CapRule = "R6 COMMIT OVER THE REVIEW CAP";
+
+    /// <summary>The one kor_review (its DIFF_CAP, GENERATED and data suffixes are read from its own text, never copied here).</summary>
+    public const string KorReviewPath = "C:/VIsual Studio Projects/Framework/tools/kor_review.py";
+
+    /// <summary>What R6 reads from kor_review.py: DIFF_CAP, the GENERATED output paths, and the data suffixes its push exception
+    /// stubs (stub_data) plus every RUN_DATA suffix. Null when the file or DIFF_CAP cannot be read.</summary>
+    internal sealed record ReviewLimits(int Cap, HashSet<string> Generated, HashSet<string> DataSuffixes)
+    {
+        public static ReviewLimits? From(string? py)
+        {
+            if (py is null || Regex.Match(py, @"(?m)^DIFF_CAP\s*=\s*(?<n>[\d_]+)\s*(?:#|$)", RegexOptions.None, T) is not { Success: true } m
+                || !int.TryParse(m.Groups["n"].Value.Replace("_", ""), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var cap)) return null;
+            var gen = new HashSet<string>(StringComparer.Ordinal);
+            if (Regex.Match(py, @"(?ms)^GENERATED\s*=\s*\{\s*\n(?<b>.*?)^\}", RegexOptions.None, T) is { Success: true } g)
+                foreach (Match k in Regex.Matches(g.Groups["b"].Value, @"(?m)^    ""(?<p>[^""]+)""\s*:", RegexOptions.None, T)) gen.Add(k.Groups["p"].Value);
+            var data = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (Regex.Match(py, @"splitext\(parts\[-1\]\)\[1\]\s+in\s+\{(?<s>[^}]*)\}", RegexOptions.None, T) is { Success: true } d)
+                foreach (Match x in Regex.Matches(d.Groups["s"].Value, @"""(?<e>\.[\w]+)""", RegexOptions.None, T)) data.Add(x.Groups["e"].Value);
+            if (Regex.Match(py, @"(?ms)^RUN_DATA\s*=\s*\{(?<b>.*?)^\}", RegexOptions.None, T) is { Success: true } r)
+                foreach (Match x in Regex.Matches(r.Groups["b"].Value, @"""(?<e>\.[\w]+)""", RegexOptions.None, T)) data.Add(x.Groups["e"].Value);
+            return new(cap, gen, data);
+        }
+    }
+
+    /// <summary>R6 (lesson #164281, 26 Dec: two Framework commits passed kor_review's diff cap, caught only after the commit and a
+    /// paid review - 7021, 7023 'changes'): a `git commit` whose diff - `git diff --cached --stat --patch` (with -a, against HEAD;
+    /// with a pathspec, those paths against HEAD), the patch kor_review's diff_for cuts at DIFF_CAP characters, without the
+    /// commit's own header and message - is over DIFF_CAP is refused before it is made. Allowed: every path a GENERATED output
+    /// (settled by rebuild, never sent to a reviewer), or every path a data file (a suffix kor_review stubs or settles as run
+    /// data) - the data's own commit, which is what the refusal asks for. Fails open (allowed): kor_review.py or git unreadable,
+    /// a git timeout. DOES NOT SEE: a commit made by a script or alias; a range of commits each under the cap whose sum is over it
+    /// (kor_review then reviews per commit, which works); the few hundred characters of header and message.</summary>
+    private static Refusal? OverTheCap(List<Step> steps, string command, string tool, string? cwd, ReviewWorld? world)
+    {
+        if (!steps.Any(s => Commit.IsMatch(s.Text))) return null;
+        var limits = ReviewLimits.From((world?.ReviewScript ?? ReadKorReview)());
+        if (limits is null) return null;
+        Func<string, string[], string?> git = world?.Git ?? ((dir, args) => Capture.Git.Run(dir, TimeSpan.FromSeconds(20), args));
+        foreach (var s in steps.Where(s => Commit.IsMatch(s.Text)))
+        {
+            var dir = Place(command, s, tool, cwd);
+            if (dir is null || !Directory.Exists(dir)) continue;
+            var (all, paths) = CommitScopeGuard.Parse(s.Words.SkipWhile(w => w != "commit").Skip(1).ToList());
+            var against = paths.Count > 0 || all ? new[] { "HEAD" } : new[] { "--cached" };
+            var spec = paths.Count > 0 ? new[] { "--" }.Concat(paths).ToArray() : Array.Empty<string>();
+            var names = git(dir, new[] { "diff", "--name-only" }.Concat(against).Concat(spec).ToArray());
+            if (names is null) continue;
+            var files = names.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            if (files.Count == 0 || files.All(limits.Generated.Contains)
+                || files.All(f => limits.DataSuffixes.Contains(Path.GetExtension(f)))) continue;
+            var patch = git(dir, new[] { "diff", "--stat", "--patch", "--no-color", "--no-ext-diff" }.Concat(against).Concat(spec).ToArray());
+            if (patch is null || patch.Length <= limits.Cap) continue;
+            var data = files.Where(f => limits.DataSuffixes.Contains(Path.GetExtension(f))).ToList();
+            return new(CapRule,
+                $"this commit's diff is {patch.Length:N0} characters, over kor_review's DIFF_CAP of {limits.Cap:N0} ({KorReviewPath}): a reviewer is shown a cut " +
+                "diff and can never approve it (seen gate), and the review is paid for anyway (lesson #164281). Split it: commit the data files on their own " +
+                $"(a commit of only data or generated files passes) and the code in another. {(data.Count > 0 ? $"Data here: {string.Join(", ", data.Take(8))}{(data.Count > 8 ? $" (+{data.Count - 8} more)" : "")}." : "No data files are staged: split the code by piece.")}");
+        }
+        return null;
+    }
+
+    private static string? ReadKorReview()
+    {
+        try { return File.ReadAllText(KorReviewPath); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     /// <summary>The step that must not run when step j fails (k, or the add before commit k), or null.</summary>
     private static int? Follows(List<Step> s, int j, int k, string command, string tool, string? cwd)

@@ -19,7 +19,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Same-class fault it would miss: a new failing step (say `cargo test`) that STEP_FAILS never listed.
 /// </summary>
 [Collection(LiveDb.Name)]
-public sealed class CommitProofGuardTests : IDisposable
+public sealed partial class CommitProofGuardTests : IDisposable
 {
     private const string Session = "zz-test-commit-proof";
     private readonly string _t = Directory.CreateTempSubdirectory("commitproof-").FullName.Replace('\\', '/');
