@@ -293,8 +293,11 @@ public static class CommitScopeGuard
         if (tree is null || tree.Length < 40) return bad;
         var pathArgs = new[] { "--" }.Concat(bad).ToArray();
         var merged = Entries(G(new[] { "ls-tree", "-r", "--full-tree", tree }.Concat(pathArgs).ToArray()), fromTree: true);
+        // review 7160: an entry absent from both maps is the merge's DELETION only when the path is in HEAD (a name git printed
+        // quoted - non-ASCII - matches no pathspec and is absent from both, and must not read as a deletion)
+        var inHead = Entries(G(new[] { "ls-tree", "-r", "--full-tree", "HEAD" }.Concat(pathArgs).ToArray()), fromTree: true);
         var index = Entries(G(new[] { "ls-files", "-s" }.Concat(pathArgs).ToArray()), fromTree: false);
-        if (merged is null || index is null) return bad;
+        if (merged is null || index is null || inHead is null) return bad;
         // review 7133: `commit -a` or a pathspec commit takes the WORKING TREE, so a path with any unstaged change (another
         // session's edit, or an incoming file edited after the merge) is not the merge's entry, whatever its index says
         var dirty = new HashSet<string>(StringComparer.Ordinal);
@@ -303,7 +306,7 @@ public static class CommitScopeGuard
             if (G(new[] { "diff", "--name-only" }.Concat(pathArgs).ToArray()) is not { } changed) return bad;
             dirty.UnionWith(changed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
-        return bad.Where(p => dirty.Contains(p) || !(merged.TryGetValue(p, out var mt) ? index.TryGetValue(p, out var it) && it == mt : !index.ContainsKey(p))).ToList();
+        return bad.Where(p => dirty.Contains(p) || !(merged.TryGetValue(p, out var mt) ? index.TryGetValue(p, out var it) && it == mt : !index.ContainsKey(p) && inHead!.ContainsKey(p))).ToList();
     }
 
     /// <summary>path -> "mode blob" from ls-tree (mode type blob\tpath) or ls-files -s (mode blob stage\tpath; a stage other

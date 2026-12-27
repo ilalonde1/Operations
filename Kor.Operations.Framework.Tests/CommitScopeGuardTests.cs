@@ -570,6 +570,11 @@ public sealed class CommitScopeGuardTests : IDisposable
         Assert.Contains("1 of 4 carried path(s)", refusal!.Reason);   // in/x.cs, shared/notes.md, the delete, and theirs
         Assert.Contains("other/OtherSession.cs", refusal.Reason);
         Sh(r, "rm", "-q", "--cached", "other/OtherSession.cs");
+        // review 7160: a name git prints quoted (non-ASCII) is not read as the merge's deletion
+        File.WriteAllText($"{r}/other/Café.cs", "theirs\n");
+        Sh(r, "add", "other/Café.cs");
+        Assert.NotNull(Judge($"cd \"{r}\"; git commit -q -m m", r, main, agent: "a6f35586", session: "lead"));
+        Sh(r, "rm", "-q", "--cached", "other/Café.cs");
         // an incoming file changed after the merge (another session's edit staged over it) is not the merge's entry
         File.WriteAllText($"{r}/in/x.cs", "someone else\n");
         Sh(r, "add", "in/x.cs");

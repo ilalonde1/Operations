@@ -33,8 +33,10 @@ namespace Kor.Operations.Framework.Enforce;
 ///   destination that cannot be read: refused. A fetched event log is still refused by the event-log rule.
 /// - read method: Invoke-CimMethod or Invoke-WmiMethod whose literal method name starts with Get.
 /// - D9 W10 (26 Dec): literal data at the place it matched - an action name inside a quoted literal (no $( )) that is the
-///   value of an assignment or the operand of -match/-like/-replace/-split, when nothing outside quotes in the command could
-///   run a stored string (iex, Invoke-Command/-CimMethod, a shell, a script, &amp;, ScriptBlock, -ArgumentList ...): 20821
+///   value of an assignment whose EVERY later use is a proven data position (an operand of -match/-like/-replace/-split, a
+///   hashtable value, a grep pattern: review 7160, positive - `timeout 60 $c`, `if $c` and wmic ... $c refuse), or the operand
+///   itself, and when also nothing outside quotes in the command could run a stored string (iex, Invoke-Command/-CimMethod,
+///   a shell, a script, &amp;, ScriptBlock, -ArgumentList ...): 20821
 ///   ($pat = '(copy-item|robocopy|invoke-cimmethod)') and 21037 (a probe's $swap fixture). A fetch destination held in a
 ///   PowerShell variable assigned more than once resolves from the last top-level assignment before the copy (23104: $o=$_
 ///   in an earlier Where-Object block); a use inside a loop with a later assignment, or a $script:/$global: one, still
@@ -480,10 +482,14 @@ public static class AskedGuard
             var i = q.A - 1;
             while (i >= 0 && _text[i] is ' ' or '\t') i--;
             var before = _text[..(i + 1)];
-            var assigned = _shell == Shell.PowerShell
-                ? Regex.IsMatch(before, @"(?:\A|[;\n{(]|\|)\s*\$\w+\s*=\z|-(?:[ic])?(?:not)?(?:match|like|replace|split)\z", Opt)
-                : Regex.IsMatch(before, @"(?:\A|[;\n&|(]|\b(?:then|do|else))\s*(?:export\s+|local\s+)?[A-Za-z_]\w*=\z", RegexOptions.CultureInvariant);
-            if (!assigned) return false;
+            var operand = Regex.IsMatch(before, @"-(?:[ic])?(?:not)?(?:match|like|replace|split)\z", Opt);
+            var a = _shell == Shell.PowerShell
+                ? Regex.Match(before, @"(?:\A|[;\n{(]|\|)\s*\$(?<n>\w+)\s*=\z", Opt)
+                : Regex.Match(before, @"(?:\A|[;\n&|(]|\b(?:then|do|else))\s*(?:export\s+|local\s+)?(?<n>[A-Za-z_]\w*)=\z", RegexOptions.CultureInvariant);
+            if (!(_shell == Shell.PowerShell && operand) && !a.Success) return false;
+            // review 7160 (rule 11: a denylist of runners always misses the next wrapper - `timeout 60 $c`, `if $c`, wmic ... $c):
+            // POSITIVE now - every use of the assigned variable must be a proven data position, as well as no runner anywhere
+            if (a.Success && !OnlyDataUses(a.Groups["n"].Value, q.B)) return false;
             if (_evaluates is null)
             {
                 var outside = _text.ToCharArray();
@@ -493,6 +499,33 @@ public static class AskedGuard
                     || (_shell == Shell.Bash && _segments.Any(s => Regex.IsMatch(s.Text, @"\A""?\$")));
             }
             return _evaluates == false;
+        }
+
+        /// <summary>Review 7160: is every use of $name after its assignment (outside single quotes) one that only reads it as text -
+        /// the operand of -match / -notmatch / -like / -replace / -split (either side), a hashtable value (@{k=$name}), or bash
+        /// `grep [-flags] [-e] "$name"` / `[[ x =~ $name ]]`? Any other use (an argument, a command word, inside "..." handed on)
+        /// is not proved data. Same-class miss: a hashtable whose value is later run (& $h.c) - the runner list still refuses it.</summary>
+        private bool OnlyDataUses(string name, int from)
+        {
+            var n = Regex.Escape(name);
+            var sq = Quotes().Where(s => _text[s.A] == '\'').ToList();
+            var opts = _shell == Shell.PowerShell ? Opt : RegexOptions.CultureInvariant;
+            var op = @"-(?:[ic])?(?:not)?(?:match|like|replace|split)";
+            // ${name} as a pair only: `@{c=$swap}`'s closing brace is the hashtable's, not part of the variable (21037)
+            foreach (Match u in Regex.Matches(_text[from..], @"\$(?:\{" + n + @"\}|" + n + @"\b)", opts))
+            {
+                var at = from + u.Index;
+                if (sq.Any(s => at > s.A && at < s.B)) continue;   // '$name' is text
+                var pre = _text[..at];
+                var post = _text[(at + u.Length)..];
+                var data = _shell == Shell.PowerShell
+                    ? Regex.IsMatch(pre, op + @"\s*\z", Opt) || Regex.IsMatch(post, @"\A\s*" + op + @"\b", Opt)
+                      || (Regex.IsMatch(pre, @"[;{]\s*\w+\s*=\s*\z", Opt) && Regex.IsMatch(post, @"\A\s*[;}]", Opt))
+                    : Regex.IsMatch(pre, @"\bgrep(?:\s+-[A-Za-z]+)*(?:\s+-e)?\s+""?\z", RegexOptions.CultureInvariant)
+                      || Regex.IsMatch(pre, @"\[\[[^\n]*=~\s*""?\z", RegexOptions.CultureInvariant);
+                if (!data) return false;
+            }
+            return true;
         }
 
         /// <summary>In a heredoc, here-string or comment: the letters there are blanked in the neutral copy (an escaped character

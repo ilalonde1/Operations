@@ -87,6 +87,12 @@ $x = Invoke-CimMethod -ComputerName KOR-FS01 -ClassName Win32_Process -MethodNam
         Refused("c='cp x //KOR-204/c$/y'; eval \"$c\"", "Bash");
         Refused("& 'Invoke-CimMethod' -ComputerName KOR-FS01 -ClassName Win32_Process -MethodName Create");
         Refused("Write-Host 'x'; Invoke-CimMethod -ComputerName KOR-FS01 -ClassName Win32_Process -MethodName Create");
+        // review 7160: a stored action run through a wrapper or a condition, or handed to a program as an argument
+        Refused("c='rm -rf //KOR-204/c$/Newerforma'; timeout 60 $c", "Bash");
+        Refused("c='rm -rf //KOR-204/c$/Newerforma'; if $c; then echo ok; fi", "Bash");
+        Refused("c='rm -rf //KOR-204/c$/Newerforma'; nice \"$c\"", "Bash");
+        Refused(@"$c = 'Copy-Item x \\KOR-204\c$\y'; wmic /node:KOR-204 process call create $c");
+        Refused(@"$c = 'Copy-Item x \\KOR-204\c$\y'; Write-Output ""$c"" | Out-File C:\x\a.txt; Start-Sleep 1; $c");
     }
 
     [Fact]
