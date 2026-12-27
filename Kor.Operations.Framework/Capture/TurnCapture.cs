@@ -165,7 +165,8 @@ public static class TurnCapture
     /// own-commit rule (lead, 26 Dec: every worker shares the lead's CLAUDE_CODE_SESSION_ID). Read from the tail back, as
     /// <see cref="LastTurn"/> does, until a whole turn that started at or before <paramref name="since"/> is in (or the file,
     /// or <paramref name="maxBytes"/>). Null when there is no transcript to read. Subagents' calls are in their own files
-    /// (subagents/), never in these.
+    /// (subagents/), never in these. Every shell call of the turns read is returned (some may predate `since`); null too when
+    /// <paramref name="maxBytes"/> is reached before `since`.
     /// </summary>
     public static List<ToolCall>? ShellCallsSince(string? path, DateTimeOffset since, long maxBytes = 64L << 20)
     {
@@ -178,8 +179,10 @@ public static class TurnCapture
             var whole = take >= len;
             var turns = Build(Tail(fs, len, take, whole), whole ? 1 : -1);
             // the first turn of a cut tail may be partial: the one after it must have started by `since`
-            if (whole || take >= maxBytes || turns.Skip(1).Any(t => t.Start.At is { } a && a <= since))
+            if (whole || turns.Skip(1).Any(t => t.Start.At is { } a && a <= since))
                 return turns.SelectMany(t => t.Tools).Where(t => t.Name is "Bash" or "PowerShell").ToList();
+            // the cap reached before `since`: what was read is not all of it - null, so the caller keeps every commit (review 7068)
+            if (take >= maxBytes) return null;
             take = Math.Min(len, take * 4);
         }
     }

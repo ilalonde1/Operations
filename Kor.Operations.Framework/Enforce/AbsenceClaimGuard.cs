@@ -50,15 +50,15 @@ public static class AbsenceClaimGuard
     private static readonly Regex Described = new(
         @"\b(?:refus(?:e|es|ed|ing)|blocks?|blocked|blocking|flags?|flagged|flagging|catch(?:es|ing)?|caught|stops?|stopped|stopping)\s+" +
         @"(?:(?:a|an|any|every|each|the|such)\s+)?(?:claims?|repl(?:y|ies))\s+(?:that|saying)\b" +
-        // a clause's words: no , ; : ! ? newline, and no full stop before a space (the dot of "oq.py" is not an end - ClauseEnd)
+        // a clause's words: no , ; : ! ? newline, and no full stop before a space (the dot of "oq.py" is not an end)
         @"(?:(?:[^.,;:!?\n]|\.(?=\S)){0,100},\s*(?:or|and)\s+(?:that|saying)\b)*(?:[^.,;:!?\n]|\.(?=\S)){0,100}$", Ci, T);
     internal static readonly Regex YetAfter = new(@"^[^.,;:!?\n]{0,25}?\byet\b", Ci, T);
     internal static readonly Regex YetBefore = new(@"\b(?:not\s+)?yet\s+$", Ci, T);
     private static readonly Regex SentenceEnd = new(@"(?<=[.!?])\s|\n", Ci, T);
 
     /// <summary>Whether the match at [start, end) of the text is excused: a condition clause in <paramref name="before"/>, a
-    /// claim described not made, or a quoted mention on its line. <paramref name="session"/> is not read (kept for the callers).</summary>
-    internal static bool Excused(string reply, int start, int end, string before, bool session)
+    /// claim described not made, or a quoted mention on its line.</summary>
+    internal static bool Excused(string reply, int start, int end, string before)
     {
         if (Condition.IsMatch(before)) return true;
         if (Described.IsMatch(reply[Math.Max(0, start - 300)..start])) return true;

@@ -199,7 +199,8 @@ public static class SessionCapture
     }
 
     // a git step that makes commits (post-commit / post-merge fire under these; a rebase's picks fire post-commit)
-    private static readonly Regex GitCommitStep = new(@"\bgit\b[^|;&\n]{0,200}?\b(?:commit|merge|rebase|cherry-pick|revert|am|pull)\b",
+    // (a line continuation - \ or ` before the newline - stays in the step; never merge-base, commit-tree or a --grep word)
+    private static readonly Regex GitCommitStep = new(@"\bgit\b(?:[^|;&\n]|[\\`]\r?\n){0,200}?(?<![-=])\b(?:commit|merge|rebase|cherry-pick|revert|am|pull)\b(?![-=])",
                                                       RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>Slack between the DB clock (a commit event's AtUtc) and the transcript's (a call's completion).</summary>
@@ -212,11 +213,13 @@ public static class SessionCapture
     /// Operations-fa/-fb/-fc/-fd, all carry the lead's session). A commit of THIS session (Session = the caller's) is kept
     /// only when the caller's own transcript (subagents write theirs elsewhere) holds a shell call that ran a committing git
     /// step (commit, merge, rebase, cherry-pick, revert, am, pull) naming the commit's repo - its cwd or its command holding
-    /// the repo folder as a path segment ("Operations", never "Operations-fb") - and finished at or after the commit
-    /// (<see cref="OwnCommitSlack"/>), or is still running. A human's sessionless commit is kept as before. No transcript to
-    /// read: every commit kept (the old ask, never fewer asks on a fault).
+    /// the repo folder as a path segment after a '/' ("Operations", never "Operations-fb") - and finished at or after the
+    /// commit (<see cref="OwnCommitSlack"/>), or is still running or in the background. A human's sessionless commit is kept
+    /// as before. No transcript to read, or more than 64 MB back to the oldest commit: every commit kept (the old ask).
     /// DOES NOT COVER: a commit made by a script the caller ran that does not name the repo in its command or cwd (dropped);
-    /// a helper's commit in a repo the caller also committed in at the same time (kept); a git step in a variable ($G commit).
+    /// a git step in a variable ($G commit, dropped); a repo named relative with no '/' (`cd Operations`, dropped). Same-class
+    /// miss: there is only a lower bound on the call's end, so ANY later committing call of the caller in a repo keeps every
+    /// helper commit made in that repo since the marker (kept, as before this rule).
     /// </summary>
     public static List<StoredEvent> OwnCommits(List<StoredEvent> commits, string session, ClaudeCapture.HookInput h,
                                                Func<DateTimeOffset, IReadOnlyList<TurnCapture.ToolCall>?>? readShellCalls = null)
@@ -227,11 +230,13 @@ public static class SessionCapture
         try { calls = (readShellCalls ?? (s => TurnCapture.ShellCallsSince(h.TranscriptPath, s)))(mine.Min(c => c.AtUtc) - OwnCommitSlack); }
         catch (Exception) { calls = null; }
         if (calls is null) return commits;
+        // a PATH segment: after a '/' (so a commit message's "fix Operations docs" is no match), not inside a longer name
         bool Names(string? text, string repo) =>
-            text is not null && Regex.IsMatch(text.Replace('\\', '/'), $@"(?<![\w.-]){Regex.Escape(repo)}(?![\w.-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            text is not null && Regex.IsMatch(text.Replace('\\', '/'), $@"(?<=/){Regex.Escape(repo)}(?![\w.-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // a background call's CompletedAt is its launch acknowledgement, not its end: open-ended (review 7068)
         bool Made(StoredEvent c) => c.Repo is { Length: > 0 } repo && calls.Any(t =>
             t.Command is { } cmd && GitCommitStep.IsMatch(cmd) && (Names(t.Cwd, repo) || Names(cmd, repo))
-            && (t.CompletedAt is null || t.CompletedAt >= c.AtUtc - OwnCommitSlack));
+            && (t.Background || t.BackgroundTaskId is not null || t.CompletedAt is null || t.CompletedAt >= c.AtUtc - OwnCommitSlack));
         return commits.Where(c => c.Session != session || Made(c)).ToList();
     }
 

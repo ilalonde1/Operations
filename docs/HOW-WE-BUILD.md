@@ -56,7 +56,7 @@ close it on the measurement and write no fix.
 
 **The hard-problem lane** (board row 2251; Ian 20 Nov: "TARGET tough problems ... codex targeted just at those hard but
 focused problems"). The LEDGER is the dead-end records: each refuted experiment is `kor record --kind dead-end` with its
-input sha, and RepeatGate refuses repeating one. The TRIGGER is two of them: when a dead-end record makes two or more
+input sha (kor recall can show it to the next session; the kor repeat gate that refused repeating one was cut, D9 26 Dec). The TRIGGER is two of them: when a dead-end record makes two or more
 current dead ends in the module on one subject (a shared name stem or board row, plus shared content words), the stall
 guard names the problem HARD - a notice, not a refusal. The BRIEF is one `docs/codex/CODEX-HARD-<topic>.md` in the
 repo with the evidence pack (the dead-end ids and their input shas), on the KOR.Drafter

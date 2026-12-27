@@ -73,7 +73,7 @@ public static class GateCatalog
         ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true), new GateName(WholeGate.GuardName, true) },
         ["kor whole"] = new[] { new GateName(WholeGate.GuardName, true) },
         ["kor start-docs"] = new[] { new GateName(StartDocs.GuardName, true) },
-        // kor repeat (row 1998) is cut (D9, Ian 26 Dec #164098): its verb and its settings lines are gone
+        // kor repeat (row 1998) is cut (D9, Ian 26 Dec #164098): its verb and Operations' settings line are gone (Framework's goes with the install)
         // capture-check blocks a turn until its findings are recorded, logged as 'capture-check' since D9 item (d) (it logged
         // nothing before); the absence claim guard it ran is cut (D9, #164098)
         ["kor capture-check"] = new[] { new GateName(Capture.SessionCapture.GuardName, true) },

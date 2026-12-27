@@ -70,7 +70,7 @@ public static partial class Program
     {
         var repo = h.Cwd is not null && Directory.Exists(h.Cwd) && Git.TopLevelFast(h.Cwd) is { } top ? Git.ModuleOf(top) : null;
         return StallStore.LogGuardRefusal(board, SessionCapture.GuardName, $"row 1393 capture-ask brain.Event #{d.AskEventId}", h.SessionId, repo,
-                                          BrainStore.Clip(d.Reason, 400) ?? "");
+                                          d.Reason ?? "");   // ForGuardLog masks, then cuts to 400 (review 7064)
     }
 
     /// <summary>

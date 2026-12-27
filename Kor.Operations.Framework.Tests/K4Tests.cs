@@ -144,6 +144,12 @@ public class K4Tests
         // a call that finished before the commit made it is not its maker; no transcript keeps every commit (the old ask)
         Assert.Empty(SessionCapture.OwnCommits(new List<StoredEvent> { own }, s, h, _ => new[] { Shell(calls[0].Command!, calls[0].Cwd!, t.AddMinutes(-5)) }));
         Assert.Equal(2, SessionCapture.OwnCommits(new List<StoredEvent> { own, helper }, s, h, _ => null).Count);
+        // review 7068: a commit message's word and git merge-base are no maker; a background commit is open-ended
+        Assert.Empty(SessionCapture.OwnCommits(new List<StoredEvent> { helper }, s, h,
+            _ => new[] { Shell("git commit -m \"fix Operations-fb docs\"", "C:/x", t.AddSeconds(5)),
+                         Shell("git -C C:/p/Operations-fb merge-base HEAD origin/develop", "C:/x", t.AddSeconds(5)) }));
+        var bg = new TurnCapture.ToolCall(1, "b", "Bash", "dotnet test && git -C \"C:/p/Operations\" commit -qm x", "C:/x", true, null, false, "task1") { CompletedAt = t.AddMinutes(-9) };
+        Assert.Single(SessionCapture.OwnCommits(new List<StoredEvent> { own }, s, h, _ => new[] { bg }));
     }
 
     // 2

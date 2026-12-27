@@ -925,17 +925,15 @@ public static class StallGuard
         return null;
     }
 
-    /// <summary>Whether every word before index <paramref name="program"/> only launches it: PowerShell's call operators
-    /// (&amp;, .), env / command / exec, a VAR=value assignment, or timeout with its duration (`timeout 60 "$K" record`).</summary>
+    /// <summary>Whether the word at <paramref name="program"/> is the step's program: after a PowerShell `$out =` and call
+    /// operator (&amp;, .), the prefixes <see cref="PlanReview.Oq.CommandIndex"/> skips (VAR=value, env/command/exec,
+    /// timeout and its duration, nice/sudo, time, nohup). Missed: `timeout -k 5 60 kor ...` (CommandIndex does not skip
+    /// timeout's flags) - that dead end gets no HARD notice.</summary>
     private static bool OnlyLaunchersBefore(List<string> w, int program)
     {
-        for (var k = 0; k < program; k++)
-        {
-            if (w[k] is "&" or "." or "env" or "command" or "exec" || Regex.IsMatch(w[k], @"\A\w+=")) continue;
-            if (w[k] == "timeout") { if (k + 1 < program && Regex.IsMatch(w[k + 1], @"\A\d+(?:\.\d+)?[smhd]?\z")) k++; continue; }
-            return false;
-        }
-        return true;
+        var start = w.Count > 2 && w[0].StartsWith('$') && w[1] == "=" ? 2 : 0;
+        if (start < w.Count && w[start] is "&" or ".") start++;
+        return start <= program && start + PlanReview.Oq.CommandIndex(w.Skip(start).ToList()) == program;
     }
 
     private static HashSet<string> HardRows(DeadEnd d) =>

@@ -81,7 +81,7 @@ public static class CapabilityClaimGuard
                 {
                     if (m.Index >= at) break;
                     var before = text[Math.Max(0, m.Index - 120)..m.Index];
-                    if (AbsenceClaimGuard.Excused(text, m.Index, m.Index + m.Length, before, session: false)) continue;
+                    if (AbsenceClaimGuard.Excused(text, m.Index, m.Index + m.Length, before)) continue;
                     var after = text[(m.Index + m.Length)..Math.Min(text.Length, m.Index + m.Length + 40)];
                     if (AbsenceClaimGuard.YetAfter.IsMatch(after) || AbsenceClaimGuard.YetBefore.IsMatch(before)) continue;
                     first = new Hit(cls, AbsenceClaimGuard.Squash(m.Value), AbsenceClaimGuard.SentenceOf(text, m.Index, m.Index + m.Length));
