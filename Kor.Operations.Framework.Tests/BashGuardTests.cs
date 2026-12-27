@@ -454,6 +454,12 @@ public sealed class BashGuardTests : IDisposable
         Assert.Null(D("Bash", $"cd \"{wt}\" && git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{wt}\" && git clean -fdx", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && git clean -fdx", Ctx()));
+        // review 7082: a failed add or cd joined by ';' would leave the reset in the main checkout
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new; git reset --hard HEAD", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && git log -1; git reset --hard HEAD", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && for c in a b; do echo $c; done; git reset --hard HEAD", Ctx()));
+        // 22338's loop shape, under the && from the cd, still passes (the earlier assertion); and one inside an if
+        Assert.Null(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && if true; then git log -1; git reset -q --hard HEAD; fi", Ctx()));
     }
 
     [Fact]

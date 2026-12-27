@@ -419,10 +419,30 @@ public static partial class BashGuard
             if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir)
                 && Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "status", "--porcelain") is { Ok: true } st && st.Stdout!.Trim().Length == 0)
                 continue;
-            if (reset && dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)) continue;
+            if (reset && dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)
+                && OnlyIfTheCdWorked(pieces, k)) continue;
             return Refuse(ResetReason, head);
         }
         return null;
+    }
+
+    /// <summary>Review 7082: the reset runs only if the last cd before it worked - the cd is joined by &amp;&amp; and so is every step
+    /// after it at the top level, up to the reset; steps inside a for/while/until/if/case that the &amp;&amp; guards may use ; (22338:
+    /// `cd ../x &amp;&amp; for c in ...; do ...; git reset -q --hard HEAD; done`). A failed `git worktree add` leaves no folder, so the
+    /// cd fails and the reset never runs in the checkout the command started in.</summary>
+    private static bool OnlyIfTheCdWorked(List<Piece> pieces, int k)
+    {
+        var cd = Enumerable.Range(0, k).LastOrDefault(x => ChangeDir.IsMatch(pieces[x].Head), -1);
+        if (cd < 0 || pieces[cd].After != "&&") return false;
+        var depth = 0;
+        for (var x = cd + 1; x < k; x++)
+        {
+            var h = pieces[x].Head;
+            if (Regex.IsMatch(h, @"\A(?:for|while|until|if|select|case)\b", RegexOptions.None, Rx)) depth++;
+            else if (Regex.IsMatch(h, @"\A(?:done|fi|esac)\b", RegexOptions.None, Rx)) depth--;
+            if (depth <= 0 && pieces[x].After != "&&") return false;
+        }
+        return true;
     }
 
     private static readonly Regex WorktreeAdd = new(@"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+))?\s+worktree\s+add\b(?<rest>.*)\z", RegexOptions.Singleline | I, Rx);

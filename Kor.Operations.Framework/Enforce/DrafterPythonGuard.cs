@@ -457,7 +457,6 @@ public static class DrafterPythonGuard
         return words.Count == 1 && BashAnyAssign.Match(s) is { Success: true } c ? (c.Groups["n"].Value, null) : null;
     }
 
-
     private static string Clip(string s)
     {
         var one = s.Split('\n')[0];
