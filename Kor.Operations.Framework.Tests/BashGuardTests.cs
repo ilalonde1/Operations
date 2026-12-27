@@ -445,6 +445,12 @@ public sealed class BashGuardTests : IDisposable
         // MustRefuse: the main checkout however clean, a dirty worktree, a missing folder no step makes, a literal $W of the main
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"W=\"{main}\"; cd \"$W\"; git reset -q --hard HEAD", Ctx()));
+        // review 7120: a cd that does not persist to the reset (a subshell, $( ), popd) does not move it out of the main checkout
+        Assert.NotNull(D("Bash", $"(cd \"{wt}\" && git status); git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"x=$(cd \"{wt}\" && pwd); git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"pushd \"{wt}\"; git status; popd; git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"cd \"{wt}\"; cd; git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.Null(D("Bash", $"(cd \"{wt}\" && git reset -q --hard HEAD); git status", Ctx(cwd: main)));   // the reset inside the subshell
         // review 7108: a literal $W overwritten at run time is unknown, not the literal
         Assert.NotNull(D("Bash", $"cd \"{main}\"; W=\"{wt}\"; W=$(git rev-parse --show-toplevel); cd \"$W\"; git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}-nothing\" && git reset -q --hard HEAD", Ctx()));

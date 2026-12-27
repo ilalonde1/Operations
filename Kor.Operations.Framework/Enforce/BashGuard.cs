@@ -421,11 +421,13 @@ public static partial class BashGuard
             // that is clean now, or a folder this same command makes with `git worktree add` (fresh, so nothing to lose)
             // a reset only: `git clean -x` deletes ignored files, which status --porcelain does not list (review 7053)
             var reset = Regex.IsMatch(m.Value, @"\sreset\b", RegexOptions.None, Rx);
-            if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir)
+            // review 7120: only when the cd that put the reset there is still in force at the reset (not in a ( ) or $( ) that
+            // closed before it, not undone by popd); a cd into a folder that exists now does not fail, so ';' after it is safe
+            if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir) && CdInScope(pieces, k)
                 && Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "status", "--porcelain") is { Ok: true } st && st.Stdout!.Trim().Length == 0)
                 continue;
             if (reset && dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)
-                && OnlyIfTheCdWorked(pieces, k)) continue;
+                && CdInScope(pieces, k) && (m.Groups["c"].Success || OnlyIfTheCdWorked(pieces, k))) continue;
             return Refuse(ResetReason, head);
         }
         return null;
@@ -440,13 +442,34 @@ public static partial class BashGuard
         var cd = Enumerable.Range(0, k).LastOrDefault(x => ChangeDir.IsMatch(pieces[x].Head), -1);
         if (cd < 0 || pieces[cd].After != "&&") return false;
         var depth = 0;
+        var parens = 0;   // inside a $( ) or ( ) opened after the cd: its own ; and | are one step of the && chain
         for (var x = cd + 1; x < k; x++)
         {
             var h = pieces[x].Head;
             if (Regex.IsMatch(h, @"\A(?:for|while|until|if|select|case)\b", RegexOptions.None, Rx)) depth++;
             else if (Regex.IsMatch(h, @"\A(?:done|fi|esac)\b", RegexOptions.None, Rx)) depth--;
-            if (depth <= 0 && pieces[x].After != "&&") return false;
+            var after = pieces[x].After;
+            if (after is "(" or "{") { parens++; continue; }
+            if (after is ")" or "}") { if (--parens < 0) return false; continue; }
+            if (depth <= 0 && parens == 0 && after is not ("&&" or "|")) return false;
         }
+        return true;
+    }
+
+    /// <summary>Review 7120: is the last cd before piece k still in force at k? Not when it is a popd / Pop-Location / bare cd, or
+    /// when it sits inside a ( ), $( ) or { } (PowerShell) that closes before k (a subshell's cd does not persist). No cd: true
+    /// (the hook's cwd or git -C decides). DOES NOT model: cd inside a function body, exec, or a cd in a sourced script.</summary>
+    private static bool CdInScope(List<Piece> pieces, int k)
+    {
+        var depthAt = new int[k + 1];
+        for (var x = 0; x < k; x++)
+            depthAt[x + 1] = depthAt[x] + (pieces[x].After is "(" or "{" ? 1 : pieces[x].After is ")" or "}" ? -1 : 0);
+        var c = Enumerable.Range(0, k).LastOrDefault(x => ChangeDir.IsMatch(pieces[x].Head)
+            || Regex.IsMatch(pieces[x].Head, @"\A(?:popd|Pop-Location|cd)\s*\z", I, Rx), -1);
+        if (c < 0) return true;
+        if (!ChangeDir.IsMatch(pieces[c].Head)) return false;
+        for (var x = c + 1; x <= k; x++)
+            if (depthAt[x] < depthAt[c]) return false;
         return true;
     }
 
