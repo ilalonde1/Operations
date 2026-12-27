@@ -132,8 +132,9 @@ public static partial class CommitProofGuard
     /// with a pathspec, those paths against HEAD), the patch kor_review's diff_for cuts at DIFF_CAP characters, without the
     /// commit's own header and message - is over DIFF_CAP is refused before it is made. Allowed: every path a GENERATED output
     /// (settled by rebuild, never sent to a reviewer), or every path a data file (a suffix kor_review stubs or settles as run
-    /// data) - the data's own commit, which is what the refusal asks for. Fails open (allowed): kor_review.py or git unreadable,
-    /// a git timeout. DOES NOT SEE: a commit made by a script or alias; a range of commits each under the cap whose sum is over it
+    /// data) - the data's own commit, which is what the refusal asks for; a merge being concluded (MERGE_HEAD present). Fails
+    /// open (allowed): kor_review.py or git unreadable, a git timeout. DOES NOT SEE: `git add X &amp;&amp; git commit` in ONE command
+    /// (the hook runs before the add, so the index it measures lacks X); a commit made by a script or alias; a range of commits each under the cap whose sum is over it
     /// (kor_review then reviews per commit, which works); the few hundred characters of header and message.</summary>
     private static Refusal? OverTheCap(List<Step> steps, string command, string tool, string? cwd, ReviewWorld? world)
     {
@@ -145,6 +146,9 @@ public static partial class CommitProofGuard
         {
             var dir = Place(command, s, tool, cwd);
             if (dir is null || !Directory.Exists(dir)) continue;
+            // a merge being concluded: kor_review settles a clean merge with no reviewer and shows a merge's own resolution (--cc),
+            // never the incoming side the index diff holds, and a merge cannot be split (review 7052)
+            if (git(dir, new[] { "rev-parse", "-q", "--verify", "MERGE_HEAD" }) is { Length: > 0 }) continue;
             var (all, paths) = CommitScopeGuard.Parse(s.Words.SkipWhile(w => w != "commit").Skip(1).ToList());
             var against = paths.Count > 0 || all ? new[] { "HEAD" } : new[] { "--cached" };
             var spec = paths.Count > 0 ? new[] { "--" }.Concat(paths).ToArray() : Array.Empty<string>();
@@ -157,8 +161,9 @@ public static partial class CommitProofGuard
             if (patch is null || patch.Length <= limits.Cap) continue;
             var data = files.Where(f => limits.DataSuffixes.Contains(Path.GetExtension(f))).ToList();
             return new(CapRule,
-                $"this commit's diff is {patch.Length:N0} characters, over kor_review's DIFF_CAP of {limits.Cap:N0} ({KorReviewPath}): a reviewer is shown a cut " +
-                "diff and can never approve it (seen gate), and the review is paid for anyway (lesson #164281). Split it: commit the data files on their own " +
+                $"this commit's diff is {patch.Length:N0} characters, over kor_review's DIFF_CAP of {limits.Cap:N0} ({KorReviewPath}): kor_review then splits it " +
+                "by path group, and a file whose own diff is over the cap is shown cut and can never be approved (seen gate) - paid for anyway (lesson #164281, " +
+                "reviews 7021/7023). Split it: commit the data files on their own " +
                 $"(a commit of only data or generated files passes) and the code in another. {(data.Count > 0 ? $"Data here: {string.Join(", ", data.Take(8))}{(data.Count > 8 ? $" (+{data.Count - 8} more)" : "")}." : "No data files are staged: split the code by piece.")}");
         }
         return null;

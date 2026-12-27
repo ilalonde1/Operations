@@ -449,6 +449,11 @@ public sealed class BashGuardTests : IDisposable
         File.WriteAllText($"{wt}/a.txt", "uncommitted\n");
         Assert.NotNull(D("Bash", $"cd \"{wt}\" && git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", "git clean -fdx", Ctx(cwd: main)));
+        // review 7053: a git clean is not a reset - in a clean linked worktree it would still delete ignored files
+        G(wt, "checkout", "--", "a.txt");
+        Assert.Null(D("Bash", $"cd \"{wt}\" && git reset -q --hard HEAD", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{wt}\" && git clean -fdx", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git worktree add --detach ../x-new HEAD; cd ../x-new && git clean -fdx", Ctx()));
     }
 
     [Fact]
@@ -465,6 +470,10 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"cd \"{main}\" && f=b.txt; git checkout -- $f", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- a.txt b.txt", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        // review 7053: the opposite list, and a harmless listing vouching for another pipeline across a ';'
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep -v '^ D' | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D'; git -C \"$O\" status --porcelain | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | sed s/a/b/ | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         File.WriteAllText($"{main}/a.txt", "staged\n");
         G(main, "add", "a.txt");
         File.Delete($"{main}/a.txt");

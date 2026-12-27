@@ -48,6 +48,11 @@ public sealed partial class CommitProofGuardTests
         File.WriteAllText($"{_t}/a/msg.txt", $"x\n\nClaude-Session: {Fe}\n");
         Assert.Null(R5($"git commit -q -F msg.txt && {Quoted}", repo));
         Assert.Null(R5($"git commit -q -m x && {Quoted}", repo));            // no trailer on the new commit, one on its parent
+        // review 7052: the other spellings of the message option are read too
+        Assert.Equal("R5", R5($"git commit -qam \"x\n\nClaude-Session: {Lead}\" && {Quoted}", repo));
+        Assert.Equal("R5", R5($"git commit -q --message=\"x\n\nClaude-Session: {Lead}\" && {Quoted}", repo));
+        File.WriteAllText($"{_t}/a/msg2.txt", $"x\n\nClaude-Session: {Lead}\n");
+        Assert.Equal("R5", R5($"git commit -q --file=msg2.txt && {Quoted}", repo));
     }
 
     /// <summary>A board that also answers the 'changes' episode query with the given rows.</summary>
@@ -142,6 +147,12 @@ public sealed partial class CommitProofGuardTests
         Assert.Null(R6("git commit -q -m bundle", r));
         Stage(r, "src/Big.cs", 200);
         Assert.Equal(CommitProofGuard.CapRule, R6("git commit -q -m bundle-and-code", r));
+        // review 7052: concluding a merge is not refused (kor_review settles or reviews its own resolution only)
+        var head = Git.Run(r, TimeSpan.FromSeconds(30), "rev-parse", "HEAD")!.Trim();
+        File.WriteAllText($"{r}/.git/MERGE_HEAD", head + "\n");
+        Assert.Null(R6("git commit -q --no-edit", r));
+        File.Delete($"{r}/.git/MERGE_HEAD");
+        Assert.Equal(CommitProofGuard.CapRule, R6("git commit -q --no-edit", r));
         // fails open: kor_review.py unreadable, or no DIFF_CAP in it; not a commit
         Assert.Null(R6("git commit -q -m big", r, null));
         Assert.Null(R6("git commit -q -m big", r, "CAP = 1\n"));

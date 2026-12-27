@@ -236,15 +236,27 @@ public static partial class CommitProofGuard
     {
         var w = s.Words;
         var text = new System.Text.StringBuilder();
-        for (var i = 0; i + 1 < w.Count; i++)
+        void FromFile(string name)
         {
-            if (w[i] is "-m" or "--message") text.Append(w[i + 1]).Append('\n');
-            else if (w[i] is "-F" or "--file")
-            {
-                if (w[i + 1] == "-") text.Append(command[Math.Min(command.Length, s.Start)..]).Append('\n');
-                else if (CoordinatorRoleGuard.Resolve(w[i + 1], dir) is { } f && File.Exists(f))
-                    try { text.Append(File.ReadAllText(f)).Append('\n'); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            }
+            if (name == "-") text.Append(command[Math.Min(command.Length, s.Start)..]).Append('\n');
+            else if (CoordinatorRoleGuard.Resolve(name, dir) is { } f && File.Exists(f))
+                try { text.Append(File.ReadAllText(f)).Append('\n'); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        // -m X, -amX? no: git takes -m's value as the next word or the rest of a cluster (-qmX); --message=X, --file=X (review 7052)
+        for (var i = 0; i < w.Count; i++)
+        {
+            var x = w[i];
+            if (x.StartsWith("--message=", StringComparison.Ordinal)) { text.Append(x[10..]).Append('\n'); continue; }
+            if (x.StartsWith("--file=", StringComparison.Ordinal)) { FromFile(x[7..]); continue; }
+            var opt = x is "--message" ? 'm' : x is "--file" ? 'F' : '\0';
+            string? rest = null;
+            if (opt == '\0' && x.Length > 1 && x[0] == '-' && x[1] != '-')
+                for (var k = 1; k < x.Length; k++)
+                    if (x[k] is 'm' or 'F') { opt = x[k]; rest = k + 1 < x.Length ? x[(k + 1)..] : null; break; }
+            if (opt == '\0') continue;
+            var value = rest ?? (i + 1 < w.Count ? w[++i] : null);
+            if (value is null) continue;
+            if (opt == 'm') text.Append(value).Append('\n'); else FromFile(value);
         }
         var all = SessionLine.Matches(text.ToString());
         return all.Count > 0 ? all[^1].Groups["v"].Value : "";

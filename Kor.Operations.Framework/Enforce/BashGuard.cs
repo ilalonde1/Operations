@@ -382,8 +382,9 @@ public static partial class BashGuard
     // ---- 3. git reset --hard / git clean --------------------------------------------------------------------------------
 
     public const string ResetReason =
-        "git reset --hard / git clean destroys uncommitted work with no undo. Use: git stash push. Allowed since 14 Dec: in a " +
-        "clean agent worktree (.claude/worktrees/agent-*, git status shows nothing), where there is nothing to lose.";
+        "git reset --hard / git clean destroys uncommitted work with no undo. Use: git stash push. Allowed: in a clean agent " +
+        "worktree (.claude/worktrees/agent-*, git status shows nothing), where there is nothing to lose; since 26 Dec (D9) a " +
+        "reset --hard (not a clean) in any clean linked worktree, or in one this same command makes with git worktree add.";
 
     private static readonly Regex ResetCall = new(
         @"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+))?\s+(?:reset\b(?=[^\n]*?\s--hard\b)|clean\s+-\w*[dfx])", I, Rx);
@@ -392,9 +393,11 @@ public static partial class BashGuard
     /// NARROWED 14 Dec (judged 0 R / 5 W since 21 Nov): 4 were helpers resetting their own fresh agent worktree to the base
     /// commit, 1 a mention in a node argument. CHECKS: a top-level `git [-C d] reset ... --hard` or `git clean -[dfx]`.
     /// ALLOWS: a target folder under .claude/worktrees/agent-* that is clean (git status --porcelain prints nothing) or no
-    /// longer exists (the command fails at cd and destroys nothing). A mention in quotes is no segment.
-    /// DOES NOT: check the worktree belongs to THIS agent (a clean worktree has nothing to lose either way); allow a reset in
-    /// any other folder, however clean. SAME-CLASS MISS: git checkout -f / git switch --discard-changes destroy work too and are
+    /// longer exists (the command fails at cd and destroys nothing). A mention in quotes is no segment. D9 W15.1 (26 Dec): also a
+    /// `reset --hard` - never a `git clean`, whose -x deletes ignored files git status does not list - in any linked worktree (its
+    /// .git is a file) whose status is clean, or in a folder a `git worktree add` earlier in the command makes; $W is expanded.
+    /// DOES NOT: check the worktree belongs to THIS agent (a clean worktree has nothing to lose either way); allow a reset in a
+    /// main checkout, however clean; see ignored files (a reset keeps them). SAME-CLASS MISS: git checkout -f / git switch --discard-changes destroy work too and are
     /// not looked at.
     /// </summary>
     internal static Refusal? HardReset(string command, Shell shell, List<Piece> pieces, Context ctx)
@@ -411,10 +414,12 @@ public static partial class BashGuard
                 continue;
             // D9 W15.1 (F5.3: 21371, 22338, 22768, 23220 - named fin-* worktrees): any LINKED worktree (its .git is a file)
             // that is clean now, or a folder this same command makes with `git worktree add` (fresh, so nothing to lose)
-            if (dir is not null && Directory.Exists(dir) && InWorktree(dir)
+            // a reset only: `git clean -x` deletes ignored files, which status --porcelain does not list (review 7053)
+            var reset = Regex.IsMatch(m.Value, @"\sreset\b", RegexOptions.None, Rx);
+            if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir)
                 && Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "status", "--porcelain") is { Ok: true } st && st.Stdout!.Trim().Length == 0)
                 continue;
-            if (dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)) continue;
+            if (reset && dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)) continue;
             return Refuse(ResetReason, head);
         }
         return null;
@@ -446,7 +451,9 @@ public static partial class BashGuard
     }
 
     private static readonly Regex DeletedList = new(
-        @"(?:status\s+--porcelain[^|\n]*\|\s*grep\s+(?:-\w+\s+)*['""]\^ D['""]|ls-files\s+(?:-\w+\s+)*(?:-d|--deleted)\b|diff\s+(?:--\S+\s+)*--diff-filter=D\b)", I, Rx);
+        // exactly these listings, no other flag (review 7053: `grep -v '^ D'` is the opposite list); then at most `| cut -c N-`
+        // and straight into the loop, in ONE pipeline (no ; or & between: a harmless listing must not vouch for another)
+        @"(?:status\s+--porcelain\s*\|\s*grep\s+['""]\^ D['""]|ls-files\s+(?:-d|--deleted)|diff\s+--name-only\s+--diff-filter=D)(?:\s*\|\s*cut\s+-c\s*\d+-)?\s*\|\s*", I, Rx);
 
     /// <summary>D9 W15.2 (F5.5, 20803): a restore that loses nothing - every path tracked, MISSING from the working tree and with
     /// its index entry the same as HEAD's (the restored file is exactly the committed one, and no working-tree edit exists to be
@@ -460,7 +467,7 @@ public static partial class BashGuard
             if (Regex.Match(p, @"\A\$\{?(?<n>[A-Za-z_]\w*)\}?\z", RegexOptions.None, Rx) is { Success: true } v)
             {
                 var n = Regex.Escape(v.Groups["n"].Value);
-                if (!Regex.IsMatch(command, DeletedList + @"[^\n]*\|\s*while\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?" + n + @"\b", I, Rx)) return false;
+                if (!Regex.IsMatch(command, DeletedList + @"while\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?" + n + @"\b", I, Rx)) return false;
                 continue;
             }
             if (p.Contains('$') || p.IndexOfAny(new[] { '*', '?', '[' }) >= 0) return false;

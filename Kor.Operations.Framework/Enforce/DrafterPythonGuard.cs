@@ -165,7 +165,7 @@ public static class DrafterPythonGuard
                     continue;
                 }
                 var sctx = ctx with { Shell = seg.Shell };
-                var (words, redirects) = Parse(Expand(seg.Text, mine), seg.Shell);
+                var (words, redirects) = Parse(Whole.WholeGate.Expand(seg.Text, mine), seg.Shell);   // the shared expander (review 7047)
                 // replay 3 Dec (session 6bc580ba): `git show <rev>:<path> > x.py` copies a tracked file out to READ it - existing
                 // code, not new code - so its redirect is not a widened refusal (inside an enrolled checkout the original rule stands)
                 var gitShow = GitShowOfABlob(words);
@@ -457,24 +457,6 @@ public static class DrafterPythonGuard
         return words.Count == 1 && BashAnyAssign.Match(s) is { Success: true } c ? (c.Groups["n"].Value, null) : null;
     }
 
-    /// <summary>D9 W9.5: $NAME and ${NAME} replaced by a literal value assigned earlier in the same command (outside single
-    /// quotes, which keep $ literal in both shells). An unknown variable stays as written, so the path is not read.</summary>
-    internal static string Expand(string seg, IReadOnlyDictionary<string, string> vars)
-    {
-        if (vars.Count == 0 || !seg.Contains('$')) return seg;
-        var sb = new StringBuilder();
-        var sq = false;
-        for (var i = 0; i < seg.Length; i++)
-        {
-            var ch = seg[i];
-            if (ch == '\'') { sq = !sq; sb.Append(ch); continue; }
-            if (ch != '$' || sq) { sb.Append(ch); continue; }
-            var m = Regex.Match(seg[(i + 1)..], @"\A(?:\{(?<n>[A-Za-z_]\w*)\}|(?<n>[A-Za-z_]\w*))");
-            if (m.Success && vars.TryGetValue(m.Groups["n"].Value, out var val)) { sb.Append(val); i += m.Length; continue; }
-            sb.Append(ch);
-        }
-        return sb.ToString();
-    }
 
     private static string Clip(string s)
     {
