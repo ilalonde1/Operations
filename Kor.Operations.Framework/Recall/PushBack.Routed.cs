@@ -28,14 +28,19 @@ namespace Kor.Operations.Framework.Recall;
 /// ROUND 2 (26 Dec, before the fresh replay): the first rule refused 5 of 17,384 turn-final replies in the three repos before 19 Dec,
 /// judged 0 right (a PC question on "pile, capacity", a Revit tag-family question, two questions on what a colleague's software does,
 /// a ten-item engineer list merged into one sentence and classed reviewer). Strong terms, the judgement ask and the length cap are
-/// from those five; the 19-26 Dec window gave 0 refusals in 846 replies.
+/// from those five (a second reader judged all five wrong too: in three Ian had asked to be asked); the 19-26 Dec window gave 0
+/// refusals in 846 replies. MEASURED after round 2, on a FRESH set never read while building (1,779 transcripts in 270 other
+/// project folders, 2,793 replies): 0 refusals. So precision on real refusals is not yet measured; the row's 3-day live judging is.
 /// One refusal per reply per question set (key "routed:" + hash), never under stop_hook_active (the hook skips it).
 ///
 /// DOES NOT: judge whether the engineer or reviewer could really answer it; check that a ruling or review was then written (the
 /// refusal says how, nothing confirms it); see a question without '?' ("Tell me which reading you want."); see an engineer's
 /// question whose line names fewer than two terms ("Which reading should the report use?" alone on its line), or none strong, or
 /// that is not phrased as a judgement ("Can you tell me the drift limit for Rd 4.0?"); read a question in a quote or code span;
-/// judge SubagentStop or peer turns; judge a drafter's question (tag families, view names): it goes to Ian.
+/// judge SubagentStop or peer turns; judge a drafter's question (tag families, view names): it goes to Ian. NOR a reply written
+/// after ANY Stop hook's refusal: Program.Recall.cs returns before PushBack when Claude Code sets stop_hook_active (so the push-back
+/// cannot loop), so when capture-check, the promise check or rule 1-4 has refused once, the rewritten reply reaches Ian unjudged,
+/// question and all.
 /// SAME-CLASS MISS: "Should I run the drift check with Rd 4.0 or 3.5?" passes, because 'run' is an Ian word, though the choice of
 /// Rd is the engineer's.
 /// </summary>
