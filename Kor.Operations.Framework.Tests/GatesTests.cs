@@ -13,7 +13,8 @@ namespace Kor.Operations.Framework.Tests;
 /// a GuardRefusal name no source carries is listed as unmapped; a gate with 0 refusals is listed; every counted refusal
 /// lands on exactly one row and the totals are the rows' sums; kor-enforce refusals split per check, a retired check and a
 /// rule naming no check each on their own row; the window edge with -07:00 rows is decided by instant; logs nothing is
-/// marked both ways; vw_GuardWeek agreement; --repo; and, against this repo's SOURCE, every guard-name constant compiled
+/// marked both ways; vw_GuardWeek agreement; --repo; rule 4 (FLAGGED FOR CUT at more than a third of judged refusals wrong,
+/// exactly a third not, 0 judged says unjudged, an unwired gate says already unwired); and, against this repo's SOURCE, every guard-name constant compiled
 /// into kor is carried by a verb and lives in the file kor gates names, and no LogGuardRefusal call passes a literal name.
 /// DOES NOT COVER: the live read (run by hand: kor gates --text); a guard name built at run time or passed through a
 /// variable or tuple other than a const (the literal scan sees only LogGuardRefusal(x, "..."); a tuple like
@@ -264,6 +265,55 @@ public class GatesTests
         Assert.Equal("c", launch.Sources);
         Assert.Contains(launch.Notes, n => n == "not a hook: runs when kor launch is run");
         Assert.DoesNotContain(r.Gates, g => g.Notes.Any(n => n.Contains("no kor verb")));
+    }
+
+    // ---- Ian's rule 4 (26 Dec, #164099): more than a third of the JUDGED refusals wrong is flagged for cut ------------------
+
+    [Theory]
+    [InlineData(2, 1, 0, null, null)]                                                         // exactly one third: not flagged
+    [InlineData(4, 2, 0, null, null)]                                                         // exactly one third again
+    [InlineData(1, 1, 0, GateList.FlaggedForCut, "FLAGGED FOR CUT: wrong 1 of 2 judged, 0 unjudged")]
+    [InlineData(0, 3, 0, GateList.FlaggedForCut, "FLAGGED FOR CUT: wrong 3 of 3 judged, 0 unjudged")]   // all wrong
+    [InlineData(0, 1, 12, GateList.FlaggedForCut, "FLAGGED FOR CUT: wrong 1 of 1 judged, 12 unjudged")] // never divided by all refusals
+    [InlineData(0, 0, 5, GateList.UnjudgedOnly, "unjudged: wrong 0 of 0 judged, 5 unjudged")]  // 0 judged: says unjudged
+    [InlineData(5, 1, 3, null, "wrong 1 of 6 judged, 3 unjudged")]                             // under the line, still says unjudged
+    [InlineData(0, 0, 0, null, null)]
+    public void RuleFourFlagsOnJudgedRefusalsOnly(int right, int wrong, int unjudged, string? verdict, string? text)
+    {
+        Assert.Equal((verdict, text), GateList.VerdictOf(right, wrong, unjudged, wired: true));
+    }
+
+    [Fact]
+    public void RuleFourFlagsAWiredGateAndSaysAlreadyUnwiredForOneThatIsGone()
+    {
+        var rows = new[]
+        {
+            // bash (wired: settings hook + kor enforce): 1 right, 1 wrong, 12 unjudged -> flagged
+            Row("bash", judgement: "right"), Row("bash", judgement: "wrong"),
+            // api (wired): 2 right 1 wrong -> exactly a third, not flagged
+            Row("api", judgement: "right"), Row("api", judgement: "right"), Row("api", judgement: "wrong"),
+            // a guard nothing carries any more (a cut gate's old rows): all wrong -> already unwired, never flagged
+            Row("old-cut-guard", judgement: "wrong"), Row("old-cut-guard", judgement: "wrong"),
+            // a retired check: wrong -> already unwired
+            Row(CheckStore.Guard, CheckStore.RuleName(5), "wrong"),
+            // a live check with only unjudged rows
+            Row(CheckStore.Guard, CheckStore.RuleName(964)),
+        }.Concat(Enumerable.Range(0, 12).Select(_ => Row("bash"))).ToArray();
+        var r = Build(rows);
+        Assert.Equal((GateList.FlaggedForCut, "FLAGGED FOR CUT: wrong 1 of 2 judged, 12 unjudged"), (Of(r, "bash").Verdict, Of(r, "bash").VerdictText));
+        Assert.Null(Of(r, "api").Verdict);
+        Assert.Equal(GateList.AlreadyUnwired, Of(r, "old-cut-guard").Verdict);
+        Assert.Equal("already unwired: wrong 2 of 2 judged, 0 unjudged", Of(r, "old-cut-guard").VerdictText);
+        Assert.Equal(GateList.AlreadyUnwired, Of(r, "brain.Check #5").Verdict);
+        Assert.Equal(GateList.UnjudgedOnly, Of(r, "brain.Check #964").Verdict);
+        Assert.Equal(1, r.Totals.FlaggedForCut);
+        var text = GateList.Text(r);
+        Assert.Contains(text, l => l.StartsWith("bash ", StringComparison.Ordinal) && l.Contains("| FLAGGED FOR CUT: wrong 1 of 2 judged, 12 unjudged"));
+        Assert.Contains(text, l => l.StartsWith("old-cut-guard ", StringComparison.Ordinal) && l.Contains("already unwired") && !l.Contains("FLAGGED"));
+        Assert.Contains(text, l => l.StartsWith("brain.Check #964 ", StringComparison.Ordinal) && l.Contains("| unjudged: wrong 0 of 0 judged, 1 unjudged"));
+        Assert.Contains("FLAGGED FOR CUT: 1 of", text[^1]);
+        Assert.Contains("bash (1 of 2)", text[^1]);
+        Assert.Contains("flagged, not cut", text[^1]);
     }
 
     // ---- against this repo's source -------------------------------------------------------------------------------------

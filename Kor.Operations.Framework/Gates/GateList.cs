@@ -19,11 +19,16 @@ public sealed record GateInputs(
 
 /// <summary>One gate row: where it comes from (Sources: h settings hook, g git hook, k live check, c compiled guard name,
 /// r refused in the window), what carries it, when it fires, in which repos, and its refusals in the window.</summary>
+/// <param name="Verdict">Ian's rule 4 (26 Dec, #164099) read off the window's judged refusals (<see cref="GateList.VerdictOf"/>):
+/// null, <see cref="GateList.FlaggedForCut"/>, <see cref="GateList.AlreadyUnwired"/> or <see cref="GateList.UnjudgedOnly"/>;
+/// <paramref name="VerdictText"/> carries the counts beside it.</param>
 public sealed record Gate(string Name, string Sources, IReadOnlyList<string> Carriers, IReadOnlyList<string> Fires,
                           IReadOnlyList<string> Repos, int Refusals, int Right, int Wrong, int Unjudged,
-                          bool Unmapped, bool LogsNothing, int? CheckId, string? Compiled, IReadOnlyList<string> Notes);
+                          bool Unmapped, bool LogsNothing, int? CheckId, string? Compiled, IReadOnlyList<string> Notes,
+                          string? Verdict = null, string? VerdictText = null);
 
-public sealed record GateTotals(int Gates, int LiveRepos, int Refusals, int Right, int Wrong, int Unjudged, int Unmapped, int LogsNothing);
+public sealed record GateTotals(int Gates, int LiveRepos, int Refusals, int Right, int Wrong, int Unjudged, int Unmapped, int LogsNothing,
+                                int FlaggedForCut = 0);
 
 public sealed record GateReport(IReadOnlyList<Gate> Gates, GateTotals Totals, int Days, DateTimeOffset Since, string? Repo,
                                 IReadOnlyList<string> SourceLines);
@@ -34,7 +39,9 @@ public sealed record GateReport(IReadOnlyList<Gate> Gates, GateTotals Totals, in
 /// Rules: every refusal in the window lands on exactly one row (the totals are the rows' sum); kor-enforce's refusals are
 /// split per check by GuardRefusal.Rule ("brain.Check #N"), a rule naming no live check gets its own row, said, and one
 /// that names no check at all lands on "kor-enforce (rule names no check)"; a guard name no other source knows is a row
-/// marked unmapped, never dropped; a gate with no GuardRefusal call, or whose name has no row ever, is marked logs nothing.
+/// marked unmapped, never dropped; a gate with no GuardRefusal call, or whose name has no row ever, is marked logs nothing;
+/// a wired gate whose judged refusals in the window are more than a third wrong is printed FLAGGED FOR CUT (Ian's rule 4,
+/// <see cref="VerdictOf"/>) - it flags, it never cuts.
 /// DOES NOT: judge a refusal; see a gate that is neither wired, compiled nor logged; split any guard but kor-enforce by
 /// rule (bash's rules are one row). The --repo filter counts a refusal by its Repo column, so rows logged from a worktree
 /// (Repo 'agent-...' or 'Operations-x') or with no Repo are counted only without --repo.
@@ -199,11 +206,12 @@ public static class GateList
                                   a.Fires.Select(f => $"{f.Key}[{string.Join("|", f.Value)}]").ToList(),
                                   (x.Repo is null ? a.Repos : a.Repos.Where(r => r.Equals(x.Repo, StringComparison.OrdinalIgnoreCase))).ToList(),
                                   a.Refusals, a.Right, a.Wrong, a.Unjudged, a.Unmapped,
-                                  a.Notes.Any(n => n.StartsWith("logs nothing", StringComparison.Ordinal)), a.CheckId, a.Compiled, a.Notes.ToList()))
+                                  a.Notes.Any(n => n.StartsWith("logs nothing", StringComparison.Ordinal)), a.CheckId, a.Compiled, a.Notes.ToList(),
+                                  VerdictOf(a.Right, a.Wrong, a.Unjudged, Wired(a)).Verdict, VerdictOf(a.Right, a.Wrong, a.Unjudged, Wired(a)).Text))
             .ToList();
         var totals = new GateTotals(rows.Count, rows.SelectMany(g => g.Repos).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
                                     rows.Sum(g => g.Refusals), rows.Sum(g => g.Right), rows.Sum(g => g.Wrong), rows.Sum(g => g.Unjudged),
-                                    rows.Count(g => g.Unmapped), rows.Count(g => g.LogsNothing));
+                                    rows.Count(g => g.Unmapped), rows.Count(g => g.LogsNothing), rows.Count(g => g.Verdict == FlaggedForCut));
         var counted = x.Refusals.Count(r => GuardLog.Counted(r, x.Since));
         var test = x.Refusals.Count(r => r.RefusedAt >= x.Since && (GuardLog.IsTest(r.Guard) || GuardLog.IsTest(r.Repo)));
         var sources = new List<string>
@@ -216,6 +224,33 @@ public static class GateList
             (x.Repo is null ? "" : $", {x.Refusals.Count(r => GuardLog.Counted(r, x.Since) && string.Equals(r.Repo, x.Repo, StringComparison.OrdinalIgnoreCase))} with Repo = {x.Repo}"),
         };
         return new GateReport(rows, totals, x.Days, x.Since, x.Repo, sources);
+    }
+
+    public const string FlaggedForCut = "FLAGGED FOR CUT";
+    public const string AlreadyUnwired = "already unwired";
+    public const string UnjudgedOnly = "unjudged";
+
+    // still runs: a settings or git hook carries it, it is a live brain.Check, or a by-hand verb runs it. A gate known only
+    // by its refusals (unmapped), a retired check, or a compiled name nothing runs is already unwired.
+    private static bool Wired(Acc a) =>
+        a.Sources.Contains('h') || a.Sources.Contains('g') || a.Sources.Contains('k') || a.Carriers.Any(c => c.EndsWith(" (by hand)", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Ian's rule 4 (26 Dec 2026, #164099): a gate whose JUDGED refusals in the window are more than a third wrong is flagged
+    /// for cut - wrong / (right + wrong) &gt; 1/3, computed integer-safe as 3 * wrong &gt; right + wrong, never divided by all
+    /// refusals (unjudged ones count for neither side). Exactly one third is not flagged. A gate no longer wired that would
+    /// be flagged says "already unwired" instead. A gate with refusals but none judged says "unjudged" - never flagged.
+    /// Text carries the counts beside the verdict ("wrong 1 of 1 judged, 12 unjudged"); a gate with every refusal judged and
+    /// under the line gets no verdict, and so does one with no refusals. It FLAGS: nothing here cuts or unwires anything.
+    /// DOES NOT: weigh how many refusals were judged (1 wrong of 1 judged flags), or look outside the --days window.
+    /// </summary>
+    public static (string? Verdict, string? Text) VerdictOf(int right, int wrong, int unjudged, bool wired)
+    {
+        var judged = right + wrong;
+        var counts = $"wrong {wrong} of {judged} judged, {unjudged} unjudged";
+        if (judged == 0) return unjudged == 0 ? (null, null) : (UnjudgedOnly, $"{UnjudgedOnly}: {counts}");
+        if (3 * wrong > judged) return wired ? (FlaggedForCut, $"{FlaggedForCut}: {counts}") : (AlreadyUnwired, $"{AlreadyUnwired}: {counts}");
+        return unjudged == 0 ? (null, null) : (null, counts);
     }
 
     /// <summary>The check id in a kor-enforce Rule ("brain.Check #N", CheckStore.RuleName), or null.</summary>
@@ -260,12 +295,18 @@ public static class GateList
         {
             var notes = g.Notes.Count == 0 ? "" : " | " + string.Join("; ", g.Notes);
             var fires = g.Fires.Count == 0 ? "-" : string.Join(" ", g.Fires);
+            var verdict = g.VerdictText is null ? "" : " | " + g.VerdictText;
             l.Add($"{g.Name.PadRight(w)} {g.Refusals,5} {g.Right,5} {g.Wrong,5} {g.Unjudged,5}  {RepoLetters(g.Repos),-7}  {g.Sources,-5}  " +
-                  $"{(g.Carriers.Count == 0 ? "-" : string.Join(", ", g.Carriers))} | {fires}{(g.Compiled is null ? "" : " | " + g.Compiled)}{notes}");
+                  $"{(g.Carriers.Count == 0 ? "-" : string.Join(", ", g.Carriers))} | {fires}{(g.Compiled is null ? "" : " | " + g.Compiled)}{verdict}{notes}");
         }
         var t = rep.Totals;
         l.Add($"gates {t.Gates}, live in {t.LiveRepos} repos, refusals {t.Refusals} (right {t.Right}, wrong {t.Wrong}, unjudged {t.Unjudged}); " +
               $"unmapped {t.Unmapped}; logs nothing {t.LogsNothing}");
+        var flagged = rep.Gates.Where(g => g.Verdict == FlaggedForCut).ToList();
+        l.Add(flagged.Count == 0
+            ? $"{FlaggedForCut}: 0 of {rep.Gates.Count} gates (rule 4: judged refusals in the window more than a third wrong)"
+            : $"{FlaggedForCut}: {flagged.Count} of {rep.Gates.Count} gates (rule 4: judged refusals in the window more than a third wrong) - " +
+              string.Join(", ", flagged.Select(g => $"{g.Name} ({g.Wrong} of {g.Right + g.Wrong})")) + "; flagged, not cut");
         if (extra is not null) l.AddRange(extra);
         return l;
     }
