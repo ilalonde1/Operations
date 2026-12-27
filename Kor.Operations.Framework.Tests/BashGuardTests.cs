@@ -407,4 +407,76 @@ public sealed class BashGuardTests : IDisposable
         using var doc = JsonDocument.Parse("{\"command\":\"dotnet build\",\"description\":\"Run the Data suite\"}");
         Assert.Null(BashGuard.DescriptionFill(doc.RootElement));
     }
+
+    // ---- D9 W15 (D9B-FIX-LIST; Codex response 5 F5.3-F5.6), on real git -------------------------------------------------------
+
+    private static void G(string dir, params string[] args)
+    {
+        var r = Git.Exec(dir, TimeSpan.FromSeconds(60), args);
+        Assert.True(r.Ok, $"git {string.Join(' ', args)}: {r.Stderr}");
+    }
+
+    /// <summary>A real main checkout (a.txt, b.txt committed) and a real linked worktree of it, named like the fin-* worktrees.</summary>
+    private (string Main, string Worktree) RealRepoAndWorktree()
+    {
+        var main = Path.Combine(_tmp, "Operations").Replace('\\', '/');
+        Directory.CreateDirectory(main);
+        G(main, "init", "-q");
+        G(main, "config", "user.email", "t@example.invalid");
+        G(main, "config", "user.name", "t");
+        File.WriteAllText($"{main}/a.txt", "a\n");
+        File.WriteAllText($"{main}/b.txt", "b\n");
+        G(main, "add", "-A");
+        G(main, "-c", "core.hooksPath=nul", "commit", "-q", "-m", "base");
+        var wt = $"{main}-fin-audit";
+        G(main, "worktree", "add", "-q", "-b", "fin-audit", wt);
+        return (main, wt);
+    }
+
+    [Fact]
+    public void D9_AHardResetPasses_InACleanLinkedWorktree_OrOneTheCommandMakes()
+    {
+        var (main, wt) = RealRepoAndWorktree();
+        // MustAllow, the four shapes: 21371/22768 cd into a named worktree; 23220 cd "$W"; git -C; 22338 a worktree made here
+        Assert.Null(D("Bash", $"cd \"{wt}\" && OLD=$(git rev-parse HEAD) && git reset -q --hard HEAD", Ctx()));
+        Assert.Null(D("Bash", $"S=C:/x; W=\"{wt}\"; cd \"$W\"; git reset -q --hard HEAD~0; git log --oneline -1 | cat", Ctx()));
+        Assert.Null(D("Bash", $"git -C \"{wt}\" reset --hard HEAD", Ctx()));
+        Assert.Null(D("Bash", $"cd \"{main}\" && git worktree add --detach \"../Operations-fin-fix22e-scratch\" HEAD 2>&1 | tail -1; cd ../Operations-fin-fix22e-scratch && git reset -q --hard HEAD", Ctx()));
+        // MustRefuse: the main checkout however clean, a dirty worktree, a missing folder no step makes, a literal $W of the main
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git reset -q --hard HEAD", Ctx()));
+        Assert.NotNull(D("Bash", $"W=\"{main}\"; cd \"$W\"; git reset -q --hard HEAD", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{main}-nothing\" && git reset -q --hard HEAD", Ctx()));
+        File.WriteAllText($"{wt}/a.txt", "uncommitted\n");
+        Assert.NotNull(D("Bash", $"cd \"{wt}\" && git reset -q --hard HEAD", Ctx()));
+        Assert.NotNull(D("Bash", "git clean -fdx", Ctx(cwd: main)));
+    }
+
+    [Fact]
+    public void D9_ARestoreOfDeletedTrackedFiles_LosesNothing_AndPasses()
+    {
+        var (main, _) = RealRepoAndWorktree();
+        File.Delete($"{main}/a.txt");
+        // MustAllow: 20803 as called (a loop fed by the deleted list), and the literal path
+        Assert.Null(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' ; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\" && echo \"restored $f\"; done; echo \"---\"; git -C \"$O\" status --porcelain", Ctx()));
+        Assert.Null(D("Bash", $"cd \"{main}\" && git checkout -- a.txt", Ctx()));
+        // MustRefuse kept: 20790 (an existing, edited file), a loop over a list that is not only deletions, a deleted file with a
+        // staged change, an untracked name
+        File.WriteAllText($"{main}/b.txt", "edited\n");
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && f=b.txt; git checkout -- $f", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- a.txt b.txt", Ctx()));
+        Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        File.WriteAllText($"{main}/a.txt", "staged\n");
+        G(main, "add", "a.txt");
+        File.Delete($"{main}/a.txt");
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- a.txt", Ctx()));
+        Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- never.txt", Ctx()));
+    }
+
+    [Fact]
+    public void D9_ThePipefailCaseOf21375_PassesAtThePin()
+    {
+        // F5.6: 21375 does not reproduce here (BashGuard.Pipes.cs reads the grep of Passed!|Failed! as no status keeper only when
+        // pipefail is off - the logged row came from the 21 Dec binary); fixture only, as the fix list says
+        Assert.Null(D("Bash", "cd \"/c/VIsual Studio Projects/Operations-sd-9677/Kor.Operations.App/EngineeringTools.Tests\" && set -o pipefail && for i in 1 2 3; do dotnet test --no-build --filter \"FullyQualifiedName~PublishCaptureChurnTests\" -nologo 2>&1 | grep -E \"Passed!|Failed!\"; grep -E \"previewed|preview |differs:\" \"$TEMP/kor-sd-churn/churn.txt\" | grep -v \"^content\\|^resources\" | cut -c1-200; done", Ctx()));
+    }
 }

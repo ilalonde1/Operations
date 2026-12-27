@@ -182,7 +182,8 @@ public static partial class BashGuard
     private static readonly Regex ChangeDir = new(@"\A(?:cd|Set-Location|sl|pushd|chdir)(?:\s+-(?:Path|LiteralPath))?\s+(?<d>.+?)\s*\z", I, Rx);
 
     /// <summary>The folder a piece runs in: the hook's cwd moved by every cd / Set-Location / pushd piece before it.</summary>
-    internal static string? DirAt(List<Piece> pieces, int index, string? cwd, Shell shell)
+    /// <param name="command">D9 W15: when given, a literal variable assigned earlier in it ($W, ${W}) is expanded in a cd target.</param>
+    internal static string? DirAt(List<Piece> pieces, int index, string? cwd, Shell shell, string? command = null)
     {
         var dir = cwd;
         for (var k = 0; k < index; k++)
@@ -190,7 +191,8 @@ public static partial class BashGuard
             if (ChangeDir.Match(pieces[k].Head) is not { Success: true } cd) continue;
             var w = Words(cd.Groups["d"].Value, shell);
             if (w.Count == 0) continue;
-            dir = dir is null && !Rooted(w[0]) ? null : CommandSegments.ResolvePath(w[0], dir ?? "C:/");
+            var target = command is null ? w[0] : Expand(w[0], command[..Math.Min(command.Length, pieces[k].Start)]);
+            dir = dir is null && !Rooted(target) ? null : CommandSegments.ResolvePath(target, dir ?? "C:/");
         }
         return dir;
     }
@@ -353,13 +355,14 @@ public static partial class BashGuard
             if (StashAll.IsMatch(nBefore) || WholeSave.IsMatch(nBefore)) continue;
             if (paths.Count > 0 && Save.IsMatch(nBefore) &&
                 paths.All(p => Regex.IsMatch(before, @"(?<![\w./\\-])" + Regex.Escape(p) + @"(?![\w./\\-])", RegexOptions.None, Rx))) continue;
-            var dir = DirAt(pieces, k, ctx.Cwd, shell);
+            var dir = DirAt(pieces, k, ctx.Cwd, shell, command);
             if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
-                dir = CommandSegments.ResolvePath(c[0], dir ?? "C:/");
+                dir = CommandSegments.ResolvePath(Expand(c[0], before), dir ?? "C:/");
             var root = GitRoot(dir);
             if (InWorktree(dir)) continue;   // a worktree: not a shared checkout
             if (paths.Count > 0 && paths.All(p => !p.Contains('$')) && OwnPaths(ctx.TranscriptPath, command) is { } own
                 && paths.All(p => own.Contains(p, root, dir))) continue;
+            if (RestoresOnlyDeleted(paths, command, shell, dir)) continue;
             return Refuse(DiscardReason, head);
         }
         return null;
@@ -400,15 +403,73 @@ public static partial class BashGuard
         {
             var head = pieces[k].Head;
             if (ResetCall.Match(head) is not { Success: true } m) continue;
-            var dir = DirAt(pieces, k, ctx.Cwd, shell);
+            var dir = DirAt(pieces, k, ctx.Cwd, shell, command);
             if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
-                dir = CommandSegments.ResolvePath(c[0], dir ?? "C:/");
+                dir = CommandSegments.ResolvePath(Expand(c[0], command[..pieces[k].Start]), dir ?? "C:/");
             if (dir is not null && dir.Replace('\\', '/').Contains("/.claude/worktrees/agent-", StringComparison.OrdinalIgnoreCase)
                 && (!Directory.Exists(dir) || Git.Run(dir, "status", "--porcelain") is { } s && s.Trim().Length == 0))
                 continue;
+            // D9 W15.1 (F5.3: 21371, 22338, 22768, 23220 - named fin-* worktrees): any LINKED worktree (its .git is a file)
+            // that is clean now, or a folder this same command makes with `git worktree add` (fresh, so nothing to lose)
+            if (dir is not null && Directory.Exists(dir) && InWorktree(dir)
+                && Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "status", "--porcelain") is { Ok: true } st && st.Stdout!.Trim().Length == 0)
+                continue;
+            if (dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)) continue;
             return Refuse(ResetReason, head);
         }
         return null;
+    }
+
+    private static readonly Regex WorktreeAdd = new(@"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+))?\s+worktree\s+add\b(?<rest>.*)\z", RegexOptions.Singleline | I, Rx);
+
+    /// <summary>D9 W15.1: does a `git [-C d] worktree add [options] &lt;path&gt;` earlier in the command make <paramref name="dir"/>?</summary>
+    private static bool MadeByWorktreeAdd(string command, Shell shell, List<Piece> pieces, int k, string? cwd, string dir)
+    {
+        var want = Path.GetFullPath(Win(dir)).TrimEnd('\\', '/');
+        for (var j = 0; j < k; j++)
+        {
+            if (WorktreeAdd.Match(pieces[j].Head) is not { Success: true } m) continue;
+            var at = DirAt(pieces, j, cwd, shell, command);
+            if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
+                at = CommandSegments.ResolvePath(Expand(c[0], command[..pieces[j].Start]), at ?? "C:/");
+            var words = Words(m.Groups["rest"].Value, shell);
+            for (var i = 0; i < words.Count; i++)
+            {
+                if (words[i] is "-b" or "-B" or "--reason" or "--orphan") { i++; continue; }
+                if (words[i].StartsWith('-')) continue;
+                var p = CommandSegments.ResolvePath(Expand(words[i], command[..pieces[j].Start]), at ?? "C:/");
+                if (p is not null && string.Equals(Path.GetFullPath(p).TrimEnd('\\', '/'), want, StringComparison.OrdinalIgnoreCase)) return true;
+                break;   // the first plain word is the path
+            }
+        }
+        return false;
+    }
+
+    private static readonly Regex DeletedList = new(
+        @"(?:status\s+--porcelain[^|\n]*\|\s*grep\s+(?:-\w+\s+)*['""]\^ D['""]|ls-files\s+(?:-\w+\s+)*(?:-d|--deleted)\b|diff\s+(?:--\S+\s+)*--diff-filter=D\b)", I, Rx);
+
+    /// <summary>D9 W15.2 (F5.5, 20803): a restore that loses nothing - every path tracked, MISSING from the working tree and with
+    /// its index entry the same as HEAD's (the restored file is exactly the committed one, and no working-tree edit exists to be
+    /// lost); or a loop variable fed only from a list of deleted files (`git status --porcelain | grep '^ D' | ... | while read -r
+    /// f`, `ls-files -d`, `diff --diff-filter=D`). Kept refused: 20790 (`git checkout -- $f` of a file that exists, edited).</summary>
+    private static bool RestoresOnlyDeleted(List<string> paths, string command, Shell shell, string? dir)
+    {
+        if (paths.Count == 0 || dir is null || !Directory.Exists(dir)) return false;
+        foreach (var p in paths)
+        {
+            if (Regex.Match(p, @"\A\$\{?(?<n>[A-Za-z_]\w*)\}?\z", RegexOptions.None, Rx) is { Success: true } v)
+            {
+                var n = Regex.Escape(v.Groups["n"].Value);
+                if (!Regex.IsMatch(command, DeletedList + @"[^\n]*\|\s*while\s+(?:IFS=\S*\s+)?read\s+(?:-r\s+)?" + n + @"\b", I, Rx)) return false;
+                continue;
+            }
+            if (p.Contains('$') || p.IndexOfAny(new[] { '*', '?', '[' }) >= 0) return false;
+            var full = CommandSegments.ResolvePath(p, dir, shell);
+            if (full is null || File.Exists(full) || Directory.Exists(full)) return false;
+            if (Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "ls-files", "--error-unmatch", "--", p) is not { Ok: true }) return false;
+            if (Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "diff", "--cached", "--quiet", "--", p) is not { ExitCode: 0 }) return false;
+        }
+        return true;
     }
 
     // ---- 4. a share path inside an unquoted heredoc ---------------------------------------------------------------------
