@@ -74,8 +74,9 @@ public static class GateCatalog
         ["kor whole"] = new[] { new GateName(WholeGate.GuardName, true) },
         ["kor start-docs"] = new[] { new GateName(StartDocs.GuardName, true) },
         // kor repeat (row 1998) is cut (D9, Ian 26 Dec #164098): its verb and its settings lines are gone
-        // capture-check blocks a turn until its findings are recorded (logs nothing); the absence claim guard it ran is cut (D9, #164098)
-        ["kor capture-check"] = new[] { new GateName("kor capture-check", false) },
+        // capture-check blocks a turn until its findings are recorded, logged as 'capture-check' since D9 item (d) (it logged
+        // nothing before); the absence claim guard it ran is cut (D9, #164098)
+        ["kor capture-check"] = new[] { new GateName(Capture.SessionCapture.GuardName, true) },
         // push-back (R1-R4) refuses once per key and logs nothing (record #151939)
         ["kor recall --push-back"] = new[] { new GateName("kor recall --push-back", false) },
         ["kor budget"] = new[] { new GateName(BudgetStore.GuardName, true) },

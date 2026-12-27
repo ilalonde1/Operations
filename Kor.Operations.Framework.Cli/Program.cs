@@ -373,6 +373,9 @@ public static partial class Program
             RecordStore.RefuseIssueKinds(old, action == "withdraw" ? "withdrawn" : "superseded");
             if (action == "withdraw")
             {
+                // row 9725 review: --by names a successor, and withdraw keeps none - refused, never silently dropped
+                if (o.Get("--by") is { } successor)
+                    throw new ArgumentException($"--by goes with supersede, not withdraw: kor recheck {id} supersede --by {successor} --because \"...\" (withdraw retires it with no replacement)");
                 RecordStore.Withdraw(d, id, by, because);
                 return ($"#{id} withdrawn (retired, no replacement): {because}");
             }
@@ -630,6 +633,8 @@ public static partial class Program
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
         error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");
         error.WriteLine("       kor recheck <id> confirm|supersede|withdraw --because \"...\" [--body-file F] [--says D] [--source-path P] [--dir D]");
+        error.WriteLine("       kor recheck <id> supersede --by <successor id> --because \"...\"   (row 9725: a run-sourced or unsourced record pointed at its current successor in the same lane)");
+        error.WriteLine("       kor record-claims --since D [--days N] | --current   (row 9725 dry run and sweep, read-only: the records kor record's capability/absence rule would refuse)");
         error.WriteLine("       kor record --module M --kind finding|decision|dead-end|lesson|reference --name N --says D --source git:path[@rev]|run:<event id>|query:SELECT... [--session S] [--body-file F] [--dir D]; a lesson also --check row:N|check:N|<path of its hook, guard, gate or test> (row 1997)");
         error.WriteLine("       kor memory --module M [--last N]");
         error.WriteLine("       kor capture-start|capture-check [--module M] [--hook]   (SessionStart / Stop JSON on stdin)");

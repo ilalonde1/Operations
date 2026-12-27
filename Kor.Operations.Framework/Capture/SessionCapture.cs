@@ -36,6 +36,10 @@ namespace Kor.Operations.Framework.Capture;
 /// </summary>
 public static class SessionCapture
 {
+    /// <summary>oversight.GuardRefusal's Guard for a capture-ask block of <c>kor capture-check --hook</c> (D9 item (d): it
+    /// blocked and logged nothing until 26 Dec).</summary>
+    public const string GuardName = "capture-check";
+
     public static readonly string[] MarkerKinds = { "session-start", "capture-ask", "record" };
 
     public static BrainEvent Start(ClaudeCapture.HookInput h, string? moduleOverride)

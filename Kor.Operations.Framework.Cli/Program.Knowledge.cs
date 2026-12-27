@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Records;
+using Kor.Operations.Framework.Stall;
 
 namespace Kor.Operations.Framework.Cli;
 
@@ -50,9 +51,26 @@ public static partial class Program
         if (turn is not null && h.LastAssistantMessage is { Length: > 0 } last) turn = turn with { FinalReply = last };
         var d = BrainDb.Use(db, x => SessionCapture.Check(x, h, o.Get("--module"), readTurn: _ => turn, readResumeAge: readResumeAge));
         if (d.FreshnessError is { } fault) LogHookError(hookErrorLog, o, fault);
-        if (d.Block) output.WriteLine(hook ? SessionCapture.BlockJson(d.Reason!) : $"block (capture-ask brain.Event {d.AskEventId}): {d.Reason}");
+        if (d.Block)
+        {
+            // D9 item (d): the block is one oversight.GuardRefusal row, after the ask is committed; a caller's own brain session
+            // (tests: rolled back) means a test - never logged to the live table. Logging never changes the block.
+            if (db is null)
+                try { BrainDb.Use3s(KorStandardsConnection.Login.Board, b => LogCaptureAsk(b, h, d)); }
+                catch (Exception e) when (e is not OutOfMemoryException) { LogHookError(hookErrorLog, o, e); }
+            output.WriteLine(hook ? SessionCapture.BlockJson(d.Reason!) : $"block (capture-ask brain.Event {d.AskEventId}): {d.Reason}");
+        }
         else if (!hook) output.WriteLine($"allow: {d.Why}");
         return 0;
+    }
+
+    /// <summary>The capture-ask block's oversight.GuardRefusal row (Guard <see cref="SessionCapture.GuardName"/>): the rule names
+    /// its brain.Event ask, Matched is the reason's start (masked by LogGuardRefusal). Returns the row id.</summary>
+    internal static int LogCaptureAsk(BrainDb board, ClaudeCapture.HookInput h, SessionCapture.Decision d)
+    {
+        var repo = h.Cwd is not null && Directory.Exists(h.Cwd) && Git.TopLevelFast(h.Cwd) is { } top ? Git.ModuleOf(top) : null;
+        return StallStore.LogGuardRefusal(board, SessionCapture.GuardName, $"row 1393 capture-ask brain.Event #{d.AskEventId}", h.SessionId, repo,
+                                          BrainStore.Clip(d.Reason, 400) ?? "");
     }
 
     /// <summary>

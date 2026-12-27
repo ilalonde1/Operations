@@ -97,6 +97,23 @@ public class K4Tests
         Assert.DoesNotContain(BrainStore.Last(Module, 50, "capture-ask", db), e => e.Session == s);
     }
 
+    // D9 item (d): the capture-ask block logged nothing; its row now goes to oversight.GuardRefusal (rolled back here)
+    [Fact]
+    public void LiveACaptureAskBlockIsOneGuardRefusalRow()
+    {
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var s = NewSession();
+        var h = new ClaudeCapture.HookInput(s, null, RepoDir(), "Stop", null, null, null, null, null, null, null);
+        var d = new SessionCapture.Decision(true, "K4 test: what did this turn find? password is Vt7#kLm2pQ", 424242, Array.Empty<StoredEvent>(), "test");
+        var id = Program.LogCaptureAsk(board, h, d);
+        using var c = board.Command($"SELECT Guard, [Rule], [Session], Repo, Matched FROM oversight.GuardRefusal WHERE Id = {id}");
+        using var r = c.ExecuteReader();
+        Assert.True(r.Read());
+        Assert.Equal((SessionCapture.GuardName, "row 1393 capture-ask brain.Event #424242", s, "Operations"),
+                     (r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3)));
+        Assert.DoesNotContain("Vt7#kLm2pQ", r.GetString(4));   // Matched goes through SecretGuard.ForGuardLog
+    }
+
     // 2
     [Fact]
     public void LiveACommitBlocksNamingTheShaAndTheRecordCommand()

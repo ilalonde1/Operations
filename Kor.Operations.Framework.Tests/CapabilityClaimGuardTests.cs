@@ -14,9 +14,10 @@ namespace Kor.Operations.Framework.Tests;
 /// Covers: MustRefuse = #151047's text as a new run-sourced record, and as the restate of a live name (the old one stays
 /// live); MustAllow = #151597's text under its git source (KOR.Drafter BridgeExec.Structure.cs) and three real git-sourced
 /// records read from brain.Memory (#160225, #158120, #156706 - each makes a claim the rule would refuse from a run); a
-/// decision and a query: source are allowed; the excuses (a condition clause, a quoted phrase, "yet"); supersede --by on a
-/// run-sourced record, and its refusals (itself, another lane, a stale successor, a git-sourced record, an issue, --by
-/// with confirm).
+/// decision and a query: source are allowed; the excuses (a condition clause, a quoted phrase, "yet", a claim described not
+/// made - AbsenceClaimGuard's, kept as this rule's library when D9 cut its Stop rule); supersede --by on a run-sourced
+/// record, and its refusals (itself, another lane, a stale successor, a git-sourced record, an issue, --by with confirm or
+/// withdraw); the refusal masks a credential; kor record-claims lists a run-sourced claim and not a git-sourced one.
 /// Does NOT cover: claims phrased without the guard's words (CapabilityClaimGuard's summary lists them); whether the cited
 /// git file is the code the claim is about. Same-class miss: a record written by a writer other than kor record (a direct
 /// INSERT, kor issue) is not read here at all.
@@ -151,9 +152,44 @@ public class CapabilityClaimGuardTests
         var text = RecordStore.Get(db, 151597)!.Body;
         Assert.NotNull(CapabilityClaimGuard.Claim(text));   // it would be refused from a run: the allow is the git source
         var last = Git.Run(drafter, "log", "-1", "--format=%H", "--", path)!.Trim();
-        var (code, _, e) = Run(db, "record", "--module", Lane, "--kind", "finding", "--name", "c7-151597", "--says", "c7: #151597 restated",
-                               "--body-file", WriteTemp(text), "--source", $"git:{path}@{last}", "--dir", drafter);
+        var body = WriteTemp(text);
+        try
+        {
+            var (code, _, e) = Run(db, "record", "--module", Lane, "--kind", "finding", "--name", "c7-151597", "--says", "c7: #151597 restated",
+                                   "--body-file", body, "--source", $"git:{path}@{last}", "--dir", drafter);
+            Assert.True(code == 0, e);
+        }
+        finally { File.Delete(body); }   // row 9725 review: the temp body was left behind as kor-c7-*.md
+    }
+
+    [Fact]
+    public void TheRefusalMasksACredentialInTheQuotedSentence()
+    {
+        // row 9725 review: the refusal printed up to 160 characters of the record before any SecretGuard
+        var h = CapabilityClaimGuard.Claim("the password is Vt7#kLm2pQ and the reader cannot open the vault")!;
+        Assert.Equal("cannot", h.Class);
+        var why = CapabilityClaimGuard.Reason(h, "run");
+        Assert.DoesNotContain("Vt7#kLm2pQ", why);
+        Assert.Contains("board row 9725", why);
+    }
+
+    [Fact]
+    public void LiveRecordClaimsListsARefusableRecordAndCountsTheWindow()
+    {
+        // row 9725's dry run, which had no test (review): a run-sourced claim written in the window is listed with its class;
+        // a git-sourced one with the same words is counted but not listed
+        using var db = BrainDb.OpenRolledBack();
+        var since = DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O");   // slack for the DB clock: other records in the window only add lines
+        var bad = RecordStore.Insert(db, new NewRecord(Lane, "c7-claims-run", "finding", "the bridge cannot cut a wall opening", "c7 body", "c7-test",
+                                                       SourceKind: "run", SourceRef: "brain.Event #1"));
+        var fw = RepoLocator.Find("Framework", RepoDir())!;
+        var ok = RecordStore.Insert(db, new NewRecord(Lane, "c7-claims-git", "finding", "the bridge cannot cut a wall opening", "c7 body", "c7-test",
+                                                      RecordStore.AtHead(fw, "docs/KNOWLEDGE-IDE.md")));
+        var (code, o, e) = Run(db, "record-claims", "--since", since);
         Assert.True(code == 0, e);
+        Assert.Contains($"#{bad}\tfinding\t{Lane}\trun\tcannot\t", o);
+        Assert.DoesNotContain($"#{ok}\t", o);
+        Assert.Matches(@"record-claims: \d+ of \d+ would refuse", o);
     }
 
     [Theory]
@@ -215,6 +251,8 @@ public class CapabilityClaimGuardTests
         Assert.Contains("must be current", Refused("supersede", "--by", stale.ToString()));
         Assert.Contains("no such record", Refused("supersede", "--by", "2000000000"));
         Assert.Contains("--by goes with supersede", Refused("confirm", "--by", stale.ToString()));
+        // row 9725 review: withdraw --by dropped the successor silently - now refused, and the record stays live
+        Assert.Contains("--by goes with supersede, not withdraw", Refused("withdraw", "--by", stale.ToString()));
         Assert.True(RecordStore.Get(db, old)!.Live);   // nothing changed
         // a git-sourced record goes through HEAD, not --by
         var fw = RepoLocator.Find("Framework", RepoDir())!;

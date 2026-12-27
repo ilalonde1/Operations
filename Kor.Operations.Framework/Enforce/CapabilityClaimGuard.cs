@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Capture;
 
 namespace Kor.Operations.Framework.Enforce;
 
@@ -12,7 +13,7 @@ namespace Kor.Operations.Framework.Enforce;
 ///
 /// CHECKS: the record's --says and body (before a lesson's CHECK line is added), when the kind is not 'decision' and the
 /// source is not git: or query:. A claim is one of (each in <see cref="Claim"/>):
-/// (cannot) cannot / can't / can not / unable to / no way to; (support) not supported / unsupported / does not support /
+/// (cannot) cannot / can't / can not / is|are unable to / no way to, not after I, we, you, he, she or they; (support) not supported / unsupported / does not support /
 /// has no support; (no-verb) "no [two words] verb|command|flag|option|switch|parameter|endpoint|api|mode"; (only) a
 /// capability verb with "only" in reach ("slopes one flat plane only", "only accepts", "supports only"); (absence)
 /// AbsenceClaimGuard's (F) phrases reused as they are (does not exist, there is no, no such, not found, is missing,
@@ -23,8 +24,11 @@ namespace Kor.Operations.Framework.Enforce;
 /// row is absent, and its hash is rechecked); git: (the point). Refused: run: (a run proves what one run saw, not what the
 /// code can do).
 ///
-/// DOES NOT CHECK: a claim phrased without these words ("lacks", "has none", "zero verbs", "is limited to"); whether the
-/// cited git file is the code the claim is about (any tracked file passes - a wrong but real path satisfies it); claims in
+/// DOES NOT CHECK: a claim phrased without these words ("lacks", "has none", "zero verbs", "is limited to", a bare "unable
+/// to" with no is/are before it); a query: source's SELECT - this rule takes the prefix as it is, never runs the query nor
+/// asks whether it is about the claim or returns no row (kor record's source read, Program.Knowledge.cs QueryHash, runs it
+/// once in a rolled-back session and stores a hash of what it returns - nothing more);
+/// whether the cited git file is the code the claim is about (any tracked file passes - a wrong but real path satisfies it); claims in
 /// board rows, briefs, handovers or SendMessages (only kor record); records written by any other writer (kor issue,
 /// capture, a direct INSERT); records already stored (the row's sweep, lanes/2026-12-26/SWEEP-C7.md, read them once). Same-
 /// class miss: "the bridge has no way to slope a floor" is refused, but "the bridge offers flat floors and nothing else" is
@@ -92,8 +96,10 @@ public static class CapabilityClaimGuard
     /// <summary>The refusal for this record, or null when it may be written.</summary>
     public static Hit? Refusal(string kind, string? sourceKind, string text) => Applies(kind, sourceKind) ? Claim(text) : null;
 
+    /// <summary>The refusal text. The record's own words are MASKED (SecretGuard) before they are clipped and printed: the
+    /// sentence quoted may hold a credential value (row 9725 review).</summary>
     public static string Reason(Hit h, string? sourceKind) =>
-        $"kor record (board row {BoardRow}): \"{Clip(h.Phrase, 40)}\" in \"{Clip(h.Sentence, 160)}\" is a capability or absence claim " +
+        $"kor record (board row {BoardRow}): \"{Clip(SecretGuard.Mask(h.Phrase)!, 40)}\" in \"{Clip(SecretGuard.Mask(h.Sentence)!, 160)}\" is a capability or absence claim " +
         $"({h.Class}), and the source is {sourceKind ?? "none"}: - a run shows what one run saw, not what the code can do. Cite the code " +
         "the claim is about: --source git:<path of that code>[@rev] (freshness then marks the record stale when that file changes). " +
         "Ian's words go in as --kind decision; a DB row's absence is proved by --source query:SELECT ... . If it is not a claim about " +

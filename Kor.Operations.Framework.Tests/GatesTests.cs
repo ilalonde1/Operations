@@ -110,9 +110,12 @@ public class GatesTests
         // kor context carries three logged gates
         foreach (var n in new[] { Context.ContextGuard.GuardName, Context.ReadGuard.GuardName, Whole.WholeGate.GuardName })
             Assert.Equal(new[] { "PreToolUse[*]" }, Of(r, n).Fires);
-        // capture-check: its own block, which logs nothing (the absence guard it carried is cut, D9); push-back logs nothing
+        // capture-check: its own block, logged as 'capture-check' since D9 item (d) (the absence guard it carried is cut, D9);
+        // push-back logs nothing
         Assert.DoesNotContain("absence", names);
-        Assert.True(Of(r, "kor capture-check").LogsNothing);
+        Assert.Contains("kor capture-check", Of(r, Capture.SessionCapture.GuardName).Carriers);
+        // a logged gate: "logs nothing" only until its first row (GateList: a name with no row ever)
+        Assert.False(Of(Build(new[] { Row(Capture.SessionCapture.GuardName) }), Capture.SessionCapture.GuardName).LogsNothing);
         Assert.True(Of(r, "kor recall --push-back").LogsNothing);
         Assert.True(Of(r, "kor capture-start").LogsNothing);
         // git hooks: the pre-push script and kor capture-git; the comment and the .bak never count
