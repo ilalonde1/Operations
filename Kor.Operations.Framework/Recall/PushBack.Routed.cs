@@ -17,17 +17,25 @@ namespace Kor.Operations.Framework.Recall;
 ///   REVIEWER when the sentence asks whether a piece of work (code, change, diff, commit, fix, regex, test, check, guard, brief ...) is
 ///       right / correct / sound / safe / enough, or asks Ian to review / check / audit it (<see cref="ReviewAsk"/>) - refused once:
 ///       a review answers it (kor_review, a Codex audit, a fresh second reader), not Ian;
-///   ENGINEER when the line holds at least <see cref="MinEngineeringTerms"/> distinct engineering terms (<see cref="EngineeringTerm"/>:
-///       drift, Rd/Ro, seismic, load combination, coupling, overturning, diaphragm, reinforcement, NBC 4.1.x clauses ...) - refused
-///       once: the question is written as a KorStandards analysis.Ruling marked ASSUMED (the KOR.Drafter db/191 pattern), carried in
-///       the deliverable, and the engineer answers it.
-///   Anything else passes. FAIL OPEN: a question that is not clearly the engineer's or the reviewer's goes to Ian.
+///   ENGINEER when the line holds at least <see cref="MinEngineeringTerms"/> distinct engineering terms, one of them STRONG
+///       (<see cref="StrongTerm"/>: drift, Rd/Ro, seismic, load combination, overturning, diaphragm, reinforcement, NBC 4.1.x clauses
+///       ...; <see cref="WeakTerm"/> words like pile, capacity, period, span count only beside one), AND the sentence asks for a
+///       judgement (<see cref="JudgementAsk"/>: which reading/value/limit/factor..., do we put/state/assume..., should the X use...,
+///       is it acceptable..., X or Y) - refused once: the question is written as a KorStandards analysis.Ruling marked ASSUMED (the
+///       KOR.Drafter db/191 pattern), carried in the deliverable, and the engineer answers it.
+///   Anything else passes, and so does a sentence over <see cref="MaxQuestionChars"/> characters. FAIL OPEN: a question that is
+///   not clearly the engineer's or the reviewer's goes to Ian.
+/// ROUND 2 (26 Dec, before the fresh replay): the first rule refused 5 of 17,384 turn-final replies in the three repos before 19 Dec,
+/// judged 0 right (a PC question on "pile, capacity", a Revit tag-family question, two questions on what a colleague's software does,
+/// a ten-item engineer list merged into one sentence and classed reviewer). Strong terms, the judgement ask and the length cap are
+/// from those five; the 19-26 Dec window gave 0 refusals in 846 replies.
 /// One refusal per reply per question set (key "routed:" + hash), never under stop_hook_active (the hook skips it).
 ///
 /// DOES NOT: judge whether the engineer or reviewer could really answer it; check that a ruling or review was then written (the
 /// refusal says how, nothing confirms it); see a question without '?' ("Tell me which reading you want."); see an engineer's
-/// question whose line names fewer than two terms ("Which reading should the report use?" alone on its line); read a question in
-/// a quote or code span; judge SubagentStop or peer turns.
+/// question whose line names fewer than two terms ("Which reading should the report use?" alone on its line), or none strong, or
+/// that is not phrased as a judgement ("Can you tell me the drift limit for Rd 4.0?"); read a question in a quote or code span;
+/// judge SubagentStop or peer turns; judge a drafter's question (tag families, view names): it goes to Ian.
 /// SAME-CLASS MISS: "Should I run the drift check with Rd 4.0 or 3.5?" passes, because 'run' is an Ian word, though the choice of
 /// Rd is the engineer's.
 /// </summary>
@@ -54,15 +62,36 @@ public static partial class PushBack
 
     // Structural-engineering judgement vocabulary. Rd and Ro are case-sensitive (Ro is not "ro"); the rest ignore case.
     // A clause number only in NBC Part 4 shape (4.1.8.12) or after Clause/Table/Sentence: a version 1.0.67 is not a clause.
-    private static readonly Regex EngineeringTerm = new(
+    // STRONG terms are structural wherever they appear; WEAK ones also name other things (a pile of PCs, disk capacity, a billing
+    // period, footing tag families), so the line needs at least one strong term (round 2 of this rule: 570463ed L4015 "pile,
+    // capacity" was a PC question; eb9075b2 L20653 "footing, slab thickness" a Revit tag-family question).
+    private static readonly Regex StrongTerm = new(
         @"\b(?:Rd|Ro)\b|(?i:\b(?:drift|seismic|wind (?:load|pressure)s?|snow load|load combinations?|load path|deflections?|base shear|" +
-        @"overturning|coupling(?: beams?| ratio)?|coupled walls?|shear walls?|core walls?|diaphragms?|transfer (?:slab|beam|level|diaphragm)s?|" +
-        @"punching|stud rails?|rebar|reinforc\w+|f'c|concrete strength|span|cantilever|moments?|shear capacity|capacit(?:y|ies)|ductil\w*|" +
-        @"irregularit\w*|periods?|spectr(?:um|al)|importance factor|site class|hazard values?|NBCC?|CSA|A23\.3|S16|footings?|piles?|" +
-        @"bearing (?:capacity|pressure)|geotech\w*|slab thickness|column (?:size|section)s?|beam depths?|cracked sections?|stiffness|" +
-        @"live load|dead load|superimposed|factored|ULS|SLS|vibration|fire rating|embedment|storey height|story height|lateral|" +
-        @"exceedance|limit state)\b|\b4\.1\.\d+(?:\.\d+)*\b|\b(?:Clause|Table|Sentence)\s+\d+(?:\.\d+)+)",
+        @"overturning|coupling(?: beams?| ratio)|coupled walls?|shear walls?|core walls?|diaphragms?|transfer (?:slab|beam|level|diaphragm)s?|" +
+        @"punching|stud rails?|rebar|reinforc\w+|f'c|concrete strength|cantilever|shear capacity|ductil\w*|irregularit\w*|" +
+        @"spectr(?:um|al)|importance factor|site class|A23\.3|bearing (?:capacity|pressure)|geotech\w*|column (?:size|section)s?|" +
+        @"beam depths?|cracked sections?|live load|dead load|fire rating|embedment|storey height|story height|storey drift)\b|" +
+        @"\b4\.1\.\d+(?:\.\d+)*\b|\b(?:Clause|Table|Sentence)\s+\d+(?:\.\d+)+)",
         RegexOptions.CultureInvariant);
+    private static readonly Regex WeakTerm = new(
+        @"(?i)\b(?:span|moments?|capacit(?:y|ies)|periods?|hazard values?|NBCC?|CSA|S16|footings?|piles?|slab thickness|stiffness|" +
+        @"superimposed|factored|ULS|SLS|vibration|lateral|exceedance|limit state|coupling)\b",
+        RegexOptions.CultureInvariant);
+
+    // The question asks for a JUDGEMENT - a value, a reading, an assumption, a choice between alternatives - not a fact about a tool
+    // or the office (d8312bb3 L447 "Does his ETABS import do the Calculator step (... Rd/Ro)?" asks what software does).
+    private static readonly Regex JudgementAsk = new(
+        @"(?i)\b(?:which|what)\s+(?:\w+\s+){0,2}?(?:reading|value|limit|factor|interpretation|assumption|approach|load|combination|" +
+        @"spectrum|section|size|depth|thickness|strength|grade|class|category|criteri(?:on|a)|basis)s?\b" +
+        @"|\bdo we\s+(?:put|state|treat|use|assume|take|accept|apply|report|count|include|model|design|check)\b" +
+        @"|\bshould\s+(?:we|it|this|that|they|the\s+\w+)\s+(?:\w+\s+)?(?:use|assume|take|apply|treat|report|count|include|be|model|design|check)\b" +
+        @"|\b(?:is|are)\s+(?:it|this|that|the\s+\w+(?:\s+\w+)?)\s+(?:acceptable|adequate|ok|okay|compliant|within|over|enough|governing|required)\b" +
+        @"|\b(?:is|are|was|were)\b[^?]*\bor\b|\b(?:accept|re-?draw|redesign)\b[^?]*\bor\b",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>A "sentence" longer than this is a run-on (a numbered list, or quotes stripped across lines) and is not judged
+    /// (83a5dc7e L40364: ten engineer's questions merged into one sentence and classed as a reviewer's).</summary>
+    public const int MaxQuestionChars = 400;
 
     public enum QuestionOwner { Ian, Reviewer, Engineer }
 
@@ -75,12 +104,12 @@ public static partial class PushBack
         foreach (var line in Prose(reply ?? "").Split('\n'))
             foreach (var sentence in Regex.Split(line, @"(?<=[.!?])\s+").Select(s => s.Trim()).Where(s => s.EndsWith('?')))
             {
-                var terms = EngineeringTerm.Matches(line).Select(m => m.Value.ToLowerInvariant() is var t && (t == "rd" || t == "ro") ? m.Value : m.Value.ToLowerInvariant())
-                    .Distinct(StringComparer.Ordinal).ToArray();
+                var strong = StrongTerm.Matches(line).Select(m => m.Value is "Rd" or "Ro" ? m.Value : m.Value.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
+                var terms = strong.Concat(WeakTerm.Matches(line).Select(m => m.Value.ToLowerInvariant())).Distinct(StringComparer.Ordinal).ToArray();
                 var q = Regex.Replace(sentence, @"^[\s\-*>\d.)]+|\*\*", "").Trim();
-                var owner = IanWord.IsMatch(q) ? QuestionOwner.Ian
+                var owner = q.Length > MaxQuestionChars || IanWord.IsMatch(q) ? QuestionOwner.Ian
                     : ReviewAsk.IsMatch(q) ? QuestionOwner.Reviewer
-                    : terms.Length >= MinEngineeringTerms ? QuestionOwner.Engineer
+                    : strong.Length >= 1 && terms.Length >= MinEngineeringTerms && JudgementAsk.IsMatch(q) ? QuestionOwner.Engineer
                     : QuestionOwner.Ian;
                 found.Add(new RoutedQuestion(q, owner, terms));
             }

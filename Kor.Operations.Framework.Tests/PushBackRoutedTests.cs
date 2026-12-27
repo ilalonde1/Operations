@@ -90,6 +90,20 @@ public sealed class PushBackRoutedTests
     public void IansQuestionsPass(string reply) =>
         Assert.False(PushBack.RoutedRefusal(reply, HumanTurn(), new HashSet<string>()).Refuse);
 
+    // Round 1's five replay refusals before 19 Dec, all judged wrong; each must pass now (text cut to the question and its line).
+    [Theory]
+    [InlineData("A NAS takes a pile of old drives and its capacity grows with them. One question so I can confirm a PC qualifies: what are the old PCs - rough make/model, RAM, and do any have a tower case with multiple drive bays?")] // Operations 570463ed L4015
+    [InlineData("Griffin's KorConcrete reads the forces. Does his ETABS import do the Calculator step (secondary loads, live-load reduction, Rd/Ro)?")] // Operations d8312bb3 L447
+    [InlineData("The one question: does KorConcrete handle secondary loads, live-load reduction and Rd/Ro?")] // Operations d8312bb3 L18646
+    [InlineData("The footing marks and slab thickness tags need a family each. Which tag families does the office use for these?")] // Operations eb9075b2 L20653
+    public void RoundOneWrongRefusalsPass(string reply) =>
+        Assert.False(PushBack.RoutedRefusal(reply, HumanTurn(), new HashSet<string>()).Refuse);
+
+    [Fact]
+    public void ARunOnSentenceIsNotJudged() =>   // Operations 83a5dc7e L40364: ten numbered questions merged by quote stripping
+        Assert.All(PushBack.Questions(new string('x', 380) + " is the fix correct, and is the drift limit 2.5% for Rd 4.0 or 1%?"),
+            q => Assert.Equal(PushBack.QuestionOwner.Ian, q.Owner));
+
     [Fact]
     public void APeersTurnOrNoPromptIsNotJudged()
     {
