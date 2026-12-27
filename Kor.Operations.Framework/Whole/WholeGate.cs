@@ -150,6 +150,11 @@ namespace Kor.Operations.Framework.Whole;
 /// last two or more bytes were trailing spaces on the final line; output of other commands in the line is counted with the
 /// record's (so it can only keep a hole, never lift one); a record read through a variable-named script stays judged by
 /// the whole line. SAME-CLASS FAULT IT WOULD MISS: `show | head -3` of a record whose lines 2 and 3 are blank prints 1.
+/// D9 (26 Dec, part A's kor-whole wrongs): a record read that is the LAST command of its line, piped only through limiters,
+/// is measured from its own header to the end (RecordOutput) - a record in the middle of a line still counts the output after
+/// it (show prints no end marker); a show whose output is its own "no live memory '&lt;name&gt;' in lane '&lt;lane&gt;'" read no
+/// record (AbsentRecord: no hole, no renewal, no discharge); the same record read twice in one line, once plainly and
+/// unconditionally, was read whole (UncutRepeat); two cut reads of one record in a line now open its hole.
 /// For a whole FOLDER or package, the file ledger is Framework tools/blind_look_check.py --package (one row per file, X of Y).
 ///
 /// MEASURED (20 Nov 2026, kor whole --replay over the 173 main transcripts written 16-20 Nov in Framework, KOR.Drafter and
@@ -932,11 +937,55 @@ public static class WholeGate
     /// that command is not a plain pipeline at top level: its output redirected or captured, a loop, a brace group, or no
     /// single segment found. Lexical, like the rest: the printed output is the only evidence.</summary>
     internal static bool IsRecordCut(WholeEv e) => e.Kind == WholeKind.Call && e.Tool is "Bash" or "PowerShell" &&
-        UnkeptCuts(e, RecordSegment(e.Input)).Any();
+        !UncutRepeat(e) && UnkeptCuts(e, RecordSegment(e.Input), RecordOutput(e)).Any();
 
-    private static IEnumerable<(int Index, string How)> UnkeptCuts(WholeEv e, (int Start, int End)? scope)
+    private static Regex Header(string name) => new(@"^# " + Regex.Escape(name) + @" \[", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    /// <summary>D9 F4.1 (part A 20795, 22212): the record's OWN output, when it can be told apart: the record's command is the
+    /// LAST top-level command of the line, every pipe stage after the show is a limiter this reads (head/tail N, sed -n
+    /// '1,Np', Select-Object -First N, Get-Content N, cut -c1-N - no filter), and its header '# &lt;name&gt; [' appears exactly
+    /// once - then the output from that header to the end is the record's. Otherwise null (the whole output counts, as
+    /// before). A record in the MIDDLE of a line stays measured with the output after it (kor_brain.py show prints no end
+    /// marker), so part A's 21436/21437 (L1206) and 21455/21457/21459 (L2506) stay refused until its output is framed.
+    /// DOES NOT COVER: a stderr line the show itself printed before its header (it is dropped from the count).</summary>
+    private static string? RecordOutput(WholeEv e)
     {
         var output = e.Output ?? "";
+        if (StoredRecordOf(e) is not { } record || RecordSegment(e.Input) is not { } seg || TopLevelSegments(e.Input) is not { } segments) return null;
+        if (segments.Where(s => e.Input[s.Start..s.End].Trim().Length > 0).LastOrDefault() != seg) return null;
+        if (PipeStages(e.Input, seg.Start, seg.End) is not { Count: > 0 } stages) return null;
+        foreach (var (s, t) in stages.Skip(1))
+        {
+            var text = Regex.Replace(e.Input[s..t], @"\s2>(?:&1|/dev/null|\$null|NUL)\b", " ", Ci);
+            if (ShellSplit(text, words: true) is not { Count: > 0 } args || (LineLimit(args) is null && WidthLimit(args) is null)) return null;
+        }
+        var headers = Header(record.Name).Matches(output);
+        return headers.Count == 1 ? output[headers[0].Index..] : null;
+    }
+
+    /// <summary>D9 F4.2 / Q4.3 (part A 21457's L2532): one line that reads the same record twice, where one of its reads is a
+    /// plain direct show (no pipe, redirect, capture, loop or group; run unconditionally - first, or after ; or a newline)
+    /// and the record's header is in the output: that read printed it whole. A later cut read of it does not cut it.</summary>
+    private static bool UncutRepeat(WholeEv e)
+    {
+        var cmd = e.Input;
+        if (StoredRecordOf(e) is not { } record || TopLevelSegments(cmd) is not { } segments) return false;
+        var holding = segments.Where(s => RecordInvocation.IsMatch(cmd[s.Start..s.End])).ToList();
+        if (holding.Count < 2 || !Header(record.Name).IsMatch(e.Output ?? "")) return false;
+        foreach (var h in holding)
+        {
+            var before = h.Start > 0 ? cmd[h.Start - 1] : ';';
+            if (before is not (';' or '\n')) continue;
+            if (DirectSegment(cmd, segments, h) != h || PipeStages(cmd, h.Start, h.End) is not { Count: 1 }) continue;
+            if (Cuts.Any(c => c.Re.IsMatch(cmd[h.Start..h.End]))) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<(int Index, string How)> UnkeptCuts(WholeEv e, (int Start, int End)? scope, string? measured = null)
+    {
+        var output = measured ?? e.Output ?? "";
         foreach (var (re, how) in Cuts)
             foreach (Match m in re.Matches(e.Input))
             {
@@ -1079,8 +1128,13 @@ public static class WholeGate
     {
         if (TopLevelSegments(cmd) is not { } segments) return null;
         var holding = segments.Where(s => RecordInvocation.IsMatch(cmd[s.Start..s.End])).ToList();
-        if (holding.Count != 1) return null;
-        var record = holding[0];
+        return holding.Count == 1 ? DirectSegment(cmd, segments, holding[0]) : null;
+    }
+
+    /// <summary><paramref name="record"/> when that top-level command's output reaches the result directly (not in a loop or
+    /// group, not captured, assigned, redirected or piped into tee/xargs), else null.</summary>
+    private static (int Start, int End)? DirectSegment(string cmd, List<(int Start, int End)> segments, (int Start, int End) record)
+    {
         var depth = 0;
         foreach (var s in segments)
         {
@@ -1131,15 +1185,31 @@ public static class WholeGate
             }
             var name = Option("--name");
             var lane = Option("--lane");
-            if (found is not null || name is null || lane is null && args.Any(a => a == "--lane" || a.StartsWith("--lane=", StringComparison.Ordinal))) return null;
-            found = new StoredRecord(name, lane ?? "");
+            if (name is null || lane is null && args.Any(a => a == "--lane" || a.StartsWith("--lane=", StringComparison.Ordinal))) return null;
+            var this_ = new StoredRecord(name, lane ?? "");
+            // D9 Q4.3: the same record read twice is still that one record (UncutRepeat judges it); two records stay ambiguous
+            if (found is not null && found != this_) return null;
+            found = this_;
         }
         return found;
     }
 
     /// <summary>The record read's own unkept cuts, in command order (the hole's label).</summary>
     internal static string CutDescription(WholeEv e) =>
-        string.Join(", ", UnkeptCuts(e, RecordSegment(e.Input)).OrderBy(c => c.Index).Select(c => c.How).Distinct(StringComparer.Ordinal));
+        string.Join(", ", UnkeptCuts(e, RecordSegment(e.Input), RecordOutput(e)).OrderBy(c => c.Index).Select(c => c.How).Distinct(StringComparer.Ordinal));
+
+    private static readonly Regex ShowInvocation = new(@"kor_brain\.py[""']?\s+show\b", Ci);
+
+    /// <summary>D9 F4.2 (part A 21428, 22105): the read found NO such record - kor_brain.py show (not render) with an explicit
+    /// lane printed its own line "no live memory '&lt;name&gt;' in lane '&lt;lane&gt;'" (kor_brain.py:531, stderr, exit 1, before any
+    /// header) whole, on a line of its own, and the record's header '# &lt;name&gt; [' is nowhere in the output. Such a read opens
+    /// no hole, renews none and discharges none (an earlier real cut stays open). SAME-CLASS MISS: the line itself cut
+    /// (head -c 10 prints "no live me") is still a cut read.</summary>
+    internal static bool AbsentRecord(WholeEv e, StoredRecord record) =>
+        record.Lane.Length > 0 && ShowInvocation.IsMatch(e.Input) && e.Output is { } output &&
+        Regex.IsMatch(output, @"^no live memory '" + Regex.Escape(record.Name) + @"' in lane '" + Regex.Escape(record.Lane) + @"'\r?$",
+            RegexOptions.Multiline | RegexOptions.CultureInvariant) &&
+        !Header(record.Name).IsMatch(output);
 
     private static readonly Regex SourceFile = new(@"[\w\-.]+\.(?:txt|csv|tsv|md|json|jsonl|log|e2k|f2k|xml|html|py|cs|sql|dxf|pdf|ps1|trx|out|output)\b", Ci);
 
@@ -1342,7 +1412,7 @@ public sealed class WholeLedger
         foreach (var h in WholeGate.BriefHoles(e)) _flags.Add(new Flag { Line = e.Line, CallNo = _calls, R = h, Brief = true });
         if (e.Output is null) { Account(e.Input, e.Line); return; }
         var cut = WholeGate.IsCut(e);
-        if (WholeGate.StoredRecordOf(e) is { } record)
+        if (WholeGate.StoredRecordOf(e) is { } record && !WholeGate.AbsentRecord(e, record))
         {
             var open = _flags.Where(f => f.Record == record && !f.Discharged).ToList();
             // Round 8: only a cut on the record's own command cuts the record (a cut elsewhere in the line does not).
