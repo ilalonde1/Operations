@@ -26,7 +26,6 @@ public static partial class Program
 {
     private const int HookTop = 3;
     private const int HookLeadChars = 240;
-    private const string StandingKey = "standing";   // the job ledger's key once Ian's standing asks were shown (row 2042)
     internal static readonly TimeSpan IndexFreshFor = TimeSpan.FromMinutes(10);
 
     /// <summary>Quotes and apostrophes as themselves, not 6-byte escapes: every byte here is re-sent with the context.</summary>
@@ -40,7 +39,8 @@ public static partial class Program
         if (o.Get("--module") is not null) return ModuleRecallVerb(o, output, db);
         if (o.Positional.ElementAtOrDefault(1) == "--rebuild" || o.Get("--rebuild") is not null) return RecallRebuild(output, db, board);
         if (o.Get("--replay") is { } replay)
-            return o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output)
+            return o.Get("--logged") is not null ? RecallLogged(replay, o, output, db, board)
+                : o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output)
                 : RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
         if (o.Get("--job") is { } job) return RecallJob(job, output, db, board);
         if (hook) return RecallHook(o, stdin, output, db, board);
@@ -200,34 +200,36 @@ public static partial class Program
             output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
             return 0;
         }
-        var terms = BrainRecall.QueryWords(text);
-        var worked = JobAsks.WorkedJobs(jobText ?? "");
-        var jobTerms = JobAsks.TermsFor(worked);
-        if (terms.Count < BrainRecall.MinTermsHit && jobTerms.Count == 0) return 0;
-        var ix = HookIndex(terms.Union(jobTerms).ToHashSet(StringComparer.Ordinal), db, board);
-        var parts = new List<string>();
-        if (terms.Count >= BrainRecall.MinTermsHit)
-        {
-            var all = BrainRecall.Rank(text, ix);
-            var say = BrainRecall.HookText(all, ReadLedger(session, "deliver "), o.Int("--top") ?? HookTop, HookLeadChars, out var refs);
-            if (say is not null) { AddLedger(session, "deliver ", refs); parts.Add(say); }
-        }
+        // row 9680: the variant (default base, today's hook) decides which word results may be shown; RecallHookCore is shared with the replay
+        var variant = RecallVariants.Parse(o.Get("--variant"));
+        if (variant == RecallVariant.Current && ev == "UserPromptSubmit") AddLedger(session, "ctx ", RecallVariants.ContextWords(text));
+        var (terms, worked) = RecallHookCore.TermsFor(text, jobText ?? "");
+        if (BrainRecall.QueryWords(text).Count < BrainRecall.MinTermsHit && worked.Count == 0) return 0;
+        var ix = HookIndex(terms, db, board);
+        if (variant == RecallVariant.Cited && (db is null || board is null)) LoadIdPostings(ix, text);
         // row 2031 (trap c): the first moment in a session that WORKS a job (row 2042: a job folder, --job, "job NNNNN"; not any 5-digit
         // number) brings that job's fix list - the open rows naming it that quote Ian; Ian's standing asks once per session as one line
-        var listed = ReadLedger(session, "job ");
-        var standingShown = listed.Contains(StandingKey);
-        foreach (var job in worked.Where(j => !listed.Contains(j)))
-        {
-            var say = JobAsks.HookText(JobAsks.For(job, ix), !standingShown);
-            if (say is null) continue;
-            parts.Add(say);
-            var keys = new List<string> { job };
-            if (!standingShown && say.Contains("IAN'S STANDING ASKS", StringComparison.Ordinal)) { keys.Add(StandingKey); standingShown = true; }
-            AddLedger(session, "job ", keys);
-        }
-        if (parts.Count == 0) return 0;
-        output.WriteLine(JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = ev, additionalContext = string.Join("\n", parts) } }, RecallJson));
+        var said = RecallHookCore.Say(ev!, text, jobText ?? "", ix, ReadLedger(session, "deliver "), ReadLedger(session, "job "), o.Int("--top") ?? HookTop,
+                                      HookLeadChars, variant, ReadLedger(session, "ctx "), id => RecallVariants.CitedByOpenRow(ix, id), null, HookClock(o));
+        if (said is null) return 0;
+        AddLedger(session, "deliver ", said.Delivered);
+        AddLedger(session, "job ", said.JobKeys);
+        output.WriteLine(JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = ev, additionalContext = said.Text } }, RecallJson));
         return 0;
+    }
+
+    /// <summary>The hook's clock: now, or <c>--now ISO-UTC</c> (a replayed moment, so a variant that reads a record's age judges it then).</summary>
+    private static DateTime? HookClock(Options o) =>
+        o.Get("--now") is { } n ? DateTime.Parse(n, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal) : null;
+
+    /// <summary>The cited variant needs each candidate record's id as a word: the postings of the top candidates' ids, loaded from the
+    /// index file into <paramref name="ix"/> (an id term the moment does not carry changes no score).</summary>
+    private static void LoadIdPostings(BrainRecall.Index ix, string text)
+    {
+        var ids = BrainRecall.Rank(text, ix).Where(r => !r.Doc.Board).Take(30).Select(r => r.Doc.Id.ToString(CultureInfo.InvariantCulture))
+                             .Where(t => !ix.Postings.ContainsKey(t)).ToHashSet(StringComparer.Ordinal);
+        if (ids.Count == 0 || BrainRecall.Load(IndexPath, ids) is not { } more) return;
+        foreach (var (t, list) in more.Postings) ix.Postings[t] = list;
     }
 
     /// <summary><c>kor recall --job NNNNN</c>: the job's fix list (<see cref="JobAsks"/>, row 2031), fresh from the database - the read a job's

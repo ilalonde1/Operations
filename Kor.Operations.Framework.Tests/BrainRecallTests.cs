@@ -41,12 +41,12 @@ public class BrainRecallTests
 
     // ---- the five moments, verbatim ----
 
-    private const string MomentA = """
+    internal const string MomentA = """
         ~2 min: break this week's tokens down by session, kind and model
         S="C:/Users/ilalonde/AppData/Local/Temp/claude/5102428d3890278f/cde1e168-f8b2-4abf-9302-f0bd7ca70aef/scratchpad"; cd "$S"; sed -i 's/^proj_raw = collections.Counter()$/proj_raw = collections.Counter(); model_raw = collections.Counter(); model_new = collections.Counter()/; s/^            rows.append((ctx, raw, new))$/            rows.append((ctx, raw, new)); model_raw[m.get("model","?")] += raw; model_new[m.get("model","?")] += new/' where_week.py; printf '%s\n' 'print("\nBY MODEL: raw M, share, new M")' 'for k, v in model_raw.most_common():' '    print(f"  {k:30} {v/1e6:8,.0f}M {100*v/tot:5.1f}%  new {model_new[k]/1e6:7,.1f}M")' >> where_week.py; grep -c model_raw where_week.py; python -I where_week.py 2>&1
         """;
 
-    private const string MomentB = """
+    internal const string MomentB = """
         You're right. This was measured on 5 Nov (record #129845: 97% of the week's tokens were old context sent again), and nothing changed. Today's run says the same thing, so I'm not measuring again. The rerun added two numbers:
 
         - 97% of the 4,079M tokens this week were context sent again. Only 105M were new.
@@ -59,26 +59,26 @@ public class BrainRecallTests
         Lowering it changes the 900k decision you made on 3 Nov, so it's your call. Do you want the stop at 150k?
         """;
 
-    private const string MomentC = """
+    internal const string MomentC = """
         Build last two items before one rerun
         Pre-check green read at source (pre-1.log 12:28, 'REPLAY GENERATED: every stage to 4-finish'; 49ccac4b is the test-comment fix after it). DECISION: no rerun yet. A rerun without Omar's red dashed offset lines (L22, L23, roof) and A28 / assumptions on every sheet would fail the blind look on items we already know about, and then cost a second run. Build both now, re-run the same pre-check, and send me 'pre-check green' again with X of Y. That starts ONE drafting rerun and then the blind look. Revit stays up on 210 meanwhile. Halifax's 115 lines do not hold 31218 - I'm putting them on the KOR.Drafter board, not yours. Status lines go in status.txt; message me only for the result.
         """;
 
-    private const string MomentD = """
+    internal const string MomentD = """
         Append a status line
         cd "/c/VIsual Studio Projects/KOR.Drafter" && echo "10 Nov $(date +%H:%M) FIX-A2: items (c) dashed offset lines L22/L23/ROOF (3 lines, 9 of his dims, A32-A34) and (d) model_wide_sheets coded in drafted_set.py (uncommitted); replay of a patched config running (work/_one-tool/v3fix2/t1.log). Item 3 (cover 3D from viewer): pictures exist only after Revit + no bridge verb places an image - will report as a block." >> work/_one-tool/status.txt; tail -1 work/_one-tool/status.txt
         """;
 
-    private const string MomentE = """
+    internal const string MomentE = """
         Yes, once more, but only the drawing part. The model doesn't get rebuilt.
 
         **Why:** this morning's 08:19 run made the sheets you've seen, and its blind look found 20 problems that would mislead Omar. Everything fixed since then is in the code and checked offline. The 11:41 run rebuilt only the Revit model and drew no sheets. Those fixes only show up on Omar's sheets after a drafting run.
         """;
 
-    private static readonly DateTime AtA = new(2026, 11, 10, 19, 25, 41, DateTimeKind.Utc);
-    private static readonly DateTime AtB = new(2026, 11, 10, 19, 26, 27, DateTimeKind.Utc);
-    private static readonly DateTime AtC = new(2026, 11, 10, 19, 33, 46, DateTimeKind.Utc);
-    private static readonly DateTime AtD = new(2026, 11, 10, 19, 50, 59, DateTimeKind.Utc);
+    internal static readonly DateTime AtA = new(2026, 11, 10, 19, 25, 41, DateTimeKind.Utc);
+    internal static readonly DateTime AtB = new(2026, 11, 10, 19, 26, 27, DateTimeKind.Utc);
+    internal static readonly DateTime AtC = new(2026, 11, 10, 19, 33, 46, DateTimeKind.Utc);
+    internal static readonly DateTime AtD = new(2026, 11, 10, 19, 50, 59, DateTimeKind.Utc);
 
     [Fact]
     public void TrapA_ReRunningTheWeeksTokenBreakdownSurfacesTheFiveNovMeasurement()

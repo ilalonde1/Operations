@@ -1,0 +1,75 @@
+using System.Text.Json;
+using Kor.Operations.Framework.Recall;
+using Xunit;
+
+namespace Kor.Operations.Framework.Tests;
+
+/// <summary>
+/// Board row 9680: <see cref="RecallReplayLog"/> reads what the recall hook INJECTED from a transcript, joined to its call. On a fixture
+/// transcript written here: a prompt with its UserPromptSubmit attachment, a Bash call with its PreToolUse attachment and the hook_success
+/// copy Claude Code also writes, a job fix list, another hook's attachment, and a sidechain line.
+/// Compares: the joined refs, their source, the call text (description + command, as the live hook reads it), the copies not counted.
+/// Does NOT compare: a real transcript's formats beyond these (an attachment type Claude Code renames reads as nothing - the attachment
+/// count beside the joined count is how a reader sees it). Same-class miss: a UserPromptSubmit attachment written BEFORE its prompt
+/// would join to the previous prompt.
+/// </summary>
+public class RecallReplayLogTests
+{
+    private static string Line(object o) => JsonSerializer.Serialize(o);
+
+    [Fact]
+    public void LoggedInjectionsJoinToTheirCallsAndCopiesAreNotCounted()
+    {
+        var head = BrainRecall.HookHead;
+        var lines = new[]
+        {
+            Line(new { type = "user", sessionId = "s1", timestamp = "2026-12-20T10:00:00Z", message = new { role = "user", content = "Close row 10361 now" } }),
+            Line(new { type = "attachment", sessionId = "s1", timestamp = "2026-12-20T10:00:01Z",
+                       attachment = new { type = "hook_additional_context", hookEvent = "UserPromptSubmit", toolUseID = "hook-1",
+                                          content = new[] { head + "\n- record #157008 [finding, Framework, 18 Dec] sd-handover: rows 10361/10356 to close" } } }),
+            Line(new { type = "attachment", sessionId = "s1", timestamp = "2026-12-20T10:00:01Z",
+                       attachment = new { type = "hook_additional_context", hookEvent = "UserPromptSubmit", toolUseID = "hook-2", content = new[] { "[kor spend] 5,261M raw tokens" } } }),
+            Line(new { type = "assistant", sessionId = "s1", timestamp = "2026-12-20T10:00:05Z",
+                       message = new { role = "assistant", content = new object[] { new { type = "tool_use", id = "toolu_A", name = "Bash", input = new { description = "Read the job config", command = "cat jobs/31218-01-x/job.json" } } } } }),
+            Line(new { type = "attachment", sessionId = "s1", timestamp = "2026-12-20T10:00:06Z",
+                       attachment = new { type = "hook_success", hookEvent = "PreToolUse", toolUseID = "toolu_A", stdout = head + "\n- record #1 [x]" } }),
+            Line(new { type = "attachment", sessionId = "s1", timestamp = "2026-12-20T10:00:06Z",
+                       attachment = new { type = "hook_additional_context", hookEvent = "PreToolUse", toolUseID = "toolu_A",
+                                          content = new[] { head + "\n- board row 1647 [open, owner Virtual Drafter] cover 3D\n" + RecallReplayLog.JobHead + ", row 2031) - job 31218: 1 open row(s)\n- board row 2013 [open, owner Virtual Drafter] Ian asks\nIAN'S STANDING ASKS: 3 open row(s)" } } }),
+            Line(new { type = "assistant", isSidechain = true, sessionId = "s1", timestamp = "2026-12-20T10:00:07Z",
+                       message = new { role = "assistant", content = new object[] { new { type = "tool_use", id = "toolu_B", name = "Bash", input = new { command = "echo side" } } } } }),
+        };
+        var path = Path.Combine(Path.GetTempPath(), "kor-replaylog-" + Guid.NewGuid().ToString("N") + ".jsonl");
+        File.WriteAllLines(path, lines);
+        try
+        {
+            var t = RecallReplayLog.Read(path);
+            Assert.Equal(2, t.Attachments);   // the recall ones only: not [kor spend], not the hook_success copy
+            Assert.Equal(0, t.Unjoined);
+            Assert.Equal(new[] { "record #157008", "board row 1647", "board row 2013" }, t.Logged.Select(l => l.Ref).ToArray());
+            Assert.Equal(new[] { "brain", "brain", "job" }, t.Logged.Select(l => l.Source).ToArray());
+            Assert.Equal("Close row 10361 now", t.Logged[0].Call);
+            Assert.Equal("UserPromptSubmit", t.Logged[0].Event);
+            Assert.Equal("Read the job config\ncat jobs/31218-01-x/job.json", t.Logged[1].Call);
+            Assert.Equal("toolu_A", t.Logged[1].Key);
+            Assert.DoesNotContain(t.Moments, m => m.Key == "toolu_B");   // a sidechain line is a helper's, not this session's
+            Assert.Equal(2, t.Moments.Count);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void ASampleAndItsSplitAreRedrawnTheSameAndSplitBySession()
+    {
+        var pop = Enumerable.Range(0, 500).Select(i => (Session: "s" + (i % 13), Id: i)).ToList();
+        var a = RecallReplayLog.SampleSplit(pop, x => x.Session, 200, 9680);
+        var b = RecallReplayLog.SampleSplit(pop, x => x.Session, 200, 9680);
+        Assert.Equal(a.Select(x => (x.Item.Id, x.Split)), b.Select(x => (x.Item.Id, x.Split)));
+        Assert.Equal(200, a.Count);
+        Assert.All(a.GroupBy(x => x.Item.Session), g => Assert.Single(g.Select(x => x.Split).Distinct()));
+        Assert.True(a.Count(x => x.Split == "held-back") * 2 >= 200);
+        var (lo, hi) = RecallReplayLog.Wilson(21, 200);
+        Assert.InRange(lo, 6.5, 7.5);
+        Assert.InRange(hi, 15.0, 16.0);
+    }
+}
