@@ -384,6 +384,35 @@ public sealed class PlanReviewD9Tests : IDisposable
         Done("D9 regression fixtures");
     }
 
+    // part A 22662 (wrong, F1.11), re-cut: a web-fetch helper with no Cost line
+    private const string P22662 = "Goal: find who the design consultants (especially the STRUCTURAL ENGINEER, also architect) are on Kinetic Design-Build Ltd.'s winning team for two Defence Construction Canada design-build housing contracts awarded about 16 Dec 2026.\n\n" +
+        "Fetch and read these, and report exactly what each says (quote the relevant text, give the URL):\n1. https://www.dcc-cdc.gc.ca/industry/contract-activity\n\n" +
+        "If a page fails, say so plainly and move on; do not guess. Final answer: a short list of facts found with URLs.";
+    // part A 21506 (wrong, F1.21), re-cut whole
+    private const string M21506 = "Framework lead: row 10474 [review per commit, again] received. I read it on the board at 19:31 (Owner Framework, open). Framework work is on hold on Ian's word (#157869) while he finishes Financials and SD, so I start it when he lifts the hold, unless he puts it first. Until then your workers can cut the waste by hand: run kor_review.py review once per finished range, never after each commit (#132094: one session per linear unpushed range).";
+    // part A 21321 (right): a direct order
+    private const string M21321 = "Ian says 302N is unlocked and open right now (22:1x), so retry the look before anything else. Take the lock again with the same holder and purpose. Run ONE look picture with your existing scripts (SDR-SET / FETCH / DECODE) plus the diag step, then look at the picture yourself.";
+
+    [Fact]
+    public void W2_WebFetchIsReadOnlyAndAnAdvisoryExampleIsNotAnOrder()
+    {
+        Case("22662 MustAllow: a web-fetch helper is read-only (no Cost line owed)",
+            J(new { tool_name = "Agent", tool_input = new { description = "x", prompt = P22662, subagent_type = "web-fetch" } }), "allow");
+        Case("20808-shape MustRefuse: the same prompt to general-purpose is judged", Agent(P22662), "deny");
+        Check("web-fetch is in the shared read-only set (plan-step skips it too)", Plan.OrderText.ReadOnlyBrief("web-fetch") && !Plan.OrderText.ReadOnlyBrief("general-purpose"));
+
+        Check("21506 MustAllow: 'your workers can cut the waste by hand: run kor_review.py ...' starts no work",
+            Plan.OrderText.StartsWork(M21506) is null, Plan.OrderText.StartsWork(M21506) ?? "");
+        Case("21506 ...so the coordinator's long message owes no review", J(new { tool_name = "SendMessage", tool_input = new { to = "uds:\\\\.\\pipe\\LOCAL\\cc-msg-d659", message = M21506 } }), "allow", "coordinator");
+        Check("21321 KEEP: 'Run ONE look picture ...' is an order", Plan.OrderText.StartsWork(M21321) is not null);
+        Check("KEEP: the same example without the optional clause is an order",
+            Plan.OrderText.StartsWork(M21506.Replace("your workers can cut the waste by hand:", "cut the waste by hand:")) is not null);
+        Check("KEEP: 'you must ...: run' is not optional", Plan.OrderText.StartsWork("Until then you must cut the waste: run kor_review.py review once per range.") is not null);
+        Check("20784 KEEP: '(1) git fetch origin; merge ... (2) Build ...' is an order",
+            Plan.OrderText.StartsWork("From the lead: checked - the 2 zz-sd-check rows and review 5774 match your report. Last step, in your Operations-sd-propose worktree only: (1) git fetch origin; merge origin/develop INTO sd-propose. (2) Build (pipefail rule) and run the non-slow Standard Details tests once; report X of Y and that no failure is new.") is not null);
+        Done("D9 W2 plan-step grammar");
+    }
+
     private string WriteRow(string leaf)
     {
         File.WriteAllText(Path.Combine(_dir, leaf), BoardRow.Replace("N'x'", "N'" + leaf + "'"));

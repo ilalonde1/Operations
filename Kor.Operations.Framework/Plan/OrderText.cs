@@ -7,8 +7,10 @@ namespace Kor.Operations.Framework.Plan;
 /// tools/plan_review_guard.py (read 14 Dec at Framework e4cc792) so the C# rule and the Python review gate read one grammar:
 /// READ_ONLY_AGENTS (decide()'s read-only-brief test), HELPER_ID and order_target() (who a message can order), and
 /// starts_work() with _ordered(), STARTS_WORK, NEW_BOARD_ROW, GO_ORDER, INLINE_COST, COST_VALUE, IMPERATIVE_HEAD,
-/// PRODUCT_RUN, STOP_ORDER, NEGATION and ZERO_COUNT, pattern for pattern. The Python stays the review gate's copy; a
-/// change to one is made to both (step 6 of IAN'S PLAN deletes the Python once its gates are in C#).
+/// PRODUCT_RUN, STOP_ORDER, NEGATION and ZERO_COUNT, pattern for pattern. This is now the ONLY copy: Framework retired
+/// plan_review_guard.py at 45e5809 (IAN'S PLAN step 6), so a change is made here and nowhere else.
+/// D9 (26 Dec): web-fetch is a read-only type (its tool list is WebFetch only); an example after an optional clause
+/// ("your workers can cut the waste by hand: run ...") is advice, not an order (<see cref="AdvisoryExample"/>).
 /// NOT PORTED: send_decision()'s 400-character floor - that floor decides whether an order owes a GO REVIEW; an order of
 /// any length owes the step it serves. Nor the Python's role lookup (kor role): the caller gives the sender's role.
 /// </summary>
@@ -19,7 +21,9 @@ public static class OrderText
     private const RegexOptions C = RegexOptions.CultureInvariant;
 
     /// <summary>READ_ONLY_AGENTS: a helper of one of these types cannot start work, so its brief is never judged.</summary>
-    public static readonly IReadOnlySet<string> ReadOnlyAgents = new HashSet<string>(StringComparer.Ordinal) { "explore", "claude-code-guide", "statusline-setup" };
+    /// D9 F1.11: web-fetch added - its agent definition lists one tool, WebFetch (the Agent tool's type list, read 26 Dec).
+    /// SAME-CLASS MISS: a writable custom agent named web-fetch would pass; the set trusts type names, not tool lists.
+    public static readonly IReadOnlySet<string> ReadOnlyAgents = new HashSet<string>(StringComparer.Ordinal) { "explore", "claude-code-guide", "statusline-setup", "web-fetch" };
 
     public static bool ReadOnlyBrief(string? subagentType) => ReadOnlyAgents.Contains((subagentType ?? "").ToLowerInvariant());
 
@@ -69,13 +73,27 @@ public static class OrderText
                 return s.Length <= 40 ? s : s[..40];
             }
         foreach (Match m in StartsWorkWords.Matches(text))
-            if (ImperativeHead.IsMatch(text[..m.Index]) && Ordered(text, m))
+            if (ImperativeHead.IsMatch(text[..m.Index]) && Ordered(text, m) && !AdvisoryExample(text, m.Index))
                 return m.Value;
         foreach (var pattern in new[] { GoOrder, NewBoardRow, ProductRun })
             foreach (Match m in pattern.Matches(text))
                 if (Ordered(text, m))
                     return m.Value;
         return null;
+    }
+
+    private static readonly Regex OptionalClause = new(@"\b(?:you|your[ \t]+[\w-]+|they|we|workers?|helpers?|leads?)[ \t]+(?:can|could|may|might)\b", I, Timeout);
+
+    /// <summary>D9 F1.21 (part A's 21506): a work word right after a colon whose clause is optional advice ("Until then your
+    /// workers can cut the waste by hand: run kor_review.py ...") is an example, not an order. Only that construction: the
+    /// clause before the colon (back to its sentence start) holds "you/your X/they/we/workers can|could|may|might".
+    /// SAME-CLASS MISS: "For later reference: run kor_review.py ..." still reads as an order.</summary>
+    public static bool AdvisoryExample(string text, int index)
+    {
+        var head = text[..index].TrimEnd();
+        if (!head.EndsWith(':')) return false;
+        var clause = SentenceEnd.Split(head[..^1])[^1];
+        return OptionalClause.IsMatch(clause);
     }
 
     /// <summary>_ordered(): a match is an ORDER unless its own sentence negates it within 30 characters before it, a zero
