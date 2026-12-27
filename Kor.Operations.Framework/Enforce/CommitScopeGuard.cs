@@ -27,6 +27,10 @@ namespace Kor.Operations.Framework.Enforce;
 /// transcript PLUS its own helpers' (&lt;session&gt;/subagents/agent-*.jsonl): a session owns the work of the helpers it launched,
 /// so a coordinator committing a helper's files by path passes, while another SESSION's staged files are still refused.
 ///
+/// D9 W11 (26 Dec, 22654 23464 23465 23467): an unnamed path also passes when it is a pending merge's own entry and the merge is
+/// this session's own (<see cref="NotFromItsMerge"/>: MERGE_HEAD = a ref its own `git merge|pull` call names, and the index
+/// entry = git's own clean merge-tree entry). Conflict resolutions and every other staged file still need naming.
+///
 /// THE FIRST-EDIT WARNING (<see cref="DirtyWarning"/>, Write | Edit | MultiEdit | NotebookEdit): on a session's first edit in
 /// a checkout (one record per session and tree, 24 h, in %LOCALAPPDATA%\KOR\dirty-checkout-warn - the Python's own store and
 /// format, so the two never both warn), the uncommitted paths its transcript family (main + its helpers, or a helper's parent
@@ -95,6 +99,7 @@ public static class CommitScopeGuard
             var got = Carried(repo ?? c.Cwd ?? Environment.CurrentDirectory, all, paths);
             if (got is null) continue;   // git failed: fail open
             var bad = Unnamed(got.Value.Top, got.Value.Rels, named.Value.Touched, named.Value.Texts);
+            if (bad.Count > 0) bad = NotFromItsMerge(got.Value.Top, bad, named.Value.Texts);
             if (bad.Count > 0) problems.Add((got.Value.Top, got.Value.Rels.Count, bad));
         }
         if (problems.Count == 0) return null;
@@ -243,6 +248,72 @@ public static class CommitScopeGuard
         got.UnionWith(a);
         got.UnionWith(b);
         return (top, got.OrderBy(x => x, StringComparer.Ordinal).ToList());
+    }
+
+    private static readonly Regex MergeCall = new(@"\bgit\b(?<pre>[^\n;|&]*?)(?<![\w-])(?<verb>merge|pull)(?![\w-])(?<args>[^\n;|&]*)", RegexOptions.CultureInvariant);
+
+    /// <summary>D9 W11 (F6.4: 22654, 23464, 23465, 23467 - a helper's own merge refused for the files the merge brought in): of
+    /// the unnamed paths, those that are NOT a pending merge's own result. A path passes only when ALL of: the checkout has a
+    /// MERGE_HEAD; one of this session's own calls (<paramref name="texts"/>: the helper's transcript, or the main session's
+    /// family) is `git ... merge|pull &lt;ref&gt;` and that ref resolves, now, to MERGE_HEAD; and the path's index entry (mode
+    /// and blob, or its absence) is exactly the entry in `git merge-tree --write-tree HEAD MERGE_HEAD` - the clean merge git
+    /// itself computes. A conflict resolution (the merge tree holds the conflict markers, the index the fix) and any other
+    /// staged file still need naming. Any git fault: the paths stay unnamed (refused). Same-class miss: a ref that moved
+    /// since the merge (resolves elsewhere now) refuses a real merge; another session's staged change that happens to equal
+    /// the merge result exactly passes (nothing of theirs is lost by it).</summary>
+    internal static List<string> NotFromItsMerge(string top, List<string> bad, IReadOnlyList<string> texts)
+    {
+        string? G(params string[] args)
+        {
+            var r = Git.Exec(top, GitTimeout, new[] { "-C", top }.Concat(args).ToArray());
+            return r.ExitCode is 0 or 1 && !r.Expired ? r.Stdout : null;
+        }
+        var head = Git.Exec(top, GitTimeout, "-C", top, "rev-parse", "-q", "--verify", "MERGE_HEAD^{commit}");
+        if (!head.Ok) return bad;
+        var mergeHead = head.Stdout!.Trim().ToLowerInvariant();
+        if (mergeHead.Length < 40) return bad;
+        var started = false;
+        foreach (var t in texts)
+        {
+            foreach (Match m in MergeCall.Matches(t))
+            {
+                if (m.Groups["args"].Value.Contains("--abort", StringComparison.Ordinal)) continue;
+                foreach (var w in CommandSegments.Words(m.Groups["args"].Value).Where(w => !w.StartsWith('-')))
+                {
+                    if (mergeHead.StartsWith(w, StringComparison.Ordinal) && w.Length >= 7) { started = true; break; }
+                    var r = Git.Exec(top, GitTimeout, "-C", top, "rev-parse", "-q", "--verify", w + "^{commit}");
+                    if (r.Ok && r.Stdout!.Trim().Equals(mergeHead, StringComparison.OrdinalIgnoreCase)) { started = true; break; }
+                }
+                if (started) break;
+            }
+            if (started) break;
+        }
+        if (!started) return bad;
+        var tree = G("merge-tree", "--write-tree", "--no-messages", "HEAD", "MERGE_HEAD")?.Split('\n')[0].Trim();
+        if (tree is null || tree.Length < 40) return bad;
+        var pathArgs = new[] { "--" }.Concat(bad).ToArray();
+        var merged = Entries(G(new[] { "ls-tree", "-r", "--full-tree", tree }.Concat(pathArgs).ToArray()), fromTree: true);
+        var index = Entries(G(new[] { "ls-files", "-s" }.Concat(pathArgs).ToArray()), fromTree: false);
+        if (merged is null || index is null) return bad;
+        return bad.Where(p => !(merged.TryGetValue(p, out var mt) ? index.TryGetValue(p, out var it) && it == mt : !index.ContainsKey(p))).ToList();
+    }
+
+    /// <summary>path -> "mode blob" from ls-tree (mode type blob\tpath) or ls-files -s (mode blob stage\tpath; a stage other
+    /// than 0 is an unresolved conflict and makes the entry unique so it never matches).</summary>
+    private static Dictionary<string, string>? Entries(string? output, bool fromTree)
+    {
+        if (output is null) return null;
+        var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in output.Split('\n'))
+        {
+            var tab = line.IndexOf('\t');
+            if (tab < 0) continue;
+            var f = line[..tab].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var path = line[(tab + 1)..].TrimEnd('\r');
+            if (f.Length < 3) continue;
+            d[path] = fromTree ? $"{f[0]} {f[2]}" : f[2] == "0" ? $"{f[0]} {f[1]}" : $"conflict {Guid.NewGuid():N}";
+        }
+        return d;
     }
 
     /// <summary>The carried paths no call named - the Python's unnamed(), rule for rule.</summary>

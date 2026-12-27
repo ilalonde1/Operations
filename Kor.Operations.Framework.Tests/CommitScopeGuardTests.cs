@@ -510,4 +510,92 @@ public sealed class CommitScopeGuardTests : IDisposable
         Directory.CreateDirectory(Path.Combine(store.Directory!, key + ".lock"));
         Assert.False(CommitScopeGuard.FirstEdit("racing-session", r, store));
     }
+
+    // ---- D9 W11 (F6.4: 22654, 23464, 23465, 23467): a helper's own merge, on a real pending merge ----------------------------
+
+    /// <summary>A repo with a branch `feature` that adds in/x.cs, changes shared/notes.md and deletes theirs/old_place.txt, and
+    /// a main-line commit to mine/a.py; then `git merge --no-ff --no-commit feature` is left pending.</summary>
+    private string PendingMerge(bool conflict = false)
+    {
+        var r = FreshRepo();
+        var hooks = $"core.hooksPath={r}/.git/empty-hooks";
+        Sh(r, "switch", "-q", "-c", "feature");
+        Directory.CreateDirectory($"{r}/in");
+        File.WriteAllText($"{r}/in/x.cs", "incoming\n");
+        File.WriteAllText($"{r}/shared/notes.md", conflict ? "theirs\n" : "v1\nmore\n");
+        Sh(r, "rm", "-q", "theirs/old_place.txt");
+        Sh(r, "add", "-A");
+        Sh(r, "-c", hooks, "commit", "-q", "-m", "feature");
+        Sh(r, "switch", "-q", "-");
+        File.WriteAllText($"{r}/mine/a.py", "main-line\n");
+        if (conflict) File.WriteAllText($"{r}/shared/notes.md", "ours\n");
+        Sh(r, "add", "-A");
+        Sh(r, "-c", hooks, "commit", "-q", "-m", "main line");
+        var m = Git.Exec(r, TimeSpan.FromSeconds(60), "-c", hooks, "merge", "--no-ff", "--no-commit", "feature");
+        Assert.True(m.ExitCode is 0 or 1, m.Stderr);
+        return r;
+    }
+
+    private string HelperWho(string repo, string agent, params string[] commands)
+    {
+        var project = Project();
+        var main = WriteCalls($"{project}/lead.jsonl", new (string, object)[] { ("Agent", new { prompt = "merge it" }) });
+        WriteCalls($"{project}/lead/subagents/agent-{agent}.jsonl", commands.Select(c => ("Bash", (object)new { command = c })), sidechain: true);
+        return main;
+    }
+
+    [Fact]
+    public void D9_AHelpersOwnPendingMerge_CommitsItsIncomingFiles()
+    {
+        var r = PendingMerge();
+        var main = HelperWho(r, "a6f35586", $"cd \"{r}\" && git merge --no-ff --no-commit feature");
+        // MustAllow (23465's shape): the bare commit of the merge - added, changed and deleted entries all match the merge tree
+        Assert.Null(Judge($"cd \"{r}\"; git commit -q -F C:/x/msg-m4.txt", r, main, agent: "a6f35586", session: "lead"));
+        // the merge named by its sha prefix counts too
+        var sha = Git.Run(r, TimeSpan.FromSeconds(30), "rev-parse", "feature")!.Trim();
+        Assert.Null(Judge($"cd \"{r}\"; git commit -q -m m", r, HelperWho(r, "a1", $"git merge --no-commit {sha[..12]}"), agent: "a1", session: "lead"));
+    }
+
+    [Fact]
+    public void D9_AMergesFiles_AreNotAPass_ForAnythingElse()
+    {
+        var r = PendingMerge();
+        var main = HelperWho(r, "a6f35586", $"cd \"{r}\" && git merge --no-ff --no-commit feature");
+        // MustRefuse: the same commit with another session's staged file - only that file is named in the refusal
+        Directory.CreateDirectory($"{r}/other");
+        File.WriteAllText($"{r}/other/OtherSession.cs", "theirs\n");
+        Sh(r, "add", "other/OtherSession.cs");
+        var refusal = Judge($"cd \"{r}\"; git commit -q -F C:/x/msg-m4.txt", r, main, agent: "a6f35586", session: "lead");
+        Assert.NotNull(refusal);
+        Assert.Contains("1 of 4 carried path(s)", refusal!.Reason);   // in/x.cs, shared/notes.md, the delete, and theirs
+        Assert.Contains("other/OtherSession.cs", refusal.Reason);
+        Sh(r, "rm", "-q", "--cached", "other/OtherSession.cs");
+        // an incoming file changed after the merge (another session's edit staged over it) is not the merge's entry
+        File.WriteAllText($"{r}/in/x.cs", "someone else\n");
+        Sh(r, "add", "in/x.cs");
+        Assert.Contains("in/x.cs", Judge($"cd \"{r}\"; git commit -q -m m", r, main, agent: "a6f35586", session: "lead")!.Reason);
+        Sh(r, "checkout", "MERGE_HEAD", "--", "in/x.cs");
+        Assert.Null(Judge($"cd \"{r}\"; git commit -q -m m", r, main, agent: "a6f35586", session: "lead"));
+        // no merge call of this helper's own (the lead's or another helper's merge): refused as before
+        Assert.NotNull(Judge($"cd \"{r}\"; git commit -q -m m", r, HelperWho(r, "a2", "git status", "git merge-base --is-ancestor feature HEAD", "git log --merge feature"), agent: "a2", session: "lead"));
+        // a merge call naming another ref
+        Sh(r, "branch", "other-ref", "HEAD");
+        Assert.NotNull(Judge($"cd \"{r}\"; git commit -q -m m", r, HelperWho(r, "a3", "git merge --no-commit other-ref"), agent: "a3", session: "lead"));
+        // an aborted merge is no evidence
+        Assert.NotNull(Judge($"cd \"{r}\"; git commit -q -m m", r, HelperWho(r, "a4", "git merge --abort feature"), agent: "a4", session: "lead"));
+    }
+
+    [Fact]
+    public void D9_AConflictResolution_StillNeedsNaming()
+    {
+        var r = PendingMerge(conflict: true);
+        File.WriteAllText($"{r}/shared/notes.md", "resolved\n");
+        Sh(r, "add", "shared/notes.md");
+        var bare = HelperWho(r, "a5", $"cd \"{r}\" && git merge --no-ff --no-commit feature");
+        var refusal = Judge($"cd \"{r}\"; git commit -q -m m", r, bare, agent: "a5", session: "lead");
+        Assert.NotNull(refusal);
+        Assert.Contains("1 of 3 carried path(s)", refusal!.Reason);   // the resolved file only; in/x.cs and the delete pass
+        Assert.Null(Judge($"cd \"{r}\"; git commit -q -m m", r,
+            HelperWho(r, "a6", $"cd \"{r}\" && git merge --no-ff --no-commit feature", "git add shared/notes.md"), agent: "a6", session: "lead"));
+    }
 }
