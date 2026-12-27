@@ -197,19 +197,23 @@ public static partial class Program
                 return line;
             }
             // B6 round 2 (row 2318): rule 6 (Stop only, review 6985) opens the whole transcript only when the turn that ends holds a
-            // stop, drop or withdrawal. First a bounded tail read (WholeTranscript.TailBytes) of the turn; no target there and every
-            // other Stop costs what it did before ee96514e. A turn that began before the tail is logged: its earlier calls go unread.
+            // stop, drop or withdrawal. First a bounded tail read of the turn (TurnTail); with no target there every other Stop keeps
+            // ee96514e's gates, at a measured extra 26-29 ms (median, 35 MB transcript, 176-char reply; a turn past 2 MB parses up to
+            // three growing tails). A turn that began before the last 8 MB is logged: its earlier calls go unread.
             var undone = false;
             if (ev == "Stop" && hasTranscript)
             {
-                var tail = TurnTail(transcript!);
+                var (tail, cut) = TurnTail(transcript!);
                 var tailBefore = Cut(tail, text);
                 undone = PushBack.UndoneTargets(tail, tailBefore).Count > 0;
-                if (!undone && !tail.Any(e => e.Kind == WholeKind.Prompt && e.Tool == "human") && hookErrorLog is not null)
+                // Review 6998: logged only when the read was CUT; a whole file with no human prompt (peer prompts only) is not a miss.
+                if (!undone && cut && !tail.Any(e => e.Kind == WholeKind.Prompt && e.Tool == "human") && hookErrorLog is not null)
                     LogHookError(hookErrorLog, o, new InvalidDataException(
                         $"rule 6: the turn began before the last {WholeTranscript.TailBytes >> 20} MB of {transcript}; its earlier calls were not read"));
             }
-            // Rules 1-4 and 7 keep their own length gate (in Decide, and here before ee96514e); rule 6 judges "Done." after a stop.
+            // The length gate ee96514e had here, kept for every Stop with no rule-6 target: so, as at ee96514e, the live hook does not
+            // judge a reply under PushBack.MinReplyChars for rules 1-4 or rule 7 (a short question to Ian is not routed live, while the
+            // --replay paths judge it; review 6998). Rule 6 judges "Done." after a stop.
             if (!undone && text.Length < PushBack.MinReplyChars) return 0;
             var proposal = PushBack.ProposalText(text);
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
@@ -355,24 +359,18 @@ public static partial class Program
     /// <summary>Rule 6's cheap first look (B6 round 2): the end of the transcript, growing 256 KB, 2 MB, then
     /// <see cref="WholeTranscript.TailBytes"/>, until it holds a human prompt (the turn's start) or the whole file. Lines are numbered back
     /// from the end (-1 = the last; no newline count of the file before the tail), which is all <see cref="PushBack.UndoneTargets"/> needs
-    /// to find this turn's calls. Measured 26 Dec on the largest Framework transcript (35 MB): see the B6 progress file.</summary>
-    private static List<WholeEv> TurnTail(string path)
+    /// to find this turn's calls. Measured 26 Dec on the largest Framework transcript (35 MB): see the B6 progress file. The read itself is
+    /// <see cref="Context.PromiseGuard.TailLines"/> (review 6998: one tail reader); Cut = the last read did not reach the file's start.</summary>
+    internal static (List<WholeEv> Events, bool Cut) TurnTail(string path)
     {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var len = fs.Length;
+        var len = new FileInfo(path).Length;
         foreach (var size in new[] { 256L << 10, 2L << 20, WholeTranscript.TailBytes })
         {
-            var take = Math.Min(len, size);
-            fs.Seek(len - take, SeekOrigin.Begin);
-            var buf = new byte[take];
-            fs.ReadExactly(buf, 0, (int)take);
-            var lines = System.Text.Encoding.UTF8.GetString(buf).Split('\n').ToList();
-            if (take < len && lines.Count > 0) lines.RemoveAt(0);   // a cut first line is not JSON
-            if (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-            var events = WholeTranscript.Parse(lines, -1);
-            if (take >= len || size == WholeTranscript.TailBytes || events.Any(e => e.Kind == WholeKind.Prompt && e.Tool == "human")) return events;
+            var events = WholeTranscript.Parse(Context.PromiseGuard.TailLines(path, size), -1);
+            if (size >= len || size == WholeTranscript.TailBytes || events.Any(e => e.Kind == WholeKind.Prompt && e.Tool == "human"))
+                return (events, size < len);
         }
-        return new List<WholeEv>();
+        return (new List<WholeEv>(), true);
     }
 
     /// <summary>Rule 6's SELECT-only reader of a touched row or record, cached per target. Opened only when a turn has a stop, drop or

@@ -30,7 +30,9 @@ public static partial class PushBack
     // planned gate in a GO message ("stop and report before building", "stop after the push and report DONE"); a worker reporting
     // itself blocked. NOT FOR DEVELOP until those classes are handled: Framework lanes/2026-12-26/PROGRESS-B6-UNDO.md.
     // CHECKS: the touched object is named and an undo sentence is said. DOES NOT CHECK (also review 6985): the alias form
-    // UPDATE c SET ... FROM oversight.Commitment c; oqwide.py beyond its -q/-i literal; calls of a turn that began before the tail.
+    // UPDATE c SET ... FROM oversight.Commitment c; oqwide.py beyond its -q/-i literal; calls of a turn that began before the tail;
+    // a real drop in a batch that also holds a ROLLBACK and no COMMIT (an autocommitted UPDATE before a separate BEGIN TRAN ...
+    // ROLLBACK, or a ROLLBACK only in a CATCH block: review 6998) - the whole batch is read as rolled back.
     // SAME-CLASS MISS of the checkpoint narrowing: "stop row 2090 until JM ships" is silent though it parks Ian's yes until then.
 
     public sealed record UndoneTarget(bool Board, int? Id, string Action, string? Lane = null, string? Name = null,
