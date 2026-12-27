@@ -69,9 +69,8 @@ public static class GateCatalog
             new GateName(CheckStore.Guard, true),
         },
         ["kor stall"] = new[] { new GateName(StallStore.Guard, true) },
-        ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true), new GateName(WholeGate.GuardName, true),
-                                  new GateName(PromiseGuard.GuardName, true),   // IAN'S PLAN step 6: claude_promise_guard.py ported, on Stop
-                                  new GateName(BoardGuard.GuardName, true) },   // IAN'S PLAN step 6: claude_board_guard.py ported, on Stop
+        // the promise and board checks it carried on Stop are cut (D9, Ian 26 Dec #164098)
+        ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true), new GateName(WholeGate.GuardName, true) },
         ["kor whole"] = new[] { new GateName(WholeGate.GuardName, true) },
         ["kor start-docs"] = new[] { new GateName(StartDocs.GuardName, true) },
         ["kor repeat"] = new[] { new GateName(RepeatGate.GuardName, true), new GateName(RepeatGate.ReasonGuardName, true) },
