@@ -20,6 +20,9 @@ What is fixed is how it runs:
   (migrations, censuses, long builds) may run on a smaller one.
 - **Ian hears three things only:** a change to a deliverable, a decision that is his, an answer to what he asked.
   Internal work stays on the board.
+- **Judgement moments get a fresh reader** (Ian 26 Dec #164099): telling Ian something is done, asking him a decision,
+  closing a board row. A session not anchored on the work reads it first, as `kor plan-review` does for a plan; the
+  rule is being built by extending kor plan-review to these moments.
 
 ## 2. Wisdom lives outside sessions, so sessions can be short
 
@@ -40,6 +43,10 @@ The costliest thing we do is a full Revit run. Order every change: checks on the
 (minutes) -> only then Revit. Every fault found on a plot becomes a check that runs earlier next time. A check must
 read what was BUILT (Revit's readback, the e2k), not only our own requests - the 30 Oct pad turn passed every check
 that read only our requests.
+- **A guard checks what a session DOES** - its commands, files, DB rows, diffs, test results - never the wording of a
+  reply (Ian 26 Dec #164099). Part A of D9 judged 742 refusals (Framework lanes/2026-12-26/D9A-GATE-TABLE.md): the
+  prose-matching gates were wrong 70 of 84 (promise), 10 of 12 (absence), 10 of 10 (kor-repeat); gates on concrete
+  acts were wrong 0 of 92 (kor-no-new-python), 0 of 57 (kor start-docs), 14 of 198 (kor-context-read).
 
 ## 4. Understand before fixing
 
@@ -59,6 +66,8 @@ discriminating run. Every finding from it becomes a brain record, a check or a K
 ## 5. Every piece of work starts with three lines
 
 Goal; done-when; budget (time, runs, and what it may read). One owner. A finish line written before the work.
+**Done means a pointer a machine checks** (Ian 26 Dec #164099): a sha, a row read back, a test's output - not a
+sentence saying it is done. The proof-to-close work of 27-28 Nov (#140399, #141193) is the base.
 
 ## 6. The scorecard - measure the process, not only the product
 
@@ -73,6 +82,9 @@ Driven down deliverable over deliverable.
 
 What cost most; what slipped past the checks; one change to the process (a check, a rule, a hook, a tool). Count
 the guardrails too: keep the hooks that catch real faults, trim the ones that only cost rewording.
+**A guard earns its place** (Ian 26 Dec #164099; the rule, being built in kor gates): each guard is judged weekly from
+its refusal log (oversight.GuardRefusal); a guard wrong on more than a third of its judged refusals is flagged for cut; no
+new guard goes in without one coming out; a guard that fails two rounds of fixes goes to the hard-problem lane (4).
 
 ## 8. Spend is watched weekly
 
