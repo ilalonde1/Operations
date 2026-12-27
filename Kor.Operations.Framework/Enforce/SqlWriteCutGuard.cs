@@ -16,6 +16,8 @@ namespace Kor.Operations.Framework.Enforce;
 /// standards_db, a write whose output is cut by a later command reading a saved file (> out.txt; tail out.txt), or judge a
 /// read (a SELECT piped to head passes).
 /// SAME-CLASS FAULT IT WOULD MISS: `python -I tools/oq.py -i -q "UPDATE ..." | tail -1` - the write is inside oq.py's text.
+/// D9 W9.3 (26 Dec): an UPDATE..SET inside a SQL string literal of the -Q argument is data (<see cref="Writes"/>). Also missed
+/// since: a write built by concatenation and run (DECLARE @s = 'UPDATE ' + ...; EXEC(@s) - the literal holds no whole DML phrase).
 /// </summary>
 public static partial class SqlWriteCutGuard
 {
@@ -30,10 +32,39 @@ public static partial class SqlWriteCutGuard
     // The PROGRAM of the segment, not a mention (replay 19 Nov: 7 of 26 real sqlcmd commands were refused on `grep ...
     // Invoke-KorSqlScript.ps1 | head`, `ls ...`, a kor record naming it - all wrong): sqlcmd / Invoke-Sqlcmd as the first
     // word (a path before it allowed), or a run of Invoke-KorSqlScript (pwsh/powershell [-flags] [-File], &, ., or bare).
-    private static readonly Regex Write = new(
-        @"\A\s*(?:(?:""[^""\n]*[\\/]|'[^'\n]*[\\/]|[^\s""';&|]*[\\/])?(?:sqlcmd|Invoke-Sqlcmd)(?:\.exe)?[""']?\s(?=[\s\S]*?(?:\s-(?:i|InputFile)\s|\b(?:INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|MERGE\s+INTO|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+TABLE)\b))" +
-        @"|(?:(?:pwsh|powershell)(?:\.exe)?(?:\s+-(?!File\b)\w+(?:\s+(?!-)[^\s""']+)?)*\s+(?:-File\s+)?|&\s*|\.\s+)?[""']?(?:[^\s""';&|]*[\\/])?Invoke-KorSqlScript(?:\.ps1)?[""']?(?:\s|\z))",
+    private static readonly Regex SqlProgram = new(
+        @"\A\s*(?:""[^""\n]*[\\/]|'[^'\n]*[\\/]|[^\s""';&|]*[\\/])?(?:sqlcmd|Invoke-Sqlcmd)(?:\.exe)?[""']?\s",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    private static readonly Regex InputFile = new(@"\s-(?:i|InputFile)\s", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    private static readonly Regex Dml = new(
+        @"\b(?:INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|MERGE\s+INTO|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+TABLE)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    // a literal that is RUN (EXEC('...'), EXECUTE(N'...'), sp_executesql N'...'): its text is code, not data
+    private static readonly Regex Dynamic = new(@"\bEXEC(?:UTE)?\s*\(|\bsp_executesql\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    private static readonly Regex KorScript = new(
+        @"\A\s*(?:(?:pwsh|powershell)(?:\.exe)?(?:\s+-(?!File\b)\w+(?:\s+(?!-)[^\s""']+)?)*\s+(?:-File\s+)?|&\s*|\.\s+)?[""']?(?:[^\s""';&|]*[\\/])?Invoke-KorSqlScript(?:\.ps1)?[""']?(?:\s|\z)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    /// <summary>Does this piece write? Invoke-KorSqlScript, or sqlcmd / Invoke-Sqlcmd with an input file or DML. D9 W9.3 (F3.5,
+    /// refusal 21463): the DML test reads the -Q / -q / -Query argument with its SQL string literals and comments blanked
+    /// (<see cref="SqlText.Neutralise"/>), so `... LIKE '%UPDATE t SET x%'` is a read; a literal that is run (EXEC('UPDATE..'),
+    /// sp_executesql) still counts. No literal -Q argument (a $q variable, stdin): the old raw-text test.</summary>
+    internal static bool Writes(string piece)
+    {
+        if (KorScript.IsMatch(piece)) return true;
+        if (!SqlProgram.IsMatch(piece)) return false;
+        if (InputFile.IsMatch(piece)) return true;
+        var words = CommandSegments.Words(piece);
+        var at = words.FindIndex(w => w is "-Q" or "-q" || w.Equals("-Query", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 1 >= words.Count) return Dml.IsMatch(piece);
+        var sql = words[at + 1];
+        var neutral = SqlText.Neutralise(sql).Neutral;
+        return Dml.IsMatch(neutral) || (Dynamic.IsMatch(neutral) && Dml.IsMatch(sql));
+    }
 
     private static readonly Regex Cut = new(
         @"\A\s*(?:head\b|tail\b(?!\s+-n\s*\+)|(?:Select-Object|select)\b(?=[^\n]*\s-(?:First|Last)\b)|grep\b(?=[^\n]*\s-m\s*\d))",
@@ -61,7 +92,7 @@ public static partial class SqlWriteCutGuard
             }
             for (var k = 0; k < pieces.Count; k++)
             {
-                if (!Write.IsMatch(pieces[k].Text)) continue;
+                if (!Writes(pieces[k].Text)) continue;
                 for (var j = k; pieces[j].PipeAfter && j + 1 < pieces.Count; j++)
                     if (Cut.IsMatch(pieces[j + 1].Text)) return new Refusal(pieces[k].Text.Trim(), pieces[j + 1].Text.Trim());
             }

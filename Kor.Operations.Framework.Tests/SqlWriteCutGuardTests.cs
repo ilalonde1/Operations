@@ -211,4 +211,18 @@ public sealed class SqlWriteRowPinTests : IDisposable
         Assert.Contains("WHERE State = __literal__", says);
         Assert.DoesNotContain("IAN-APPROVED", says);
     }
+
+    // D9 W9.3 (F3.5): refusal 21463 read an UPDATE..SET inside a LIKE literal as a write. MustAllow is the exact call.
+    [Fact]
+    public void AnUpdateInsideASqlStringLiteralIsARead()
+    {
+        Assert.Null(SqlWriteCutGuard.Decide("Bash", "sqlcmd -S \"KOR-APP01\\SQLEXPRESS\" -d KorStandards -E -C -h -1 -W -Q \"SET NOCOUNT ON; SELECT CASE WHEN OBJECT_DEFINITION(OBJECT_ID('detail.SaveProjectSet')) LIKE '%UPDATE detail.ProjectSet SET JobNumber = @JobNumber, Name = @Name%' THEN 'rename-ok' ELSE 'other' END, (SELECT modify_date FROM sys.procedures WHERE object_id=OBJECT_ID('detail.SaveProjectSet')); SELECT COUNT(*) FROM detail.ProjectSet WHERE RetiredAtUtc IS NULL AND Name='Details';\" 2>&1 | head"));
+        Assert.Null(SqlWriteCutGuard.Decide("PowerShell", "Invoke-Sqlcmd -ServerInstance h -Query \"SELECT 1 WHERE 'x' LIKE '%DELETE FROM t%'\" | Select-Object -First 1"));
+        Assert.Null(SqlWriteCutGuard.Decide("Bash", "sqlcmd -S h -Q \"SELECT 1 -- UPDATE t SET x=1\" | head"));
+        // MustRefuse: a real UPDATE (Codex's twin), the EXEC of a literal (the same-class miss the fix would have made), stdin
+        Assert.NotNull(SqlWriteCutGuard.Decide("Bash", "sqlcmd -S \"KOR-APP01\\SQLEXPRESS\" -d KorStandards -E -C -h -1 -W -Q \"UPDATE detail.ProjectSet SET Name='Details' WHERE Id=1;\" 2>&1 | head"));
+        Assert.NotNull(SqlWriteCutGuard.Decide("Bash", "sqlcmd -Q \"EXEC(N'UPDATE detail.ProjectSet SET Name=N''x'' WHERE Id=1');\" | head"));
+        Assert.NotNull(SqlWriteCutGuard.Decide("Bash", "sqlcmd -S h -Q \"EXEC sp_executesql N'DELETE FROM t WHERE Id=1'\" | tail -1"));
+        Assert.NotNull(SqlWriteCutGuard.Decide("PowerShell", "Invoke-Sqlcmd -ServerInstance h -Query 'UPDATE t SET x = 1 WHERE Id = 2' | Select-Object -First 1"));
+    }
 }
