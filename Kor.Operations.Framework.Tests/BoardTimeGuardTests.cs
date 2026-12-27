@@ -790,4 +790,28 @@ public sealed class BoardTimeGuardTests
         Assert.Equal(19, lines.Count(l => l.GetProperty("judgement").ValueKind == JsonValueKind.String && l.GetProperty("judgement").GetString() == "wrong"));
         Assert.All(WrongStillRefused.Keys, k => Assert.Contains(lines, l => l.GetProperty("id").GetInt32() == k));
     }
+
+    // ---- D9 W16 (D9B-FIX-LIST; Codex response 5 F5.9, F5.10) ------------------------------------------------------------------
+
+    [Fact]
+    public void D9_ARecurrenceAndAWindowExample_AreNotStamps_ARealStampStillIs()
+    {
+        var at1112 = new DateTime(2026, 12, 22, 11, 12, 39);
+        // F5.9 MustAllow, 22327's fragment (commit mode)
+        Assert.Empty(BoardTimeGuard.LaterThan("FxDailyRates, every day 15:00 on the FileSync scheduler", at1112, commit: true));
+        Assert.Empty(BoardTimeGuard.LaterThan("runs every day at 15:00", at1112, commit: true));
+        // a recurrence followed by a separate completion claim: only the recurrence is exempt
+        Assert.Single(BoardTimeGuard.LaterThan("FxDailyRates, every day 15:00 on the scheduler; closed 14:50 today", at1112, commit: true));
+        Assert.Single(BoardTimeGuard.LaterThan("every day 15:00 done", at1112, commit: true));            // vetoed by a happened word
+        // F5.10 MustAllow, 24410's clause as re-cut whole from its transcript (message mode, 26 Dec 14:1x)
+        var at1413 = new DateTime(2026, 12, 26, 14, 13, 0);
+        Assert.Empty(BoardTimeGuard.LaterThan("- Times: read off `date`; a minute window like 14:5x that has not started is refused on the board and in handovers; an earlier", at1413, message: true));
+        Assert.Empty(BoardTimeGuard.LaterThan("a minute window like 14:5x", new DateTime(2026, 12, 26, 13, 33, 0), commit: true));
+        // MustRefuse kept: the header seed, 20810's literal handover stamp, a window like ... that a happened word follows
+        Assert.Single(BoardTimeGuard.LaterThan("ran until 13:5x", new DateTime(2026, 12, 26, 13, 33, 0), commit: true));
+        Assert.NotEmpty(BoardTimeGuard.LaterThan("HANDOVER STATE NOW 20 Dec 18:3x: next is row 10373 (Analytics & Insights rename + Overview bar, #157098), then Ian's look (10365)",
+            new DateTime(2026, 12, 20, 18, 29, 0), commit: true));
+        Assert.Single(BoardTimeGuard.LaterThan("a window like 14:5x closed", at1413, commit: true));
+        Assert.Single(BoardTimeGuard.LaterThan("each weekday 15:00 on the scheduler", at1112, commit: true));   // the stated same-class miss
+    }
 }

@@ -243,6 +243,13 @@ public static partial class BoardTimeGuard
     private static readonly Regex ExampleAfterRe = new(@"\A[\s,;:)]{0,3}(?:was |is |were |are |gets? |got )?(denied|refused|flagged|rejected)\b", I, T);
     private static readonly Regex ExampleBeforeRe = new(@"\bwrite\s*\(\s*$", I, T);
 
+    // D9 W16 (F5.10, 24410 re-cut whole: "a minute window like 14:5x that has not started is refused on the board"): the
+    // explanatory construction "a (minute) window like CLOCK", and (F5.9, 22327: "FxDailyRates, every day 15:00 on the FileSync
+    // scheduler") a recurrence "every day [at] CLOCK" - each only right before the time, and vetoed by a happened word before or
+    // right after it. Same-class misses kept: "each weekday 15:00", "for example, a window starting 14:50".
+    private static readonly Regex WindowLikeRe = new(@"\ban?\s+(?:minute\s+)?window\s+like\s*$", I, T);
+    private static readonly Regex EveryDayRe = new(@"\bevery\s+day(?:\s+at)?\s*$", I, T);
+
     /// <summary>The times in text that cannot have happened by <paramref name="now"/> (beyond the minute's grace; a window gets
     /// none), except a time the text itself announces as ahead, quotes, or names as an example. message=true adds the order
     /// words, vetoed by a happened word; commit=true keeps those plan exemptions, also vetoed by a completion word right after
@@ -261,6 +268,8 @@ public static partial class BoardTimeGuard
             var after = text[end..Math.Min(text.Length, end + 30)].Split('\n')[0];
             if (AheadRe.IsMatch(before) || ExampleBeforeRe.IsMatch(before) || ExampleAfterRe.IsMatch(after)
                 || quoted.Any(q => q.Index <= m.Index && end <= q.End))
+                continue;
+            if ((WindowLikeRe.IsMatch(before) || EveryDayRe.IsMatch(before)) && !HappenedRe.IsMatch(before) && !HappenedAfterRe.IsMatch(after))
                 continue;
             if ((message || commit) && MessageAheadRe.IsMatch(before) && !HappenedRe.IsMatch(before)
                 && !(commit && HappenedAfterRe.IsMatch(after)))
