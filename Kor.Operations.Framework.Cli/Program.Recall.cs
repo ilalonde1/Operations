@@ -190,7 +190,7 @@ public static partial class Program
             if (o.Get("--push-back") is null || stopActive) return 0;
             var proposal = PushBack.ProposalText(text);
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
-            // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session: rule 6 reads the turn's calls, rule 7 its prompt.
+            // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session: rule 6 reads the turn's calls, rule 7 its prompt. Cost measured 26 Dec on the largest transcript (35 MB): 0.39 s per Stop, against 0.15 s when not read.
             // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
             var history = !string.IsNullOrEmpty(transcript) && File.Exists(transcript) ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
@@ -199,7 +199,7 @@ public static partial class Program
             var ledger = ReadLedger(session, "refuse ");
             var before = ledger.ToHashSet();
             // rule 7 only on Stop: a helper's reply (SubagentStop) goes to its lead, not to Ian
-            var v = PushBack.Decide(text, ranked, ledger, history, UndoneLookup(db, board), beforeLine, questionsToIan: ev == "Stop");
+            var v = PushBack.Decide(text, ranked, ledger, history, ev == "Stop" ? UndoneLookup(db, board) : null, beforeLine, questionsToIan: ev == "Stop");   // rules 6 and 7 on Stop only (review 6985)
             if (ledger.Count != before.Count) AddLedger(session, "refuse ", ledger.Except(before));   // rule 6 keeps a satisfied turn satisfied
             if (!v.Refuse) return 0;
             AddLedger(session, "refuse ", new[] { v.Key! });

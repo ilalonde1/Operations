@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Recall;
@@ -20,7 +21,9 @@ public static partial class PushBack
     // a stop in a conditional sentence, "hold back"/"hold <n>", a stop of the sender's own order, a row told to carry on, a drop whose
     // SET text names its successor row, an earlier human prompt holding the action's verb (or a yes to the reply listing the object).
     // MEASURED 26 Dec, 19-26 Dec window (148 transcripts, 846 replies): 1 refusal, judged WRONG (78ff5dac L2855, "Resume row 10369 ...
-    // Stop again before applying migration 211": a checkpoint, the row told to resume). Not wired on develop: a DECISION for the lead.
+    // Stop again before applying migration 211": a checkpoint, the row told to resume; a second reader agreed). THIS BRANCH WIRES IT
+    // into the live hook; it is kept off develop for the lead's DECISION. DOES NOT COVER (review 6985): the alias form
+    // UPDATE c SET ... FROM oversight.Commitment c; oqwide.py beyond its -q/-i literal.
 
     public sealed record UndoneTarget(bool Board, int? Id, string Action, string? Lane = null, string? Name = null,
         string? Token = null, DateTimeOffset? AsOfUtc = null, string? PromptText = null, int PromptLine = 0);
@@ -231,6 +234,10 @@ public static partial class PushBack
                 try { return readFile is not null ? readFile(key) : File.Exists(key) ? File.ReadAllText(key) : null; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
             }
+            // B6, review 6985: the SQL a command really runs comes from THE shared extractor (sqlcmd, Invoke-Sqlcmd,
+            // Invoke-KorSqlScript -Path, oq.py -q/-Q/-i, cd-aware), the transcript's own copy of a file first.
+            foreach (var run in SqlWriteCutGuard.SqlRuns(call.Tool, call.Input, call.Cwd, p => Read(p, null)) ?? new())
+                if (run.Sql is { } ran) targets.AddRange(SqlUndone(ran));
             foreach (var (stage, cwd) in WholeGate.ResolvedStages(call.Input, call.Cwd) ?? new())
             {
                 var args = WholeGate.ShellSplit(stage.StartsWith("& ", StringComparison.Ordinal) ? stage[2..] : stage, words: true);
@@ -262,7 +269,7 @@ public static partial class PushBack
                     var at = args.FindIndex(a => names.Contains(a, StringComparer.OrdinalIgnoreCase));
                     return at >= 0 && at + 1 < args.Count ? args[at + 1] : null;
                 }
-                if (program is "oq.py" or "oqwide.py" or "sqlcmd" or "sqlcmd.exe" or "invoke-sqlcmd")
+                if (program is "oqwide.py")   // the one runner SqlRuns does not read
                 {
                     var sql = Option("-q", "-query") ?? (Option("-i", "-inputfile") is { } file ? Read(file, cwd) : null);
                     if (sql is not null) targets.AddRange(SqlUndone(sql));

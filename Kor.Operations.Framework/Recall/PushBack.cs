@@ -369,8 +369,17 @@ public static partial class PushBack
         // RULE 6 is judged on short replies too ("Done." after a stop); RULE 7 on any reply holding a question.
         if (undoneLookup is not null)
         {
-            var undone = UndoneRefusal(reply ?? "", UndoneTargets(history ?? Array.Empty<WholeEv>(), beforeLine), alreadyRefused, undoneLookup);
-            if (undone.Refuse) return undone;
+            // Review 6985: a database fault in rule 6's lookup skips rule 6 alone (logged), not rules 1-4 and 7, which need no
+            // live database. `kor recall --replay --push-back` calls UndoneRefusal directly and still fails on it.
+            try
+            {
+                var undone = UndoneRefusal(reply ?? "", UndoneTargets(history ?? Array.Empty<WholeEv>(), beforeLine), alreadyRefused, undoneLookup);
+                if (undone.Refuse) return undone;
+            }
+            catch (Exception e) when (e is System.Data.Common.DbException or InvalidOperationException or TimeoutException)
+            {
+                Console.Error.WriteLine("kor recall push-back: rule 6 skipped, lookup failed: " + e.Message);
+            }
         }
         if (questionsToIan)
         {
