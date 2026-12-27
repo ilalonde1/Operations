@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Recall;
+using Kor.Operations.Framework.Stall;
 using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Cli;
@@ -34,7 +36,7 @@ public static partial class Program
     /// <summary>The index file; KOR_RECALL_INDEX overrides it (tests of the lock and the fallback use their own temporary file).</summary>
     internal static string IndexPath => Environment.GetEnvironmentVariable("KOR_RECALL_INDEX") is { Length: > 0 } p ? p : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KOR", "kor-recall", "index.txt");
 
-    private static int RecallVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board)
+    private static int RecallVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
         if (o.Get("--module") is not null) return ModuleRecallVerb(o, output, db);
         if (o.Positional.ElementAtOrDefault(1) == "--rebuild" || o.Get("--rebuild") is not null) return RecallRebuild(output, db, board);
@@ -43,7 +45,7 @@ public static partial class Program
                 : o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output)
                 : RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
         if (o.Get("--job") is { } job) return RecallJob(job, output, db, board);
-        if (hook) return RecallHook(o, stdin, output, db, board);
+        if (hook) return RecallHook(o, stdin, output, db, board, hookErrorLog);
         var text = o.Positional.ElementAtOrDefault(1);
         if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("recall needs the text: kor recall \"<what you are about to do>\" [--top N], or --module M for the pilot");
         var top = o.Get("--top") is null ? 10 : o.Int("--top") ?? throw new ArgumentException($"--top takes a whole number, not '{o.Get("--top")}'");
@@ -152,11 +154,11 @@ public static partial class Program
         File.AppendAllLines(p, keys.Select(k => prefix + k));
     }
 
-    private static int RecallHook(Options o, Func<string?> stdin, TextWriter output, BrainDb? db, BrainDb? board)
+    private static int RecallHook(Options o, Func<string?> stdin, TextWriter output, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) return 0;
-        string? ev, session, text, jobText, transcript;
+        string? ev, session, text, jobText, transcript, cwd;
         bool stopActive;
         try
         {
@@ -167,6 +169,7 @@ public static partial class Program
             ev = S("hook_event_name");
             session = S("session_id");
             transcript = S("transcript_path");
+            cwd = S("cwd");
             stopActive = root.TryGetProperty("stop_hook_active", out var sa) && sa.ValueKind == JsonValueKind.True;
             text = ev switch
             {
@@ -201,6 +204,18 @@ public static partial class Program
             if (!v.Refuse) return 0;
             AddLedger(session, "refuse ", new[] { v.Key! });
             output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
+            // D9 W8.3 (record #151939): one oversight.GuardRefusal row per refusal (not with --no-log, as kor enforce's guards); the block
+            // stands whether or not it is logged
+            if (o.Get("--no-log") is not null) return 0;
+            try
+            {
+                var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
+                var matched = v.ProposalSentence ?? v.Reason;
+                var rule = PushBack.RuleOf(v.Key);
+                if (board is not null) StallStore.LogGuardRefusal(board, PushBack.GuardName, rule, session, repo, matched);
+                else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, PushBack.GuardName, rule, session, repo, matched));
+            }
+            catch (Exception e) { LogHookError(hookErrorLog, o, e); }
             return 0;
         }
         // row 9680: the variant (default RecallVariants.HookDefault = specific since 26 Dec; --variant base is the old hook) decides which word

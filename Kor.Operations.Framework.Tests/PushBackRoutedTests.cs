@@ -95,6 +95,34 @@ public sealed class PushBackRoutedTests
     public void RoundOneWrongRefusalsPass(string reply) =>
         Assert.False(PushBack.RoutedRefusal(reply, HumanTurn(), new HashSet<string>()).Refuse);
 
+    // D9 W8.1 (review 6990): an appearance question is Ian's look; the look form refuses only with a technical target
+    [Theory]
+    [InlineData("Does the change to the screen look right to you?", false)]       // review 6990's probe, refused wrongly before
+    [InlineData("I moved the totals up. Does the new layout look good?", false)]
+    [InlineData("Does the fix look ok on the phone screen?", false)]
+    [InlineData("Does the regex in AbsenceClaimGuard.cs look right to you?", true)] // a technical target: still a reviewer's
+    [InlineData("Does the diff look good to you?", true)]
+    [InlineData("Is the change correct, or does it miss the quoted case?", true)]  // the right/correct form is unchanged
+    public void TheLookFormNeedsATechnicalTarget(string reply, bool refused)
+    {
+        var v = PushBack.RoutedRefusal(reply, HumanTurn(), new HashSet<string>());
+        Assert.Equal(refused, v.Refuse);
+        if (refused) Assert.Contains("reviewer's question", v.Reason);
+    }
+
+    // Framework transcript 4f85ab91 L1054 (lanes/2026-12-26/D9B-DATA/rule7-probe-texts.txt): must pass; L863 (JmDriftRdRo) stays refused above
+    internal const string L1054 =
+        "It's 11:08 now, and the usage resets at 12:00.\n\n**Before 12:00, on the last 3%:**\n1. **Review the JM brief.** I'd run the second-reader review on Monday's JM brief now, so it can launch at 12:00 with no wait. It's one short review session. If it asks for changes, I fix the brief before 12:00.\n2. Nothing else. Everything else costs more than 3% can safely cover, and running out halfway through something is worse than waiting 52 minutes.\n\n" +
+        "**At 12:00, in this order:**\n1. **Start JM's verification:** one separate session runs the brief. It checks Codex's 22 findings against the v9 package, the 11 checkable by script first, and fixes the confirmed ones at their sources. Budget 3 hours, and it reports only when done.\n2. **Repoint 31218 to v4.** Alongside step 1, I supersede #131321 so the job points at v4 instead of v3. That stops a future 31218 run from writing into v3 again. It's small, one commit.\n3. **Push the five commits:** the three Omar looks and Codex V8, the JM brief, and the v4 repoint. Each gets its pre-push review first.\n4. **Finish JM v9:** rebuild with the fixes, freeze it, one independent look, Codex V10, the gate, then I ping you for your phrase. The drift and Rd/Ro questions go into the package for JM.\n\n" +
+        "You'll hear from me only when JM's package is ready for your phrase, or if a finding changes what the package says.\n\nShall I start the brief review now?";
+
+    [Fact]
+    public void TheL1054GoQuestionPassesAndL863StaysRefused()
+    {
+        Assert.False(PushBack.RoutedRefusal(L1054, HumanTurn(), new HashSet<string>()).Refuse);
+        Assert.True(PushBack.RoutedRefusal(JmDriftRdRo, HumanTurn(), new HashSet<string>()).Refuse);
+    }
+
     [Fact]
     public void ARunOnSentenceIsNotJudged() =>   // Operations 83a5dc7e L40364: ten numbered questions merged by quote stripping
         Assert.All(PushBack.Questions(new string('x', 380) + " is the fix correct, and is the drift limit 2.5% for Rd 4.0 or 1%?"),

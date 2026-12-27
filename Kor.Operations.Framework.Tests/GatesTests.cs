@@ -112,12 +112,14 @@ public class GatesTests
         foreach (var n in new[] { Context.ContextGuard.GuardName, Context.ReadGuard.GuardName, Whole.WholeGate.GuardName })
             Assert.Equal(new[] { "PreToolUse[*]" }, Of(r, n).Fires);
         // capture-check: its own block, logged as 'capture-check' since D9 item (d) (the absence guard it carried is cut, D9);
-        // push-back logs nothing
+        // push-back logs under its constant (D9 W8.3)
         Assert.DoesNotContain("absence", names);
         Assert.Contains("kor capture-check", Of(r, Capture.SessionCapture.GuardName).Carriers);
         // a logged gate: "logs nothing" only until its first row (GateList: a name with no row ever)
         Assert.False(Of(Build(new[] { Row(Capture.SessionCapture.GuardName) }), Capture.SessionCapture.GuardName).LogsNothing);
-        Assert.True(Of(r, "kor recall --push-back").LogsNothing);
+        Assert.Equal(new[] { "kor recall --push-back" }, Of(r, Recall.PushBack.GuardName).Carriers);
+        Assert.Equal(new[] { "Stop[*]" }, Of(r, Recall.PushBack.GuardName).Fires);
+        Assert.DoesNotContain(r.Gates, g => g.Name == "kor recall --push-back");
         Assert.True(Of(r, "kor capture-start").LogsNothing);
         // git hooks: the pre-push script and kor capture-git; the comment and the .bak never count
         Assert.Equal("g", Of(r, "pre_push_review").Sources);

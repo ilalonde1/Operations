@@ -45,7 +45,7 @@ public sealed class PushBackActionTests : IDisposable
             last_assistant_message = reply, stop_hook_active = active });
         var output = new StringWriter();
         var log = Path.Combine(_dir, "errors.log");
-        Assert.Equal(0, Program.Run(new[] { "recall", "--hook", "--push-back" }, () => payload, output, new StringWriter(), log));
+        Assert.Equal(0, Program.Run(new[] { "recall", "--hook", "--push-back", "--no-log" }, () => payload, output, new StringWriter(), log));
         Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
         return output.ToString();
     }

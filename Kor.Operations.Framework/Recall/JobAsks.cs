@@ -11,7 +11,8 @@ namespace Kor.Operations.Framework.Recall;
 /// (<see cref="BrainRecall.Rank"/>) cannot bring it (BrainRecallTests.TrapC). This brings it by JOB, not by words:
 ///   1. A job is a 5-digit number in the moment's text that the open board treats as a job: some open row names it as NNNNN-NN (31218-01),
 ///      or two or more open rows name it (<see cref="JobsIn"/>; kor recall --job). THE HOOK (row 2042) takes only a job the moment WORKS
-///      (<see cref="WorkedJobs"/>) and says only the rows naming it, with Ian's standing asks as one counted line (<see cref="HookText"/>).
+///      (<see cref="WorkedJobs"/>) and says Ian's standing asks as one counted line (<see cref="HookText"/>); since D9 (26 Dec, row 9680)
+///      it no longer lists the rows naming the job - <c>kor recall --job</c> does.
 ///   2. NAMING THE JOB: every open row of ANY owner that names the job and quotes Ian (the word Ian in its What or DoneWhen).
 ///   3. IAN'S STANDING ASKS ON ITS BOARDS: the job's boards are the owners of the open rows naming it, less Framework and Ian (the
 ///      coordinator's rows are about how we work, and recall carries them by words); every open row of those owners that quotes Ian and does
@@ -97,20 +98,16 @@ public static class JobAsks
     public static List<string> WorkedJobs(string text) =>
         Worked.Matches(text ?? "").Select(m => m.Groups.Values.Skip(1).First(g => g.Success).Value).Distinct(StringComparer.Ordinal).ToList();
 
-    /// <summary>The hook's text (row 2042): the header and the rows NAMING the job; Ian's standing asks as ONE line with their count and the
-    /// command that lists them, only when <paramref name="withStanding"/> (once per session). Null when there is nothing to say.</summary>
-    public static string? HookText(FixList f, bool withStanding)
-    {
-        var sb = new StringBuilder();
-        if (f.Naming.Count > 0)
-        {
-            sb.Append($"JOB FIX LIST (kor recall, row 2031) - job {f.Job}: {f.Naming.Count} open row(s) naming it that quote Ian; a run or brief for {f.Job} answers each or names it not done (#131883):\n");
-            foreach (var d in f.Naming) sb.Append(Line(d)).Append('\n');
-        }
-        if (withStanding && f.Standing.Count > 0)
-            sb.Append($"IAN'S STANDING ASKS: {f.Standing.Count} open row(s) on {string.Join(", ", f.Boards)} quote Ian and name no job, so they hold for every job (row 1647 is one); list them: kor recall --job {f.Job}\n");
-        return sb.Length == 0 ? null : sb.ToString().TrimEnd('\n');
-    }
+    /// <summary>The hook's text: Ian's standing asks as ONE line with their count and the command that lists them (and the rows naming
+    /// the job), only when <paramref name="withStanding"/> (once per session). Null when there is nothing to say.
+    /// D9 W8.2 (row 9680, C8: 4 of 65 job fix list rows shown on tool calls were relevant to the call): the per-job NAMING rows are no
+    /// longer rendered on the hook (row 2042 had printed them on every first tool call working a job); <c>kor recall --job</c>
+    /// (<see cref="Text"/>) still lists them whole. Trap C's route (row 1647 by job, the header above) is this standing line.</summary>
+    public static string? HookText(FixList f, bool withStanding) =>
+        withStanding && f.Standing.Count > 0
+            ? $"IAN'S STANDING ASKS: {f.Standing.Count} open row(s) on {string.Join(", ", f.Boards)} quote Ian and name no job, so they hold for every job (row 1647 is one); " +
+              $"list them{(f.Naming.Count > 0 ? $", and the {f.Naming.Count} open row(s) naming job {f.Job}" : "")}: kor recall --job {f.Job}"
+            : null;
 
     public static string Text(FixList f)
     {

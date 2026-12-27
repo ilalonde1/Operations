@@ -39,6 +39,22 @@ namespace Kor.Operations.Framework.Recall;
 /// </summary>
 public static partial class PushBack
 {
+    /// <summary>D9 W8.3 (record #151939: the push-back refused and logged nothing): each refusal the Stop hook makes is one
+    /// oversight.GuardRefusal row under this name, its Rule from <see cref="RuleOf"/>, so row 2318's live judging has rows.</summary>
+    public const string GuardName = "kor-push-back";
+
+    /// <summary>The GuardRefusal Rule of a refusal, from its key's prefix: "RULE 1 decided", "RULE 2 seen", "RULE 3 did", "RULE 4
+    /// searched", "RULE 7 routed"; a key of no known shape is named as itself.</summary>
+    public static string RuleOf(string? key) => (key ?? "").Split(':')[0] switch
+    {
+        "record" => "RULE 1 decided (" + key + ")",
+        "seen" => "RULE 2 seen",
+        "did" => "RULE 3 did",
+        "searched" => "RULE 4 searched",
+        "routed" => "RULE 7 routed",
+        _ => "push-back " + (key ?? "(no key)"),
+    };
+
     public const int Nearest = 5;
     public const double MinScore = 12.0;
     public const int MinTermsHit = 4;

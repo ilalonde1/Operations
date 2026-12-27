@@ -49,7 +49,7 @@ public sealed class PushBackSearchTests : IDisposable
         var payload = JsonSerializer.Serialize(new { hook_event_name = "Stop", session_id = session,
             transcript_path = path, last_assistant_message = reply, stop_hook_active = active });
         var output = new StringWriter();
-        Assert.Equal(0, Program.Run(new[] { "recall", "--hook", "--push-back" }, () => payload, output, new StringWriter(), log));
+        Assert.Equal(0, Program.Run(new[] { "recall", "--hook", "--push-back", "--no-log" }, () => payload, output, new StringWriter(), log));
         Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
         return output.ToString();
     }

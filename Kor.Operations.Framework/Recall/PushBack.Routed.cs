@@ -15,8 +15,11 @@ namespace Kor.Operations.Framework.Recall;
 ///   IAN when the sentence holds a word of his (<see cref="IanWord"/>: scope, cost, order, a go, ship/push/install/run/start/stop/drop,
 ///       client, fee ...) - the question passes;
 ///   REVIEWER when the sentence asks whether a piece of work (code, change, diff, commit, fix, regex, test, check, guard, brief ...) is
-///       right / correct / sound / safe / enough, or asks Ian to review / check / audit it (<see cref="ReviewAsk"/>) - refused once:
-///       a review answers it (kor_review, a Codex audit, a fresh second reader), not Ian;
+///       right / correct / sound / safe / enough, or asks Ian to review / check / audit it (<see cref="ReviewAsk"/>), or asks whether a
+///       TECHNICAL target (code, diff, regex, test, a .cs file ...; not a bare "change" or "fix") looks right / good / ok with no
+///       appearance word (screen, page, picture, layout ...) in the sentence (<see cref="LookAsk"/>; D9 W8.1, review 6990: "Does the
+///       change to the screen look right to you?" is Ian's look) - refused once: a review answers it (kor_review, a Codex audit, a fresh
+///       second reader), not Ian;
 ///   ENGINEER when the line holds at least <see cref="MinEngineeringTerms"/> distinct engineering terms, one of them STRONG
 ///       (<see cref="StrongTerm"/>: drift, Rd/Ro, seismic, load combination, overturning, diaphragm, reinforcement, NBC 4.1.x clauses
 ///       ...; <see cref="WeakTerm"/> words like pile, capacity, period, span count only beside one), AND the sentence asks for a
@@ -59,11 +62,29 @@ public static partial class PushBack
     private const string WorkNoun = @"(?:code|change|changes|diff|commit|commits|fix|fixes|patch|regex|test|tests|check|guard|brief|rule|query|" +
         @"script|implementation|refactor|PR|pull request|migration|verb)";
 
+    // D9 W8.1 (review 6990: "Does the change to the screen look right to you?" was refused as a reviewer's): a verdict word right
+    // after "look(s)" is the LOOK form, judged by LookAsk below, never by this one
     private static readonly Regex ReviewAsk = new(
-        @"(?i)\b(?:is|are|does|do|did|was|were)\b[^?]*\b" + WorkNoun + @"\b[^?]*\b(?:right|correct|sound|ok|okay|safe|wrong|broken|enough|complete|" +
-        @"look(?:s)? (?:right|good|ok))\b" +
+        @"(?i)\b(?:is|are|does|do|did|was|were)\b[^?]*\b" + WorkNoun + @"\b[^?]*(?<!\blooks?\s)\b(?:right|correct|sound|ok|okay|safe|wrong|broken|enough|complete)\b" +
         @"|\b(?:can|could|would|will) you\b[^?]*\b(?:review|check|look over|sanity[- ]check|second[- ]read|audit)\b[^?]*\b" + WorkNoun + @"\b",
         RegexOptions.CultureInvariant);
+
+    // A technical target: what a review can read. "change" and "fix" alone are not one - the change to a screen is a look, Ian's.
+    private const string TechNoun = @"(?:code|diff|commit|commits|patch|regex|test|tests|check|guard|rule|query|script|implementation|" +
+        @"refactor|PR|pull request|migration|verb|\w+\.(?:cs|py|ps1|sql|json|ts|js))";
+
+    // "does/is the <technical target> ... look right/good/ok" - and no appearance word in the sentence (a screen, page, picture or
+    // layout is what Ian looks at: an appearance question is his)
+    private static readonly Regex LookAsk = new(
+        @"(?i)\b(?:is|are|does|do|did|was|were)\b[^?]*\b" + TechNoun + @"\b[^?]*\blooks?\s(?:right|good|ok|okay)\b",
+        RegexOptions.CultureInvariant);
+    private static readonly Regex Appearance = new(
+        @"(?i)\b(?:screens?|pages?|layout|pictures?|images?|screenshots?|renders?|rendering|sheets?|views?|UI|colou?rs?|fonts?|design|" +
+        @"mock-?ups?|slides?|charts?|drawings?|icons?|buttons?|menus?|styling|appearance)\b",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>A reviewer's question (<see cref="ReviewAsk"/>, or the look form with a technical target and no appearance word).</summary>
+    public static bool IsReviewAsk(string q) => ReviewAsk.IsMatch(q) || (LookAsk.IsMatch(q) && !Appearance.IsMatch(q));
 
     // Structural-engineering judgement vocabulary. Rd and Ro are case-sensitive (Ro is not "ro"); the rest ignore case.
     // A clause number only in NBC Part 4 shape (4.1.8.12) or after Clause/Table/Sentence: a version 1.0.67 is not a clause.
@@ -113,7 +134,7 @@ public static partial class PushBack
                 var terms = strong.Concat(WeakTerm.Matches(line).Select(m => m.Value.ToLowerInvariant())).Distinct(StringComparer.Ordinal).ToArray();
                 var q = Regex.Replace(sentence, @"^[\s\-*>\d.)]+|\*\*", "").Trim();
                 var owner = q.Length > MaxQuestionChars || IanWord.IsMatch(q) ? QuestionOwner.Ian
-                    : ReviewAsk.IsMatch(q) ? QuestionOwner.Reviewer
+                    : IsReviewAsk(q) ? QuestionOwner.Reviewer
                     : strong.Length >= 1 && terms.Length >= MinEngineeringTerms && JudgementAsk.IsMatch(q) ? QuestionOwner.Engineer
                     : QuestionOwner.Ian;
                 found.Add(new RoutedQuestion(q, owner, terms));

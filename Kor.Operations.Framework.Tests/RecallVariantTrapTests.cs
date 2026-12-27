@@ -59,7 +59,7 @@ public class RecallVariantTrapTests
         try
         {
             var o = new StringWriter();
-            var args = new List<string> { "recall", "--hook", "--push-back" };
+            var args = new List<string> { "recall", "--hook", "--push-back", "--no-log" };
             if (variant is not null) args.AddRange(new[] { "--variant", variant });
             args.AddRange(new[] { "--now", at.ToString("O", System.Globalization.CultureInfo.InvariantCulture) });
             Program.Run(args.ToArray(), () => json, o, new StringWriter(), log);
