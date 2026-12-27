@@ -117,8 +117,7 @@ public static class EnrollCheck
     /// enroll-check theory (EnrollCheckTests.RemovingAnyOneKorHookFailsNamingIt) skips exactly these.</summary>
     public static readonly IReadOnlyDictionary<string, string> NotYetRequired = new Dictionary<string, string>
     {
-        // kor repeat --hook (row 1998, RESET-7): Framework and Operations only on 19 Nov; KOR.Drafter's is row 2037
-        ["repeat"] = "row 2037",
+        // none now: kor repeat --hook (row 1998), the only entry (rollout row 2037), is cut (D9, Ian 26 Dec #164098)
     };
 
     // declared before Required: static fields initialise in text order (Required reads this)

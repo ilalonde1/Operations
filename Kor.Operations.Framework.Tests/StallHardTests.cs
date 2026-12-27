@@ -106,6 +106,50 @@ public class StallHardTests
     }
 
     [Fact]
+    public void MustNotName_ASharedAnchorWithUnderFourSharedWords()
+    {
+        // the same stem (safe227-dupmesh) and the same row, but only 3 content words in common: dupmesh, slab, mesh
+        const string name = "safe227-dupmesh-locmesh-off", says = "Row 2249: slab mesh unchanged.";
+        var a = Rec(140010, "safe227-dupmesh-pad-lowered", "Row 2249: slab mesh moved.");
+        Assert.Equal(new[] { "dupmesh", "mesh", "slab" },
+                     StallGuard.HardWords(new DeadEnd(0, "Framework", name, says)).Intersect(StallGuard.HardWords(a)).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Null(Decide(RecordCall(name, says), a).Hard);
+    }
+
+    [Fact]
+    public void TheStopWordChangeIsDroppedAsAStem()
+    {
+        // B5 review: HardStop held "change" while HardWords compared stems ("chang"), so it counted as a shared content word
+        // and these two (dupmesh, slab, mesh + change) reached 4. Dropped, they share 3: no HARD
+        const string name = "safe227-dupmesh-locmesh-off", says = "Row 2249: slab mesh change.";
+        var a = Rec(140011, "safe227-dupmesh-pad-lowered", "Row 2249: a slab mesh change.");
+        Assert.DoesNotContain("chang", StallGuard.HardWords(a));
+        Assert.Equal(new[] { "dupmesh", "mesh", "slab" },
+                     StallGuard.HardWords(new DeadEnd(0, "Framework", name, says)).Intersect(StallGuard.HardWords(a)).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Null(Decide(RecordCall(name, says), a).Hard);
+    }
+
+    [Theory]
+    [InlineData("echo kor record --module Framework --kind dead-end --name {0} --says x")]
+    [InlineData("grep -n kor record --kind dead-end --module Framework --name {0} notes.txt")]
+    public void MustNotName_KorRecordThatIsNotTheStepsProgram(string shape)
+    {
+        // B5 review: `echo kor record ...` printed the words and recorded nothing
+        var call = new StallCall(1, T0, "id", "Bash", string.Format(shape, Name61), null, false, null);
+        Assert.Null(StallGuard.RecordedDeadEnd(call));
+        Assert.Null(Decide(call, Rec(135760, Name60, Says60)).Hard);
+    }
+
+    [Fact]
+    public void TheRow2249PairSharesTheCountedContentWords()
+    {
+        // pins the HARD header's "Measured" line: the stem, row 2249 and this many shared content words
+        var shared = StallGuard.HardWords(Rec(135760, Name60, Says60)).Intersect(StallGuard.HardWords(Rec(135761, Name61, Says61)))
+                               .OrderBy(x => x, StringComparer.Ordinal).ToList();
+        Assert.True(shared.Count == 6, string.Join(", ", shared));
+    }
+
+    [Fact]
     public void TheLedgerNeverChangesG1sDecision()
     {
         var call = RecordCall(Name61, Says61);

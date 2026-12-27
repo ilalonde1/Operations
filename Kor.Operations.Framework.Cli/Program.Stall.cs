@@ -124,7 +124,7 @@ public static partial class Program
     /// One JSON line per refusal and per call a transcript diagnosis cleared, then one summary line. Reads only.
     /// <c>--ledger</c> (board row 2251, HARD): each call is decided twice, without and with the dead-end ledger; a
     /// <c>kor record --kind dead-end</c> call reads the module's dead ends AS OF the call through
-    /// <see cref="Recall.BrainRecall.Build"/> (the reader <c>kor repeat --as-of</c> uses; one build per such call, kept).
+    /// <see cref="Recall.BrainRecall.Build"/> (the as-of reader the cut <c>kor repeat --as-of</c> used; one build per such call, kept).
     /// One "hard" JSON line per HARD notice, and the summary counts the G1 decisions the ledger changed (must be 0).
     /// The as-of index keeps today's Status: a dead end retired or superseded since is left out of the past too.
     /// </summary>

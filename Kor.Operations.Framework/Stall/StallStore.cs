@@ -63,7 +63,12 @@ public static class StallStore
     }
 
     /// <summary>The dead ends of an index built as of a moment (<see cref="BrainRecall.Build"/>: retired and superseded already
-    /// left out), for the replay - no second as-of reader.</summary>
+    /// left out), for the replay - no second as-of reader.
+    /// REPLAY vs LIVE differ on CROSS-LANE COPIES (B5 review): Build keeps one record per Name + Description across every lane
+    /// (the newest id), so a dead end copied into another lane after it was written in this module is not in this module's
+    /// replay ledger, while the live read above (per lane, every copy) has it: for one moment the replay's ledger is a subset of
+    /// live's, so the replay can miss a HARD notice live would give. The text is the same: Description + LEFT(Body,
+    /// BrainRecall.BodyChars 20,000) cut to DecisionTextChars 3,000 here, LEFT(Body, 3,000) cut to 3,000 live.</summary>
     public static IReadOnlyList<DeadEnd> DeadEnds(BrainRecall.Index ix, string module) =>
         ix.Docs.Where(d => !d.Board && d.Kind == "dead-end" && d.Where.Equals(module, StringComparison.OrdinalIgnoreCase))
                .Select(d => new DeadEnd(d.Id, d.Where, d.Name, d.Text)).ToList();

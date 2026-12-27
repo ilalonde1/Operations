@@ -861,15 +861,16 @@ public static class StallGuard
     // Why the ledger and not G1's count: the 20 Nov row 2249 dead ends were refuted hypotheses from runs that COMPLETED
     // (PASS-CHAIN), so no call failed twice and G1 never fires on them (replay of e7287342: refused 0 of 476).
     //
-    // SUBJECT RULE (dead end to dead end; RepeatGate's intent parser needs a work word, RepeatGate.cs:209, and a record
-    // has none). Two dead ends A and B of one module are on one subject when BOTH hold:
+    // SUBJECT RULE (dead end to dead end; the cut kor repeat gate's intent parser needed a work word, and a record has none -
+    // HARD never called it, so its cut, D9 26 Dec, changes nothing here). Two dead ends A and B of one module are on one subject when BOTH hold:
     //   1. an ANCHOR is shared: the same board row cited ("Row 2249", "row #2249": HardRow), or the same NAME STEM - the
     //      first two '-' parts of the slug ("safe227-dupmesh-..."), each holding a letter, neither a stop word;
     //   2. at least HardSharedWords (4) distinct content words are shared (BrainRecall.Words of name + text; a word that
     //      holds a digit - a job number, a storey, a sha, a time - and HardStop's office-generic words do not count).
     // So a shared job number alone (31097) is never a subject, nor is a shared row with nothing else in common. The same
     // NAME as the new record is not a second dead end (kor record supersedes a live name: a restatement).
-    // Measured: #135760 + #135761 share row 2249, stem safe227-dupmesh and 8 content words (row 2249's replay: StallTests).
+    // Measured: #135760 + #135761 share row 2249, stem safe227-dupmesh and 6 content words (counted and pinned
+    // by StallHardTests.TheRow2249PairSharesTheCountedContentWords; row 2249's replay: StallTests).
     //
     // WHAT IT DOES NOT CHECK. The new record's --body-file (name and --says only; the stored records are read whole up to
     // 3000 chars); kor_brain.py notes, or a dead end written any way but `kor record`; dead ends in other modules (one
@@ -878,17 +879,25 @@ public static class StallGuard
     // (the brief's CURRENT = not retired/superseded). No database: no notice (fails open, logged).
     // Same-class miss: three dead ends on one problem whose records cite no board row and whose slugs start differently
     // ("dupmesh-...", "safe-mesh-...", "pad-overlap-...") share no anchor, so HARD is never named however many pile up.
+    // DESIGN NOTE (kept, B5 review): the brief's TOPIC is the anchor most of the matching dead ends share, re-picked at each new
+    // dead end - so as dead ends accumulate the named brief can change (a stem today, a shared board row tomorrow). Each
+    // notice names the brief for the ledger as it stands then; nothing renames a brief already written.
 
     public const int HardSharedWords = 4;
 
     private static readonly Regex HardRow = new(@"\brows?\s+#?(\d{3,6})\b", I);
     private static readonly Regex HardSha = new(@"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", RegexOptions.CultureInvariant);
 
+    // the office-generic words, as written: HardStem compares a slug's raw parts with these
     private static readonly HashSet<string> HardStop = new(StringComparer.Ordinal)
     {
         "row", "kor", "board", "record", "ian", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "dead", "end", "no", "not",
         "did", "gave", "give", "still", "same", "new", "run", "change",
     };
+
+    // the same words STEMMED (BrainRecall.Stem): HardWords compares BrainRecall.Words' stems with these - the raw set's
+    // "change" never equalled its stem "chang", so it was never dropped (B5 reviews 6940-6942; the other 24 stem to themselves)
+    private static readonly HashSet<string> HardStopStems = HardStop.Select(BrainRecall.Stem).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The dead end a call records: (module, name, says) of its <c>kor record --kind dead-end</c> step, or null. The
     /// step is the word "record" right after kor - by name or path (kor, kor.exe, "C:/.../kor.exe", <c>&amp; "...kor.exe"</c>) or
@@ -902,6 +911,8 @@ public static class StallGuard
             var w = Words(seg);
             var at = w.FindIndex(x => x.Equals("record", StringComparison.OrdinalIgnoreCase));
             if (at < 1 || !(Base(w[at - 1]) == "kor" || w[at - 1].StartsWith('$'))) continue;
+            // kor must be the step's PROGRAM: only launchers before it (B5 review: `echo kor record ...` is no record)
+            if (!OnlyLaunchersBefore(w, at - 1)) continue;
             string? Arg(string flag)
             {
                 var i = w.FindIndex(x => x.Equals(flag, StringComparison.OrdinalIgnoreCase));
@@ -914,10 +925,26 @@ public static class StallGuard
         return null;
     }
 
+    /// <summary>Whether every word before index <paramref name="program"/> only launches it: PowerShell's call operators
+    /// (&amp;, .), env / command / exec, a VAR=value assignment, or timeout with its duration (`timeout 60 "$K" record`).</summary>
+    private static bool OnlyLaunchersBefore(List<string> w, int program)
+    {
+        for (var k = 0; k < program; k++)
+        {
+            if (w[k] is "&" or "." or "env" or "command" or "exec" || Regex.IsMatch(w[k], @"\A\w+=")) continue;
+            if (w[k] == "timeout") { if (k + 1 < program && Regex.IsMatch(w[k + 1], @"\A\d+(?:\.\d+)?[smhd]?\z")) k++; continue; }
+            return false;
+        }
+        return true;
+    }
+
     private static HashSet<string> HardRows(DeadEnd d) =>
         HardRow.Matches(d.Name.Replace('-', ' ') + "\n" + d.Text).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>The slug's first two '-' parts ("safe227-dupmesh"), or null when either holds no letter or is a stop word.</summary>
+    /// <summary>The slug's first two '-' parts ("safe227-dupmesh"), or null. Null when the slug has under 3 parts (a two-part
+    /// slug is all stem: it names no problem apart from the record itself), or when either of the two parts holds no letter
+    /// ("2249-..."), is under 3 characters ("db-...", "l3-...": too short to name a problem) or is a HardStop word
+    /// ("row-2249-...", "kor-...").</summary>
     public static string? HardStem(string name)
     {
         var parts = name.ToLowerInvariant().Split('-', StringSplitOptions.RemoveEmptyEntries);
@@ -926,9 +953,9 @@ public static class StallGuard
         return stem.All(p => p.Any(char.IsLetter) && p.Length >= 3 && !HardStop.Contains(p)) ? string.Join("-", stem) : null;
     }
 
-    private static HashSet<string> HardWords(DeadEnd d) =>
+    internal static HashSet<string> HardWords(DeadEnd d) =>
         BrainRecall.Words(d.Name.Replace('-', ' ') + "\n" + d.Text)
-                   .Where(x => !x.Any(char.IsDigit) && !HardStop.Contains(x)).ToHashSet(StringComparer.Ordinal);
+                   .Where(x => !x.Any(char.IsDigit) && !HardStopStems.Contains(x)).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Are two dead ends on one subject (the rule above)? The anchor shared, or null.</summary>
     public static string? HardSubject(DeadEnd a, DeadEnd b)
@@ -961,7 +988,7 @@ public static class StallGuard
             $"docs/codex/CODEX-HARD-{topic}.md in this repo, on the KOR.Drafter docs/codex/CODEX-HARD-SAFE-DUPLICATE-MESH.md pattern " +
             "(one model, one question; each input file with its sha256; ranked candidates; the cheapest discriminating run), with the " +
             $"evidence pack: dead ends {string.Join(", ", same.Select(x => "#" + x.D.Id))} and this one; input shas {(shas.Count == 0 ? "(none in the records - add them)" : string.Join(", ", shas))}. " +
-            "Every finding from it becomes a brain record, a check or a KorStandards ruling - never only the .md; RepeatGate refuses repeating a dead end. " +
+            "Every finding from it becomes a brain record, a check or a KorStandards ruling - never only the .md (a record is what kor recall can show the next session). " +
             "Not a refusal: this record goes ahead.";
         return new HardNotice(anchor, topic, pack, shas, text);
     }
