@@ -28,8 +28,10 @@ public sealed record ReadCall(string Path, int? Offset, int? Limit, string? Page
 /// WHY THESE SIZES (replay of 1,100 transcripts modified since 2 Nov, 991 main and 109 helper: 979 of 4,922 main-session Reads refused,
 /// 938 image, 36 file, 5 pdf, in 34 of the 991 sessions): 40,000 characters is about 13k tokens; lowering it to 20,000 refuses over 100 more
 /// reads, in 92 sessions rather than 34, and 33 read-then-edit reads rather than 6. A range of 300 lines is the 99th percentile of the ranges
-/// sessions already read. Image tokens follow bytes only weakly (under 50k bytes, median 1,851; over 400k, median 4,187), so 50,000 bytes only
-/// says "a crop". 10,000 characters is about the 99th percentile of command output (164 of 14,383 warned, in 29 sessions).
+/// sessions already read. Image tokens follow bytes only weakly (under 50k bytes, median 1,851; over 400k, median 4,187), so the image size only
+/// says "a crop". It was 50,000 until D9 (26 Dec): 6 of D9 part A's 14 wrong refusals were an already-reduced picture at 52,028 to 64,783 bytes,
+/// and the 42 right image refusals of that window were 68,311 bytes and up (0 of 42 at or under 65,000, read off their GuardRefusal rows), so
+/// 65,000 keeps all 42. 10,000 characters is about the 99th percentile of command output (164 of 14,383 warned, in 29 sessions).
 /// NO LOW-CONTEXT LINE: the replay shows none earns it. Reads at under 100k of context carry the longest (median 133 more requests): about 30
 /// refusals, about 39M tokens re-sent in the main against about 10M through helpers. Requests still to come decide the cost, and a session cannot know them.
 ///
@@ -42,8 +44,8 @@ public sealed record ReadCall(string Path, int? Offset, int? Limit, string? Page
 /// DOES NOT COVER: a Read's size in tokens (bytes on disk stand in for it; the replay had only the result's own size); a
 /// file read by a command (cat, Get-Content, type, sed), which is the warning's business and only if it is over its size; an
 /// image or file brought in another way (pasted into a prompt, WebFetch, an MCP result); a session with no helper to send
-/// (the Agent tool removed): an image over the size then has no route but a crop. A main session started as a one-shot review is
-/// judged like a lead, though its few requests make a helper dearer. Whether the helper's finding is any good: that is the IQ
+/// (the Agent tool removed): an image over the size then has no route but a crop. A one-shot review session started by kor_review
+/// (<see cref="ReviewerEnv"/>) reads an image over the size with a note (<see cref="ReviewerPass"/>); its files and pdfs are judged like a lead's. Whether the helper's finding is any good: that is the IQ
 /// question, read on a real job. Ian's own word cannot lift it: the brief gave it no lift, and a file he names is refused like any other.
 /// Same-class fault it would miss: a main session that runs `cat big.log` over and over at 9,000 characters each, every output under the
 /// warning's size, or reads a 40,000-byte file in 300-line ranges from end to end: each call passes and the context holds the whole of it.
@@ -51,7 +53,11 @@ public sealed record ReadCall(string Path, int? Offset, int? Limit, string? Page
 public static class ReadGuard
 {
     public const string GuardName = "kor-context-read";
-    public const long MaxImageBytes = 50_000;
+    public const long MaxImageBytes = 65_000;
+
+    /// <summary>Set to "1" by Framework tools/kor_review.py (no_bash_session_env, FW-RESET M8) in every one-shot reviewer and
+    /// kor_task judge session it starts; the hook inherits it. Such a session has Read, Grep and Glob only.</summary>
+    public const string ReviewerEnv = "KOR_REVIEWER_SESSION";
     public const long MaxFileBytes = 40_000;
     public const int MaxRangeLines = 300;
     public const int MaxPdfPages = 2;
@@ -117,6 +123,20 @@ public static class ReadGuard
         }
         return total > 0 ? (int)total : null;
     }
+
+    /// <summary>
+    /// D9 W14 (F5.2; 21472-21475, 22086, 23070, 23071, 23120 judged wrong): in a one-shot review session
+    /// (<see cref="ReviewerEnv"/> = "1") an image refusal has no route - no Agent tool for a helper, no Bash for a crop - and
+    /// 8 of 8 such refusals ended with the picture never seen. So an IMAGE over the size passes there, with this note; a
+    /// file or pdf over the size is still refused (its routes, a line range or pages, exist in a Read-only session). Null when
+    /// the call is not passed this way.
+    /// DOES NOT: prove the session really lacks the Agent tool or Bash (it trusts the launcher's marker); a session that
+    /// sets the variable itself passes too.
+    /// </summary>
+    public static string? ReviewerPass(ReadCall c, string kind, long size, Func<string, string?> env) =>
+        kind == "image" && env(ReviewerEnv) == "1"
+            ? $"kor context: {c.Path.Replace('\\', '/')} is {size:N0} bytes, over the main-session size of {MaxImageBytes:N0}; it is read because this is a one-shot review session ({ReviewerEnv}=1), which has no helper or crop route (board row 1936, D9 W14). Look at what you need from it and keep the finding, not the picture."
+            : null;
 
     public static string Says(ReadCall c, string kind, long size)
     {

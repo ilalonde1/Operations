@@ -8,7 +8,8 @@ namespace Kor.Operations.Framework.Tests;
 /// <summary>
 /// Board row 1936: a main session holds findings, not raw material. The sizes are ReadGuard's; the hook is driven with real
 /// hook JSON and a transcript on disk; the refusal row is on live KorStandards in a rolled-back transaction.
-/// Covers: what is refused, what passes, a subagent, the row, the fail-open; the output warning, once per crossing; the replay.
+/// Covers: what is refused, what passes, a subagent, the row, the fail-open; the output warning, once per crossing; the replay;
+/// D9 W14: the 65,000 image size against the part A sizes, and a one-shot review session (KOR_REVIEWER_SESSION=1) reading an image.
 /// Does NOT cover: Claude Code applying the deny (the live proof pipes JSON through the built kor).
 /// </summary>
 [Collection(LiveDb.Name)]
@@ -83,6 +84,60 @@ public sealed class ReadGuardTests : IDisposable
     [InlineData("docs/HOW-WE-BUILD.md", ReadGuard.MaxFileBytes * 10, null, null, null, false)]
     public void TheRule(string path, long size, int? offset, int? limit, string? pages, bool refused) =>
         Assert.Equal(refused, ReadGuard.Refuses(new ReadCall(path, offset, limit, pages), size, null) is not null);
+
+    // D9 W14 (F5.1): the 6 already-reduced pictures judged wrong (20799, 23106, 23725, 23735, 23738, 23739) pass at 65,000;
+    // the smallest of the 42 right image refusals (23708, 68,311 bytes; then 23737, 70,036) is still refused
+    [Theory]
+    [InlineData("proj-view-small.jpg", 52_656, false)]   // 20799
+    [InlineData("s-all.gif", 64_783, false)]             // 23106
+    [InlineData("1-1.png", 52_028, false)]               // 23725
+    [InlineData("v.jpg", 55_760, false)]                 // 23735
+    [InlineData("q52.jpg", 52_569, false)]               // 23738
+    [InlineData("ovg.jpg", 62_370, false)]               // 23739
+    [InlineData("without-access.png", 68_311, true)]     // 23708, right
+    [InlineData("fin1.jpg", 70_036, true)]               // 23737, right
+    [InlineData("hist-default.png", 419_695, true)]      // 20794, right
+    public void TheImageSizeKeepsTheRightRefusalsAndPassesTheReducedPictures(string name, long size, bool refused) =>
+        Assert.Equal(refused, ReadGuard.Refuses(new ReadCall("C:/s/" + name, null, null, null), size, null) is not null);
+
+    // D9 W14 (F5.2): a one-shot review session's image over the size passes with a note; its files and pdfs do not
+    [Fact]
+    public void AReviewSessionReadsAnImageOverTheSizeWithANote()
+    {
+        static string? Reviewer(string k) => k == ReadGuard.ReviewerEnv ? "1" : null;
+        static string? Lead(string k) => null;
+        var png = new ReadCall("C:/s/BEFORE-AFTER.png", null, null, null);   // 23120: 418,111 bytes in a Read/Grep-only review
+        Assert.Contains("one-shot review session", ReadGuard.ReviewerPass(png, "image", 418_111, Reviewer));
+        Assert.Null(ReadGuard.ReviewerPass(png, "image", 418_111, Lead));
+        Assert.Null(ReadGuard.ReviewerPass(png, "image", 418_111, k => k == ReadGuard.ReviewerEnv ? "0" : null));
+        Assert.Null(ReadGuard.ReviewerPass(new ReadCall("C:/s/big.txt", null, null, null), "file", 400_000, Reviewer));
+        Assert.Null(ReadGuard.ReviewerPass(new ReadCall("C:/s/a.pdf", null, null, null), "pdf", 400_000, Reviewer));
+    }
+
+    [Fact]
+    public void AReviewSessionsHookAllowsTheImageAndLogsNoRow()
+    {
+        // KOR_REVIEWER_SESSION is process-wide: this class and AbsenceClaimHookTests (which also sets it) share the LiveDb
+        // collection, so they never run at the same time
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var session = $"zz-read-{Guid.NewGuid():N}";
+        var png = File_("after-16-corners.png", 139_079);   // 23070
+        var big = File_("review-big.txt", ReadGuard.MaxFileBytes + 1);
+        var before = Environment.GetEnvironmentVariable(ReadGuard.ReviewerEnv);
+        Environment.SetEnvironmentVariable(ReadGuard.ReviewerEnv, "1");
+        try
+        {
+            var said = Run(HookJson("PreToolUse", "Read", new { file_path = png }, session), board);
+            Assert.DoesNotContain("deny", said);
+            Assert.Contains("one-shot review session", said);
+            Assert.Equal(0, Rows(board, session));
+            Assert.Contains("deny", Run(HookJson("PreToolUse", "Read", new { file_path = big }, session), board));
+            Assert.Equal(1, Rows(board, session));
+        }
+        finally { Environment.SetEnvironmentVariable(ReadGuard.ReviewerEnv, before); }
+        Assert.Contains("deny", Run(HookJson("PreToolUse", "Read", new { file_path = png }, session), board));   // a lead: refused
+        Assert.Equal(2, Rows(board, session));
+    }
 
     [Fact]
     public void AStateFileInTheScratchpadPassesAndAnUnreadableSizePasses()

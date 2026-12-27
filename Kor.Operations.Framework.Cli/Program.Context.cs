@@ -105,8 +105,11 @@ public static partial class Program
                         : $"{head}\ndeny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {d.Say}");
                     return 0;
                 }
-                // row 1936: a main session holds findings. A subagent's read passes, and any fault in this rule allows
-                if (!sub && readCall is not null && ReadRefusal(readCall, cwd, scratch) is { } refused)
+                // row 1936: a main session holds findings. A subagent's read passes, and any fault in this rule allows.
+                // D9 W14: a one-shot review session (kor_review's KOR_REVIEWER_SESSION=1) reads an image over the size with a note
+                var over = !sub && readCall is not null ? ReadRefusal(readCall, cwd, scratch) : null;
+                var readNote = over is { } o1 ? ReadGuard.ReviewerPass(readCall!, o1.Kind, o1.Size, Environment.GetEnvironmentVariable) : null;
+                if (readNote is null && over is { } refused)
                 {
                     int? rowId = null;
                     try
@@ -114,11 +117,11 @@ public static partial class Program
                         var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
                         var rule = $"read of {refused.Kind} over the size (board row 1936)";
                         rowId = board is not null
-                            ? StallStore.LogGuardRefusal(board, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall.Path} ({refused.Size} bytes)")
-                            : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall.Path} ({refused.Size} bytes)"));
+                            ? StallStore.LogGuardRefusal(board, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall!.Path} ({refused.Size} bytes)")
+                            : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall!.Path} ({refused.Size} bytes)"));
                     }
                     catch (Exception e) { LogHookError(hookErrorLog, o, e); }   // the refusal stands whether or not it was logged
-                    var why = ReadGuard.Says(readCall, refused.Kind, refused.Size);
+                    var why = ReadGuard.Says(readCall!, refused.Kind, refused.Size);
                     output.WriteLine(hook
                         ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = why } })
                         : $"{head}\ndeny{(rowId is null ? " (not logged)" : $" (oversight.GuardRefusal #{rowId})")}: {why}");
@@ -130,7 +133,7 @@ public static partial class Program
                     output.WriteLine(hook ? WholeJson("PreToolUse", whole) : $"{head}\ndeny (kor whole): {whole}");
                     return 0;
                 }
-                var callSay = JoinSay(JoinSay(d.Say, sub ? null : OutputWarningOf(path)), hook ? SpendLineForHook(o, session, prompt: false, hookErrorLog) : null);
+                var callSay = JoinSay(JoinSay(JoinSay(d.Say, readNote), sub ? null : OutputWarningOf(path)), hook ? SpendLineForHook(o, session, prompt: false, hookErrorLog) : null);
                 // Escape the text directly: repeated warnings need no serializer metadata setup in each hook process.
                 if (callSay is not null)
                     output.WriteLine(hook
