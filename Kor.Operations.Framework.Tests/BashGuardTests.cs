@@ -508,6 +508,12 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep -v '^ D' | cut -c4- | while IFS= read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D'; git -C \"$O\" status --porcelain | cut -c4- | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
         Assert.NotNull(D("Bash", $"O=\"{main}\"; git -C \"$O\" status --porcelain | grep '^ D' | sed s/a/b/ | while read -r f; do git -C \"$O\" checkout -- \"$f\"; done", Ctx()));
+        // review 7237: the discard's worktree pass reads no variable (a subshell or a loop can rebind it), and a loop body may
+        // rebind nothing
+        File.WriteAllText($"{main}/b.txt", "another session's edit\n");
+        Assert.NotNull(D("Bash", $"W=\"{main}-fin-audit\"; (cd \"$W\" && git status); git checkout -- b.txt", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"W=\"{main}-fin-audit\"; for W in \"{main}\"; do git -C \"$W\" checkout -- b.txt; done", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"O=\"{main}-fin-audit\"; git -C \"$O\" status --porcelain | grep '^ D' | cut -c4- | while read -r f; do O=\"{main}\"; git -C \"$O\" checkout -- \"$f\"; done", Ctx(cwd: main)));
         // review 7202: pathspec magic is not a file name (`:/` is every tracked file)
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- :/", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- ':(glob)**'", Ctx()));

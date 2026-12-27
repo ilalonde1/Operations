@@ -357,9 +357,10 @@ public static partial class BashGuard
             if (StashAll.IsMatch(nBefore) || WholeSave.IsMatch(nBefore)) continue;
             if (paths.Count > 0 && Save.IsMatch(nBefore) &&
                 paths.All(p => Regex.IsMatch(before, @"(?<![\w./\\-])" + Regex.Escape(p) + @"(?![\w./\\-])", RegexOptions.None, Rx))) continue;
-            var dir = DirAt(pieces, k, ctx.Cwd, shell, command);
+            // review 7237: no variable expansion here (as at the pin) - a $W a subshell or loop rebinds would move the worktree pass
+            var dir = DirAt(pieces, k, ctx.Cwd, shell);
             if (m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } c)
-                dir = CommandSegments.ResolvePath(Expand(c[0], before), dir ?? "C:/", shell);
+                dir = CommandSegments.ResolvePath(c[0], dir ?? "C:/", shell);
             var root = GitRoot(dir);
             if (InWorktree(dir)) continue;   // a worktree: not a shared checkout
             if (paths.Count > 0 && paths.All(p => !p.Contains('$')) && OwnPaths(ctx.TranscriptPath, command) is { } own
@@ -469,7 +470,7 @@ public static partial class BashGuard
     /// f`, `ls-files -d`, `diff --diff-filter=D`). Kept refused: 20790 (`git checkout -- $f` of a file that exists, edited).</summary>
     private static bool RestoresOnlyDeleted(List<string> paths, string command, Shell shell, string? dir, int at, string checkoutC = "")
     {
-        if (paths.Count == 0 || dir is null || !Directory.Exists(dir)) return false;
+        if (paths.Count == 0) return false;
         var before = command[..Math.Min(at, command.Length)];
         foreach (var p in paths)
         {
@@ -488,11 +489,14 @@ public static partial class BashGuard
                     || Regex.IsMatch(command, @"(?:\A|[;&|(\n{]|\b(?:do|then|else))\s*(?:cd|pushd|popd|chdir|Set-Location|sl|Push-Location|Pop-Location)\b", I, Rx))
                     return false;
                 var inside = before[(loop.Index + loop.Length)..];
-                if (Regex.IsMatch(inside, @"\bdone\b|(?:^|[\s;&|(])" + n + @"=|\bread\b", I, Rx)) return false;
+                // review 7237: and nothing in the loop body may rebind anything - no assignment, for or read (a -C "$O" stays the
+                // folder the list was read from)
+                if (Regex.IsMatch(inside, @"\bdone\b|\bread\b|\bfor\b|(?:^|[\s;&|(])[A-Za-z_]\w*=", I, Rx)) return false;
                 continue;
             }
             // review 7202: a pathspec with magic (:/, :(glob)...) or a leading - is not a file name
             if (p.Contains('$') || p.StartsWith(':') || p.StartsWith('-') || p.IndexOfAny(new[] { '*', '?', '[' }) >= 0) return false;
+            if (dir is null || !Directory.Exists(dir)) return false;
             var full = CommandSegments.ResolvePath(p, dir, shell);
             if (full is null || File.Exists(full) || Directory.Exists(full)) return false;
             if (Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "ls-files", "--error-unmatch", "--", p) is not { Ok: true }) return false;
