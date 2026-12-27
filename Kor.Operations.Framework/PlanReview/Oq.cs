@@ -40,6 +40,11 @@ public sealed class InputNotChecked(string message) : Exception(message);
 /// is a literal echo or a cat of one known file (a loop, a $ or a printf in it leaves out unknown); (10) a compile-only
 /// script (a leading SET NOEXEC ON, <see cref="CompileOnly"/>) inserts no board row. DOES NOT COVER (new): perl/sed/a
 /// generator writing the input (21419, 22322 stay refused: not safely knowable before the command runs).
+/// D9 GA (27 Dec, review 7143): (11) a file (8)-(9) or a heredoc/echo gave a text, that a LATER step may change by other
+/// means (a redirect onto it, or any step naming it whose command is not a reader - sed -i, python gen.py, mv), or a cp -u
+/// onto it, is unknown again: an oq.py run of it refuses (<see cref="ChangedUnread"/>); cp -n onto a file that exists keeps
+/// the file's text; (12) a group member the lexer cannot read leaves the group's file unknown. DOES NOT COVER (new): a
+/// step that changes the file without naming it (a script that writes it by a built name).
 /// </summary>
 public static class Oq
 {
@@ -350,19 +355,57 @@ public static class Oq
         return out_;
     }
 
+    /// <summary>D9 GA: the oq.py input is a file this command made and a later step changed by means this preflight does not read.</summary>
+    private static InputNotChecked ChangedUnread(string path) =>
+        new($"PLAN REVIEW: the oq.py -i input {path} is written by this command and then changed by a later step this check cannot read " +
+            "(sed -i, a generator, a redirect, cp -u), so its text is not known before the command runs. Write the final file first, " +
+            "have it reviewed (kor plan-review review <file>), then run oq.py -i on it in its own call.");
+
+    /// <summary>Steps that only read the files they name (a redirect in them still writes).</summary>
+    private static readonly HashSet<string> ReadVerbs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cat", "type", "get-content", "gc", "grep", "egrep", "rg", "findstr", "select-string", "head", "tail", "wc", "ls", "dir",
+        "stat", "test", "[", "diff", "cmp", "sha256sum", "md5sum", "file", "less", "more", "echo", "printf", "cut", "sort", "uniq",
+        "date", "true", "write-output", "write-host", "cp", "copy-item", "copy", "}", "for",
+    };
+
+    private static readonly Regex RedirectWord = new(@"\A(?:\d|&)?>>?(?<p>.*)\z", C, T);
+
+    /// <summary>D9 GA (review 7143's MINOR 4): the paths a step may change: each redirect target, and every path it names
+    /// unless its command only reads (<see cref="ReadVerbs"/>; cp's own copy is handled where it is read) or runs oq.py.
+    /// DOES NOT SEE: a path the step builds at run time, or a script that writes a file it does not name.</summary>
+    private static IEnumerable<string> ChangedHere(List<string> words, Dictionary<string, string> assigned, string? here, IReadOnlySet<string> blocked)
+    {
+        string? Key(string w) => Expand(w, assigned, blocked) is { } x && x.Length > 0 ? LiteralPath(x, here) : null;
+        var start = CommandIndex(words);
+        var reads = start >= words.Count || ReadVerbs.Contains(Leaf(words[start])) || words.Any(w => Leaf(w) == "oq.py")
+                    || Assign.IsMatch(words[0]);
+        for (var i = 0; i < words.Count; i++)
+        {
+            if (RedirectWord.Match(words[i]) is { Success: true } r)
+            {
+                var target = r.Groups["p"].Value.Length > 0 ? r.Groups["p"].Value : i + 1 < words.Count ? words[++i] : null;
+                if (target is not null && !target.StartsWith('&') && Key(target) is { } k) yield return k;
+                continue;
+            }
+            if (!reads && i >= start && Key(words[i]) is { } m) yield return m;
+        }
+    }
+
     private static InputNotChecked Unresolved() =>
         new("PLAN REVIEW: cannot resolve the oq.py -i input path because the working directory or path expression is unknown. " +
             "Use a literal absolute input path or first change to an explicit absolute working directory.");
 
     /// <summary>row 10368 (7): a segment the quote lexer cannot read - each "python ... oq.py [--opt] -i &lt;path&gt;" in its
     /// text is checked with an absolute path; a relative or unknown path still refuses with the lexer's own words.</summary>
-    private static IEnumerable<string> TextualRuns(string seg, string message, Dictionary<string, string> assigned, Dictionary<string, string> made, string root, IReadOnlySet<string> blocked)
+    private static IEnumerable<string> TextualRuns(string seg, string message, Dictionary<string, string> assigned, Dictionary<string, string> made, string root, IReadOnlySet<string> blocked, IReadOnlySet<string> spoiled)
     {
         foreach (Match m in TextRun.Matches(seg))
         {
             var raw = m.Groups[1].Value.Trim('"', '\'');
             var path = Expand(raw, assigned, blocked) is { } x ? LiteralPath(x, null) : null;
             if (path is null) throw new InputNotChecked(message);
+            if (spoiled.Contains(path)) throw ChangedUnread(path);
             if (made.TryGetValue(path, out var written)) { yield return written; continue; }
             if (MadeHereNotABoardRow(root, raw, path)) continue;
             yield return ReadInput(path);
@@ -384,6 +427,14 @@ public static class Oq
         var blocked = AssignedAnyForm(root);
         List<string>? group = null;   // D9 F1.3: the members' text of an open { ...; } group
         var groupOk = false;
+        var spoiled = new HashSet<string>(StringComparer.Ordinal);   // D9 GA: made files a later step changed unread
+        // an append to a spoiled file stays unknown (its start is not known); a whole write makes it known again
+        void Made(string key, string text, bool append = false)
+        {
+            if (append && spoiled.Contains(key)) return;
+            made[key] = text;
+            spoiled.Remove(key);
+        }
         foreach (var seg in Segments(command))
         {
             List<(string Value, bool Quoted)>? tokens = null;
@@ -392,18 +443,28 @@ public static class Oq
             catch (InputNotChecked e) { unparsed = e.Message; }
             if (tokens is null)
             {
-                foreach (var t in TextualRuns(seg, unparsed!, assigned, made, root, blocked)) yield return t;
+                // D9 GA (review 7143): a group member the lexer cannot read leaves the group's file unknown, as any other does
+                if (group is not null) groupOk = false;
+                foreach (var t in TextualRuns(seg, unparsed!, assigned, made, root, blocked, spoiled)) yield return t;
                 continue;
             }
             var words = tokens.Select(t => t.Value).ToList();
             if (words.Count == 0) continue;
+            // D9 GA (review 7143's MINOR 4): a file this command made (cp, a heredoc, an echo, a group) and a LATER step may
+            // change by other means (sed -i, python gen.py > it, a redirect) is no longer known: its made text is dropped and
+            // an oq.py run of it refuses. A recognised writer below sets it again.
+            foreach (var key in ChangedHere(words, assigned, here, blocked).Where(made.ContainsKey).ToList())
+            {
+                made.Remove(key);
+                spoiled.Add(key);
+            }
             // D9 F1.3 (part A's 22665): { echo "..."; cat f; } > out - the file holds the group's text, when every member is
             // an echo of literal words (no $, no backquote, no option) or a cat of ONE file this command made or that exists;
             // any other member (a loop, a substitution, a printf) leaves the file unknown, as before
             if (words[0] == "}" && group is not null)
             {
                 if (groupOk && words.Count == 3 && words[1] is ">" or ">>" && Expand(words[2], assigned, blocked) is { } gt && LiteralPath(gt, here) is { } gkey)
-                    made[gkey] = (words[1] == ">>" ? (made.TryGetValue(gkey, out var gwas) ? gwas : File.Exists(gkey) ? Py.ReadText(gkey) : "") : "") + string.Concat(group);
+                    Made(gkey, (words[1] == ">>" ? (made.TryGetValue(gkey, out var gwas) ? gwas : File.Exists(gkey) ? Py.ReadText(gkey) : "") : "") + string.Concat(group), words[1] == ">>");
                 group = null;
                 continue;
             }
@@ -431,7 +492,13 @@ public static class Oq
                     && Expand(pos[1], assigned, blocked) is { } d0 && LiteralPath(d0, here) is { } dst)
                 {
                     if (Directory.Exists(dst)) dst = Path.Combine(dst, Path.GetFileName(src));
-                    if (made.TryGetValue(src, out var stext) || (File.Exists(src) && (stext = Py.ReadText(src)) is not null)) made[dst] = stext!;
+                    var opts = words.Skip(cps + 1).Where(w => w.StartsWith('-')).Select(w => w.ToLowerInvariant()).ToList();
+                    bool Has(char c, string name) => opts.Contains("--" + name) || opts.Any(o => o.Length > 1 && o[1] != '-' && o.Contains(c));
+                    // D9 GA (review 7143): cp -n onto a file that exists copies nothing (the old text stays); -u may or may not
+                    // copy, and a spoiled source is not known - the copy is not known either
+                    var noClobber = Has('n', "no-clobber") && (made.ContainsKey(dst) || File.Exists(dst));
+                    if (Has('u', "update") || spoiled.Contains(src)) { made.Remove(dst); spoiled.Add(dst); }
+                    else if (!noClobber && (made.TryGetValue(src, out var stext) || (File.Exists(src) && (stext = Py.ReadText(src)) is not null))) Made(dst, stext!);
                 }
             }
             // row 10368: for NAME in a b c - each literal value of the loop variable is tried for an input that names it
@@ -484,7 +551,7 @@ public static class Oq
                 }
                 foreach (var (word, append) in targets)
                     if (Expand(word, assigned, blocked) is { } target && LiteralPath(target, here) is { } key)
-                        made[key] = append ? (made.TryGetValue(key, out var was) ? was : File.Exists(key) ? Py.ReadText(key) : "") + body : body;
+                        Made(key, append ? (made.TryGetValue(key, out var was) ? was : File.Exists(key) ? Py.ReadText(key) : "") + body : body, append);
             }
             var verb = words[0].ToLowerInvariant();
             if (Leaf(verb) is "echo" or "printf" && words.Any(w => w is ">" or ">>"))
@@ -505,7 +572,7 @@ public static class Oq
                         }
                         text = before + "\n" + text;
                     }
-                    made[key] = text;
+                    Made(key, text, words[i] == ">>");
                 }
             }
             words = words.Select(w => w.Contains('$') ? Expand(w, assigned, blocked) ?? w : w).ToList();
@@ -542,6 +609,11 @@ public static class Oq
                     }
                     foreach (var p in paths)
                     {
+                        if (spoiled.Contains(p))
+                        {
+                            if (!runs) continue;
+                            throw ChangedUnread(p);
+                        }
                         if (made.TryGetValue(p, out var written)) { yield return written; continue; }
                         if (MadeHereNotABoardRow(root, raw, p)) continue;
                         string text;

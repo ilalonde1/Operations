@@ -101,28 +101,58 @@ public static class ReviewStore
         verdict ??= StoredVerdict;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Text.RegularExpressions.Match m in BriefEnd.Matches(text ?? ""))
+            foreach (var b in BriefsEndingAt(text!, m, cwd, verdict))
+                if (seen.Add(b.Path)) yield return b;
+    }
+
+    /// <summary>The existing files whose named path ends with the .md/.txt of <paramref name="m"/>: candidates start after
+    /// each space before it (nearest first), then at the start of its run of path characters.</summary>
+    private static IEnumerable<NamedBrief> BriefsEndingAt(string text, System.Text.RegularExpressions.Match m, string? cwd, Func<string, string?> verdict)
+    {
+        var end = m.Index + m.Length;
+        var first = end;
+        while (first > 0 && end - first < 260 && PathStops.IndexOf(text[first - 1]) < 0) first--;
+        var starts = new List<int>();
+        for (var i = end - 1; i > first; i--) if (text[i - 1] == ' ') starts.Add(i);
+        starts.Add(first);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var from in starts)
         {
-            var end = m.Index + m.Length;
-            var first = end;
-            while (first > 0 && end - first < 260 && PathStops.IndexOf(text![first - 1]) < 0) first--;
-            // candidates start after each space (nearest first), then at the run's start
-            var starts = new List<int>();
-            for (var i = end - 1; i > first; i--) if (text![i - 1] == ' ') starts.Add(i);
-            starts.Add(first);
-            foreach (var from in starts)
-            {
-                var candidate = text![from..end].Trim();
-                if (candidate.Length <= m.Length) continue;
-                string full;
-                try { full = Path.IsPathRooted(candidate) || string.IsNullOrEmpty(cwd) ? Path.GetFullPath(candidate) : Path.GetFullPath(candidate, cwd); }
-                catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
-                if (!File.Exists(full) || !seen.Add(full)) continue;
-                string body;
-                try { body = Py.ReadText(full); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-                yield return new NamedBrief(full, body, verdict(body));
-            }
+            var candidate = text[from..end].Trim();
+            if (candidate.Length <= m.Length) continue;
+            string full;
+            try { full = Path.IsPathRooted(candidate) || string.IsNullOrEmpty(cwd) ? Path.GetFullPath(candidate) : Path.GetFullPath(candidate, cwd); }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+            if (!File.Exists(full) || !seen.Add(full)) continue;
+            string body;
+            try { body = Py.ReadText(full); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            yield return new NamedBrief(full, body, verdict(body));
         }
+    }
+
+    /// <summary>D9 GA item 1 (review 7143's first MINOR; install probe (d), 27 Dec): the ONE file an Agent prompt calls its
+    /// brief, whatever its verdict, or null. The pointer is the first 'your brief' (<see cref="ReviewRules.BriefPointer"/>);
+    /// its file is the first .md/.txt named after it on the same line ('Your brief is X.md', 'Your whole brief, already
+    /// reviewed, is the file X.md; notes are Y.md' -> X.md), else the last one named before it on that line ('Read X.md
+    /// whole ... It is your full brief.'). Only that file's text and verdict count: another GO'd file named anywhere else in
+    /// the prompt ('background: GO-OLD.md') lends nothing, and a pointer whose file does not exist designates none.
+    /// DOES NOT COVER: a pointer whose file is on another line ('Your brief:' then the path on the next line); two pointers
+    /// (the first decides).</summary>
+    public static NamedBrief? DesignatedBrief(string? prompt, string? cwd, Func<string, string?>? verdict = null)
+    {
+        verdict ??= StoredVerdict;
+        if (string.IsNullOrEmpty(prompt) || ReviewRules.BriefPointer.Match(prompt) is not { Success: true } p) return null;
+        var lineStart = prompt.LastIndexOf('\n', Math.Max(0, p.Index - 1)) + 1;
+        if (p.Index == 0) lineStart = 0;
+        var lineEnd = prompt.IndexOf('\n', p.Index + p.Length);
+        if (lineEnd < 0) lineEnd = prompt.Length;
+        var after = BriefEnd.Matches(prompt).FirstOrDefault(m => m.Index >= p.Index + p.Length && m.Index + m.Length <= lineEnd);
+        var before = BriefEnd.Matches(prompt).LastOrDefault(m => m.Index >= lineStart && m.Index + m.Length <= p.Index);
+        var at = after ?? before;
+        // a file named after the pointer is read only from the pointer on (its path cannot start before 'your brief')
+        var text = after is not null ? new string('\n', p.Index + p.Length) + prompt[(p.Index + p.Length)..] : prompt;
+        return at is null ? null : BriefsEndingAt(text, at, cwd, verdict).FirstOrDefault();
     }
 
     /// <summary>go_brief_of: what shows the job brief of an order to <paramref name="to"/> holds a stored GO, or null:

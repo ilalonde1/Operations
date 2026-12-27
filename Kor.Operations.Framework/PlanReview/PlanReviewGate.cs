@@ -16,7 +16,8 @@ namespace Kor.Operations.Framework.PlanReview;
 ///    HELPER, per-session job ledger), Rule C (WHOLE CHECK FIRST); then item 6's plan step (Framework sessions only, the
 ///    caller's <c>planStep</c>); then PRODUCT RUN's Proves:/Cheaper proof:; then a VERDICT: GO stored for THIS EXACT TEXT -
 ///    or (D9 F1.1, 26 Dec) a hand-over: the prompt says 'your brief is &lt;file&gt;' for a .md/.txt file whose current text holds
-///    a GO (<see cref="ReviewStore.NamedBriefs"/>), its shape read from prompt and brief together, and it adds no work of its
+///    a GO (that ONE file, <see cref="ReviewStore.DesignatedBrief"/>, D9 GA 27 Dec: no other GO'd file it names lends its GO),
+///    its shape and its plan step read from prompt and brief together (the brief's Serves: line counts), and it adds no work of its
 ///    own (<see cref="ReviewRules.WrapperAddsWork"/>: it names the brief before any boundary line of its own, no time above
 ///    the brief's, no run count the brief lacks, no work word, board row or product run).
 ///  * SendMessage: ASSIGN FIRST (row 9153, a coordinator's message to a live session with no role event); Rule C on a long
@@ -91,20 +92,20 @@ public static class PlanReviewGate
             // D9 F1.1: a prompt that says 'your brief is <file>' and names a .md/.txt file whose CURRENT text holds a GO is read
             // with that brief: its shape from the two together, its GO from the brief when the prompt adds no work of its own
             var cwd = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("cwd", out var pc) && pc.ValueKind == JsonValueKind.String ? pc.GetString() : null;
+            // D9 GA item 1: the GO is the one file the prompt CALLS its brief (ReviewStore.DesignatedBrief), not any GO'd file it names
             ReviewStore.NamedBrief? brief = null;
-            if (ReviewRules.BriefPointer.IsMatch(prompt))
-            {
-                try { brief = ReviewStore.NamedBriefs(prompt, cwd, look.Verdict).FirstOrDefault(b => b.Verdict == "GO"); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { brief = null; }
-            }
+            try { brief = ReviewStore.DesignatedBrief(prompt, cwd, look.Verdict) is { Verdict: "GO" } b ? b : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { brief = null; }
             if (ReviewRules.BriefShapeReason(brief is null ? prompt : prompt + "\n\n" + brief.Text) is { } shape) return new(shape, null);
             if (ReviewRules.ChainRunMissing(prompt) is { } chain) return new(ReviewRules.ChainReason(chain), null);
             var jobs = ReviewRules.JobNumbers(prompt);
             if (jobs.Count > 0 && ReviewRules.FreshHelperMissing(prompt, look.Ledger ? ReviewStore.JobLedger(jobs) : new()) is { } fresh)
                 return new(ReviewRules.FreshReason(fresh), null);
             if (WholeCheck.Missing(prompt) is { } whole) return new(ReviewRules.WholeReason(whole), null);
-            if (look.PlanStep(tool, inp) is { } step) return new(step, null);
             var adds = brief is null ? null : ReviewRules.WrapperAddsWork(prompt, brief.Text);
+            // D9 GA item 1 (install probe (d)): a hand-over that adds no work is judged by plan-step with its brief's text, so
+            // the brief's own Serves: line names the step ('Your brief is BRIEF-X.md' alone was refused for no Serves: line)
+            if (look.PlanStep(tool, brief is not null && adds is null ? WithPrompt(inp, prompt + "\n\n" + brief.Text) : inp) is { } step) return new(step, null);
             // a hand-over that adds no work rides on the brief's GO (WrapperAddsWork has already refused a product run in it)
             if ((brief is null || adds is not null) && Needs(prompt, "helper brief", look.Verdict) is { } reason)
                 return new(adds is null ? reason : reason + $" (The brief it names, {brief!.Path}, holds a GO, but this prompt adds work of its own: {adds}. " +
@@ -170,6 +171,14 @@ public static class PlanReviewGate
     }
 
     private static string BoardReviewSha(string text) => Kor.Operations.Framework.Board.BoardReview.TextSha(text);
+
+    /// <summary>The tool input with its prompt replaced (the other fields kept), for plan-step's read of a hand-over.</summary>
+    private static JsonElement WithPrompt(JsonElement input, string prompt)
+    {
+        var node = input.ValueKind == JsonValueKind.Object ? System.Text.Json.Nodes.JsonNode.Parse(input.GetRawText())!.AsObject() : new System.Text.Json.Nodes.JsonObject();
+        node["prompt"] = prompt;
+        return JsonSerializer.SerializeToElement(node);
+    }
 
     // D9 F1.6: an accept and the oq.py run in ONE call can never pass - this hook reads the stored verdict before the command
     // (and so the accept) runs. Part A's 21006, 21461, 22206, 23679 stay refused by design; the refusal now names the route.

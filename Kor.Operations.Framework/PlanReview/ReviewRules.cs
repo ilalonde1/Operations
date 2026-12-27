@@ -336,6 +336,44 @@ public static class ReviewRules
         return char.ToLowerInvariant(m.Groups[2].Value[0]) == 'm' ? n : n * 60;
     }
 
+    /// <summary>D9 GA item 1: a count of things - a number, up to two qualifying words, then a counted noun ('3 confirm runs',
+    /// '1 build-and-test round', '9 review calls', '2 Codex runs') - or an amount ($1.10, USD 2). Times are not counts.</summary>
+    private static readonly Regex CountValue = new(@"(?<![\w.$])(?<n>\d+(?:\.\d+)?)[ \t]+(?<q>(?:[A-Za-z][\w/-]*[ \t]+){0,2}?)" +
+        @"(?<u>runs?|calls?|reviews?|sessions?|installs?|migrations?|passes|pass|rounds?|attempts?|retries|retry|commits?|workers?|helpers?|deploys?|builds?|queries|query|publishes|publish)\b" +
+        @"|\$[ \t]*(?<usd>\d+(?:\.\d+)?)\b|\bUSD[ \t]+(?<usd>\d+(?:\.\d+)?)\b", I, T);
+
+    /// <summary>The counts and amounts of a text, as (its words, a key: number, qualifiers and singular noun, lower case).</summary>
+    private static IEnumerable<(string Shown, string Key)> CountsWithText(string? text)
+    {
+        foreach (Match m in CountValue.Matches(text ?? ""))
+        {
+            if (m.Groups["usd"].Success) { yield return (m.Value, "usd " + Number(m.Groups["usd"].Value)); continue; }
+            var unit = m.Groups["u"].Value.ToLowerInvariant() switch
+            {
+                "passes" => "pass", "retries" => "retry", "queries" => "query", "publishes" => "publish",
+                var u when u.EndsWith('s') => u[..^1],
+                var u => u,
+            };
+            yield return (m.Value, Number(m.Groups["n"].Value) + " " + Py.Collapse(m.Groups["q"].Value).ToLowerInvariant() + (m.Groups["q"].Length > 0 ? " " : "") + unit);
+        }
+    }
+
+    private static string Number(string n) => double.Parse(n, System.Globalization.CultureInfo.InvariantCulture).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static HashSet<string> Counts(string? text) => CountsWithText(text).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>A count the brief states in another word order: its words then, within three words, its number as a whole
+    /// number ('6 confirm run' in "also confirm runs 4 to 6"), or its number then, within two words, its words. An amount
+    /// must be in the brief as an amount.</summary>
+    private static bool BriefSentenceHolds(string briefText, string key)
+    {
+        if (key.StartsWith("usd ", StringComparison.Ordinal)) return false;
+        var space = key.IndexOf(' ');
+        var (n, words) = (Regex.Escape(key[..space]), Regex.Escape(key[(space + 1)..]));
+        var near = new Regex($@"(?<![\w.]){n}\s+(?:[^\s.;!?]+\s+){{0,2}}{words}(?:e?s)?\b|\b{words}(?:e?s)?(?:\s+[^\s.;!?]+){{0,3}}?\s+{n}(?!\w|\.\d)", C, T);
+        return near.IsMatch(Py.Collapse(briefText).ToLowerInvariant());
+    }
+
     /// <summary>Every time (in minutes) on a Cost:/Budget:/Time:-like line of the text (<see cref="TimeLine"/>).</summary>
     public static List<double> BudgetMinutes(string? text) =>
         TimeLine.Matches(text ?? "").SelectMany(m => TimeValue.Matches(m.Groups[1].Value)).Select(Minutes).ToList();
@@ -343,11 +381,14 @@ public static class ReviewRules
     /// <summary>wrapper_adds_work: null when an Agent prompt that names a GO'd brief (<paramref name="briefText"/>) only hands
     /// that brief over, else why it adds work of its own: over <see cref="FollowUpChars"/>; a Serves/Goal/Done when/Scope/
     /// Cost/Budget/Progress line BEFORE its 'your brief' (a brief of its own, owing its own review); a time on its Cost/Budget/Time
-    /// lines above the brief's largest; a run count or amount on its Cost/Budget line that the brief's text does not hold; a
+    /// lines above the brief's largest; a count or amount on its Cost/Budget line (<see cref="CountValue"/>: 'N [two words]
+    /// runs/calls/reviews/sessions/rounds/...', $N, USD N) that the brief does not hold as a whole value (D9 GA: '2 Codex runs'
+    /// is not held by '12 Codex runs'; '6 confirm runs' is held by a brief sentence 'confirm runs 4 to 6'); a
     /// new board row; a product run; or a work word (run, build, push, deploy, commit, edit ...) at a clause head outside its
     /// restated Goal/Done when/Scope/Cost/Budget/Progress/Serves lines (the brief's own path blanked).
     /// DOES NOT COVER: work phrased without a work word ("also do X"); a brief changed after this read and before the
-    /// helper reads it; a restated Goal that widens the brief's.
+    /// helper reads it; a restated Goal that widens the brief's; a count of a noun not in <see cref="CountValue"/>'s list
+    /// ('5 Revit opens'), or written in words ('two more runs'); a count on a line other than Cost/Budget.
     /// SAME-CLASS MISS: "Read it whole and carry it out; then tidy the other worktrees" passes (no work word).</summary>
     public static string? WrapperAddsWork(string prompt, string briefText)
     {
@@ -364,11 +405,14 @@ public static class ReviewRules
             if (briefTimes.Count == 0 || t > briefTimes.Max())
                 return briefTimes.Count == 0 ? $"it gives a time ({t:0.#} min) and the brief gives none"
                                              : $"its time ({t:0.#} min) is more than the brief's ({briefTimes.Max():0.#} min)";
-        var briefFlat = Py.Collapse(briefText).ToLowerInvariant();
+        // D9 GA item 1 (review 7143's MINORs 2 and 3): each count or amount on the wrapper's Cost/Budget lines must be one the
+        // brief holds as a whole value - '2 Codex runs' is not inside '12 Codex runs' - and a count of any listed thing is read,
+        // not only the 'N runs' OrderText.CostValue matches ('6 confirm runs', '10 live runs', '9 review calls')
+        var briefCounts = Counts(briefText);
         foreach (Match line in OrderText.InlineCost.Matches(prompt))
-            foreach (Match v in OrderText.CostValue.Matches(line.Groups[1].Value))
-                if (!TimeValue.IsMatch(v.Value) && !briefFlat.Contains(Py.Collapse(v.Value).ToLowerInvariant(), StringComparison.Ordinal))
-                    return $"it adds a budget the brief does not hold ('{v.Value}')";
+            foreach (var (shown, key) in CountsWithText(line.Groups[1].Value))
+                if (!briefCounts.Contains(key) && !BriefSentenceHolds(briefText, key))
+                    return $"it adds a budget the brief does not hold ('{shown}')";
         foreach (Match m in OrderText.NewBoardRow.Matches(prompt))
             if (OrderText.Ordered(prompt, m)) return $"it orders a new board row ('{m.Value}')";
         if (ProductRunMissing(prompt) is { } run) return $"it names a product run ('{run}')";

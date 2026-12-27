@@ -20,9 +20,9 @@ public static class OrderText
     private const RegexOptions I = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private const RegexOptions C = RegexOptions.CultureInvariant;
 
-    /// <summary>READ_ONLY_AGENTS: a helper of one of these types cannot start work, so its brief is never judged.</summary>
+    /// <summary>READ_ONLY_AGENTS: a helper of one of these types cannot start work, so its brief is never judged.
     /// D9 F1.11: web-fetch added - its agent definition lists one tool, WebFetch (the Agent tool's type list, read 26 Dec).
-    /// SAME-CLASS MISS: a writable custom agent named web-fetch would pass; the set trusts type names, not tool lists.
+    /// SAME-CLASS MISS: a writable custom agent named web-fetch would pass; the set trusts type names, not tool lists.</summary>
     public static readonly IReadOnlySet<string> ReadOnlyAgents = new HashSet<string>(StringComparer.Ordinal) { "explore", "claude-code-guide", "statusline-setup", "web-fetch" };
 
     public static bool ReadOnlyBrief(string? subagentType) => ReadOnlyAgents.Contains((subagentType ?? "").ToLowerInvariant());
