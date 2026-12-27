@@ -27,7 +27,8 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// on UserPromptSubmit and on Stop (G5, board row 1474); kor fresh --file-changed; kor plan-review on PreToolUse covering
 /// Agent, Bash, PowerShell and SendMessage, in the 3 modules of PlanReviewModules only; and this
 /// check itself on SessionStart. Each with --hook; a --module, where given, is the repo's module. Every parsed start
-/// call also passes StartOptions' shared pre-read option checks, without ever running a start.</item>
+/// call also passes StartOptions' shared pre-read option checks, without ever running a start. Once PreToolUse holds the one entry
+/// (kor pretool), any other kor line there is a finding, by name.</item>
 /// <item>The git hooks (git's own hooks path, so core.hooksPath is honoured): post-commit, post-merge and post-checkout
 /// each call <c>kor capture-git &lt;that hook&gt;</c>; pre-push calls <c>capture-git pre-push</c>, still runs each of the
 /// repo's guards and exits with their result (<c>exit $rc</c>). Comment lines never count.</item>
@@ -98,7 +99,8 @@ public static class EnrollCheck
 
     /// <summary>A kor call found in a settings hook: the event, its matcher, the verb and the parsed options.</summary>
     /// <param name="Timeout">the entry's "timeout" in seconds; null = not set (Claude Code's default, 60 s).</param>
-    public sealed record KorCall(string Event, string? Matcher, string Verb, IReadOnlyList<string> Args, int? Timeout = null)
+    /// <param name="Entry">which one-entry line (kor pretool) of the file runs this check, counted from 1; null = a line of its own.</param>
+    public sealed record KorCall(string Event, string? Matcher, string Verb, IReadOnlyList<string> Args, int? Timeout = null, int? Entry = null)
     {
         public string? Opt(string name)
         {
@@ -215,6 +217,7 @@ public static class EnrollCheck
     public static (List<KorCall> Calls, string? Unreadable) KorCalls(string? settingsJson)
     {
         var calls = new List<KorCall>();
+        var entries = 0;
         if (settingsJson is null) return (calls, "no .claude/settings.json");
         JsonDocument doc;
         try { doc = JsonDocument.Parse(settingsJson, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
@@ -246,8 +249,9 @@ public static class EnrollCheck
                         if (args[0] == PreToolEntry.Verb && TryPreTool(args) is { } groups)
                         {
                             var hooked = args.Contains("--hook");
+                            var entry = ++entries;
                             calls.AddRange(groups.Select(g => new KorCall(ev.Name, g.When, g.Verb, hooked ? g.Args.Append("--hook").ToList() : g.Args.ToList(),
-                                                                          Math.Min(g.WithinSeconds, timeout ?? DefaultHookTimeout))));
+                                                                          Math.Min(g.WithinSeconds, timeout ?? DefaultHookTimeout), entry)));
                             continue;
                         }
                         calls.Add(new KorCall(ev.Name, matcher, args[0], args.Skip(1).ToList(), timeout));
@@ -301,6 +305,16 @@ public static class EnrollCheck
                              "turn from the transcript and asks for the turn's findings (row 1393); a hook cut off by its timeout asks nothing");
             var uncovered = need.Tools.Where(t => !hooked.Any(c => Covers(c.Matcher, t))).ToList();
             if (uncovered.Count > 0) findings.Add($"{need.Name} does not cover {string.Join(", ", uncovered)}");
+        }
+        // Ian, 27 Dec (#166622, no needless processes): once a repo has the one entry, the per-call checks may not grow back one line at
+        // a time. A repo with no entry yet passes with its separate lines.
+        var perCall = calls.Where(c => c.Event == "PreToolUse").ToList();
+        if (perCall.Any(c => c.Entry is not null))
+        {
+            foreach (var c in perCall.Where(c => c.Entry is null))
+                findings.Add($"PreToolUse kor {c.Verb} is a separate line beside the one entry (kor pretool): one more process on every call it matches - make it a --check group of that entry, or drop it");
+            if (perCall.Select(c => c.Entry).Where(e => e is not null).Distinct().Count() is > 1 and var n)
+                findings.Add($"PreToolUse has {n} one-entry lines (kor pretool): one process each - put their --check groups on one");
         }
         // Invalid starts already have a finding; their page counts must not reach Enumerable.Range below.
         var starts = validStarts.Where(c => c.Event == "SessionStart" && c.Has("--hook")).ToList();

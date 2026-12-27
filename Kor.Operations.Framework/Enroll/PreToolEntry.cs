@@ -23,6 +23,9 @@ namespace Kor.Operations.Framework.Enroll;
 /// stays its own entry); Claude Code's 10,000-character cap on ONE hook's additionalContext, which the joined text now shares
 /// (separate hooks each had their own). SAME-CLASS MISS: a check that is correct alone but not thread-safe beside another in
 /// the same process - only the differential replay (kor pretool --replay) looks for that, on the calls it replays.
+/// NOT TOLD TO THE SESSION: a fault that kills the whole process (a stack overflow, out of memory), with nothing left to say it; a
+/// check that faulted or ran over while another came back (logged, as its own hook's was). When the line cannot be read, the input
+/// names no tool, or every fired check ran over its limit, the session is told that no check ran.
 /// </summary>
 public static class PreToolEntry
 {
@@ -132,7 +135,7 @@ public static class PreToolEntry
     {
         var t = stdout.Trim();
         if (t.Length == 0 || t[0] != '{' || t[^1] != '}') return null;
-        try { return JsonNode.Parse(t) as JsonObject; }
+        try { return JsonNode.Parse(t) is JsonObject o && Whole(o) ? o : null; }
         catch (JsonException) { return null; }
     }
 
@@ -140,7 +143,8 @@ public static class PreToolEntry
     /// precedence deny &gt; defer &gt; ask &gt; allow with the reasons of that decision joined by a blank line; every
     /// additionalContext joined by a blank line; the first updatedInput (a second is reported on <paramref name="notes"/>);
     /// top-level systemMessage values joined; any other top-level field from the first check that set it. An output that
-    /// is not one JSON object is not merged: its text goes to <paramref name="notes"/> (it was plain text to Claude Code).</summary>
+    /// is not one JSON object is not merged: its text goes to <paramref name="notes"/> (it was plain text to Claude Code). A bad answer
+    /// (an unknown decision, a hookSpecificOutput that is no object, a repeated key) is noted and never costs another check's.</summary>
     public static string? Merge(IEnumerable<string> outputs, IList<string>? notes = null)
     {
         string? decision = null;
@@ -155,11 +159,14 @@ public static class PreToolEntry
             if (Said(raw) is not { } o) { notes?.Add(raw.Trim()); continue; }
             foreach (var (k, v) in o)
             {
-                if (k == "hookSpecificOutput" && v is JsonObject h)
+                if (k == "hookSpecificOutput" && v is not JsonObject) { notes?.Add("hookSpecificOutput is not an object: " + raw.Trim()); continue; }
+                if (v is JsonObject h && k == "hookSpecificOutput")
                 {
-                    if (Str(h["permissionDecision"]) is { } d)
+                    // a word Claude Code does not know decides nothing, and must never outrank a later check's deny
+                    if (h["permissionDecision"] is { } pd && (Str(pd) is not { } word || !Precedence.Contains(word))) notes?.Add("not a permissionDecision: " + pd.ToJsonString());
+                    else if (Str(h["permissionDecision"]) is { } d)
                     {
-                        if (decision is null || Array.IndexOf(Precedence, d) is var r && r >= 0 && r < Array.IndexOf(Precedence, decision)) decision = d;
+                        if (decision is null || Array.IndexOf(Precedence, d) < Array.IndexOf(Precedence, decision)) decision = d;
                         if (!reasons.TryGetValue(d, out var list)) reasons[d] = list = new List<string>();
                         if (Str(h["permissionDecisionReason"]) is { Length: > 0 } why) list.Add(why);
                     }
@@ -191,6 +198,16 @@ public static class PreToolEntry
         }
         if (system.Count > 0) top["systemMessage"] = string.Join("\n", system);
         return top.Count == 0 ? null : top.ToJsonString(Json);
+    }
+
+    /// <summary>Every object in it can be read: JsonNode reports a repeated key only when the object is first looked into.</summary>
+    private static bool Whole(JsonNode? n)
+    {
+        try
+        {
+            return n switch { JsonObject o => o.All(p => Whole(p.Value)), JsonArray a => a.All(Whole), _ => true };
+        }
+        catch (ArgumentException) { return false; }
     }
 
     private static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;

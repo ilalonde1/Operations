@@ -27,6 +27,8 @@ public static partial class Program
             throw new ArgumentException("pretool runs each check on its own unit of work: pass none (a test gives each check its own through PreToolRun)");
         var checks = PreToolEntry.Parse(o.Arguments);
         var raw = stdin();
+        // an input that names no tool fires no check: said (HookFailure), never a silent pass of all six
+        if (hook && PreToolToolOf(raw) is null) throw new ArgumentException("the hook input names no tool");
         var results = PreToolRun(checks, raw, hookErrorLog, null, waitOut: false);
         return PreToolSay(results, output, error, hook, hookErrorLog);
     }
@@ -62,7 +64,7 @@ public static partial class Program
         }, waitOut || dbs is not null);
     }
 
-    private static int PreToolSay(List<PreToolEntry.Result> results, TextWriter output, TextWriter error, bool hook, string hookErrorLog)
+    internal static int PreToolSay(List<PreToolEntry.Result> results, TextWriter output, TextWriter error, bool hook, string hookErrorLog)
     {
         foreach (var r in results.Where(r => r.TimedOut))
             LogPreTool(hookErrorLog, $"pretool: {r.Check.Verb} over its {r.Check.WithinSeconds} s limit - not waited for, its output dropped");
@@ -77,9 +79,15 @@ public static partial class Program
             output.WriteLine(merged is null ? "merged: nothing said" : "merged: " + merged);
             return 0;
         }
+        if (results.Count > 0 && results.All(r => r.TimedOut)) output.WriteLine(PreToolNoCheckRan($"every check that fired ({string.Join(", ", results.Select(r => r.Check.Verb))}) ran over its time limit"));
         if (merged is not null) output.WriteLine(merged);
         return 0;
     }
+
+    /// <summary>The PreToolUse output that tells the session no per-call check ran, and why.</summary>
+    private static string PreToolNoCheckRan(string why) =>
+        JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext =
+            $"kor pretool: COULD NOT RUN - {why} (logged). NO per-call kor check ({string.Join(", ", PreToolEntry.Verbs)}) ran on this call." } });
 
     private static void LogPreTool(string path, string line)
     {

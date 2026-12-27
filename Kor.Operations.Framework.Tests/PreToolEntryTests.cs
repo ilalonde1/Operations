@@ -14,6 +14,8 @@ namespace Kor.Operations.Framework.Tests;
 /// limit leaves the others deciding, through the stub runner AND through kor's dispatcher with real verbs; enroll-check and kor
 /// gates read the one entry as the checks it runs, on every enrolled repo's live settings that is on this machine; the rewrite keeps
 /// the rest of a settings file.
+/// ALSO: each of the six bad in nine ways leaves the other five deciding; an entry that ran no check says so; a second per-call kor line
+/// beside the one entry is an enroll finding; the six real checks answer alike alone and together on three inputs.
 /// DOES NOT COVER: that six real checks give the same answers in one process as alone (kor pretool --replay does that, on real
 /// calls), or the timing. SAME-CLASS MISS: a race between two real checks that no test input here triggers.
 /// </summary>
@@ -114,6 +116,174 @@ public class PreToolEntryTests
         static (string, string) Hang() { Thread.Sleep(8000); return (Deny("too late"), ""); }
     }
 
+    /// <summary>Each of the six checks in turn is the bad one, in each way it can be bad; one other refuses, the rest warn.</summary>
+    public static IEnumerable<object[]> EachCheckBadInEachWay() =>
+        from verb in PreToolEntry.Verbs
+        from way in new[] { "crash", "hang", "plain text", "cut JSON", "unknown decision", "decision not a word", "output not an object", "a key twice", "JSON null" }
+        select new object[] { verb, way };
+
+    [Theory]
+    [MemberData(nameof(EachCheckBadInEachWay))]
+    public void OneBadCheckLeavesTheOtherFiveDeciding(string bad, string way)
+    {
+        using var released = new ManualResetEventSlim();
+        var refuses = PreToolEntry.Verbs.Last(v => v != bad);
+        (string, string) Bad()
+        {
+            switch (way)
+            {
+                case "crash": throw new InvalidOperationException("boom");
+                case "hang": released.Wait(TimeSpan.FromSeconds(30)); return (Deny("too late"), "");
+                case "plain text": return ("something went wrong", "");
+                case "cut JSON": return (Deny("cut")[..40], "");
+                case "unknown decision": return ("{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"block\"}}", "");
+                case "decision not a word": return ("{\"hookSpecificOutput\":{\"permissionDecision\":7}}", "");
+                case "output not an object": return ("{\"hookSpecificOutput\":\"deny\"}", "");
+                case "a key twice": return ("{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\",\"permissionDecision\":\"allow\"}}", "");
+                case "JSON null": return ("null", "");
+                default: throw new ArgumentException(way);
+            }
+        }
+        try
+        {
+            var checks = PreToolEntry.Verbs.Select(v => C(v, "*", v == bad && way == "hang" ? 1 : 20)).ToArray();
+            var results = PreToolEntry.RunAll(checks, "Bash", c => c.Verb == bad ? Bad() : c.Verb == refuses ? (Deny("refused by " + refuses), "") : (Context("warned by " + c.Verb), ""));
+            var o = new StringWriter();
+            Assert.Equal(0, Program.PreToolSay(results, o, new StringWriter(), hook: true, Path.Combine(Path.GetTempPath(), "kor-test-hook-errors.log")));
+            var h = JsonNode.Parse(o.ToString())!["hookSpecificOutput"]!;
+            Assert.Equal("deny", h["permissionDecision"]!.GetValue<string>());
+            Assert.Equal("refused by " + refuses, h["permissionDecisionReason"]!.GetValue<string>());
+            Assert.Equal(string.Join("\n\n", PreToolEntry.Verbs.Where(v => v != bad && v != refuses).Select(v => "warned by " + v)), h["additionalContext"]!.GetValue<string>());
+        }
+        finally { released.Set(); }
+    }
+
+    /// <summary>The six real checks on one input, each alone and then all at once in this process, give the same outputs: the
+    /// dispatcher's own path, rolled-back databases (recall reads its index file, as live). COVERS one allowed-looking command, one
+    /// refused one and one that is not Bash; a race these three never trigger is the replay's to find.</summary>
+    [Theory]
+    [InlineData("Bash", "{\"command\":\"git status\",\"description\":\"Show status\"}")]
+    [InlineData("Bash", "{\"command\":\"python -c \\\"print(1)\\\"\",\"description\":\"Print\"}")]
+    [InlineData("Write", "{\"file_path\":\"C:/nowhere/onep-note.txt\",\"content\":\"recall index rebuild deadlock snapshot\"}")]
+    public void TheSixRealChecksAnswerTheSameTogetherAsAlone(string tool, string toolInput)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pretool-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            (List<PreToolEntry.Check> Checks, string Input, string Log) Side(string name)
+            {
+                var d = Path.Combine(dir, name);
+                Directory.CreateDirectory(d);
+                var transcript = Path.Combine(d, "t.jsonl");
+                File.WriteAllText(transcript, "{\"type\":\"user\",\"sessionId\":\"" + name + Path.GetFileName(dir) + "\",\"message\":{\"content\":\"hi\"}}\n");
+                var input = JsonSerializer.Serialize(new { session_id = name + Path.GetFileName(dir), transcript_path = transcript, cwd = dir, hook_event_name = "PreToolUse",
+                                                           tool_name = tool, tool_input = JsonNode.Parse(toolInput) });
+                var checks = PreToolEntry.Verbs.Select(v => new PreToolEntry.Check(v, (v switch
+                {
+                    "start-docs" => new[] { "--doc", "missing.md" },
+                    "context" => new[] { "--module", "Framework", "--spend-root", "off" },   // the spend line reads the clock
+                    "enforce" or "stall" => new[] { "--module", "Framework" },
+                    _ => Array.Empty<string>(),
+                }).Concat(new[] { "--cache-dir", d }).ToList(), "*", 60)).ToList();
+                return (checks, input, Path.Combine(d, "hook-errors.log"));
+            }
+            static (BrainDb?, BrainDb?) Dbs(PreToolEntry.Check c) => c.Verb == "recall" ? (null, null)
+                : (BrainDb.OpenRolledBack(KorStandardsConnection.Login.Brain), BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board));
+            string Plain(string output, string name) => output.Replace(name + Path.GetFileName(dir), "<session>")
+                .Replace(JsonEncodedText.Encode(Path.Combine(dir, name)).ToString(), "<dir>").Replace(Path.Combine(dir, name), "<dir>");
+            var a = Side("a-"); var b = Side("b-");
+            var alone = a.Checks.Select(c => Plain(Assert.Single(Program.PreToolRun(new[] { c }, a.Input, a.Log, Dbs, waitOut: true)).Output, "a-")).ToList();
+            var together = Program.PreToolRun(b.Checks, b.Input, b.Log, Dbs, waitOut: true).Select(r => Plain(r.Output, "b-")).ToList();
+            Assert.Equal(6, together.Count);
+            Assert.Equal(alone, together);
+            Assert.Contains(alone, x => x.Contains("missing.md (NOT FOUND"));   // the run was real: start-docs refused
+            foreach (var log in new[] { a.Log, b.Log }) Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    [Fact]
+    public void WhenEveryCheckRunsOverTheSessionIsToldNoCheckRan()
+    {
+        PreToolEntry.Result R(string verb, bool over) => new(C(verb, "*", 1), over ? "" : Context("warned"), "", over, 1000);
+        string Say(params PreToolEntry.Result[] rs)
+        {
+            var o = new StringWriter();
+            Program.PreToolSay(rs.ToList(), o, new StringWriter(), hook: true, Path.Combine(Path.GetTempPath(), "kor-test-hook-errors.log"));
+            return o.ToString();
+        }
+        var said = JsonNode.Parse(Say(R("enforce", true), R("stall", true)))!["hookSpecificOutput"]!["additionalContext"]!.GetValue<string>();
+        Assert.Contains("NO per-call kor check", said);
+        Assert.Contains("enforce, stall", said);
+        Assert.DoesNotContain("NO per-call kor check", Say(R("enforce", true), R("stall", false)));
+        Assert.Equal("", Say());   // no check's matcher fired: nothing was owed
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("{\"session_id\":\"x\"}")]
+    public void AnInputNamingNoToolSaysNoCheckRan(string? raw)
+    {
+        var o = new StringWriter();
+        Assert.Equal(0, Program.Run(new[] { "pretool", "--check", "stall", "--when", "*", "--within", "5", "--hook" }, () => raw, o, new StringWriter(),
+                                    Path.Combine(Path.GetTempPath(), "kor-test-hook-errors.log")));
+        Assert.Contains("NO per-call kor check", JsonNode.Parse(o.ToString())!["hookSpecificOutput"]!["additionalContext"]!.GetValue<string>());
+    }
+
+    /// <summary>The replay's --docs-read and --allowed on a repo of its own that wires start-docs alone: without the marker each
+    /// call is refused, with it each is allowed, and --allowed N stops at N. The marker is under the replay's cache dir only.</summary>
+    [Fact]
+    public void TheReplaysDocsReadMarkerAndAllowedCountDoWhatTheySay()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pretool-" + Guid.NewGuid().ToString("N"));
+        var repo = Path.Combine(dir, "repos", "Fake");
+        Directory.CreateDirectory(Path.Combine(repo, ".claude"));
+        try
+        {
+            File.WriteAllText(Path.Combine(repo, ".claude", "settings.json"), JsonSerializer.Serialize(new { hooks = new { PreToolUse = new[] {
+                new { matcher = "*", hooks = new[] { new { type = "command", command = "C:/KOR-Operations/kor/kor.exe start-docs --doc unread.md --hook", timeout = 10 } } } } } }));
+            File.WriteAllText(Path.Combine(repo, "unread.md"), "one line\n");
+            var transcript = Path.Combine(dir, "t.jsonl");
+            File.WriteAllLines(transcript, Enumerable.Range(1, 3).Select(i => JsonSerializer.Serialize(new { type = "assistant", sessionId = "pretool-replay-test", cwd = repo,
+                timestamp = $"2026-12-27T10:00:0{i}Z", message = new { content = new[] { new { type = "tool_use", id = "toolu_" + i, name = "Bash", input = new { command = "ls" } } } } })));
+            (string Said, string Cache) Replay(string name, params string[] more)
+            {
+                var cache = Path.Combine(dir, name);
+                var o = new StringWriter(); var e = new StringWriter();
+                Assert.True(0 == Program.Run(new[] { "pretool", "--replay", transcript, "--cache-dir", cache, "--repos-root", Path.Combine(dir, "repos") }.Concat(more).ToArray(), o, e), o + e.ToString());
+                return (o.ToString(), cache);
+            }
+            Assert.Contains("3 of 3 identical, 0 differ; check outputs identical 3 of 3; 3 deny", Replay("plain").Said);
+            var read = Replay("read", "--docs-read");
+            Assert.Contains("3 of 3 identical, 0 differ; check outputs identical 3 of 3; 0 deny", read.Said);
+            var markers = Directory.GetFiles(read.Cache, "*.open", SearchOption.AllDirectories);
+            Assert.Equal(3, markers.Length);   // sides a, b and the spare
+            Assert.All(markers, m => Assert.StartsWith("onep-", Path.GetFileName(m)));
+            Assert.Contains("2 of 2 identical", Replay("two", "--docs-read", "--allowed", "2").Said);
+            Assert.Contains("3 of 3 identical", Replay("denied", "--allowed", "2").Said);   // a refused call is not an allowed one
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    [Fact]
+    public void BesideTheOneEntryASecondPerCallLineIsAFindingByName()
+    {
+        const string Kor = "C:/KOR-Operations/kor/kor.exe ";
+        string Settings(params string[] commands) => JsonSerializer.Serialize(new { hooks = new { PreToolUse = commands.Select(c =>
+            new { matcher = "*", hooks = new[] { new { type = "command", command = c, timeout = 10 } } }) } });
+        List<string> New(params string[] commands) => EnrollCheck.SettingsFindings(Settings(commands), "Framework").Where(f => f.Contains("one entry") || f.Contains("one-entry")).ToList();
+        const string One = Kor + "pretool --check enforce --when \"*\" --within 10 --check stall --when \"*\" --within 10 --hook";
+        Assert.Empty(New(One));
+        Assert.Empty(New(Kor + "enforce --hook", Kor + "stall --hook", Kor + "recall --hook"));   // not yet switched: as before
+        Assert.Empty(New(One, "python -I tools/kor_handover.py"));                               // not a kor line
+        Assert.Contains("PreToolUse kor recall is a separate line", Assert.Single(New(One, Kor + "recall --hook")));
+        Assert.Contains("PreToolUse kor stall is a separate line", Assert.Single(New(Kor + "stall --hook", One)));   // before it, and a check it already runs
+        Assert.Contains("PreToolUse kor repeat is a separate line", Assert.Single(New(One, Kor + "repeat --hook")));  // a verb that is none of the six
+        Assert.Contains("2 one-entry lines", Assert.Single(New(One, One)));
+    }
+
     [Fact]
     public void ChecksRunAtOnceNotOneAfterAnother()
     {
@@ -186,7 +356,11 @@ public class PreToolEntryTests
         var one = PreToolEntry.Rewrite(text, out var line);
         if (one is null) return;   // already the one entry: nothing to compare against
         Assert.Contains(" pretool --check ", line);
-        Assert.Equal(EnrollCheck.SettingsFindings(text, module), EnrollCheck.SettingsFindings(one, module));
+        // a kor line that is none of the six stays its own line, and beside the one entry it is a finding
+        var left = EnrollCheck.KorCalls(one).Calls.Where(c => c.Event == "PreToolUse" && c.Entry is null).Select(c => $"PreToolUse kor {c.Verb} is a separate line").ToList();
+        var found = EnrollCheck.SettingsFindings(one, module);
+        Assert.Equal(EnrollCheck.SettingsFindings(text, module), found.Where(f => !left.Any(f.StartsWith)));
+        Assert.All(left, l => Assert.Contains(found, f => f.StartsWith(l)));
         string Key(HookLine h) => $"{h.Event} {h.Matcher ?? "*"} {GateCatalog.CarrierOf(h.Command, null).Key}";
         var before = GateCatalog.SettingsHooks(module, text).Where(h => h.Event == "PreToolUse").Select(Key).OrderBy(k => k).ToList();
         var after = GateCatalog.SettingsHooks(module, one).Where(h => h.Event == "PreToolUse").Select(Key).OrderBy(k => k).ToList();
