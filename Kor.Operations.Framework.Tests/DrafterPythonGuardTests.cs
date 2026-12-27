@@ -529,6 +529,84 @@ public sealed class DrafterPythonGuardTests : IDisposable
         Assert.Null(D("Bash", "cat > \"unclosed"));
         // an unreadable LIFT no longer allows: DrafterPythonApprovalTests.ADatabaseFailureDoesNotLift
     }
+
+    // ---- D9 W9.5 (D9B-FIX-LIST, Codex response 3 Q3.3): false negatives of the path reading ----------------------------
+    // A folder outside temp and the scratchpad, where a new .ps1 passes: the test binaries' own folder.
+    private static string Kept => AppContext.BaseDirectory.TrimEnd('\\', '/').Replace('\\', '/');
+
+    [Fact]
+    public void GitBashTmpIsReadThroughItsOwnMountTable()
+    {
+        const string root = @"C:\Program Files\Git", ut = @"C:\Users\u\AppData\Local\Temp\";
+        Assert.Equal(ut, CommandSegments.TmpFromFstab("none / cygdrive binary,posix=0,noacl,user 0 0\nnone /tmp usertemp binary,posix=0,noacl 0 0\n", root, ut));
+        Assert.Equal("D:/scratch", CommandSegments.TmpFromFstab("D:/scratch /tmp ntfs binary 0 0", root, ut));
+        Assert.Equal(Path.Combine(root, "tmp"), CommandSegments.TmpFromFstab("# none /tmp usertemp\n", root, ut));
+        Assert.Null(CommandSegments.TmpFromFstab("//server/share /tmp smbfs binary 0 0", root, ut));
+        // this workstation has Git for Windows (cygpath -w /tmp = the user's TEMP, read 26 Dec)
+        var tmp = CommandSegments.GitBashTmp();
+        Assert.NotNull(tmp);
+        Assert.Equal(Path.GetFullPath(Path.Combine(tmp!, "x.ps1")), CommandSegments.ResolvePath("/tmp/x.ps1", Kept, Shell.Bash));
+        Assert.Equal(Path.GetFullPath(tmp!.TrimEnd('\\') + "\\"), CommandSegments.ResolvePath("/tmp", Kept, Shell.Bash));
+        // no shell (a file tool's path) and PowerShell: the drive's \tmp, unchanged
+        Assert.Equal(Path.GetFullPath("/tmp/x.ps1"), CommandSegments.ResolvePath("/tmp/x.ps1", Kept));
+        Assert.Equal(Path.GetFullPath("/tmp/x.ps1"), CommandSegments.ResolvePath("/tmp/x.ps1", Kept, Shell.PowerShell));
+        Assert.Equal(Path.GetFullPath("/tmpx/a"), CommandSegments.ResolvePath("/tmpx/a", Kept, Shell.Bash));
+    }
+
+    [Fact]
+    public void ANewScriptInGitBashTmpIsRefusedAtItsRealPath()
+    {
+        var name = $"zz-d9-{Guid.NewGuid():N}";
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript, D("Bash", $"touch /tmp/{name}.ps1", Kept)?.Kind);
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript, D("Bash", $"echo x > /tmp/{name}.ps1", Kept)?.Kind);
+        Assert.Equal(DrafterPythonGuard.Kind.AnyPython, D("Bash", $"touch /tmp/{name}.py", Kept)?.Kind);
+        // a decoy at the WRONG place (the drive's \tmp) no longer makes the new file look existing
+        var decoy = Path.GetFullPath($"/tmp/{name}.py");
+        Assert.NotNull(DrafterPythonGuard.Decide("Bash", $"touch /tmp/{name}.py", Kept, exists: p => string.Equals(p, decoy, StringComparison.OrdinalIgnoreCase)));
+        // writing an EXISTING file at the real mounted path passes
+        var real = Path.Combine(CommandSegments.GitBashTmp()!, name + ".ps1");
+        File.WriteAllText(real, "#");
+        try { Assert.Null(D("Bash", $"echo x > /tmp/{name}.ps1", Kept)); }
+        finally { File.Delete(real); }
+    }
+
+    [Fact]
+    public void ALiteralAssignmentAndAFolderMadeInTheCommandMoveTheCd()
+    {
+        var s = _root.Replace('\\', '/') + "/claude/s/test/scratchpad";
+        Directory.CreateDirectory(s);
+        // Q3.3 i: cd "$S" was read as unresolvable and left the hook's cwd in place, so x.ps1 was judged at Kept and passed
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript, D("Bash", $"S='{s}'; cd \"$S\"; touch x.ps1", Kept)?.Kind);
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript, D("Bash", $"export S=\"{s}\" && cd \"${{S}}\" && touch x.ps1", Kept)?.Kind);
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript, D("PowerShell", $"$S = '{s}'; Set-Location $S; New-Item x.ps1", Kept)?.Kind);
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript, D("Bash", $"S='{s}'; touch \"$S/x.ps1\"", Kept)?.Kind);
+        // a decoy x.py in the hook cwd no longer stands in for the scratchpad's
+        var decoy = Path.GetFullPath(Path.Combine(Kept, "x.py"));
+        Assert.NotNull(DrafterPythonGuard.Decide("Bash", $"S='{s}'; cd \"$S\"; touch x.py", Kept, exists: p => string.Equals(p, decoy, StringComparison.OrdinalIgnoreCase)));
+        // a folder this command makes is a place the cd goes, before it exists
+        Assert.Equal(DrafterPythonGuard.Kind.ScratchScript, D("Bash", $"mkdir -p '{s}/new' && cd '{s}/new' && touch x.ps1", Kept)?.Kind);
+        // single quotes keep $ literal; a value built at run time is unknown, so its path is not read (the kept same-class miss)
+        Assert.Null(D("Bash", $"S='{s}'; echo '$S' > x.ps1", Kept));
+        Assert.Null(D("Bash", $"S='{s}'; S=$(pick); touch \"$S/x.ps1\"", Kept));
+        // MustAllow kept: a new .ps1 in a repo's tools/ (here: a kept folder) and an existing scratch script
+        Assert.Null(D("Bash", "S=tools; mkdir -p \"$S\" && touch \"$S/new.ps1\"", Kept));
+        File.WriteAllText(Path.Combine(s, "old.ps1"), "#");
+        Assert.Null(D("Bash", $"S='{s}'; cd \"$S\"; echo x > old.ps1", Kept));
+    }
+
+    [Fact]
+    public void TheD9ALeadsHeredocScratchPythonIsRefusedFromTheCode()
+    {
+        // Q3.3 iii: the D9A lead's helpers' own calls (26 Dec, transcript e40d5064 subagents), with the file ABSENT: the
+        // opening line survives BlankHeredocs, so the redirect refuses. The observed pass is not reproduced from the code
+        // (the file existing from an earlier call is the reading this test cannot rule out); no BlankHeredocs change.
+        var s = _root.Replace('\\', '/') + "/claude/s/475433688628/scratchpad";
+        Assert.NotNull(D("Bash", $"mkdir -p \"{s}\" && cat > \"{s}/q.py\" <<'EOF'\nimport sys\nsys.path.insert(0, sys.argv[1])\nEOF\npython -I \"{s}/q.py\" x", Kept));
+        Assert.NotNull(D("Bash", $"cd \"{Kept}\" && cat > \"{s}/rv.py\" <<'EOF'\nimport sys\nEOF\npython -I \"{s}/rv.py\"", Kept));
+        Assert.NotNull(D("Bash", $"S=\"{s}\"; grep -n x -r . | head; cat > \"$S/nosess.py\" <<'EOF'\nimport json\nEOF", Kept));
+        // MustAllow (Codex): a heredoc that only MENTIONS the creation is data
+        Assert.Null(D("Bash", $"cat <<'EOF'\ntouch {s}/x.py\nEOF", Kept));
+    }
 }
 
 /// <summary>

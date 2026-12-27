@@ -26,6 +26,10 @@ namespace Kor.Operations.Framework.Enforce;
 /// mv, git mv (from git -C's folder), copy, move, xcopy, robocopy (past their /Y switches), Copy-Item, Move-Item, ren, Rename-Item,
 /// including a .py or *.py copied into a folder in an enrolled checkout; a relative path after a cd. Missing parent folders
 /// resolve from the nearest existing ancestor; checkout metadata is required before module/enrollment lookup.
+/// D9 W9.5 (26 Dec): Git Bash's /tmp is read through its own mount (<see cref="CommandSegments.ResolvePath"/>), not as C:\tmp;
+/// a literal assignment earlier in the same command (S='C:/x'; $d = 'C:\x') is expanded in later paths; a folder made by mkdir/md
+/// earlier in the command is a place a cd can go. Same-class misses kept: S=$(pick); touch "$S/x.ps1" is not read, and after
+/// cd "$(pick)" a relative path is still judged at the folder before it (a new .py there still refuses; a .ps1 may pass).
 ///
 /// ROW 9647 (Ian 3 Dec 11:4x: "THIS IS THE VERY CORE OF MY ISSUES ... WE'RE SUPPOSED TO BE CLOSING THESE"): 30816 sessions
 /// went round this guard through the two passes it named - the scratchpad and "a new .py outside enrolled checkouts" - and
@@ -115,7 +119,7 @@ public static class DrafterPythonGuard
 
     /// <summary>How a decision reads the world: the hook's scratchpad, and whether a path exists (the replay passes a
     /// transcript's own record of the paths named so far instead of today's disk).</summary>
-    private sealed record Ctx(string? Scratchpad, Func<string, bool> Exists);
+    private sealed record Ctx(string? Scratchpad, Func<string, bool> Exists, Shell? Shell = null);
 
     private static readonly Regex PythonProg = new(@"\A(?:python[0-9.]*w?|py|pyw)\z", RegexOptions.CultureInvariant);
 
@@ -146,30 +150,50 @@ public static class DrafterPythonGuard
             if (FileTools.Contains(tool))
                 return NewTool(input, dir, ctx) is { } f ? Of(f, $"{tool} of a file that does not exist") : null;
             if (tool is not ("Bash" or "PowerShell")) return null;
+            // D9 W9.5 (Q3.3 i): literal assignments per origin (a script's own variables are its own), folders this command
+            // makes, so a cd into either is followed (22655, 23218, 22632 were read against the hook's cwd). A cd whose target is
+            // built at run time keeps the old folder, as before: for a .py the folder only decides the existence test
+            var vars = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            var made = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var seg in CommandSegments.Of(input, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, dir))
             {
-                var (words, redirects) = Parse(seg.Text, seg.Shell);
+                var mine = vars.TryGetValue(seg.Origin, out var v) ? v : vars[seg.Origin] = new Dictionary<string, string>(
+                    seg.Shell == Shell.PowerShell ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                if (Assignment(seg.Text, seg.Shell) is { } a)
+                {
+                    if (a.Value is null) mine.Remove(a.Name); else mine[a.Name] = a.Value;
+                    continue;
+                }
+                var sctx = ctx with { Shell = seg.Shell };
+                var (words, redirects) = Parse(Expand(seg.Text, mine), seg.Shell);
                 // replay 3 Dec (session 6bc580ba): `git show <rev>:<path> > x.py` copies a tracked file out to READ it - existing
                 // code, not new code - so its redirect is not a widened refusal (inside an enrolled checkout the original rule stands)
                 var gitShow = GitShowOfABlob(words);
                 foreach (var r in redirects)
-                    if (NewTool(r, dir, ctx) is { } f && !(gitShow && f.Kind != Kind.EnrolledPython)) return Of(f, $"redirect in `{Clip(seg.Text)}`");
+                    if (NewTool(r, dir, sctx) is { } f && !(gitShow && f.Kind != Kind.EnrolledPython)) return Of(f, $"redirect in `{Clip(seg.Text)}`");
                 if (words.Count == 0) continue;
                 if (words[0] == "&" && words.Count > 1) words.RemoveAt(0);
                 var prog = Prog(words[0]);
+                if (prog is "mkdir" or "md")
+                {
+                    foreach (var m in Args(words))
+                        if ((dir is not null || IsRooted(m)) && CommandSegments.ResolvePath(m, dir ?? Path.GetTempPath(), seg.Shell) is { } mk)
+                            made.Add(mk);
+                    continue;
+                }
                 if (ChangesDir.Contains(prog))
                 {
                     var target = Args(words).LastOrDefault();
-                    var moved = target is null || dir is null ? null : CommandSegments.ResolvePath(target, dir);
-                    if (moved is not null && Directory.Exists(moved)) dir = moved;
-                    else if (moved is null && target is not null) { var abs = CommandSegments.ResolvePath(target, Path.GetTempPath()); if (abs is not null && Path.IsPathRooted(target) && Directory.Exists(abs)) dir = abs; }
+                    if (target is null) continue;
+                    var moved = dir is null && !IsRooted(target) ? null : CommandSegments.ResolvePath(target, dir ?? Path.GetTempPath(), seg.Shell);
+                    if (moved is not null && (Directory.Exists(moved) || made.Contains(moved))) dir = moved;
                     continue;
                 }
                 // replay 3 Dec: a KEPT script's own python -c (KOR.Drafter tools/replay_four_jobs.sh) is the kept file running, not a
                 // new program; the same text in a scratchpad or temp script is judged like the call's own
                 if (!KeptScript(seg.Origin, ctx.Scratchpad) && InlinePython(words, seg.Text, input) is { } inline)
                     return new Refusal(Clip(seg.Text), inline, Session(), Kind.InlinePython);
-                if (Target(prog, words, dir, ctx) is { } t) return Of(t, $"`{Clip(seg.Text)}`");
+                if (Target(prog, words, dir, sctx) is { } t) return Of(t, $"`{Clip(seg.Text)}`");
             }
             return null;
         }
@@ -281,7 +305,7 @@ public static class DrafterPythonGuard
     {
         if (string.IsNullOrWhiteSpace(word)) return null;
         if (dir is null && !IsRooted(word)) return null;
-        var full = CommandSegments.ResolvePath(word, dir ?? Path.GetTempPath());
+        var full = CommandSegments.ResolvePath(word, dir ?? Path.GetTempPath(), ctx.Shell);
         if (full is null) return null;
         var slashed = full.Replace('\\', '/');
         var py = slashed.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
@@ -315,7 +339,7 @@ public static class DrafterPythonGuard
             {
                 // git -C moves where the paths after it are read from
                 if (rest[i] == "-C" && i + 1 < rest.Count)
-                    dir = dir is null && !IsRooted(rest[i + 1]) ? null : CommandSegments.ResolvePath(rest[i + 1], dir ?? Path.GetTempPath());
+                    dir = dir is null && !IsRooted(rest[i + 1]) ? null : CommandSegments.ResolvePath(rest[i + 1], dir ?? Path.GetTempPath(), ctx.Shell);
                 i += rest[i] is "-C" or "-c" ? 2 : 1;
             }
             if (i >= rest.Count || rest[i] != "mv") return null;
@@ -358,7 +382,7 @@ public static class DrafterPythonGuard
         else return null;
         if (NewTool(dest, dir, ctx) is { } direct) return direct;
         // a copy INTO a folder: the file it makes takes the source's name
-        var folder = dir is null && !IsRooted(dest) ? null : CommandSegments.ResolvePath(dest, dir ?? Path.GetTempPath());
+        var folder = dir is null && !IsRooted(dest) ? null : CommandSegments.ResolvePath(dest, dir ?? Path.GetTempPath(), ctx.Shell);
         if (folder is null || !Directory.Exists(folder)) return null;
         foreach (var s in sources)
         {
@@ -407,6 +431,49 @@ public static class DrafterPythonGuard
     {
         var name = word.Replace('\\', '/').Split('/')[^1].ToLowerInvariant();
         return name.EndsWith(".exe", StringComparison.Ordinal) ? name[..^4] : name;
+    }
+
+    private static readonly Regex BashAssign = new(
+        @"\A(?:export\s+)?(?<n>[A-Za-z_]\w*)=(?:""(?<v>[^""$`\\]*)""|'(?<v>[^']*)'|(?<v>[^\s""'$`\\]*))\s*\z", RegexOptions.CultureInvariant);
+    private static readonly Regex BashAnyAssign = new(@"\A(?:export\s+)?(?<n>[A-Za-z_]\w*)=", RegexOptions.CultureInvariant);
+    private static readonly Regex PsAssign = new(
+        @"\A\$(?<n>[A-Za-z_]\w*)\s*=\s*(?:""(?<v>[^""$`]*)""|'(?<v>(?:[^']|'')*)')\s*\z", RegexOptions.CultureInvariant);
+    private static readonly Regex PsAnyAssign = new(@"\A\$(?<n>[A-Za-z_]\w*)\s*=(?!=)", RegexOptions.CultureInvariant);
+
+    /// <summary>D9 W9.5: a segment that is only a variable assignment: (name, its literal value), or (name, null) when the
+    /// value is built at run time (S=$(pick), $d = Get-X) and so is unknown from here on. Null = not an assignment.</summary>
+    internal static (string Name, string? Value)? Assignment(string seg, Shell shell)
+    {
+        var s = seg.Trim();
+        if (shell == Shell.PowerShell)
+        {
+            if (PsAssign.Match(s) is { Success: true } p) return (p.Groups["n"].Value, p.Groups["v"].Value.Replace("''", "'"));
+            return PsAnyAssign.Match(s) is { Success: true } q ? (q.Groups["n"].Value, null) : null;
+        }
+        if (shell != Shell.Bash) return null;
+        if (BashAssign.Match(s) is { Success: true } b) return (b.Groups["n"].Value, b.Groups["v"].Value);
+        // S=$(pick) arrives as the segment "S=$" (the substitution is its own segment); S="$X/y" is one quoted word
+        var words = CommandSegments.Words(Regex.Replace(s, @"\Aexport\s+", ""));
+        return words.Count == 1 && BashAnyAssign.Match(s) is { Success: true } c ? (c.Groups["n"].Value, null) : null;
+    }
+
+    /// <summary>D9 W9.5: $NAME and ${NAME} replaced by a literal value assigned earlier in the same command (outside single
+    /// quotes, which keep $ literal in both shells). An unknown variable stays as written, so the path is not read.</summary>
+    internal static string Expand(string seg, IReadOnlyDictionary<string, string> vars)
+    {
+        if (vars.Count == 0 || !seg.Contains('$')) return seg;
+        var sb = new StringBuilder();
+        var sq = false;
+        for (var i = 0; i < seg.Length; i++)
+        {
+            var ch = seg[i];
+            if (ch == '\'') { sq = !sq; sb.Append(ch); continue; }
+            if (ch != '$' || sq) { sb.Append(ch); continue; }
+            var m = Regex.Match(seg[(i + 1)..], @"\A(?:\{(?<n>[A-Za-z_]\w*)\}|(?<n>[A-Za-z_]\w*))");
+            if (m.Success && vars.TryGetValue(m.Groups["n"].Value, out var val)) { sb.Append(val); i += m.Length; continue; }
+            sb.Append(ch);
+        }
+        return sb.ToString();
     }
 
     private static string Clip(string s)
