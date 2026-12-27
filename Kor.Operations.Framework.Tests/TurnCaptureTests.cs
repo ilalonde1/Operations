@@ -454,7 +454,15 @@ public class TurnAskLiveTests
         var start = BrainStore.Insert(new BrainEvent(Module, "session-start", null, null, "startup", null, "{}", "test", s), db);
         BrainStore.Insert(new BrainEvent(Module, "commit", "Operations", new string('a', 40), "x.cs", null,
                                          "{\"message\":\"a fix\",\"files\":[{\"path\":\"x.cs\"}]}", "test", s), db);
-        var reason = Block(Stop(db, s, FailedRunTurn()).Out)!;
+        // the commit is this session's own (SessionCapture.OwnCommits, D9): its transcript ran the git commit in Operations
+        var turn = TurnCaptureTests.Write(
+            TurnCaptureTests.User("Run the check, then commit the fix.", minutesAgo: 1),
+            TurnCaptureTests.Tool("t1", "python -I tools/plot_dim_text_check.py a.pdf"),
+            TurnCaptureTests.Result("t1", "DIMTEXT FAIL: 1 finding(s) over 702 dimension values", error: true),
+            TurnCaptureTests.Tool("t2", "git -C \"C:/VIsual Studio Projects/Operations\" commit -q -m \"a fix\""),
+            TurnCaptureTests.Result("t2", ""),
+            TurnCaptureTests.Say("One dimension touches linework on S2.01."));
+        var reason = Block(Stop(db, s, turn).Out)!;
         Assert.Contains("- a failed run:", reason);
         Assert.Contains("1 commit(s) since you last recorded", reason);
         Assert.Single(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
