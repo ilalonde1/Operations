@@ -28,13 +28,13 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--installed-sha",                                               // kor enforce --only kor-install, the installed commit in a replay (row 9657)
         "--by",                                                          // kor recheck <id> supersede --by <id> (row 9725)
         "--variant", "--seed", "--sample",                               // kor recall --hook / --replay --logged (row 9680)
-        "--until", "--per-file", "--max", "--repos-root", "--line-for", "--rewrite", "--tools",  // kor pretool --replay / --line-for (BRIEF-ONE-PROCESS)
+        "--until", "--per-file", "--max", "--repos-root", "--line-for", "--rewrite", "--tools", "--allowed",  // kor pretool --replay / --line-for (BRIEF-ONE-PROCESS)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
     private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--oq", "--timeouts", "--loops", "--w7", "--ledger", "--current", "--logged", "--fresh", "--timing", "--gaps", "--write" };
+    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--oq", "--timeouts", "--loops", "--w7", "--ledger", "--current", "--logged", "--fresh", "--timing", "--gaps", "--write", "--docs-read" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();
