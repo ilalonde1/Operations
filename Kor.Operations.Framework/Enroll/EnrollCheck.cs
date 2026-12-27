@@ -194,7 +194,7 @@ public static class EnrollCheck
     };
 
     // kor.exe (or a bare kor) as the program, then its arguments
-    private static readonly Regex KorProgram = new(@"(?:^|[\s""'/\\])kor(?:\.exe)?[""']?\s+(.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    internal static readonly Regex KorProgram = new(@"(?:^|[\s""'/\\])kor(?:\.exe)?[""']?\s+(.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
     /// <summary>The arguments of a command line, split on blanks with "..." and '...' kept whole (quotes removed).</summary>
     public static List<string> SplitArgs(string s)

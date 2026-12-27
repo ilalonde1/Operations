@@ -19,6 +19,7 @@ namespace Kor.Operations.Framework.Tests;
 /// DOES NOT COVER: that six real checks give the same answers in one process as alone (kor pretool --replay does that, on real
 /// calls), or the timing. SAME-CLASS MISS: a race between two real checks that no test input here triggers.
 /// </summary>
+[Collection(LiveDb.Name)]   // rolled-back live transactions, and KOR_RECALL_INDEX is changed
 public class PreToolEntryTests
 {
     private static PreToolEntry.Check C(string verb, string when, int within = 10, params string[] args) => new(verb, args, when, within);
@@ -200,6 +201,32 @@ public class PreToolEntryTests
             foreach (var log in new[] { a.Log, b.Log }) Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    /// <summary>Review 7304's blocker: the hanging check comes FIRST and has the LONGER limit (plan-review 20 s before enforce 15 s in
+    /// Operations' line). A check that answered inside its own limit counts, however long the entry then waits for another; one that
+    /// came back after its own limit does not, although it is there by the time it is looked at.</summary>
+    [Fact]
+    public void AnAnswerInsideItsOwnLimitCountsWhenAnEarlierCheckHangsLonger()
+    {
+        using var released = new ManualResetEventSlim();
+        try
+        {
+            var checks = new[] { C("plan-review", "*", 4), C("enforce", "*", 1), C("stall", "*", 1) };
+            var results = PreToolEntry.RunAll(checks, "Bash", c =>
+            {
+                if (c.Verb == "plan-review") released.Wait(TimeSpan.FromSeconds(30));
+                if (c.Verb == "stall") Thread.Sleep(2000);
+                return (Deny("refused by " + c.Verb), "");
+            });
+            Assert.Equal(new[] { true, false, true }, results.Select(r => r.TimedOut));
+            var o = new StringWriter();
+            Program.PreToolSay(results, o, new StringWriter(), hook: true, Path.Combine(Path.GetTempPath(), "kor-test-hook-errors.log"));
+            var h = JsonNode.Parse(o.ToString())!["hookSpecificOutput"]!;
+            Assert.Equal("deny", h["permissionDecision"]!.GetValue<string>());
+            Assert.Equal("refused by enforce", h["permissionDecisionReason"]!.GetValue<string>());
+        }
+        finally { released.Set(); }
     }
 
     [Fact]

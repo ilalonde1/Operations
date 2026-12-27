@@ -20,12 +20,14 @@ public static partial class Program
     private static int PreToolVerb(Options o, Func<string?> stdin, TextWriter output, TextWriter error, bool hook, string hookErrorLog,
                                    BrainDb? db, BrainDb? board)
     {
-        if (o.Get("--replay") is { } replay) return o.Get("--gaps") is not null ? PreToolGaps(replay, o, output) : PreToolReplay(replay, o, output);
+        if (o.Get("--replay") is { } replay) return o.Get("--gaps") is not null ? PreToolGaps(replay, o, output) : PreToolReplayOnItsOwnIndex(replay, o, output);
         if (o.Get("--line-for") is { } repoDir) return PreToolLineFor(repoDir, output);
         if (o.Get("--rewrite") is { } rewriteDir) return PreToolRewrite(rewriteDir, o.Get("--write") is not null, output);
         if (db is not null || board is not null)
             throw new ArgumentException("pretool runs each check on its own unit of work: pass none (a test gives each check its own through PreToolRun)");
-        var checks = PreToolEntry.Parse(o.Arguments);
+        List<PreToolEntry.Check> checks;
+        try { checks = PreToolEntry.Parse(o.Arguments); }
+        catch (ArgumentException e) { throw new ArgumentException("the settings line cannot be read, fix it: " + e.Message); }
         var raw = stdin();
         // an input that names no tool fires no check: said (HookFailure), never a silent pass of all six
         if (hook && PreToolToolOf(raw) is null) throw new ArgumentException("the hook input names no tool");
@@ -85,7 +87,7 @@ public static partial class Program
     }
 
     /// <summary>The PreToolUse output that tells the session no per-call check ran, and why.</summary>
-    private static string PreToolNoCheckRan(string why) =>
+    internal static string PreToolNoCheckRan(string why) =>
         JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext =
             $"kor pretool: COULD NOT RUN - {why} (logged). NO per-call kor check ({string.Join(", ", PreToolEntry.Verbs)}) ran on this call." } });
 
@@ -143,6 +145,14 @@ public static partial class Program
     }
 
     // ---- the differential replay (item 3)---------------------------------------------------------------------------------
+
+    /// <summary>The replay points KOR_RECALL_INDEX at its own file; the process gets its own value back after.</summary>
+    private static int PreToolReplayOnItsOwnIndex(string spec, Options o, TextWriter output)
+    {
+        var was = Environment.GetEnvironmentVariable("KOR_RECALL_INDEX");
+        try { return PreToolReplay(spec, o, output); }
+        finally { Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", was); }
+    }
 
     private sealed record ReplayCall(int Line, string Id, string Tool, string Input, string? Cwd, DateTimeOffset At);
 

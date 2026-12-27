@@ -157,7 +157,7 @@ public static class GateCatalog
         @"(?<p>(?:[A-Za-z]:[/\\]|(?<top>\$\(git rev-parse --show-toplevel\)/|\$\{?CLAUDE_PROJECT_DIR\}?/))[^""'\r\n]*?\.py)(?![\w.])", RegexOptions.IgnoreCase);
 
     // kor.exe (or a bare kor) as the program, then its arguments (EnrollCheck's rule)
-    private static readonly Regex KorProgram = new(@"(?:^|[\s""'/\\])kor(?:\.exe)?[""']?\s+(.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    private static Regex KorProgram => Enroll.EnrollCheck.KorProgram;
 
     private static readonly Regex SubCommand = new(@"^[a-z][a-z0-9-]*$");
 

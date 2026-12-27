@@ -118,11 +118,13 @@ public static class PreToolEntry
         for (var i = 0; i < fired.Count; i++)
         {
             var c = fired[i];
+            // a finished check is always looked at: the wait for an earlier one may have outlasted this one's limit, and its answer still
+            // counts when it came inside its OWN limit (review 7304: a hanging plan-review, 20 s, threw away enforce's deny, 15 s)
             var left = TimeSpan.FromSeconds(c.WithinSeconds) - clock.Elapsed;
-            var done = waitOut ? tasks[i].Wait(Timeout.Infinite) : left > TimeSpan.Zero && tasks[i].Wait(left);
+            var done = waitOut ? tasks[i].Wait(Timeout.Infinite) : tasks[i].Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero);
             if (!done) { results.Add(new Result(c, "", "", true, (long)clock.Elapsed.TotalMilliseconds)); continue; }
             var (output, error, ms) = tasks[i].Result;
-            results.Add(new Result(c, output, error, waitOut && ms > c.WithinSeconds * 1000L, ms));
+            results.Add(new Result(c, output, error, ms > c.WithinSeconds * 1000L, ms));
         }
         return results;
     }
@@ -231,7 +233,7 @@ public static class PreToolEntry
                                    c.WithinSeconds)).ToList();
     }
 
-    private static readonly Regex KorProgram = new(@"(?:^|[\s""'/\\])kor(?:\.exe)?[""']?\s+(.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    private static Regex KorProgram => EnrollCheck.KorProgram;
 
     /// <summary>A word for a settings command line (Claude Code runs it in bash): bare when it is safe, else in double quotes
     /// (a word holding a double quote, '$', '`' or '\' is refused: no line of the six holds one).</summary>
