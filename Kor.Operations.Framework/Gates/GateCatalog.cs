@@ -127,7 +127,14 @@ public static class GateCatalog
                 if (!group.TryGetProperty("hooks", out var hs) || hs.ValueKind != JsonValueKind.Array) continue;
                 foreach (var h in hs.EnumerateArray())
                     if (h.ValueKind == JsonValueKind.Object && h.TryGetProperty("command", out var cmd) && cmd.ValueKind == JsonValueKind.String)
-                        lines.Add(new HookLine(repo, "settings", ev.Name, string.IsNullOrEmpty(matcher) ? null : matcher, cmd.GetString()!));
+                    {
+                        // the one PreToolUse entry (BRIEF-ONE-PROCESS): one line per check it runs, each with its own matcher, so
+                        // every gate keeps its carrier ("kor enforce", ...); a pretool line that does not parse stays as written
+                        if (Enroll.PreToolEntry.Expand(cmd.GetString()!) is { } checks)
+                            lines.AddRange(checks.Select(c => new HookLine(repo, "settings", ev.Name, c.Matcher, c.Command)));
+                        else
+                            lines.Add(new HookLine(repo, "settings", ev.Name, string.IsNullOrEmpty(matcher) ? null : matcher, cmd.GetString()!));
+                    }
             }
         }
         return lines;

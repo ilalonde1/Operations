@@ -97,6 +97,7 @@ public static partial class Program
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
                 "stall" => StallVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "context" => ContextVerb(o, stdin, output, hook, board, hookErrorLog),
+                "pretool" => PreToolVerb(o, stdin, output, error, hook, hookErrorLog, db, board),
                 "whole" => WholeVerb(o, stdin, output, hook, board, hookErrorLog),
                 "spend" => SpendVerb(o, output, db),
                 "budget" => BudgetVerb(o, output, board ?? db),
@@ -128,6 +129,10 @@ public static partial class Program
         if (IsFreshModule(o)) output.WriteLine($"kor fresh: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
         // row 1209: the enrolment check says it could not check, never nothing (a silent hook reads as a pass)
         if (o.Positional.FirstOrDefault() == "enroll-check") output.WriteLine($"kor enroll-check: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
+        // the one PreToolUse entry (BRIEF-ONE-PROCESS): a line it cannot read runs NO check - said to the session, never silent
+        if (o.Positional.FirstOrDefault() == "pretool")
+            output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse",
+                additionalContext = $"kor pretool: COULD NOT RUN - {OneLine(e.Message)} (logged). NO per-call kor check (enforce, stall, plan-review, context, start-docs, recall) ran on this call: fix the settings line." } }));
         return 0;
     }
 
@@ -668,7 +673,9 @@ public static partial class Program
         error.WriteLine("       kor whole --hook | kor whole --replay <transcript.jsonl|list.txt> [--until LINE] [--quiet] [--enforce all|cut-record]   (row 2139, defaults to cut-record; also accepted by kor context --hook; the replay reads only)");
         error.WriteLine($"       kor context --module M --hook   (PreToolUse every tool, UserPromptSubmit, Stop: G5 context line, board row 1474 - WARN {Context.ContextGuard.N(Context.ContextGuard.WarnTokens)} and every {Context.ContextGuard.N(Context.ContextGuard.WarnStepTokens)} after, STOP {Context.ContextGuard.N(Context.ContextGuard.StopTokens)})");
         error.WriteLine("       kor context --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--auto-compact-window N [--auto-compact-model M]]   (row 1474 dry run; reads only)");
-        error.WriteLine("       kor statusline --hook   (row 1892: Claude Code's status line command; JSON on stdin; stores the real weekly percent at most once per 5 minutes)");
+        error.WriteLine("       kor pretool --check VERB [its arguments] --when MATCHER --within SECONDS [--check ...] --hook   (BRIEF-ONE-PROCESS: the PreToolUse checks enforce|stall|plan-review|context|start-docs|recall in ONE process, each on its own matcher and limit, at once; deny wins, contexts joined)");
+        error.WriteLine("       kor pretool --line-for <repo dir> | --replay @list.txt|file|dir --cache-dir D [--since ISO] [--until ISO] [--per-file N (15)] [--max N (330)] [--tools T,T] [--timing] [--out F.jsonl]   (the one-entry line for a repo; the differential replay, rolled back)");
+        error.WriteLine("       kor statusline --hook  (row 1892: Claude Code's status line command; JSON on stdin; stores the real weekly percent at most once per 5 minutes)");
         error.WriteLine("       kor spend   (G6, board row 1559: the one spend line: the real weekly percent when one is stored, else an estimate; kor context's hooks carry it; warns only)");
         error.WriteLine("       kor budget check --row N --step kor210-run [--ref tag] [--session id]   (records one spend or refusal; nonzero refuses)");
         error.WriteLine("       kor budget show --row N   (Budget text, parsed limits, ledger and remainder)");

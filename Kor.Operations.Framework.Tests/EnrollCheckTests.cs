@@ -29,7 +29,11 @@ public class EnrollCheckTests
         return d!.FullName;
     }
 
-    private static string RealSettings() => File.ReadAllText(Path.Combine(RepoRoot(), ".claude", "settings.json"));
+    private static string RawSettings() => File.ReadAllText(Path.Combine(RepoRoot(), ".claude", "settings.json"));
+
+    /// <summary>The repo's live settings with a one PreToolUse entry (kor pretool, BRIEF-ONE-PROCESS) put back as its separate lines,
+    /// so every test below removes or changes ONE check's hook as it always has; TheRealSettingsPass also reads the file as it is.</summary>
+    private static string RealSettings() => PreToolEntry.Split(RawSettings());
 
     // Add an extra start to a good settings file: required hooks remain intact, so exactly one new finding is owed.
     // Validation reads arguments only; these cases must never execute a start or write a session record.
@@ -162,6 +166,7 @@ public class EnrollCheckTests
         // G5's hooks reach this repo at install, after kor (Framework docs/G5-CONTEXT-STOPS.md): none yet is allowed, some is not
         if (!EnrollCheck.KorCalls(RealSettings()).Calls.Any(c => c.Verb == "context")) findings.RemoveAll(f => f.Contains("row 1474", StringComparison.Ordinal));
         Assert.Empty(findings);
+        Assert.Equal(EnrollCheck.SettingsFindings(RealSettings(), This.Module), EnrollCheck.SettingsFindings(RawSettings(), This.Module));
     }
 
     /// <summary>The real settings carry no kor context hook until install, so the removal theory below never reaches G5's three

@@ -240,12 +240,28 @@ public static class EnrollCheck
                         var args = SplitArgs(km.Groups[1].Value);
                         if (args.Count == 0) continue;
                         int? timeout = h.TryGetProperty("timeout", out var to) && to.ValueKind == JsonValueKind.Number && to.TryGetInt32(out var n) ? n : null;
+                        // the one PreToolUse entry (BRIEF-ONE-PROCESS) is read as the checks it runs, each with its own matcher
+                        // and time limit (the entry's timeout caps them all); a line it cannot read stays one 'pretool' call, so
+                        // every check it was meant to carry is reported missing
+                        if (args[0] == PreToolEntry.Verb && TryPreTool(args) is { } groups)
+                        {
+                            var hooked = args.Contains("--hook");
+                            calls.AddRange(groups.Select(g => new KorCall(ev.Name, g.When, g.Verb, hooked ? g.Args.Append("--hook").ToList() : g.Args.ToList(),
+                                                                          Math.Min(g.WithinSeconds, timeout ?? DefaultHookTimeout))));
+                            continue;
+                        }
                         calls.Add(new KorCall(ev.Name, matcher, args[0], args.Skip(1).ToList(), timeout));
                     }
                 }
             }
         }
         return (calls, null);
+    }
+
+    private static List<PreToolEntry.Check>? TryPreTool(List<string> args)
+    {
+        try { return PreToolEntry.Parse(args.Skip(1).ToList()); }
+        catch (ArgumentException) { return null; }
     }
 
     /// <summary>Does a settings matcher fire for this tool? None, "" or "*" = every tool; otherwise Claude Code's
