@@ -14,13 +14,18 @@ namespace Kor.Operations.Framework.PlanReview;
 ///  * Agent (not Explore / claude-code-guide / statusline-setup): a numbered Cost:/Budget: line and row 9648's time,
 ///    counted scope and progress (<see cref="ReviewRules.BriefShapeReason"/>); then Rule A (FIX ONCE), Rule B (FRESH
 ///    HELPER, per-session job ledger), Rule C (WHOLE CHECK FIRST); then item 6's plan step (Framework sessions only, the
-///    caller's <c>planStep</c>); then PRODUCT RUN's Proves:/Cheaper proof:; then a VERDICT: GO stored for THIS EXACT TEXT.
+///    caller's <c>planStep</c>); then PRODUCT RUN's Proves:/Cheaper proof:; then a VERDICT: GO stored for THIS EXACT TEXT -
+///    or (D9 F1.1, 26 Dec) a hand-over: the prompt says 'your brief is &lt;file&gt;' for a .md/.txt file whose current text holds
+///    a GO (<see cref="ReviewStore.NamedBriefs"/>), its shape read from prompt and brief together, and it adds no work of its
+///    own (<see cref="ReviewRules.WrapperAddsWork"/>: it names the brief before any boundary line of its own, no time above
+///    the brief's, no run count the brief lacks, no work word, board row or product run).
 ///  * SendMessage: ASSIGN FIRST (row 9153, a coordinator's message to a live session with no role event); Rule C on a long
 ///    order; item 6's plan step; a long (&gt;400 chars) order that STARTS work owes a GO review - unless it is a FOLLOW-UP
 ///    inside a job whose brief already holds a GO (row 10368, Ian #157387: to a helper this session launched on a GO'd
 ///    prompt, or naming a brief file whose text holds a GO; at most 2000 chars; no Cost:/Budget: number; no new board
 ///    row); a short order or a follow-up naming a product run owes Proves:/Cheaper proof:.
-///  * Bash/PowerShell: oq.py -i &lt;file&gt; whose file inserts a board row needs a GO review of the file's text (<see cref="Oq"/>).
+///  * Bash/PowerShell: oq.py -i &lt;file&gt; whose file inserts a board row needs a GO review of the file's text (<see cref="Oq"/>);
+///    a command that also runs plan-review accept is told to run the accept as its own call (D9 F1.6).
 /// WHAT IT DOES NOT COVER (the Python's, unchanged): a short message that changes a helper's plan; a long order phrased
 /// outside starts_work(); a helper addressed by a name; a plan put to Ian in chat; a board row written by another route;
 /// a reviewer that says GO on a bad plan (the guard proves a second reader ran, not that it was right).
@@ -82,14 +87,27 @@ public static class PlanReviewGate
         {
             if (OrderText.ReadOnlyBrief(S(inp, "subagent_type"))) return new(null, null);
             var prompt = S(inp, "prompt");
-            if (ReviewRules.BriefShapeReason(prompt) is { } shape) return new(shape, null);
+            // D9 F1.1: a prompt that says 'your brief is <file>' and names a .md/.txt file whose CURRENT text holds a GO is read
+            // with that brief: its shape from the two together, its GO from the brief when the prompt adds no work of its own
+            var cwd = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("cwd", out var pc) && pc.ValueKind == JsonValueKind.String ? pc.GetString() : null;
+            ReviewStore.NamedBrief? brief = null;
+            if (ReviewRules.BriefPointer.IsMatch(prompt))
+            {
+                try { brief = ReviewStore.NamedBriefs(prompt, cwd, look.Verdict).FirstOrDefault(b => b.Verdict == "GO"); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { brief = null; }
+            }
+            if (ReviewRules.BriefShapeReason(brief is null ? prompt : prompt + "\n\n" + brief.Text) is { } shape) return new(shape, null);
             if (ReviewRules.ChainRunMissing(prompt) is { } chain) return new(ReviewRules.ChainReason(chain), null);
             var jobs = ReviewRules.JobNumbers(prompt);
             if (jobs.Count > 0 && ReviewRules.FreshHelperMissing(prompt, look.Ledger ? ReviewStore.JobLedger(jobs) : new()) is { } fresh)
                 return new(ReviewRules.FreshReason(fresh), null);
             if (WholeCheck.Missing(prompt) is { } whole) return new(ReviewRules.WholeReason(whole), null);
             if (look.PlanStep(tool, inp) is { } step) return new(step, null);
-            if (Needs(prompt, "helper brief", look.Verdict) is { } reason) return new(reason, null);
+            var adds = brief is null ? null : ReviewRules.WrapperAddsWork(prompt, brief.Text);
+            // a hand-over that adds no work rides on the brief's GO (WrapperAddsWork has already refused a product run in it)
+            if ((brief is null || adds is not null) && Needs(prompt, "helper brief", look.Verdict) is { } reason)
+                return new(adds is null ? reason : reason + $" (The brief it names, {brief!.Path}, holds a GO, but this prompt adds work of its own: {adds}. " +
+                                                           "Hand the brief over with no new work, or have this prompt reviewed.)", null);
             if (jobs.Count > 0 && look.Ledger)
                 ReviewStore.JobLedger(jobs, new ReviewRules.JobEntry(Py.Head(S(inp, "description"), 80), BoardReviewSha(prompt)[..12],
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
@@ -136,8 +154,10 @@ public static class PlanReviewGate
             try
             {
                 var cwd = payload.TryGetProperty("cwd", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-                foreach (var text in Oq.BoardFiles(S(inp, "command"), string.IsNullOrEmpty(cwd) ? null : cwd))
-                    if (Needs(text, "board row", look.Verdict) is { } reason) return new(reason, null);
+                var command = S(inp, "command");
+                foreach (var text in Oq.BoardFiles(command, string.IsNullOrEmpty(cwd) ? null : cwd))
+                    if (Needs(text, "board row", look.Verdict) is { } reason)
+                        return new(AcceptInSameCall.IsMatch(command) ? reason + AcceptRoute : reason, null);
             }
             catch (InputNotChecked e) { return new(e.Message, null); }
         }
@@ -145,6 +165,13 @@ public static class PlanReviewGate
     }
 
     private static string BoardReviewSha(string text) => Kor.Operations.Framework.Board.BoardReview.TextSha(text);
+
+    // D9 F1.6: an accept and the oq.py run in ONE call can never pass - this hook reads the stored verdict before the command
+    // (and so the accept) runs. Part A's 21006, 21461, 22206, 23679 stay refused by design; the refusal now names the route.
+    private static readonly System.Text.RegularExpressions.Regex AcceptInSameCall = new(@"\bplan-review[ \t]+accept\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    public const string AcceptRoute = " This command also runs kor plan-review accept, but this check reads the stored verdict BEFORE the command " +
+                                      "runs, so an accept and the oq.py run in one call is always refused: run the accept as its own call, then oq.py in the next.";
 
     /// <summary>row 10368: an order that owes a review rides on its job's GO instead when it is a follow-up (no new work,
     /// <see cref="ReviewRules.NewWorkInFollowUp"/>) and the job's brief holds a GO (<see cref="Lookups.GoBrief"/>). A lookup

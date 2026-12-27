@@ -84,40 +84,59 @@ public static class ReviewStore
     }
 
     // ---- row 10368: is this order's job brief GO'd? ------------------------------------------------------------------
-    private static readonly System.Text.RegularExpressions.Regex MdEnd = new(@"\.md\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
+    // D9 F1.1 (26 Dec): .txt briefs too - 7 of the 13 wrong Agent refusals named a GO-*.txt brief
+    private static readonly System.Text.RegularExpressions.Regex BriefEnd = new(@"\.(?:md|txt)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
     private const string PathStops = "\"'`<>|*?\r\n\t(),;";
+
+    /// <summary>One brief file a text names: its full path, its current text and that text's stored verdict (GO, CHANGE or null).</summary>
+    public sealed record NamedBrief(string Path, string Text, string? Verdict);
+
+    /// <summary>D9 F1.1, the ONE resolver of a named brief (the SendMessage follow-up and the Agent launch both use it): every
+    /// existing .md/.txt file <paramref name="text"/> names (absolute, or relative to <paramref name="cwd"/>), first named
+    /// first, each once, with its current text and verdict (<paramref name="verdict"/>, default the stored one). DOES NOT
+    /// COVER: a path with a character in <see cref="PathStops"/>; a file changed between this read and the helper's (the
+    /// helper is not bound to the bytes read here).</summary>
+    public static IEnumerable<NamedBrief> NamedBriefs(string? text, string? cwd, Func<string, string?>? verdict = null)
+    {
+        verdict ??= StoredVerdict;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Text.RegularExpressions.Match m in BriefEnd.Matches(text ?? ""))
+        {
+            var end = m.Index + m.Length;
+            var first = end;
+            while (first > 0 && end - first < 260 && PathStops.IndexOf(text![first - 1]) < 0) first--;
+            // candidates start after each space (nearest first), then at the run's start
+            var starts = new List<int>();
+            for (var i = end - 1; i > first; i--) if (text![i - 1] == ' ') starts.Add(i);
+            starts.Add(first);
+            foreach (var from in starts)
+            {
+                var candidate = text![from..end].Trim();
+                if (candidate.Length <= m.Length) continue;
+                string full;
+                try { full = Path.IsPathRooted(candidate) || string.IsNullOrEmpty(cwd) ? Path.GetFullPath(candidate) : Path.GetFullPath(candidate, cwd); }
+                catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+                if (!File.Exists(full) || !seen.Add(full)) continue;
+                string body;
+                try { body = Py.ReadText(full); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+                yield return new NamedBrief(full, body, verdict(body));
+            }
+        }
+    }
 
     /// <summary>go_brief_of: what shows the job brief of an order to <paramref name="to"/> holds a stored GO, or null:
     /// (1) <paramref name="to"/> is a helper id this session's transcript launched (the Agent call whose result names
-    /// 'agentId: &lt;to&gt;') and that call's prompt holds a GO; (2) the message names an existing .md file (absolute, or
-    /// relative to <paramref name="cwd"/>) whose text holds a GO. DOES NOT COVER: a helper launched in an earlier
-    /// (compacted or resumed) transcript; a brief edited after its GO (its new text has none); a path with a character in
-    /// <see cref="PathStops"/>. A GO'd brief named but unrelated to the order passes it - the order's other limits bound that.</summary>
+    /// 'agentId: &lt;to&gt;') and that call's prompt holds a GO; (2) the message names an existing .md or .txt file
+    /// (<see cref="NamedBriefs"/>) whose text holds a GO. DOES NOT COVER: a helper launched in an earlier (compacted or
+    /// resumed) transcript; a brief edited after its GO (its new text has none). A GO'd brief named but unrelated to the
+    /// order passes it - the order's other limits bound that.</summary>
     public static string? GoBriefOf(string to, string message, string? transcript, string? cwd)
     {
         if (Plan.OrderText.HelperId.IsMatch(to) && !string.IsNullOrEmpty(transcript) && File.Exists(transcript)
             && HelperPrompt(to, transcript) is { } prompt && StoredVerdict(prompt) == "GO")
             return "helper " + to + " launched on a GO'd brief";
-        foreach (System.Text.RegularExpressions.Match m in MdEnd.Matches(message ?? ""))
-        {
-            var end = m.Index + m.Length;
-            var first = end;
-            while (first > 0 && end - first < 260 && PathStops.IndexOf(message![first - 1]) < 0) first--;
-            // candidates start after each space (nearest first), then at the run's start
-            var starts = new List<int>();
-            for (var i = end - 1; i > first; i--) if (message![i - 1] == ' ') starts.Add(i);
-            starts.Add(first);
-            foreach (var from in starts)
-            {
-                var candidate = message![from..end].Trim();
-                if (candidate.Length <= 3) continue;
-                string full;
-                try { full = Path.IsPathRooted(candidate) || string.IsNullOrEmpty(cwd) ? Path.GetFullPath(candidate) : Path.GetFullPath(candidate, cwd); }
-                catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
-                if (File.Exists(full) && StoredVerdict(Py.ReadText(full)) == "GO") return "brief " + full;
-            }
-        }
-        return null;
+        return NamedBriefs(message, cwd).FirstOrDefault(b => b.Verdict == "GO") is { } brief ? "brief " + brief.Path : null;
     }
 
     /// <summary>The prompt of the Agent/Task call whose tool result names 'agentId: &lt;helper&gt;' in this transcript, or null.</summary>

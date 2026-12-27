@@ -27,7 +27,9 @@ public static class ReviewRules
     public static readonly Regex BoardInsert = new(@"\binsert\s+(?:into\s+)?(?:\[?korstandards\]?\.)?\[?oversight\]?\.\[?commitment\]?\b", I, T);
     public static readonly Regex Verdict = new(@"^[ \t]*(?:\*\*)?VERD[Iiİı]CT:[ \t]*(GO|CHANGE)\.?(?:\*\*)?(?:[ \t]*[-–—][^\r\n]*?)?" +
                                                @"(?:\*\*)?\.?[ \t]*\r?$", IM, T);
-    public static readonly Regex CostLine = new(@"^[ \t]*(?:[-*#]+[ \t]*)?(?:Cost|Budget):[ \t]*([^\r\n]*)", IM, T);
+    // D9 F1.7: also an explicit 'Time budget:' field at a sentence start ("... no tests. Time budget: 5 minutes."); a bare
+    // inline 'Budget:' mid-line is still not a Cost line (part A's right 21138/23689)
+    public static readonly Regex CostLine = new(@"(?:^[ \t]*(?:[-*#]+[ \t]*)?(?:Cost|Budget)|(?:^|(?<=[.;!?][ \t]+))[ \t]*Time[ \t]+budget):[ \t]*([^\r\n]*)", IM, T);
 
     // ---- row 9648: boundaries ------------------------------------------------------------------------------------
     private static readonly Regex TimeValue = new(@"(?<![\w.])\d+(?:\.\d+)?[ \t]*(?:min(?:ute)?s?|h(?:r|our)?s?)\b", I, T);
@@ -44,13 +46,28 @@ public static class ReviewRules
         At + Count + @"[ \t]+(?:" + Noun + @"[ \t]+){0,3}" + Noun + @"(?:[ \t]+(?:below|above|listed))?[ \t]*,?[ \t]*counted\b",
         @"\b(?:the|these|those|all)[ \t]+" + Count + NotDate + @"[ \t]+(?:" + Noun + @"[ \t]+){0,3}?(?:below|above|listed)\b",
         @"\bthat[ \t]+is[ \t]+" + Count + @"[ \t]+" + Noun,
-        At + @"\d{1,3}[ \t]+items?\b"), IM, T);
+        At + @"\d{1,3}[ \t]+items?\b",
+        // D9 F1.8: a counted heading the other way round, at a line start: 'ITEMS, 6:'
+        @"^[ \t]*(?:[-*#]+[ \t]*)?(?:items|steps|parts|tasks|findings|rows|checks)[ \t]*,?[ \t]*\d{1,3}(?!\d)[ \t]*:"), IM, T);
+    // D9 F1.10: a scope the worker counts FIRST from named files ('Scope: the class A rows ... in ledger-1.md ..., counted by
+    // you first'), only with a progress line that reports X of Y - the count is fixed before the work and reported
+    private static readonly Regex CountFirstScope = new(@"^[ \t]*(?:[-*#]+[ \t]*)?(?:your[ \t]+)?Scope:[^\r\n]*?[\w-]\.(?:md|txt|csv|json|sql|log)\b" +
+                                                        @"[^\r\n]*?\b(?:counted[ \t]+(?:by[ \t]+you[ \t]+)?first|count[ \t]+(?:them|it|these|those)[ \t]+first)\b", IM, T);
+    private static readonly Regex XOfY = new(@"\bX[ \t]+of[ \t]+Y\b", C, T);
     private static readonly Regex ProgressWord = new(@"(?<![\w.\\/-])(?<!\bin )(?<!\bshows )(?<!/ )progress(?![\w-]|\.[A-Za-z]|[ \t]*/|[ \t]+bar\b)" +
                                                      @"|progress\.[A-Za-z]{2,4}\b[ \t]*[(:,-]?[ \t]*(?:one|a|1)[ \t]+line[ \t]+" +
                                                      @"(?=per\b|every\b|after[ \t]+each\b)", I, T);
-    private static readonly Regex ProgressWhen = new(@"\b(?:per|every|after[ \t]+each)\b", I, T);
-    private static readonly Regex ProgressUnit = new(@"\b(?:per|every|after[ \t]+each)[ \t]+([A-Za-z][\w-]*)", I, T);
+    // D9 F1.9: also a completion event ('when each part is written', 'as each item finishes') and an explicit final-only
+    // report ('report once at the end', 'none needed beyond your final report'). A progress line naming only where it
+    // goes ('one line appended to progress.md', part A's right 21345) still names no when.
+    private static readonly Regex ProgressWhen = new(@"\b(?:per|every|after[ \t]+each)\b" +
+                                                     @"|\b(?:when|as)[ \t]+each[ \t]+[A-Za-z][\w-]*[ \t]+(?:finishes|ends|completes|is[ \t]+(?:written|done|finished|complete))\b" +
+                                                     @"|\breport[ \t]+(?:only[ \t]+)?once\b[^.;\r\n]{0,20}?\bat[ \t]+the[ \t]+end\b" +
+                                                     @"|\bnone[ \t]+needed[ \t]+(?:beyond|but|except)[ \t]+(?:your|the)[ \t]+final[ \t]+(?:report|reply)\b", I, T);
+    private static readonly Regex ProgressUnit = new(@"\b(?:per|every|after[ \t]+each|(?:when|as)[ \t]+each)[ \t]+([A-Za-z][\w-]*)", I, T);
     private static readonly Regex SentenceSplit = new(@"(?<=[.;!?])[ \t]+|\r?\n", C, T);
+    // D9 F1.9: a labelled 'Progress:' line is read whole, across its semicolons ('Progress: none needed; report once at the end.')
+    private static readonly Regex ProgressLabelLine = new(@"^[ \t]*(?:[-*#]+[ \t]*)?Progress:[^\r\n]*", IM, T);
 
     public static readonly IReadOnlyList<(string Key, string Text)> BoundaryParts = new[]
     {
@@ -72,17 +89,21 @@ public static class ReviewRules
     /// <summary>boundaries_missing (row 9648): which of 'time', 'scope', 'progress' a helper brief lacks.
     /// COVERS / DOES NOT COVER / SAME-CLASS MISS: the Python docstring (a time after Cost/Budget or a Time:-like label; a
     /// counted scope by COUNTED_SCOPE or the progress unit counted; a progress sentence with per/every/after each). DOES NOT
-    /// COVER whether the time, count or cadence is true; a negated instruction passes; a time in words or days fails.</summary>
+    /// COVER whether the time, count or cadence is true; a negated instruction passes; a time in words or days fails.
+    /// D9 (26 Dec): a 'Time budget:' field at a sentence start; an 'ITEMS, 6:' heading; a count-first scope over named files
+    /// reported X of Y; a labelled Progress: line read whole, with a completion event or a final-only report as its when.
+    /// SAME-CLASS MISS: 'Progress: on completion of each deliverable' and 'Scope: ... counted: (1) to (9) = 10' still fail.</summary>
     public static List<string> BoundariesMissing(string? text)
     {
         text ??= "";
         var missing = new List<string>();
         if (!TimeLine.Matches(text).Any(m => TimeValue.IsMatch(m.Groups[1].Value))) missing.Add("time");
-        var sentences = SentenceSplit.Split(text);
+        var sentences = SentenceSplit.Split(text).Concat(ProgressLabelLine.Matches(text).Select(m => m.Value));
         var progress = sentences.Where(s => ProgressWord.IsMatch(s) && ProgressWhen.IsMatch(s)).ToList();
         var units = progress.SelectMany(s => ProgressUnit.Matches(s).Select(m => m.Groups[1].Value)).ToList();
         if (!CountedScope.IsMatch(text) && !units.Any(u =>
-                Regex.IsMatch(text, At + Count + NotDate + @"[ \t]+" + Regex.Escape(u) + @"(?:e?s)?\b", I, T)))
+                Regex.IsMatch(text, At + Count + NotDate + @"[ \t]+" + Regex.Escape(u) + @"(?:e?s)?\b", I, T))
+            && !(CountFirstScope.IsMatch(text) && progress.Any(s => XOfY.IsMatch(s))))
             missing.Add("scope");
         if (progress.Count == 0) missing.Add("progress");
         return missing;
@@ -286,10 +307,75 @@ public static class ReviewRules
             var rest = msg[(m.Index + m.Length)..];
             var eol = rest.IndexOfAny(new[] { '\r', '\n' });
             var value = CostClause.Split(eol < 0 ? rest : rest[..eol])[0];
+            // D9 F1.12: "Cost: inside the brief's budget (67 of 180 minutes used)" restates the job's budget; the numbers in
+            // its one parenthesis are what was used or what the brief holds, not a new allocation
+            if (InsideBudget.IsMatch(value)) continue;
             if (OrderText.CostValue.IsMatch(value)) return $"it opens a new budget ('{Py.Head(Py.Collapse(m.Value + value), 40)}')";
         }
         foreach (Match m in OrderText.NewBoardRow.Matches(msg))
             if (OrderText.Ordered(msg, m)) return $"it orders a new board row ('{m.Value}')";
+        return null;
+    }
+
+    /// <summary>D9 F1.12: a Cost/Budget value that is ONLY "inside/within the brief's|order's|job's budget", with at most one
+    /// parenthesis after it. DOES NOT COVER whether the parenthesis's numbers are true (1 of 9999 minutes used passes).</summary>
+    private static readonly Regex InsideBudget = new(@"^[ \t]*(?:inside|within)[ \t]+(?:the[ \t]+|your[ \t]+|its[ \t]+)?(?:brief|order|job)(?:'s|’s)?[ \t]+" +
+                                                     @"(?:own[ \t]+)?budget[ \t]*(?:\([^()\r\n]*\))?[ \t]*$", I, T);
+
+    // ---- D9 F1.1 (26 Dec): an Agent launch that defers to a GO'd brief file ------------------------------------------
+    /// <summary>The prompt designates a brief of its own: 'your brief', 'your whole brief', 'your full brief'.</summary>
+    public static readonly Regex BriefPointer = new(@"\byour[ \t]+(?:whole[ \t]+|full[ \t]+|own[ \t]+)?brief\b", I, T);
+    // the wrapper's restated boundary lines (the brief's GO already covers what they restate)
+    private static readonly Regex BoundaryLabelLine = new(@"^[ \t]*(?:[-*#]+[ \t]*)?(?:Goal|Done[ \t]+when|Scope|Cost|Budget|Time[ \t]+budget|Progress|Serves)\b[^:\r\n]{0,20}:[^\r\n]*", IM, T);
+    private static readonly Regex NamedFile = new(@"\S+\.(?:md|txt)\b", I, T);
+
+    private static double Minutes(Match time)
+    {
+        var m = Regex.Match(time.Value, @"(\d+(?:\.\d+)?)[ \t]*([A-Za-z])", C, T);
+        var n = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        return char.ToLowerInvariant(m.Groups[2].Value[0]) == 'm' ? n : n * 60;
+    }
+
+    /// <summary>Every time (in minutes) on a Cost:/Budget:/Time:-like line of the text (<see cref="TimeLine"/>).</summary>
+    public static List<double> BudgetMinutes(string? text) =>
+        TimeLine.Matches(text ?? "").SelectMany(m => TimeValue.Matches(m.Groups[1].Value)).Select(Minutes).ToList();
+
+    /// <summary>wrapper_adds_work: null when an Agent prompt that names a GO'd brief (<paramref name="briefText"/>) only hands
+    /// that brief over, else why it adds work of its own: over <see cref="FollowUpChars"/>; a Serves/Goal/Done when/Scope/
+    /// Cost/Budget/Progress line BEFORE its 'your brief' (a brief of its own, owing its own review); a time on its Cost/Budget/Time
+    /// lines above the brief's largest; a run count or amount on its Cost/Budget line that the brief's text does not hold; a
+    /// new board row; a product run; or a work word (run, build, push, deploy, commit, edit ...) at a clause head outside its
+    /// restated Goal/Done when/Scope/Cost/Budget/Progress/Serves lines (the brief's own path blanked).
+    /// DOES NOT COVER: work phrased without a work word ("also do X"); a brief changed after this read and before the
+    /// helper reads it; a restated Goal that widens the brief's.
+    /// SAME-CLASS MISS: "Read it whole and carry it out; then tidy the other worktrees" passes (no work word).</summary>
+    public static string? WrapperAddsWork(string prompt, string briefText)
+    {
+        var len = Py.Len(Py.Collapse(prompt));
+        if (len > FollowUpChars) return $"it is {len} characters (a wrapper is at most {FollowUpChars})";
+        // a hand-over names its brief FIRST; a prompt that opens with its own Serves/Cost/Scope/Progress lines and names the
+        // brief after them is a brief of its own (part A's right 20775, 20776, 21008, 21009, 21346, 21350)
+        var pointer = BriefPointer.Match(prompt);
+        var label = BoundaryLabelLine.Match(prompt);
+        if (pointer.Success && label.Success && label.Index < pointer.Index)
+            return "it gives its own boundary lines before it names the brief ('" + Py.Head(Py.Collapse(label.Value), 40) + "'), so it is a brief of its own";
+        var briefTimes = BudgetMinutes(briefText);
+        foreach (var t in BudgetMinutes(prompt))
+            if (briefTimes.Count == 0 || t > briefTimes.Max())
+                return briefTimes.Count == 0 ? $"it gives a time ({t:0.#} min) and the brief gives none"
+                                             : $"its time ({t:0.#} min) is more than the brief's ({briefTimes.Max():0.#} min)";
+        var briefFlat = Py.Collapse(briefText).ToLowerInvariant();
+        foreach (Match line in OrderText.InlineCost.Matches(prompt))
+            foreach (Match v in OrderText.CostValue.Matches(line.Groups[1].Value))
+                if (!TimeValue.IsMatch(v.Value) && !briefFlat.Contains(Py.Collapse(v.Value).ToLowerInvariant(), StringComparison.Ordinal))
+                    return $"it adds a budget the brief does not hold ('{v.Value}')";
+        foreach (Match m in OrderText.NewBoardRow.Matches(prompt))
+            if (OrderText.Ordered(prompt, m)) return $"it orders a new board row ('{m.Value}')";
+        if (ProductRunMissing(prompt) is { } run) return $"it names a product run ('{run}')";
+        var body = NamedFile.Replace(BoundaryLabelLine.Replace(prompt, ""), "the-brief");
+        foreach (Match m in OrderText.StartsWorkWords.Matches(body))
+            if (OrderText.ImperativeHead.IsMatch(body[..m.Index]) && OrderText.Ordered(body, m))
+                return $"it orders work of its own ('{m.Value}')";
         return null;
     }
 

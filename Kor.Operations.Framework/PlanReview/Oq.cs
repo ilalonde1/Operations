@@ -35,6 +35,11 @@ public sealed class InputNotChecked(string message) : Exception(message);
 /// table only at run time (python gen.py &gt; o.sql; a variable holding the table name) passes unread; in an unparsable
 /// segment, a python launcher with a valued option (python -X utf8 oq.py -i f) is not seen. Under (3) only the
 /// <see cref="EnvNames"/> are read from the environment, and never a name the command itself assigns in any form.
+/// D9 (26 Dec, part A 22665/22667/22669): (8) a literal cp/Copy-Item SRC DST gives DST the text of SRC (as this command
+/// wrote it, else as on disk); (9) a { echo "literal"; cat f; } &gt; out group gives out the members' text when every member
+/// is a literal echo or a cat of one known file (a loop, a $ or a printf in it leaves out unknown); (10) a compile-only
+/// script (a leading SET NOEXEC ON, <see cref="CompileOnly"/>) inserts no board row. DOES NOT COVER (new): perl/sed/a
+/// generator writing the input (21419, 22322 stay refused: not safely knowable before the command runs).
 /// </summary>
 public static class Oq
 {
@@ -377,6 +382,8 @@ public static class Oq
         var stack = new Stack<string?>();
         var loops = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var blocked = AssignedAnyForm(root);
+        List<string>? group = null;   // D9 F1.3: the members' text of an open { ...; } group
+        var groupOk = false;
         foreach (var seg in Segments(command))
         {
             List<(string Value, bool Quoted)>? tokens = null;
@@ -390,6 +397,43 @@ public static class Oq
             }
             var words = tokens.Select(t => t.Value).ToList();
             if (words.Count == 0) continue;
+            // D9 F1.3 (part A's 22665): { echo "..."; cat f; } > out - the file holds the group's text, when every member is
+            // an echo of literal words (no $, no backquote, no option) or a cat of ONE file this command made or that exists;
+            // any other member (a loop, a substitution, a printf) leaves the file unknown, as before
+            if (words[0] == "}" && group is not null)
+            {
+                if (groupOk && words.Count == 3 && words[1] is ">" or ">>" && Expand(words[2], assigned, blocked) is { } gt && LiteralPath(gt, here) is { } gkey)
+                    made[gkey] = (words[1] == ">>" ? (made.TryGetValue(gkey, out var gwas) ? gwas : File.Exists(gkey) ? Py.ReadText(gkey) : "") : "") + string.Concat(group);
+                group = null;
+                continue;
+            }
+            if (words[0] == "{" || group is not null)
+            {
+                var member = words[0] == "{" ? words.Skip(1).ToList() : words;
+                if (words[0] == "{") { group = new List<string>(); groupOk = true; }
+                if (member.Count > 0)
+                {
+                    if (Leaf(member[0]) is "echo" or "echo.exe" && seg.IndexOfAny(new[] { '$', '`' }) < 0 && !member.Skip(1).Any(w => w.StartsWith('-') || w.StartsWith('>') || w.StartsWith('<')))
+                        group!.Add(string.Join(" ", member.Skip(1)) + "\n");
+                    else if (Leaf(member[0]) is "cat" or "cat.exe" && member.Count == 2 && Expand(member[1], assigned, blocked) is { } cx && LiteralPath(cx, here) is { } ckey
+                             && (made.TryGetValue(ckey, out var ctext) || (File.Exists(ckey) && (ctext = Py.ReadText(ckey)) is not null)))
+                        group!.Add(ctext!);
+                    else groupOk = false;
+                }
+            }
+            // D9 F1.3 (part A's 22669): cp SRC DST / Copy-Item SRC DST, both literal - DST holds SRC's text (SRC as this
+            // command wrote it, else as it is on disk), so an unreviewed insert copied is still read and still refused
+            var cps = CommandIndex(words);
+            if (cps < words.Count && Leaf(words[cps]) is "cp" or "cp.exe" or "copy-item" or "copy")
+            {
+                var pos = words.Skip(cps + 1).Where(w => !w.StartsWith('-')).ToList();
+                if (pos.Count == 2 && Expand(pos[0], assigned, blocked) is { } s0 && LiteralPath(s0, here) is { } src
+                    && Expand(pos[1], assigned, blocked) is { } d0 && LiteralPath(d0, here) is { } dst)
+                {
+                    if (Directory.Exists(dst)) dst = Path.Combine(dst, Path.GetFileName(src));
+                    if (made.TryGetValue(src, out var stext) || (File.Exists(src) && (stext = Py.ReadText(src)) is not null)) made[dst] = stext!;
+                }
+            }
             // row 10368: for NAME in a b c - each literal value of the loop variable is tried for an input that names it
             if (words.Count >= 3 && words[0] == "for" && words[2] == "in" && Word.IsMatch(words[1]))
             {
@@ -579,13 +623,26 @@ public static class Oq
         return out_.ToString();
     }
 
-    /// <summary>oq_board_files: the inputs that INSERT a board row (or cannot be lexed).</summary>
+    /// <summary>oq_board_files: the inputs that INSERT a board row (or cannot be lexed), except a compile-only script
+    /// (<see cref="CompileOnly"/>, D9 F1.14).</summary>
     public static IEnumerable<string> BoardFiles(string command, string? cwd)
     {
         foreach (var text in InputTexts(command, cwd ?? Environment.CurrentDirectory))
         {
             var code = SqlCode(text);
-            if (code is null || ReviewRules.BoardInsert.IsMatch(code)) yield return text;
+            if (code is null || (ReviewRules.BoardInsert.IsMatch(code) && !CompileOnly(text, code))) yield return text;
         }
     }
+
+    private static readonly Regex NoExecLead = new(@"\A[\s;]*SET\s+NOEXEC\s+ON\b", RegexOptions.IgnoreCase | C, T);
+    private static readonly Regex NoExecOff = new(@"\bNOEXEC\b(?!\s+ON\b)", RegexOptions.IgnoreCase | C, T);
+    private static readonly Regex SqlcmdDirective = new(@"^[ \t]*(?::|!!)", RegexOptions.Multiline | C, T);
+
+    /// <summary>D9 F1.14 (part A's 22667): a compile check of a board script - its FIRST statement is SET NOEXEC ON, no
+    /// later NOEXEC that is not ON, and no sqlcmd directive line (:r, :setvar, !! ...), so nothing in it executes. oq.py
+    /// hands the file to ONE sqlcmd -i session, where NOEXEC holds across GO batches (tools/SqlQuery/oq.py, read 26 Dec).
+    /// <paramref name="code"/> is <see cref="SqlCode"/>'s (comments and strings masked). DOES NOT COVER: a conditional
+    /// NOEXEC (IF 1=1 SET NOEXEC ON stays refused); a runner other than one sqlcmd session.</summary>
+    public static bool CompileOnly(string text, string code) =>
+        NoExecLead.IsMatch(code) && !NoExecOff.IsMatch(code[NoExecLead.Match(code).Length..]) && !SqlcmdDirective.IsMatch(text);
 }
