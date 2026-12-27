@@ -489,7 +489,7 @@ public static class AskedGuard
             if (!(_shell == Shell.PowerShell && operand) && !a.Success) return false;
             // review 7160 (rule 11: a denylist of runners always misses the next wrapper - `timeout 60 $c`, `if $c`, wmic ... $c):
             // POSITIVE now - every use of the assigned variable must be a proven data position, as well as no runner anywhere
-            if (a.Success && !OnlyDataUses(a.Groups["n"].Value, q.B)) return false;
+            if (a.Success && !OnlyDataUses(a.Groups["n"].Value, a.Index, q.B)) return false;
             if (_evaluates is null)
             {
                 var outside = _text.ToCharArray();
@@ -505,17 +505,22 @@ public static class AskedGuard
         /// the operand of -match / -notmatch / -like / -replace / -split (either side), a hashtable value (@{k=$name}), or bash
         /// `grep [-flags] [-e] "$name"` / `[[ x =~ $name ]]`? Any other use (an argument, a command word, inside "..." handed on)
         /// is not proved data. Same-class miss: a hashtable whose value is later run (& $h.c) - the runner list still refuses it.</summary>
-        private bool OnlyDataUses(string name, int from)
+        private bool OnlyDataUses(string name, int skipFrom, int skipTo)
         {
             var n = Regex.Escape(name);
             var sq = Quotes().Where(s => _text[s.A] == '\'').ToList();
             var opts = _shell == Shell.PowerShell ? Opt : RegexOptions.CultureInvariant;
             var op = @"-(?:[ic])?(?:not)?(?:match|like|replace|split)";
             // ${name} as a pair only: `@{c=$swap}`'s closing brace is the hashtable's, not part of the variable (21037)
-            foreach (Match u in Regex.Matches(_text[from..], @"\$(?:\{" + n + @"\}|" + n + @"\b)", opts))
+            // review 7219: the WHOLE command (a function body before the assignment runs after it), every spelling: ${name...}
+            // with a modifier (${c:0}, ${c[@]}, ${c%x}) is a use this cannot read, so not data; bash indirection refuses outright
+            if (_shell == Shell.Bash && Regex.IsMatch(_text, @"\$\{!|\b(?:declare|local|typeset)\s+-\w*n", RegexOptions.CultureInvariant)) return false;
+            foreach (Match u in Regex.Matches(_text, @"\$(?:\{" + n + @"(?<mod>[^}]*)\}|" + n + @"\b)", opts))
             {
-                var at = from + u.Index;
+                var at = u.Index;
+                if (at >= skipFrom && at < skipTo) continue;   // the assignment itself
                 if (sq.Any(s => at > s.A && at < s.B)) continue;   // '$name' is text
+                if (u.Groups["mod"].Value.Length > 0) return false;
                 var pre = _text[..at];
                 var post = _text[(at + u.Length)..];
                 var data = _shell == Shell.PowerShell

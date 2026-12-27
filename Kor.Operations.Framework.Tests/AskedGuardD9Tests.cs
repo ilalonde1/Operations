@@ -92,6 +92,12 @@ $x = Invoke-CimMethod -ComputerName KOR-FS01 -ClassName Win32_Process -MethodNam
         Refused("c='rm -rf //KOR-204/c$/Newerforma'; if $c; then echo ok; fi", "Bash");
         Refused("c='rm -rf //KOR-204/c$/Newerforma'; nice \"$c\"", "Bash");
         Refused(@"$c = 'Copy-Item x \\KOR-204\c$\y'; wmic /node:KOR-204 process call create $c");
+        // review 7219: a use before the assignment in the text (a function body), and the spellings with a modifier
+        Refused("run() { timeout 60 $c; }; c='rm -rf //KOR-204/c$/Newerforma'; run", "Bash");
+        Refused("c='rm -rf //KOR-204/c$/Newerforma'; timeout 60 ${c:0}", "Bash");
+        Refused("c='rm -rf //KOR-204/c$/Newerforma'; timeout 60 ${c[@]}", "Bash");
+        Refused("c='rm -rf //KOR-204/c$/Newerforma'; n=c; timeout 60 ${!n}", "Bash");
+        Passes("mention", "pat='cp x //KOR-204/c$/y'; grep -c \"${pat}\" log.txt", "Bash");
         Refused(@"$c = 'Copy-Item x \\KOR-204\c$\y'; Write-Output ""$c"" | Out-File C:\x\a.txt; Start-Sleep 1; $c");
     }
 
