@@ -99,7 +99,7 @@ public static class CommitScopeGuard
             var got = Carried(repo ?? c.Cwd ?? Environment.CurrentDirectory, all, paths);
             if (got is null) continue;   // git failed: fail open
             var bad = Unnamed(got.Value.Top, got.Value.Rels, named.Value.Touched, named.Value.Texts);
-            if (bad.Count > 0) bad = NotFromItsMerge(got.Value.Top, bad, named.Value.Texts);
+            if (bad.Count > 0) bad = NotFromItsMerge(got.Value.Top, bad, named.Value.Texts, all || paths.Count > 0);
             if (bad.Count > 0) problems.Add((got.Value.Top, got.Value.Rels.Count, bad));
         }
         if (problems.Count == 0) return null;
@@ -261,7 +261,7 @@ public static class CommitScopeGuard
     /// staged file still need naming. Any git fault: the paths stay unnamed (refused). Same-class miss: a ref that moved
     /// since the merge (resolves elsewhere now) refuses a real merge; another session's staged change that happens to equal
     /// the merge result exactly passes (nothing of theirs is lost by it).</summary>
-    internal static List<string> NotFromItsMerge(string top, List<string> bad, IReadOnlyList<string> texts)
+    internal static List<string> NotFromItsMerge(string top, List<string> bad, IReadOnlyList<string> texts, bool worktreeToo = false)
     {
         string? G(params string[] args)
         {
@@ -295,7 +295,15 @@ public static class CommitScopeGuard
         var merged = Entries(G(new[] { "ls-tree", "-r", "--full-tree", tree }.Concat(pathArgs).ToArray()), fromTree: true);
         var index = Entries(G(new[] { "ls-files", "-s" }.Concat(pathArgs).ToArray()), fromTree: false);
         if (merged is null || index is null) return bad;
-        return bad.Where(p => !(merged.TryGetValue(p, out var mt) ? index.TryGetValue(p, out var it) && it == mt : !index.ContainsKey(p))).ToList();
+        // review 7133: `commit -a` or a pathspec commit takes the WORKING TREE, so a path with any unstaged change (another
+        // session's edit, or an incoming file edited after the merge) is not the merge's entry, whatever its index says
+        var dirty = new HashSet<string>(StringComparer.Ordinal);
+        if (worktreeToo)
+        {
+            if (G(new[] { "diff", "--name-only" }.Concat(pathArgs).ToArray()) is not { } changed) return bad;
+            dirty.UnionWith(changed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }
+        return bad.Where(p => dirty.Contains(p) || !(merged.TryGetValue(p, out var mt) ? index.TryGetValue(p, out var it) && it == mt : !index.ContainsKey(p))).ToList();
     }
 
     /// <summary>path -> "mode blob" from ls-tree (mode type blob\tpath) or ls-files -s (mode blob stage\tpath; a stage other

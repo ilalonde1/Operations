@@ -576,6 +576,18 @@ public sealed class CommitScopeGuardTests : IDisposable
         Assert.Contains("in/x.cs", Judge($"cd \"{r}\"; git commit -q -m m", r, main, agent: "a6f35586", session: "lead")!.Reason);
         Sh(r, "checkout", "MERGE_HEAD", "--", "in/x.cs");
         Assert.Null(Judge($"cd \"{r}\"; git commit -q -m m", r, main, agent: "a6f35586", session: "lead"));
+        // review 7133: `commit -a` (or a pathspec) takes the WORKING TREE - another session's unstaged edit of a tracked file, or of an
+        // incoming file, is not the merge's entry; a plain commit (the index only) of the same state still passes
+        File.WriteAllText($"{r}/mine/b.py", "another session's edit\n");
+        var am = Judge($"cd \"{r}\"; git commit -q -am m", r, main, agent: "a6f35586", session: "lead");
+        Assert.NotNull(am);
+        Assert.Contains("mine/b.py", am!.Reason);
+        Assert.Null(Judge($"cd \"{r}\"; git commit -q -m m", r, main, agent: "a6f35586", session: "lead"));
+        Sh(r, "checkout", "--", "mine/b.py");
+        File.WriteAllText($"{r}/in/x.cs", "edited after the merge\n");
+        Assert.Contains("in/x.cs", Judge($"cd \"{r}\"; git commit -q -am m", r, main, agent: "a6f35586", session: "lead")!.Reason);
+        Assert.Contains("in/x.cs", Judge($"cd \"{r}\"; git commit -q -m m -- in/x.cs", r, main, agent: "a6f35586", session: "lead")!.Reason);
+        Sh(r, "checkout", "--", "in/x.cs");
         // no merge call of this helper's own (the lead's or another helper's merge): refused as before
         Assert.NotNull(Judge($"cd \"{r}\"; git commit -q -m m", r, HelperWho(r, "a2", "git status", "git merge-base --is-ancestor feature HEAD", "git log --merge feature"), agent: "a2", session: "lead"));
         // a merge call naming another ref

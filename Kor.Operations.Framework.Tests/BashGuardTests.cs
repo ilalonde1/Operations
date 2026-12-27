@@ -450,7 +450,17 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"x=$(cd \"{wt}\" && pwd); git reset --hard HEAD", Ctx(cwd: main)));
         Assert.NotNull(D("Bash", $"pushd \"{wt}\"; git status; popd; git reset --hard HEAD", Ctx(cwd: main)));
         Assert.NotNull(D("Bash", $"cd \"{wt}\"; cd; git reset --hard HEAD", Ctx(cwd: main)));
-        Assert.Null(D("Bash", $"(cd \"{wt}\" && git reset -q --hard HEAD); git status", Ctx(cwd: main)));   // the reset inside the subshell
+        // review 7133: the cd must be reached unconditionally - a statement of its own at the top level
+        Assert.NotNull(D("Bash", $"git fetch fs01 && cd \"{wt}\"; git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"if test -d x; then cd \"{wt}\"; fi; git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"cd \"{wt}\" & git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"cd \"{wt}\" | cat; git reset --hard HEAD", Ctx(cwd: main)));
+        Assert.NotNull(D("Bash", $"false || cd \"{wt}\"; git reset --hard HEAD", Ctx(cwd: main)));
+        // conservative by design: a reset inside the subshell with its cd is refused too (the cd is not a top-level statement)
+        Assert.NotNull(D("Bash", $"(cd \"{wt}\" && git reset -q --hard HEAD); git status", Ctx(cwd: main)));
+        // the shapes that pass stay passing: a rooted git -C after any cd, a top-level cd joined by ;
+        Assert.Null(D("Bash", $"git fetch fs01 && cd /tmp; git -C \"{wt}\" reset --hard HEAD", Ctx(cwd: main)));
+        Assert.Null(D("Bash", $"S=1; cd \"{wt}\"; git log -1; git reset -q --hard HEAD", Ctx(cwd: main)));
         // review 7108: a literal $W overwritten at run time is unknown, not the literal
         Assert.NotNull(D("Bash", $"cd \"{main}\"; W=\"{wt}\"; W=$(git rev-parse --show-toplevel); cd \"$W\"; git reset -q --hard HEAD", Ctx()));
         Assert.NotNull(D("Bash", $"cd \"{main}-nothing\" && git reset -q --hard HEAD", Ctx()));

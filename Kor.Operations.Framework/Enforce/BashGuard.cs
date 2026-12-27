@@ -421,13 +421,15 @@ public static partial class BashGuard
             // that is clean now, or a folder this same command makes with `git worktree add` (fresh, so nothing to lose)
             // a reset only: `git clean -x` deletes ignored files, which status --porcelain does not list (review 7053)
             var reset = Regex.IsMatch(m.Value, @"\sreset\b", RegexOptions.None, Rx);
+            // git -C with a rooted folder: no cd decides where it runs
+            var placed = m.Groups["c"].Success && Words(m.Groups["c"].Value, shell) is { Count: > 0 } cw && Rooted(Expand(cw[0], command[..pieces[k].Start])) || CdInScope(pieces, k);
             // review 7120: only when the cd that put the reset there is still in force at the reset (not in a ( ) or $( ) that
             // closed before it, not undone by popd); a cd into a folder that exists now does not fail, so ';' after it is safe
-            if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir) && CdInScope(pieces, k)
+            if (reset && dir is not null && Directory.Exists(dir) && InWorktree(dir) && placed
                 && Capture.Git.Exec(dir, TimeSpan.FromSeconds(10), "status", "--porcelain") is { Ok: true } st && st.Stdout!.Trim().Length == 0)
                 continue;
             if (reset && dir is not null && !Directory.Exists(dir) && MadeByWorktreeAdd(command, shell, pieces, k, ctx.Cwd, dir)
-                && CdInScope(pieces, k) && (m.Groups["c"].Success || OnlyIfTheCdWorked(pieces, k))) continue;
+                && placed && (m.Groups["c"].Success || OnlyIfTheCdWorked(pieces, k))) continue;
             return Refuse(ResetReason, head);
         }
         return null;
@@ -470,7 +472,20 @@ public static partial class BashGuard
         if (!ChangeDir.IsMatch(pieces[c].Head)) return false;
         for (var x = c + 1; x <= k; x++)
             if (depthAt[x] < depthAt[c]) return false;
-        return true;
+        // review 7133 (the class, stated once: the pass holds only when the cd is REACHED UNCONDITIONALLY and its folder PERSISTS
+        // to the reset): the cd is a statement of its own at the top level - no ( ) $( ) { } around it, no if/for/while/case
+        // open, nothing in front of it (then, do, &&, ||, | or & before it), and itself ended by ; newline or &&
+        if (depthAt[c] != 0 || !Regex.IsMatch(pieces[c].Text.TrimStart(), @"\A(?:cd|pushd|chdir|Set-Location|sl)\b", I, Rx)) return false;
+        if (c > 0 && pieces[c - 1].After is not (";" or "\n")) return false;
+        if (pieces[c].After is not (";" or "\n" or "&&" or "")) return false;
+        var open = 0;
+        for (var x = 0; x < c; x++)
+        {
+            var h = pieces[x].Head;
+            if (Regex.IsMatch(h, @"\A(?:for|while|until|if|select|case)\b", RegexOptions.None, Rx)) open++;
+            else if (Regex.IsMatch(h, @"\A(?:done|fi|esac)\b", RegexOptions.None, Rx)) open--;
+        }
+        return open == 0;
     }
 
     private static readonly Regex WorktreeAdd = new(@"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+))?\s+worktree\s+add\b(?<rest>.*)\z", RegexOptions.Singleline | I, Rx);
