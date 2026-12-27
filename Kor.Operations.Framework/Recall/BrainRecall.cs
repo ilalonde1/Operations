@@ -166,7 +166,7 @@ public static class BrainRecall
             }
         }
         using (var c = board.Command(
-                   "SELECT Id, Owner, State, What, DoneWhen FROM oversight.Commitment WHERE State IN (N'open', N'doing', N'blocked') " +
+                   "SELECT Id, Owner, State, What, DoneWhen, RecordedAtUtc FROM oversight.Commitment WHERE State IN (N'open', N'doing', N'blocked') " +
                    "AND (@asOf IS NULL OR RecordedAtUtc <= @asOf);", commandSeconds))
         {
             c.Parameters.Add("@asOf", SqlDbType.DateTime2).Value = (object?)asOfUtc ?? DBNull.Value;
@@ -174,7 +174,14 @@ public static class BrainRecall
             string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
             while (r.Read())
             {
-                docs.Add(new Doc($"board row {r.GetInt32(0)}", r.GetInt32(0), true, S(2), S(1), "", FirstSentence(S(3), 600), "", null));
+                // AsOf: when the row was recorded (row 9680 round 2, recent-top's age test); a board line does not print it
+                DateTimeOffset? recorded = r.IsDBNull(5) ? null : r.GetValue(5) switch
+                {
+                    DateTimeOffset o => o,
+                    DateTime t => new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc)),
+                    _ => null,
+                };
+                docs.Add(new Doc($"board row {r.GetInt32(0)}", r.GetInt32(0), true, S(2), S(1), "", FirstSentence(S(3), 600), "", recorded));
                 texts.Add($"{S(3)}\n{S(4)}");
             }
         }

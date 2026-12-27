@@ -12,13 +12,25 @@ namespace Kor.Operations.Framework.Recall;
 ///   specific     a word result is shown only when it shares 3+ RARE words with the moment (each in at most 40 indexed docs; a year is
 ///                not one) and, a record, was written (or last updated) within a day of the moment; open board rows need the rare words only.
 ///   specific-week the same within 7 days. Both chosen on the tuning part only (<see cref="SpecificWords"/>).
+///   recent       (round 2) a record only when written within a day of the moment and sharing 2+ rare words; a board row only when the
+///                moment names its row number (<see cref="IsRecent"/>). Board rows are what specific's age exemption let through.
+///   recent-top   recent, plus the raw ranking's FIRST result when it was written within 7 days (a board row by its RecordedAt): the
+///                single best match of the moment, from this week - the class traps A and D belong to (<see cref="IsTopOfWeek"/>).
+///   specific-top a record by specific's rule (3+ rare words, within a day), never a board row by it; plus a TOOL CALL's raw first result
+///                written within 7 days (record or board row); a job fix list on tool calls only. Round 2's candidate: board rows were
+///                specific's noise, prompts the class's.
+/// ROUND 2 MEASURED (26 Dec; tuning = round 1's tuning sessions, every injection judged; held-back = 12-18 Dec, 171 sessions none in
+/// round 1, 100 of each variant's own replayed injections judged blind): tuning specific 60 of 102, recent 83 of 147, recent-top 103 of 192,
+/// specific-top 81 of 110; held-back specific 27 of 100 (95% 19-36%), recent 33 (25-43%), recent-top 39 (30-49%), specific-top 50 (40-60%);
+/// pooled held-back recall of 46 relevant: specific 4, recent 4, recent-top 3, specific-top 2. None reaches 80%; the default stays specific.
+/// Traps (full hook path): recent B C E; recent-top and specific-top A B C D E.
 /// Job fix lists (<see cref="JobAsks"/>) are not word results and are kept by every variant but prompt-only.
 /// </summary>
-public enum RecallVariant { Base, Current, Cited, PromptOnly, Specific, SpecificWeek }
+public enum RecallVariant { Base, Current, Cited, PromptOnly, Specific, SpecificWeek, Recent, RecentTop, SpecificTop }
 
 public static class RecallVariants
 {
-    public static readonly string[] Names = { "base", "current", "cited", "prompt-only", "specific", "specific-week" };
+    public static readonly string[] Names = { "base", "current", "cited", "prompt-only", "specific", "specific-week", "recent", "recent-top", "specific-top" };
 
     public static RecallVariant Parse(string? s) => (s ?? "base").Trim().ToLowerInvariant() switch
     {
@@ -28,6 +40,9 @@ public static class RecallVariants
         "prompt-only" => RecallVariant.PromptOnly,
         "specific" => RecallVariant.Specific,
         "specific-week" => RecallVariant.SpecificWeek,
+        "recent" => RecallVariant.Recent,
+        "recent-top" => RecallVariant.RecentTop,
+        "specific-top" => RecallVariant.SpecificTop,
         var x => throw new ArgumentException($"--variant takes one of {string.Join(", ", Names)}, not '{x}'"),
     };
 
@@ -48,17 +63,46 @@ public static class RecallVariants
 
     /// <summary>The ranked word results this variant lets through, in rank order (the floor and the ledger are applied after, by
     /// <see cref="BrainRecall.HookText"/>). <paramref name="context"/>: the session's named words so far (current); <paramref name="cited"/>:
-    /// whether an open board row cites a record id (cited).</summary>
+    /// whether an open board row cites a record id (cited); <paramref name="moment"/>: the moment's own words (recent, recent-top).</summary>
     public static List<BrainRecall.Ranked> Keep(RecallVariant v, string ev, IReadOnlyList<BrainRecall.Ranked> ranked, IReadOnlySet<string> context, Func<int, bool> cited,
-                                                BrainRecall.Index? ix = null, DateTime? at = null) => v switch
+                                                BrainRecall.Index? ix = null, DateTime? at = null, IReadOnlySet<string>? moment = null) => v switch
     {
         RecallVariant.PromptOnly when ev == "PreToolUse" => new List<BrainRecall.Ranked>(),
         RecallVariant.Current => ranked.Where(r => r.Hit.Any(w => BrainRecall.Names(w) && context.Contains(w))).ToList(),
         RecallVariant.Cited => ranked.Where(r => r.Doc.Board || cited(r.Doc.Id)).ToList(),
         RecallVariant.Specific => ranked.Where(r => IsSpecific(r, ix!, at ?? DateTime.UtcNow, SpecificAgeDays)).ToList(),
         RecallVariant.SpecificWeek => ranked.Where(r => IsSpecific(r, ix!, at ?? DateTime.UtcNow, SpecificWeekAgeDays)).ToList(),
+        RecallVariant.Recent => ranked.Where(r => IsRecent(r, ix!, at ?? DateTime.UtcNow, moment)).ToList(),
+        RecallVariant.RecentTop => ranked.Where((r, i) => IsRecent(r, ix!, at ?? DateTime.UtcNow, moment) || i == 0 && IsTopOfWeek(r, at ?? DateTime.UtcNow)).ToList(),
+        RecallVariant.SpecificTop => ranked.Where((r, i) => !r.Doc.Board && IsSpecific(r, ix!, at ?? DateTime.UtcNow, SpecificAgeDays)
+                                                             || i == 0 && ev == "PreToolUse" && IsTopOfWeek(r, at ?? DateTime.UtcNow)).ToList(),
         _ => ranked.ToList(),
     };
+
+    /// <summary>Round 2 (row 9680), chosen on round 1's TUNING part only. Of its judged tuning pairs, records written within a day sharing 2+
+    /// words each in at most <see cref="SpecificDf"/> docs were relevant 17 of 19; board rows 6 of 57 (specific, which exempts them from the
+    /// age test, showed 5 relevant of 30 board rows against 27 of 29 records). AS RUN, recent did not hold: on tuning its records were 74 of
+    /// 106 and its named board rows 9 of 41 (a commit or handover names many rows); 2 rare words let in what 3 kept out.</summary>
+    public const int RecentWords = 2;
+    public const double RecentAgeDays = 1, TopAgeDays = 7;
+
+    /// <summary>The recent rule for one result: a board row when the moment names its row number; a record when written (or last updated)
+    /// within <see cref="RecentAgeDays"/> of the moment and sharing <see cref="RecentWords"/>+ rare words (a year is not one).</summary>
+    public static bool IsRecent(BrainRecall.Ranked r, BrainRecall.Index ix, DateTime at, IReadOnlySet<string>? moment)
+    {
+        if (r.Doc.Board) return moment is not null && moment.Contains(r.Doc.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var rare = r.Hit.Count(w => !IsYear(w) && ix.Postings.TryGetValue(w, out var l) && l.Count <= SpecificDf);
+        return rare >= RecentWords && r.Doc.AsOf is { } written && (at - written.UtcDateTime).TotalDays <= RecentAgeDays;
+    }
+
+    /// <summary>The top-of-week class (recent-top): the raw ranking's first result, written within <see cref="TopAgeDays"/> of the moment.
+    /// A board row's date is its RecordedAt (carried in the index since round 2; an older index file has none, and then the row is not shown).
+    /// Traps A (#129845, 5 days, 32.0 against 27.0) and D (board row 1647, 6 days, 67.5 against 63.8) are each the first result at their
+    /// moment on common words; on round 1's judged tuning pairs the class was relevant 15 of 22. As run (every tuning injection judged) the
+    /// class was 27 of 52, on tool calls 25 of 44; by score 60+ 24 of 26 and under 60 9 of 26 - trap A's 32.0 sits in the noisy part, so
+    /// no rule on these features keeps A above 80% (stated, not chosen).</summary>
+    public static bool IsTopOfWeek(BrainRecall.Ranked r, DateTime at) =>
+        r.Doc.AsOf is { } written && (at - written.UtcDateTime).TotalDays <= TopAgeDays;
 
     /// <summary>Chosen on the TUNING part of the 19-26 Dec measurement (row 9680; held-back not read): of 344 judged tuning pairs, a result
     /// sharing at least <see cref="SpecificWords"/> words that each appear in at most <see cref="SpecificDf"/> indexed docs (a year such as
@@ -82,7 +126,10 @@ public static class RecallVariants
         return (at - written.UtcDateTime).TotalDays <= maxAgeDays;
     }
 
-    public static bool JobListsOn(RecallVariant v, string ev) => !(v == RecallVariant.PromptOnly && ev == "PreToolUse");
+    /// <summary>Whether the job fix list may be shown. specific-top shows it on tool calls only (the moment that WORKS a job - trap C's - is
+    /// one): on round 2's tuning part every job-list row shown was judged not relevant, 0 of 25, 22 of them on prompts.</summary>
+    public static bool JobListsOn(RecallVariant v, string ev) =>
+        !(v == RecallVariant.PromptOnly && ev == "PreToolUse") && !(v == RecallVariant.SpecificTop && ev == "UserPromptSubmit");
 
     /// <summary>Whether an open board row in <paramref name="ix"/> cites record <paramref name="id"/>: the id's postings (a 4+ digit number
     /// is a word, <see cref="BrainRecall.Words"/>) hold a board doc. Needs the id's postings loaded.</summary>
@@ -113,11 +160,12 @@ public static class RecallHookCore
         var parts = new List<string>();
         var newDelivered = new List<string>();
         var jobKeys = new List<string>();
-        if (BrainRecall.QueryWords(text).Count >= BrainRecall.MinTermsHit)
+        var words = BrainRecall.QueryWords(text);
+        if (words.Count >= BrainRecall.MinTermsHit)
         {
             IEnumerable<BrainRecall.Ranked> all = BrainRecall.Rank(text, ix);
             if (existed is not null) all = all.Where(existed);
-            var kept = RecallVariants.Keep(variant, ev, all.ToList(), context, cited, ix, at);
+            var kept = RecallVariants.Keep(variant, ev, all.ToList(), context, cited, ix, at, words);
             var say = BrainRecall.HookText(kept, delivered, top, leadChars, out var refs);
             if (say is not null) { newDelivered.AddRange(refs); parts.Add(say); }
         }

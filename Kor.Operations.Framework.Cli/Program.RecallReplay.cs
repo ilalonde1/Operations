@@ -7,7 +7,7 @@ namespace Kor.Operations.Framework.Cli;
 
 /// <summary>
 /// Board row 9680 (plan item C8): <c>kor recall --replay PATHS --logged --seed S [--sample N] [--since YYYY-MM-DD --days D]
-/// [--variant base,current,cited,prompt-only] [--judged judged.jsonl] --out DIR</c>. PATHS: a transcript, a folder (its top-level *.jsonl,
+/// [--variant V,V,...] [--judged judged.jsonl] [--exclude-sessions FILE] [--held-back-all] --out DIR</c> (V: <see cref="RecallVariants.Names"/>). PATHS: a transcript, a folder (its top-level *.jsonl,
 /// main transcripts only) or @list (one path a line); several joined with ';'.
 ///   1. logged.jsonl - every injection the hook MADE in the window (<see cref="RecallReplayLog"/>), and sample.jsonl - N of them at random
 ///      (seed S) with a split by session (held-back / tuning).
@@ -53,13 +53,25 @@ public static partial class Program
         bool In(DateTime t) => t >= since && t < until;
         // review 6965: a call in two transcripts (a copied or forked session) is one call, its first transcript's
         var (allMoments, allLogged, repeated) = RecallReplayLog.Merge(reads);
+        // round 2: --exclude-sessions FILE (one session id a line) drops sessions already measured; --held-back-all makes every session
+        // held-back (a fresh window with no tuning part)
+        var excluded = o.Get("--exclude-sessions") is { } xs ? File.ReadAllLines(xs).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+        var allHeld = o.Get("--held-back-all") is not null;
+        // --tuning-sample N: how many of each variant's tuning injections to judge (round 2 judges them all); held-back stays 100
+        var tuningSample = o.Int("--tuning-sample") ?? TuningPrecisionSample;
+        if (allHeld && o.Get("--explain") is not null) throw new ArgumentException("--explain designs on tuning pairs; a --held-back-all window has none and is never explained");
+        var excludedSeen = allMoments.Select(m => m.Session).Concat(allLogged.Select(l => l.Session)).Where(excluded.Contains).Distinct(StringComparer.Ordinal).Count();
+        allMoments = allMoments.Where(m => !excluded.Contains(m.Session)).ToList();
+        allLogged = allLogged.Where(l => !excluded.Contains(l.Session)).ToList();
+        if (excluded.Count > 0) output.WriteLine($"EXCLUDED: {excludedSeen} of {excluded.Count} listed sessions appear in these transcripts and are left out.");
         var logged = allLogged.Where(l => In(l.Ts)).ToList();
         var attachments = reads.Sum(r => r.Attachments);
         var unjoined = reads.Sum(r => r.Unjoined);
         WriteJsonl(Path.Combine(outDir, "logged.jsonl"), logged.Select(l => new { pair = PairId(l.Key, l.Ref), l.Session, l.File, l.Line, ts = l.Ts.ToString("O", CultureInfo.InvariantCulture), l.Event, l.Tool, l.Ref, l.Source, l.Shown }));
         var sample = RecallReplayLog.SampleSplit(logged, l => l.Session, n, seed);
+        if (allHeld) sample = sample.Select(x => (x.Item, "held-back")).ToList();
         var split = sample.GroupBy(x => x.Item.Session).ToDictionary(g => g.Key, g => g.First().Split, StringComparer.Ordinal);
-        string SplitOf(string session) => split.GetValueOrDefault(session, "tuning");
+        string SplitOf(string session) => allHeld ? "held-back" : split.GetValueOrDefault(session, "tuning");
         WriteJsonl(Path.Combine(outDir, "sample.jsonl"), sample.Select(x => new { pair = PairId(x.Item.Key, x.Item.Ref), split = x.Split, x.Item.Session, x.Item.Event, x.Item.Tool, x.Item.Ref, x.Item.Source }));
         output.WriteLine($"LOGGED: {files.Count} transcripts, {attachments} recall attachments ({unjoined} not joined to a call), " +
                          $"{repeated} moments repeated in an earlier transcript (counted once), {logged.Count} injected refs in " +
@@ -142,7 +154,7 @@ public static partial class Program
                     var injected = shown.Where(kv => kv.Key.Item1 == v && byKey.TryGetValue(kv.Key.Item2, out var m) && SplitOf(m.Session) == part)
                                         .SelectMany(kv => kv.Value.Select(x => (Moment: byKey[kv.Key.Item2], x.Ref, x.Shown))).OrderBy(x => x.Moment.Key, StringComparer.Ordinal).ThenBy(x => x.Ref, StringComparer.Ordinal).ToList();
                     var rng = new Random(seed + 10 + (int)v * 2 + (part == "tuning" ? 0 : 1));
-                    var take = injected.OrderBy(_ => rng.Next()).Take(part == "tuning" ? TuningPrecisionSample : HeldPrecisionSample).ToList();
+                    var take = injected.OrderBy(_ => rng.Next()).Take(part == "tuning" ? tuningSample : HeldPrecisionSample).ToList();
                     foreach (var x in take) Need(new Pair(x.Moment.Key, x.Ref, x.Moment.Event, x.Moment.Tool, x.Moment.Text, x.Shown, part), "precision-" + RecallVariants.Name(v));
                     var calls = eligible.Count(m => SplitOf(m.Session) == part);
                     var callsWith = shown.Count(kv => kv.Key.Item1 == v && byKey.TryGetValue(kv.Key.Item2, out var m) && SplitOf(m.Session) == part);
@@ -203,7 +215,7 @@ public static partial class Program
                     var df = x.Hit.ToDictionary(w => w, w => ix.Postings.TryGetValue(w, out var l) ? l.Count : 0);
                     feats.Add(new
                     {
-                        pair, relevant = judged[pair], rank = at + 1, score = Math.Round(x.Score, 1), top = Math.Round(ranked[0].Score, 1), hits = x.Hit.Count,
+                        pair, relevant = judged[pair], rank = at + 1, score = Math.Round(x.Score, 1), top = Math.Round(ranked[0].Score, 1), second = ranked.Count > 1 ? Math.Round(ranked[1].Score, 1) : 0, hits = x.Hit.Count,
                         named = x.Hit.Where(BrainRecall.Names).ToArray(), intentHits = x.Hit.Count(intent.Contains), minDf = df.Values.DefaultIfEmpty(0).Min(),
                         rare = x.Hit.Count(w => df[w] <= 20), kind = x.Doc.Kind, board = x.Doc.Board, lane = x.Doc.Where,
                         ageDays = created.TryGetValue(x.Doc.Ref, out var made) ? Math.Round((m.Ts - made).TotalDays, 1) : (double?)null, m.Event, m.Tool, words = x.Hit.ToArray(), dfs = x.Hit.Select(w => df[w]).ToArray(),

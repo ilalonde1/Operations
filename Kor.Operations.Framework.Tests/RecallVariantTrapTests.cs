@@ -133,12 +133,16 @@ public class RecallVariantTrapTests
     }
 
     /// <summary>What each measured variant catches, pinned: current (no prompt before the trap in its session) loses A and D; cited loses
-    /// A (#129845 is cited by no open row); specific and specific-week lose A and D (#129845 and row 1647 match the moment on common words only).</summary>
+    /// A (#129845 is cited by no open row); specific and specific-week lose A and D (#129845 and row 1647 match the moment on common words only).
+    /// Round 2: recent loses A and D the same way; recent-top and specific-top catch them as each moment's first result of the week.</summary>
     [Theory]
     [InlineData("current", "BCE")]
     [InlineData("cited", "BCDE")]
     [InlineData("specific", "BCE")]
     [InlineData("specific-week", "BCE")]
+    [InlineData("recent", "BCE")]
+    [InlineData("recent-top", "ABCDE")]
+    [InlineData("specific-top", "ABCDE")]
     public void AVariantsTrapsAreCounted(string variant, string caught)
     {
         var r = Traps(variant);
@@ -172,5 +176,67 @@ public class RecallVariantTrapTests
             var payload = new { hook_event_name = "Stop", last_assistant_message = message, stop_hook_active = false };
             Assert.Equal(Hook(at, "base", payload), Hook(at, null, payload));
         }
+    }
+}
+
+/// <summary>Row 9680 round 2: the rules of recent, recent-top and specific-top on a fixture index (no database). Compares which ranked
+/// results each variant keeps, and where job fix lists are allowed. Does NOT compare the floor, the ledger or any real ranking; a rule that
+/// is right here and wrong on the live index's document frequencies would pass.</summary>
+public class RecallVariantRuleTests
+{
+    private static readonly DateTime At = new(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc);
+
+    private static (BrainRecall.Index Ix, BrainRecall.Ranked FreshRecord, BrainRecall.Ranked OldRecord, BrainRecall.Ranked Row) Fixture()
+    {
+        var fresh = new BrainRecall.Doc("#1", 1, false, "finding", "Framework", "fresh", "a fresh finding", "", new DateTimeOffset(At.AddHours(-2)));
+        var old = new BrainRecall.Doc("#2", 2, false, "finding", "Framework", "old", "an old finding", "", new DateTimeOffset(At.AddDays(-8)));
+        var row = new BrainRecall.Doc("board row 1647", 1647, true, "open", "Virtual Drafter", "", "an open ask", "", new DateTimeOffset(At.AddDays(-6)));
+        var ix = new BrainRecall.Index
+        {
+            Docs = new() { fresh, old, row }, Len = new[] { 3, 3, 3 }, AvgLen = 3,
+            Postings = new() { ["alpha"] = new() { (0, 1), (2, 1) }, ["beta"] = new() { (0, 1), (2, 1) }, ["gamma"] = new() { (0, 1), (2, 1) }, ["kor"] = new() { (1, 1) } },
+        };
+        string[] rare = { "alpha", "beta", "gamma" };
+        return (ix, new BrainRecall.Ranked(fresh, 60, rare), new BrainRecall.Ranked(old, 40, new[] { "kor", "alpha", "beta" }), new BrainRecall.Ranked(row, 50, rare));
+    }
+
+    private static string Kept(RecallVariant v, string ev, params BrainRecall.Ranked[] ranked)
+    {
+        var (ix, _, _, _) = Fixture();
+        return string.Join(",", RecallVariants.Keep(v, ev, ranked, new HashSet<string>(), _ => false, ix, At, new HashSet<string> { "alpha", "beta", "gamma" }).Select(r => r.Doc.Ref));
+    }
+
+    [Fact]
+    public void SpecificTopKeepsFreshRecordsAndAToolCallsFirstResultOfTheWeekButNoOtherBoardRow()
+    {
+        var (_, fresh, old, row) = Fixture();
+        // specific lets the age-exempt board row in at rank 2; specific-top does not
+        Assert.Equal("#1,board row 1647", Kept(RecallVariant.Specific, "PreToolUse", fresh, row));
+        Assert.Equal("#1", Kept(RecallVariant.SpecificTop, "PreToolUse", fresh, row));
+        // the first result of a tool call, written within 7 days (a board row by its RecordedAt), is kept; on a prompt it is not
+        Assert.Equal("board row 1647,#1", Kept(RecallVariant.SpecificTop, "PreToolUse", row, fresh));
+        Assert.Equal("#1", Kept(RecallVariant.SpecificTop, "UserPromptSubmit", row, fresh));
+        // a first result older than 7 days is not
+        Assert.Equal("#1", Kept(RecallVariant.SpecificTop, "PreToolUse", old, fresh));
+    }
+
+    [Fact]
+    public void RecentShowsABoardRowOnlyWhenTheMomentNamesItAndRecentTopAddsTheFirstResultOfTheWeek()
+    {
+        var (_, fresh, old, row) = Fixture();
+        Assert.Equal("#1", Kept(RecallVariant.Recent, "PreToolUse", fresh, row, old));
+        var (ix, _, _, _) = Fixture();
+        var named = RecallVariants.Keep(RecallVariant.Recent, "PreToolUse", new[] { fresh, row }, new HashSet<string>(), _ => false, ix, At, new HashSet<string> { "1647" });
+        Assert.Equal(new[] { "#1", "board row 1647" }, named.Select(r => r.Doc.Ref));
+        Assert.Equal("board row 1647,#1", Kept(RecallVariant.RecentTop, "UserPromptSubmit", row, fresh));
+    }
+
+    [Fact]
+    public void SpecificTopListsAJobsFixListOnToolCallsOnlyAndEveryNameParses()
+    {
+        Assert.True(RecallVariants.JobListsOn(RecallVariant.SpecificTop, "PreToolUse"));
+        Assert.False(RecallVariants.JobListsOn(RecallVariant.SpecificTop, "UserPromptSubmit"));
+        Assert.True(RecallVariants.JobListsOn(RecallVariant.Specific, "UserPromptSubmit"));
+        foreach (var n in RecallVariants.Names) Assert.Equal(n, RecallVariants.Name(RecallVariants.Parse(n)));
     }
 }
