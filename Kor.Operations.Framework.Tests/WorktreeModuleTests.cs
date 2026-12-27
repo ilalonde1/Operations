@@ -239,7 +239,7 @@ public sealed class WorktreeModuleTests : IClassFixture<WorktreeModuleRepos>
     [InlineData("Kor.Operations.Framework.Cli/Program.Context.cs", "repo", 2)]
     [InlineData("Kor.Operations.Framework.Cli/Program.Start.cs", "repo", 1)]
     [InlineData("Kor.Operations.Framework.Cli/Program.Stall.cs", "repo", 1)]
-    [InlineData("Kor.Operations.Framework.Cli/Program.Repeat.cs", "repo", 1)]
+    [InlineData("Kor.Operations.Framework.Cli/Program.Knowledge.cs", "repo", 1)]   // D9: capture-check's block row (Program.Repeat.cs is cut)
     [InlineData("Kor.Operations.Framework.Cli/Program.Whole.cs", "repo", 1)]
     [InlineData("Kor.Operations.Framework/Enforce/DrafterPythonGuard.cs", "module", 1)]
     public void EveryKnownGuardRepoWriterUsesTheSharedResolver(string file, string variable, int sites)

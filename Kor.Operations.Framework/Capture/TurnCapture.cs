@@ -160,6 +160,30 @@ public static class TurnCapture
         }
     }
 
+    /// <summary>
+    /// The shell calls (Bash, PowerShell) of the transcript's own thread from <paramref name="since"/> on, for capture-check's
+    /// own-commit rule (lead, 26 Dec: every worker shares the lead's CLAUDE_CODE_SESSION_ID). Read from the tail back, as
+    /// <see cref="LastTurn"/> does, until a whole turn that started at or before <paramref name="since"/> is in (or the file,
+    /// or <paramref name="maxBytes"/>). Null when there is no transcript to read. Subagents' calls are in their own files
+    /// (subagents/), never in these.
+    /// </summary>
+    public static List<ToolCall>? ShellCallsSince(string? path, DateTimeOffset since, long maxBytes = 64L << 20)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var len = fs.Length;
+        long take = Math.Min(len, HistoryBytes);
+        while (true)
+        {
+            var whole = take >= len;
+            var turns = Build(Tail(fs, len, take, whole), whole ? 1 : -1);
+            // the first turn of a cut tail may be partial: the one after it must have started by `since`
+            if (whole || take >= maxBytes || turns.Skip(1).Any(t => t.Start.At is { } a && a <= since))
+                return turns.SelectMany(t => t.Tools).Where(t => t.Name is "Bash" or "PowerShell").ToList();
+            take = Math.Min(len, take * 4);
+        }
+    }
+
     public const long HistoryBytes = 4L << 20;
 
     /// <summary>The most characters of a tool call's input kept in <see cref="ToolCall.Input"/>.</summary>

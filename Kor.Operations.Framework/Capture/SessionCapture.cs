@@ -24,7 +24,8 @@ namespace Kor.Operations.Framework.Capture;
 /// <item><see cref="Check"/> (Stop): W = this session's newest marker (session-start, capture-ask or record, in ANY module).
 /// C = the commit events after W that this session must be asked about: commits whose Session is this session in ANY
 /// module (a git hook inherits CLAUDE_CODE_SESSION_ID - so a Framework session committing in Operations IS asked, the
-/// spec's same-class miss closed), plus commits in this session's module with no session (a human's). None -> allow.
+/// spec's same-class miss closed), plus commits in this session's module with no session (a human's) - and of this
+/// session's, only those its own transcript made (<see cref="OwnCommits"/>: helpers share the session id). None -> allow.
 /// Else a 'capture-ask' event is written FIRST (it is the new marker: once per commit); if that write fails -> allow
 /// (never block without the marker, or the session would be blocked forever). Then block, naming each commit and the
 /// exact `kor record` command.</item>
@@ -85,7 +86,8 @@ public static class SessionCapture
                                  Func<string?, TurnCapture.Turn?>? readTurn = null,
                                  Func<IReadOnlyCollection<string>, Dictionary<string, TurnCapture.ToolCall>>? findLaunches = null,
                                  Func<string, string?>? readFile = null,
-                                 Func<string, BrainDb, (int AgeSeconds, bool NeverSaved)?>? readResumeAge = null)
+                                 Func<string, BrainDb, (int AgeSeconds, bool NeverSaved)?>? readResumeAge = null,
+                                 Func<DateTimeOffset, IReadOnlyList<TurnCapture.ToolCall>?>? readShellCalls = null)
     {
         // A continuation Stop (stop_hook_active: some Stop hook blocked this turn already) is judged too - the work done in a
         // continuation after ANOTHER hook's block was never asked before (row 1393 dry run: 8 real failures, a migration
@@ -138,6 +140,7 @@ public static class SessionCapture
         var commits = BrainStore.CommitsToAsk(session, module, marker?.Id ?? 0, db)
             // with no marker at all, only this session's own commits are known to be new
             .Where(c => marker is not null || c.Session == session).ToList();
+        commits = OwnCommits(commits, session, h, readShellCalls);
         if (commits.Count == 0 && reasons.Count == 0)
             return new Decision(false, null, null, commits,
                 $"no commit to ask about since marker #{marker?.Id.ToString() ?? "none"}" +
@@ -193,6 +196,43 @@ public static class SessionCapture
         d["notification_status"] = r.Note.Status;
         d["exit_code"] = exit;
         return e with { Outcome = r.Event.Outcome, Ref = r.Event.Ref, Detail = d.ToJsonString(GitCapture.Json) };
+    }
+
+    // a git step that makes commits (post-commit / post-merge fire under these; a rebase's picks fire post-commit)
+    private static readonly Regex GitCommitStep = new(@"\bgit\b[^|;&\n]{0,200}?\b(?:commit|merge|rebase|cherry-pick|revert|am|pull)\b",
+                                                      RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Slack between the DB clock (a commit event's AtUtc) and the transcript's (a call's completion).</summary>
+    public static readonly TimeSpan OwnCommitSlack = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// The OWN-COMMIT rule (the lead, 26 Dec 22:2x: capture-check listed 19 and 11 workers' commits at a time, ~10,000
+    /// characters per Stop). Every in-process helper (an Agent tool worker) inherits the lead's CLAUDE_CODE_SESSION_ID and
+    /// Claude-Session trailer, so a commit event's Session cannot tell them apart (26 Dec: brain.Event #130901-#131085, from
+    /// Operations-fa/-fb/-fc/-fd, all carry the lead's session). A commit of THIS session (Session = the caller's) is kept
+    /// only when the caller's own transcript (subagents write theirs elsewhere) holds a shell call that ran a committing git
+    /// step (commit, merge, rebase, cherry-pick, revert, am, pull) naming the commit's repo - its cwd or its command holding
+    /// the repo folder as a path segment ("Operations", never "Operations-fb") - and finished at or after the commit
+    /// (<see cref="OwnCommitSlack"/>), or is still running. A human's sessionless commit is kept as before. No transcript to
+    /// read: every commit kept (the old ask, never fewer asks on a fault).
+    /// DOES NOT COVER: a commit made by a script the caller ran that does not name the repo in its command or cwd (dropped);
+    /// a helper's commit in a repo the caller also committed in at the same time (kept); a git step in a variable ($G commit).
+    /// </summary>
+    public static List<StoredEvent> OwnCommits(List<StoredEvent> commits, string session, ClaudeCapture.HookInput h,
+                                               Func<DateTimeOffset, IReadOnlyList<TurnCapture.ToolCall>?>? readShellCalls = null)
+    {
+        var mine = commits.Where(c => c.Session == session).ToList();
+        if (mine.Count == 0) return commits;
+        IReadOnlyList<TurnCapture.ToolCall>? calls;
+        try { calls = (readShellCalls ?? (s => TurnCapture.ShellCallsSince(h.TranscriptPath, s)))(mine.Min(c => c.AtUtc) - OwnCommitSlack); }
+        catch (Exception) { calls = null; }
+        if (calls is null) return commits;
+        bool Names(string? text, string repo) =>
+            text is not null && Regex.IsMatch(text.Replace('\\', '/'), $@"(?<![\w.-]){Regex.Escape(repo)}(?![\w.-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        bool Made(StoredEvent c) => c.Repo is { Length: > 0 } repo && calls.Any(t =>
+            t.Command is { } cmd && GitCommitStep.IsMatch(cmd) && (Names(t.Cwd, repo) || Names(cmd, repo))
+            && (t.CompletedAt is null || t.CompletedAt >= c.AtUtc - OwnCommitSlack));
+        return commits.Where(c => c.Session != session || Made(c)).ToList();
     }
 
     /// <summary>The block reason: each commit (sha10, module, subject, paths) and the exact command to record what it taught.</summary>

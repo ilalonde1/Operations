@@ -114,6 +114,38 @@ public class K4Tests
         Assert.DoesNotContain("Vt7#kLm2pQ", r.GetString(4));   // Matched goes through SecretGuard.ForGuardLog
     }
 
+    // the lead, 26 Dec 22:2x: capture-check listed helpers' commits (same CLAUDE_CODE_SESSION_ID) as the lead's own
+    private static StoredEvent CommitEvent(int id, string repo, string? session, DateTimeOffset at) =>
+        new(id, at, "Operations", "commit", repo, "abcdef1234567890", "x.cs", null, null, "Ian Lalonde", session);
+
+    private static TurnCapture.ToolCall Shell(string command, string cwd, DateTimeOffset? done) =>
+        new TurnCapture.ToolCall(1, "t", "Bash", command, cwd, false, null, false, null) { CompletedAt = done };
+
+    [Fact]
+    public void OwnCommitsKeepsTheCallersCommitAndDropsAHelpersWithTheSameSession()
+    {
+        var s = "e40d5064-5977-48e4-a8b8-2077dc57e54a";
+        var t = new DateTimeOffset(2026, 12, 26, 22, 20, 0, TimeSpan.Zero);
+        var h = new ClaudeCapture.HookInput(s, "x.jsonl", "C:/VIsual Studio Projects/Framework", "Stop", null, null, null, null, null, null, null);
+        var own = CommitEvent(1, "Operations", s, t);            // the lead's: its own call ran git commit in Operations
+        var helper = CommitEvent(2, "Operations-fb", s, t);      // a worker's: same session id, a worktree the lead never committed in
+        var human = CommitEvent(3, "Operations", null, t);       // sessionless: kept as before
+        var calls = new[]
+        {
+            Shell("cd \"/c/VIsual Studio Projects/Operations\" && git add -A && git commit -q -F msg.txt", "C:/VIsual Studio Projects/Framework", t.AddSeconds(5)),
+            Shell("git -C \"/c/VIsual Studio Projects/Operations-fb\" log --oneline -3", "C:/VIsual Studio Projects/Framework", t.AddSeconds(9)),   // a read, no commit step
+        };
+        var kept = SessionCapture.OwnCommits(new List<StoredEvent> { own, helper, human }, s, h, _ => calls);
+        Assert.Equal(new[] { 1, 3 }, kept.Select(c => c.Id));
+        // MustRefuse twin: the helper's commit IS kept once the caller's own call committed in that worktree
+        var mine = SessionCapture.OwnCommits(new List<StoredEvent> { helper }, s, h,
+            _ => new[] { Shell("git -C \"C:/VIsual Studio Projects/Operations-fb\" commit -m x", "C:/VIsual Studio Projects/Framework", null) });
+        Assert.Single(mine);
+        // a call that finished before the commit made it is not its maker; no transcript keeps every commit (the old ask)
+        Assert.Empty(SessionCapture.OwnCommits(new List<StoredEvent> { own }, s, h, _ => new[] { Shell(calls[0].Command!, calls[0].Cwd!, t.AddMinutes(-5)) }));
+        Assert.Equal(2, SessionCapture.OwnCommits(new List<StoredEvent> { own, helper }, s, h, _ => null).Count);
+    }
+
     // 2
     [Fact]
     public void LiveACommitBlocksNamingTheShaAndTheRecordCommand()
