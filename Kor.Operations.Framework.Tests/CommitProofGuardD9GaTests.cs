@@ -1,4 +1,5 @@
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Enforce;
 using Xunit;
 
@@ -55,6 +56,52 @@ public sealed partial class CommitProofGuardTests
         Assert.Equal("R5", R5With(noTime));
         noTime.Git[TrailerFmt + A] = Fe;
         Assert.Null(R5With(noTime));
+    }
+
+    /// <summary>Review 7279: through kor enforce, an in-process worker (agent_id) is judged on ITS OWN transcript
+    /// (&lt;session&gt;/subagents/agent-&lt;id&gt;.jsonl), not the lead's transcript_path.</summary>
+    [Fact]
+    public void D9Ga_R5_ThroughTheHook_AWorkersOwnTranscriptIsRead()
+    {
+        var t = At.AddMinutes(-15);
+        string Line(object o) => System.Text.Json.JsonSerializer.Serialize(o);
+        string Stamp(DateTimeOffset d) => d.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+        var lead = $"{_t}/{Session}.jsonl";
+        File.WriteAllText(lead, Line(new { type = "user", timestamp = Stamp(t.AddMinutes(-30)), origin = new { kind = "human" }, message = new { role = "user", content = "go" } }) + "\n");
+        var agent = "a1b2c3d4e5f60718";
+        Directory.CreateDirectory($"{_t}/{Session}/subagents");
+        File.WriteAllLines($"{_t}/{Session}/subagents/agent-{agent}.jsonl", new[]
+        {
+            Line(new { type = "user", isSidechain = true, timestamp = Stamp(t.AddMinutes(-5)), message = new { role = "user", content = "your brief" } }),
+            Line(new { type = "assistant", isSidechain = true, timestamp = Stamp(t.AddSeconds(-5)), cwd = "C:/x/Operations-w1",
+                       message = new { role = "assistant", content = new object[] { new { type = "tool_use", id = "toolu_w1", name = "Bash", input = new { command = "cd \"/c/x/Operations-w1\" && git commit -q -m \"piece 1\"" } } } } }),
+            Line(new { type = "user", isSidechain = true, timestamp = Stamp(t.AddSeconds(3)),
+                       message = new { role = "user", content = new object[] { new { type = "tool_result", tool_use_id = "toolu_w1", content = "" } } } }),
+        });
+        var repo = Committed();
+        repo.Git[TrailerFmt + A] = Fe;   // the trailers alone would allow: only the transcript proves the parent is this worker's
+        string Hook(string? agentId)
+        {
+            using var db = BrainDb.OpenRolledBack();
+            using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+            var payload = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["hook_event_name"] = "PreToolUse", ["session_id"] = Session, ["cwd"] = $"{_t}/a", ["tool_name"] = "Bash", ["tool_input"] = new { command = Quoted },
+                ["transcript_path"] = lead, ["agent_id"] = agentId,
+            });
+            var output = new StringWriter();
+            Assert.Equal(0, Program.Run(new[] { "enforce", "--module", "Operations", "--hook", "--cache-dir", $"{_t}/cache", "--only", "commit-proof", "--no-log" },
+                () => payload, output, new StringWriter(), $"{_t}/hook.log", db, board));
+            return output.ToString();
+        }
+        Program.CommitProofWorld.Value = repo.World;
+        try
+        {
+            Assert.Contains("R5 ONE REVIEW PER RANGE", Hook(agent));      // MustRefuse: the worker's own commit-by-commit cycle
+            Assert.DoesNotContain("R5", Hook(null));                       // the lead: its transcript made no commit (the trailers differ)
+            Assert.DoesNotContain("R5", Hook("ffffffffffffffff"));         // no such worker file: the trailers decide (they differ)
+        }
+        finally { Program.CommitProofWorld.Value = null; }
     }
 
     private static readonly string Dd = new('d', 40);

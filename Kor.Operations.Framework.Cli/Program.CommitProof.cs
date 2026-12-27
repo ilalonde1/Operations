@@ -28,7 +28,12 @@ public static partial class Program
         if (r is null)
         {
             CommitProofGuard.Once? once;
-            try { once = CommitProofGuard.ReviewOnce(tool, input, cwd, CommitProofWorld.Value ?? CommitProofGuard.ReviewWorld.Live(board is null ? null : s => BoardTimeGuard.ReadRows(board, s), transcript)); }
+            // the transcript is the caller's OWN (kor enforce passes StallTranscript.PathFor: a worker's subagents/ file); a test seam
+            // that fakes no ShellCalls still reads it, so the hook path is tested end to end (review 7279)
+            var seam = CommitProofWorld.Value;
+            if (seam is { ShellCalls: null } && !string.IsNullOrEmpty(transcript))
+                seam = seam with { ShellCalls = since => Capture.TurnCapture.ShellCallsSince(transcript, since) };
+            try { once = CommitProofGuard.ReviewOnce(tool, input, cwd, seam ?? CommitProofGuard.ReviewWorld.Live(board is null ? null : s => BoardTimeGuard.ReadRows(board, s), transcript)); }
             catch (Exception e) { log(e); return false; }
             // D9 GA item 4: a lead's decision that let a third review run is logged under its own rule (its text opens with the
             // line, so the next review of that line counts from it)
