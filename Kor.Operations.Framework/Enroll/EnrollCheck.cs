@@ -147,7 +147,9 @@ public static class EnrollCheck
         new Hook("SessionStart kor start --part memory --page 1", "SessionStart", Array.Empty<string>(), "start", c => c.Opt("--part") == "memory"),
         // the RECORDS pages (the lead, 3 Nov) are checked after this list: all RecordsPages of them, unless the repo runs the SMALL
         // START (row 1893, RESET step 1, framework-84's ruling 10 Nov): kor recall --hook on UserPromptSubmit brings the records that
-        // match at the moment of acting instead of 4 pages at every start. A records --newest summary also wires them.
+        // match at the moment of acting instead of 4 pages at every start. A records --newest summary also wires them. Since 26 Dec
+        // (row 9680, RecallVariants.HookDefault = specific) the hook brings a record only when it shares 3+ rare words with the moment
+        // AND was written within a day of it, so most records past the newest 10 per kind reach a session only by a kor recall run.
         // --tag T alone is a board too (3 Nov: one product owner, tag-filtered board - the front-door repo's start)
         new Hook("SessionStart kor start --part board --owner ... (or --tag ...)", "SessionStart", Array.Empty<string>(), "start",
                  c => c.Opt("--part") == "board" && (c.Opt("--owner") is not null || c.Opt("--tag") is not null)),
@@ -319,14 +321,15 @@ public static class EnrollCheck
         var recall = calls.Any(c => c.Event == "UserPromptSubmit" && c.Verb == "recall" && c.Has("--hook"));
         // 1 Dec (row 2092 start-page, all 7 repos wired with --newest + recall): the records reach a session as complete pages,
         // or as the --newest summary TOGETHER with kor recall (the summary lists only the newest N per kind and sends the
-        // rest to recall). Recall alone (row 1893's small start) or --newest alone is a finding - each is half of the pair,
+        // rest to recall; since 26 Dec the hook brings only fresh, specific ones - row 9680 - so an older record needs a kor recall
+        // run, and this check proves the wiring only, not that a record arrives). Recall alone (row 1893's small start) or --newest alone is a finding - each is half of the pair,
         // and removing either one must be caught (EnrollCheckTests.RemovingAnyOneKorHookFailsNamingIt on the live settings).
         if (recDeclared == 0 && !newest)
             findings.Add($"missing SessionStart kor start --part records --newest 10 --hook (with UserPromptSubmit kor recall --hook; " +
                          $"or every page --part records --page 1..{RecordsPages} --pages {RecordsPages} --hook)");
         if (recDeclared == 0 && newest && !recall)
             findings.Add("missing UserPromptSubmit kor recall --hook: SessionStart kor start --part records --newest lists only the newest " +
-                         "records per kind and sends the rest to kor recall");
+                         "records per kind and sends the rest to kor recall (the hook brings only fresh, specific ones; an older record needs a kor recall run)");
         var recLost = Enumerable.Range(1, recDeclared).Where(p => !recPages.Contains(p)).ToList();
         if (newest && recPaged.Any(c => c.Has("--page") || c.Has("--pages")))
             findings.Add("SessionStart kor start --part records entries mix --newest and --page/--pages (choose one records start)");

@@ -280,6 +280,59 @@ public class BrainRecallTests
         foreach (var r in refs) Assert.DoesNotContain(r + " [", second);
     }
 
+    /// <summary>Review 6975: no test showed the DEFAULT hook (specific, row 9680) injecting a word result, so a default that dropped every
+    /// word result would pass. A fixture index (built here with BrainRecall.Words, as Build does): 300 filler rows, a record written an hour
+    /// ago and one written three days ago, both sharing ten rare words with the moment. The default injects the fresh record and not the
+    /// stale one; --variant base injects both. Does NOT cover: the live index's word frequencies.</summary>
+    [Fact]
+    public void TheDefaultHookInjectsAFreshRecordSharingRareWordsAndNotAStaleOne()
+    {
+        const string rare = "zephyr manifold reconciliation sprocket calibration quillwork marmalade obsidian turbine lattice";
+        var now = DateTimeOffset.UtcNow;
+        var docs = new List<(BrainRecall.Doc Doc, string Text)>
+        {
+            (new("#990001", 990001, false, "finding", "Framework", "fresh-rare", "the fresh rare record", "", now.AddHours(-1)), rare),
+            (new("#990002", 990002, false, "finding", "Framework", "stale-rare", "the stale rare record", "", now.AddDays(-3)), rare),
+        };
+        for (var i = 0; i < 300; i++)
+            docs.Add((new($"board row {i + 1}", i + 1, true, "open", "Framework", "", "filler", "", null), "alpha beta gamma delta epsilon theta iota kappa lambda omicron"));
+        var postings = new Dictionary<string, List<(int, int)>>(StringComparer.Ordinal);
+        var len = new int[docs.Count];
+        for (var i = 0; i < docs.Count; i++)
+        {
+            var words = BrainRecall.Words(docs[i].Text);
+            len[i] = words.Count;
+            foreach (var g in words.GroupBy(w => w, StringComparer.Ordinal))
+            {
+                if (!postings.TryGetValue(g.Key, out var list)) postings[g.Key] = list = new List<(int, int)>();
+                list.Add((i, g.Count()));
+            }
+        }
+        var dir = Path.Combine(Path.GetTempPath(), "kor-recall-default-fixture-" + Guid.NewGuid().ToString("N"));
+        var index = Path.Combine(dir, "index.txt");
+        BrainRecall.Save(new BrainRecall.Index
+        {
+            BuiltUtc = DateTime.UtcNow, Docs = docs.Select(d => d.Doc).ToList(), Len = len, AvgLen = Math.Max(1.0, len.Average()), Postings = postings,
+        }, index);
+        var before = Environment.GetEnvironmentVariable("KOR_RECALL_INDEX");
+        Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", index);
+        try
+        {
+            var moment = new { tool_name = "Bash", tool_input = new { command = "echo x", description = rare } };
+            var (dflt, _) = Hook("PreToolUse", moment, fromLocalIndex: true);
+            Assert.Contains("record #990001 [", dflt);
+            Assert.DoesNotContain("record #990002 [", dflt);
+            var (old, _) = Hook("PreToolUse", moment, fromLocalIndex: true, variant: "base");
+            Assert.Contains("record #990001 [", old);
+            Assert.Contains("record #990002 [", old);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", before);
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Fact]
     public void TheHookAddsNothingForACommandWithNoTopic()
     {

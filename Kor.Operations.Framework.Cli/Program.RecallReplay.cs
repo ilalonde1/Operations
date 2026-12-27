@@ -61,8 +61,10 @@ public static partial class Program
         var split = sample.GroupBy(x => x.Item.Session).ToDictionary(g => g.Key, g => g.First().Split, StringComparer.Ordinal);
         string SplitOf(string session) => split.GetValueOrDefault(session, "tuning");
         WriteJsonl(Path.Combine(outDir, "sample.jsonl"), sample.Select(x => new { pair = PairId(x.Item.Key, x.Item.Ref), split = x.Split, x.Item.Session, x.Item.Event, x.Item.Tool, x.Item.Ref, x.Item.Source }));
-        output.WriteLine($"LOGGED: {files.Count} transcripts, {attachments} recall attachments ({unjoined} not joined to a call), " +
-                         $"{repeated} moments repeated in an earlier transcript (counted once), {logged.Count} injected refs in " +
+        // review 6975: the counts on this line are of different populations, so each says which - attachments and unjoined are
+        // every transcript's, all time, before the merge; repeated is all time; the injected refs are merged and in the window
+        output.WriteLine($"LOGGED: {files.Count} transcripts; all time, before merging copies: {attachments} recall attachments ({unjoined} not joined to a call); " +
+                         $"all time: {repeated} moments repeated in an earlier transcript (counted once); merged and in the window: {logged.Count} injected refs in " +
                          $"[{(since == DateTime.MinValue ? "start" : since.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}, {(until == DateTime.MaxValue ? "end" : until.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))}) UTC, " +
                          $"{logged.Select(l => l.Key).Distinct().Count()} calls, {logged.Select(l => l.Session).Distinct().Count()} sessions; sample {sample.Count} (seed {seed}): " +
                          $"{sample.Count(x => x.Split == "held-back")} held-back in {split.Count(kv => kv.Value == "held-back")} sessions, {sample.Count(x => x.Split == "tuning")} tuning.");

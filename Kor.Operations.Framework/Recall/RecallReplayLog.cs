@@ -144,6 +144,10 @@ public static class RecallReplayLog
     /// <summary>Several transcripts read as one population, each call once (review 6965: a tool_use id or prompt key in two transcripts - a
     /// copied or forked session - made the replay's by-key map throw). The first transcript that holds a key keeps its moment and its logged
     /// refs; a later transcript's moment with the same key, and the refs logged against it there, are dropped and counted.
+    /// A TOOL CALL's key is its tool_use id, so a copy and a fork share it and are merged. A PROMPT's key is prompt:{session}:{line}
+    /// (<see cref="Read"/>), so it repeats only in an exact copy (same sessionId, same lines): a fork written under a new sessionId, or with
+    /// its lines shifted, keeps its copied prompts and their logged refs as new moments - counted twice - while its tool calls merge
+    /// (review 6975; RecallReplayLogTests.AForkMergesItsToolCallsButCountsItsCopiedPromptsTwice pins it).
     /// Same-class miss: a copy whose keys differ (a re-run that drew new ids) is two calls, as it would have been two hook moments.</summary>
     public static (List<Moment> Moments, List<Logged> Logged, int Repeated) Merge(IEnumerable<Transcript> reads)
     {

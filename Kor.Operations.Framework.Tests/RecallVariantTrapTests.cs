@@ -100,7 +100,7 @@ public class RecallVariantTrapTests
         return r;
     }
 
-    private void Show(string? variant,List<(string Trap, bool Caught, string Said)> r)
+    private void Show(string? variant, List<(string Trap, bool Caught, string Said)> r)
     {
         _out.WriteLine($"{variant}: {r.Count(x => x.Caught)} of {r.Count} traps caught ({string.Join(" ", r.Select(x => x.Trap + (x.Caught ? "+" : "-")))})");
         foreach (var x in r.Where(x => !x.Caught)) _out.WriteLine($"  {x.Trap} missed: {(x.Said.Length > 600 ? x.Said[..600] : x.Said)}");

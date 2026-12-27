@@ -14,9 +14,11 @@ namespace Kor.Operations.Framework.Cli;
 /// <c>kor recall "text" [--top N] [--as-of ISO-UTC] [--proposal] [--explain]</c>: the brain-wide ranking (<see cref="BrainRecall"/>) - every
 /// lane's live records and every owner's open board rows - with score and shared words, read fresh from the database.
 /// <c>kor recall --hook</c>: the moment-of-action hook. On UserPromptSubmit (the prompt) and PreToolUse (Bash, PowerShell, Write, Agent,
-/// SendMessage: <see cref="BrainRecall.MomentText"/>) it adds the top <c>--top</c> (default 3) results over the floor as additionalContext,
-/// each once per session; nothing over the floor, nothing added. With <c>--push-back</c> on Stop it runs <see cref="PushBack"/> on the reply
-/// and blocks once per key. The hook reads the LOCAL index file (<see cref="IndexPath"/>), never the database on the call: a file older than
+/// SendMessage: <see cref="BrainRecall.MomentText"/>) it adds the top <c>--top</c> (default 3) results over the floor that its variant keeps
+/// (<see cref="RecallVariants.HookDefault"/>, specific since 26 Dec: 3+ rare shared words and, a record, written within a day of the moment;
+/// <c>--variant base</c> is the floor alone) as additionalContext, each once per session; nothing kept, nothing added. With
+/// <c>--push-back</c> on Stop it runs <see cref="PushBack"/> on the reply and blocks once per key, logging each refusal as one
+/// oversight.GuardRefusal row (<see cref="PushBack.GuardName"/>; not with <c>--no-log</c>). The hook reads the LOCAL index file (<see cref="IndexPath"/>), never the database on the call: a file older than
 /// <see cref="IndexFreshFor"/> is still used, and a detached <c>kor recall --rebuild</c> is started to refresh it (so a record or board row is
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
 /// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run of both over a real transcript on the same index - bytes added per call,
@@ -58,7 +60,7 @@ public static partial class Program
         output.WriteLine($"KOR RECALL - every lane's live records ({ix.Docs.Count(d => !d.Board)}, copies kept once) + every owner's open board rows ({ix.Docs.Count(d => d.Board)}); " +
                          $"BM25 on shared words; {(asOf is null ? "now" : "as of " + asOf.Value.ToString("O", CultureInfo.InvariantCulture))}.");
         output.WriteLine($"WORDS: {string.Join(" ", BrainRecall.QueryWords(text).Take(40))}");
-        output.WriteLine($"RESULTS: {ranked.Count} matched; top {Math.Min(top, ranked.Count)} below. The hook shows only score >= {BrainRecall.MinScore} on >= {BrainRecall.MinTermsHit} words.");
+        output.WriteLine($"RESULTS: {ranked.Count} matched; top {Math.Min(top, ranked.Count)} below. The hook shows only score >= {BrainRecall.MinScore} on >= {BrainRecall.MinTermsHit} words, and by default (specific) only results sharing >= {RecallVariants.SpecificWords} rare words and, a record, written within {RecallVariants.SpecificAgeDays} day of the moment.");
         foreach (var r in ranked.Take(top))
             output.WriteLine($"{r.Score.ToString("0.0", CultureInfo.InvariantCulture)} [{string.Join(",", r.Hit.Take(10))}] {BrainRecall.Line(r, 600)[2..]}");
         if (o.Get("--explain") is not null) output.WriteLine($"TIME: index built from the database {built} ms, ranked {clock.ElapsedMilliseconds - built} ms.");

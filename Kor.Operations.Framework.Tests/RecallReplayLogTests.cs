@@ -64,6 +64,33 @@ public class RecallReplayLogTests
         finally { Directory.Delete(dir, true); }
     }
 
+    /// <summary>Review 6975: a FORK, not a copy - the same lines under a new sessionId, plus a call after the fork. Its tool calls share
+    /// their tool_use ids with the parent and merge; its copied prompt's key (prompt:{session}:{line}) is new, so that prompt and its logged
+    /// ref are counted a second time. Pins the miss RecallReplayLog.Merge states; a change that fixes it changes this test.</summary>
+    [Fact]
+    public void AForkMergesItsToolCallsButCountsItsCopiedPromptsTwice()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kor-replaylog-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var a = Path.Combine(dir, "a.jsonl");
+            var b = Path.Combine(dir, "b.jsonl");
+            File.WriteAllLines(a, Fixture());
+            var after = Line(new { type = "assistant", sessionId = "s2", timestamp = "2026-12-20T10:01:00Z",
+                                   message = new { role = "assistant", content = new object[] { new { type = "tool_use", id = "toolu_C", name = "Bash", input = new { command = "git status" } } } } });
+            File.WriteAllLines(b, Fixture().Select(l => l.Replace("\"sessionId\":\"s1\"", "\"sessionId\":\"s2\"")).Append(after));
+            var (moments, logged, repeated) = RecallReplayLog.Merge(new[] { RecallReplayLog.Read(a), RecallReplayLog.Read(b) });
+            Assert.Equal(1, repeated);                                                        // toolu_A only
+            Assert.Single(moments, m => m.Key == "toolu_A");
+            Assert.Single(moments, m => m.Key == "toolu_C");                                  // the call after the fork is its own
+            Assert.Equal(2, moments.Count(m => m.Event == "UserPromptSubmit"));               // the copied prompt: counted twice
+            Assert.Equal(2, logged.Count(l => l.Ref == "record #157008"));                    // and its logged ref with it
+            Assert.Single(logged, l => l.Ref == "board row 1647");                            // a tool call's refs: once
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     private static string[] Fixture()
     {
         var head = BrainRecall.HookHead;

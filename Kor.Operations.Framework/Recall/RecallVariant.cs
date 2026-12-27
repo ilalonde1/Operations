@@ -3,16 +3,18 @@ namespace Kor.Operations.Framework.Recall;
 /// <summary>
 /// Board row 9680 (plan item C8): the recall hook's design variants, one code path for the live hook (<c>kor recall --hook --variant V</c>)
 /// and the replay (<c>kor recall --replay ... --variant V</c>), so a variant measured is the variant that would run.
-///   base         today's hook: the top <c>--top</c> results over the floor on 3+ shared words, plus the job fix list.
+///   base         the hook before 26 Dec (<c>--variant base</c>): the top <c>--top</c> results over the floor on 3+ shared words, plus the job fix list.
 ///   current      a word result is shown only when one of its shared words NAMES a thing (<see cref="BrainRecall.Names"/>: a row, a job, a
 ///                record id, 150k) that the session's own prompts named before this moment (the current job or row).
 ///   cited        a record is shown only when an open board row cites it (#id in its What or DoneWhen); open board rows themselves as base.
 ///   prompt-only  nothing on PreToolUse at all (word results and job lists), only on UserPromptSubmit. Loses traps A and D by
 ///                construction (both are Bash moments) and the job fix list of a worked job (a Bash or Write moment).
-///   specific     a word result is shown only when it shares 3+ RARE words with the moment (each in at most 40 indexed docs; a year is
-///                not one) and, a record, was written (or last updated) within a day of the moment; open board rows need the rare words only.
+///   specific     THE LIVE HOOK'S DEFAULT since 26 Dec (<see cref="RecallVariants.HookDefault"/>): a word result is shown only when it
+///                shares 3+ RARE words with the moment (each in at most 40 indexed docs; a year is not one) and, a record, was written
+///                (or last updated) within a day of the moment; open board rows need the rare words only.
 ///   specific-week the same within 7 days. Both chosen on the tuning part only (<see cref="SpecificWords"/>).
-/// Job fix lists (<see cref="JobAsks"/>) are not word results and are kept by every variant but prompt-only.
+/// Job fix lists (<see cref="JobAsks"/>; since D9 only the standing-asks line on the hook) are not word results and are kept by every
+/// variant but prompt-only.
 /// </summary>
 public enum RecallVariant { Base, Current, Cited, PromptOnly, Specific, SpecificWeek }
 
