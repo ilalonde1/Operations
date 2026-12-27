@@ -37,6 +37,10 @@ namespace Kor.Operations.Framework.Recall;
 /// went against it. Measured in the 27 Dec replay (60 sampled of 138 candidates, seed 20261227): a question call $0.176 mean
 /// (13 calls, $0.25 most), a done-only call $0.063 mean (44 calls); reader 5.8 s median, 3 of 60 over 9 s, 1 of 60 timed out.
 ///
+/// KNOWN MISS RATE, AND A PROMPT TRIED AND NOT SHIPPED (27 Dec): the reader is not stable on a partial conflict. The 27 Dec 12:43
+/// question-routing reply, against #141720 and #132943, was refused in 5 of 11 runs of this prompt (5 passed, 1 timed out). A part (b)
+/// that refuses on any pull against an unnamed decision refused it 10 of 10, but over the question replies 7 of its 18 refused
+/// replies were wrong or disputed between two judges (bar: under a quarter), so this prompt stayed.
 /// DOES NOT: judge a reply in a turn opened by a peer session, a SubagentStop, or a reply written after any
 /// Stop hook's refusal (stop_hook_active); see a done claim worded outside <see cref="DoneWord"/> ("it works", "all green") or a
 /// request without '?' ("Tell me which you want."); give the reader tool output past <see cref="FreshTurnChars"/> (it is told how
