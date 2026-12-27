@@ -364,13 +364,14 @@ public static partial class PushBack
 
     public static Verdict Decide(string reply, IReadOnlyList<BrainRecall.Ranked> ranked, ISet<string> alreadyRefused,
         IReadOnlyList<WholeEv>? history = null, Func<UndoneTarget, UndoneDocument?>? undoneLookup = null, int beforeLine = int.MaxValue,
-        bool questionsToIan = true)
+        bool questionsToIan = true, Action<Exception>? undoneFault = null)
     {
         // RULE 6 is judged on short replies too ("Done." after a stop); RULE 7 on any reply holding a question.
         if (undoneLookup is not null)
         {
-            // Review 6985: a database fault in rule 6's lookup skips rule 6 alone (logged), not rules 1-4 and 7, which need no
-            // live database. `kor recall --replay --push-back` calls UndoneRefusal directly and still fails on it.
+            // Review 6985: a database fault in rule 6's lookup skips rule 6 alone, not rules 1-4 and 7, which need no live database.
+            // B6 round 2: the fault goes to undoneFault (the live hook writes it to its error log, so rule 6 cannot switch itself off
+            // unnoticed), stderr when none is given. `kor recall --replay --push-back` calls UndoneRefusal directly and still fails on it.
             try
             {
                 var undone = UndoneRefusal(reply ?? "", UndoneTargets(history ?? Array.Empty<WholeEv>(), beforeLine), alreadyRefused, undoneLookup);
@@ -378,7 +379,8 @@ public static partial class PushBack
             }
             catch (Exception e) when (e is System.Data.Common.DbException or InvalidOperationException or TimeoutException)
             {
-                Console.Error.WriteLine("kor recall push-back: rule 6 skipped, lookup failed: " + e.Message);
+                if (undoneFault is not null) undoneFault(e);
+                else Console.Error.WriteLine("kor recall push-back: rule 6 skipped, lookup failed: " + e.Message);
             }
         }
         if (questionsToIan)

@@ -35,7 +35,7 @@ public static partial class Program
     /// <summary>The index file; KOR_RECALL_INDEX overrides it (tests of the lock and the fallback use their own temporary file).</summary>
     internal static string IndexPath => Environment.GetEnvironmentVariable("KOR_RECALL_INDEX") is { Length: > 0 } p ? p : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KOR", "kor-recall", "index.txt");
 
-    private static int RecallVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board)
+    private static int RecallVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string? hookErrorLog = null)
     {
         if (o.Get("--module") is not null) return ModuleRecallVerb(o, output, db);
         if (o.Positional.ElementAtOrDefault(1) == "--rebuild" || o.Get("--rebuild") is not null) return RecallRebuild(output, db, board);
@@ -44,7 +44,7 @@ public static partial class Program
                 : o.Get("--push-back") is not null ? RecallSearchReplay(replay, o.Int("--last"), output, db, board)
                 : RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
         if (o.Get("--job") is { } job) return RecallJob(job, output, db, board);
-        if (hook) return RecallHook(o, stdin, output, db, board);
+        if (hook) return RecallHook(o, stdin, output, db, board, hookErrorLog);
         var text = o.Positional.ElementAtOrDefault(1);
         if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("recall needs the text: kor recall \"<what you are about to do>\" [--top N], or --module M for the pilot");
         var top = o.Get("--top") is null ? 10 : o.Int("--top") ?? throw new ArgumentException($"--top takes a whole number, not '{o.Get("--top")}'");
@@ -153,7 +153,7 @@ public static partial class Program
         File.AppendAllLines(p, keys.Select(k => prefix + k));
     }
 
-    private static int RecallHook(Options o, Func<string?> stdin, TextWriter output, BrainDb? db, BrainDb? board)
+    private static int RecallHook(Options o, Func<string?> stdin, TextWriter output, BrainDb? db, BrainDb? board, string? hookErrorLog = null)
     {
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) return 0;
@@ -186,20 +186,44 @@ public static partial class Program
         if (string.IsNullOrWhiteSpace(text)) return 0;
         if (ev is "Stop" or "SubagentStop")
         {
-            // Rules 6 and 7 judge short replies ("Done." after a stop), so no length gate here; Decide keeps it for rules 1-4.
             if (o.Get("--push-back") is null || stopActive) return 0;
+            var hasTranscript = !string.IsNullOrEmpty(transcript) && File.Exists(transcript);
+            // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
+            static int Cut(List<WholeEv> events, string reply)
+            {
+                var at = events.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == reply);
+                var line = at >= 0 ? events[at].Line : int.MaxValue;
+                if (at >= 0) events.RemoveRange(at, events.Count - at);
+                return line;
+            }
+            // B6 round 2 (row 2318): rule 6 (Stop only, review 6985) opens the whole transcript only when the turn that ends holds a
+            // stop, drop or withdrawal. First a bounded tail read (WholeTranscript.TailBytes) of the turn; no target there and every
+            // other Stop costs what it did before ee96514e. A turn that began before the tail is logged: its earlier calls go unread.
+            var undone = false;
+            if (ev == "Stop" && hasTranscript)
+            {
+                var tail = TurnTail(transcript!);
+                var tailBefore = Cut(tail, text);
+                undone = PushBack.UndoneTargets(tail, tailBefore).Count > 0;
+                if (!undone && !tail.Any(e => e.Kind == WholeKind.Prompt && e.Tool == "human") && hookErrorLog is not null)
+                    LogHookError(hookErrorLog, o, new InvalidDataException(
+                        $"rule 6: the turn began before the last {WholeTranscript.TailBytes >> 20} MB of {transcript}; its earlier calls were not read"));
+            }
+            // Rules 1-4 and 7 keep their own length gate (in Decide, and here before ee96514e); rule 6 judges "Done." after a stop.
+            if (!undone && text.Length < PushBack.MinReplyChars) return 0;
             var proposal = PushBack.ProposalText(text);
             var ranked = proposal.Length == 0 ? new List<BrainRecall.Ranked>() : BrainRecall.Rank(proposal, HookIndex(BrainRecall.QueryWords(proposal), db, board));
-            // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session: rule 6 reads the turn's calls, rule 7 its prompt. Cost measured 26 Dec on the largest transcript (35 MB): 0.39 s per Stop, against 0.15 s when not read.
-            // Exclude the current reply (and anything after it): it cannot supply its own historical exemption or a future search.
-            var history = !string.IsNullOrEmpty(transcript) && File.Exists(transcript) ? WholeTranscript.ReadAll(transcript) : new List<WholeEv>();
-            var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
-            var beforeLine = current >= 0 ? history[current].Line : int.MaxValue;
-            if (current >= 0) history.RemoveRange(current, history.Count - current);
+            // WholeTranscript owns prompt origins, sidechains and tool IDs. Read the whole session for the exact-repeat exemption.
+            // Rule 7 (row 2318) needs the turn's prompt only when the reply holds a question that is not Ian's.
+            var routed = ev == "Stop" && PushBack.Questions(text).Any(q => q.Owner != PushBack.QuestionOwner.Ian);
+            var history = (undone || routed || PushBack.BuildProposals(text).Count > 0 || PushBack.ReadClaims(text).Count > 0) && hasTranscript
+                ? WholeTranscript.ReadAll(transcript!) : new List<WholeEv>();
+            var beforeLine = Cut(history, text);
             var ledger = ReadLedger(session, "refuse ");
             var before = ledger.ToHashSet();
             // rule 7 only on Stop: a helper's reply (SubagentStop) goes to its lead, not to Ian
-            var v = PushBack.Decide(text, ranked, ledger, history, ev == "Stop" ? UndoneLookup(db, board) : null, beforeLine, questionsToIan: ev == "Stop");   // rules 6 and 7 on Stop only (review 6985)
+            var v = PushBack.Decide(text, ranked, ledger, history, undone ? UndoneLookup(db, board) : null, beforeLine, questionsToIan: ev == "Stop",
+                undoneFault: e => { if (hookErrorLog is not null) LogHookError(hookErrorLog, o, new InvalidOperationException("rule 6 skipped, lookup failed: " + e.Message, e)); });
             if (ledger.Count != before.Count) AddLedger(session, "refuse ", ledger.Except(before));   // rule 6 keeps a satisfied turn satisfied
             if (!v.Refuse) return 0;
             AddLedger(session, "refuse ", new[] { v.Key! });
@@ -326,6 +350,29 @@ public static partial class Program
             if (events[i].Kind == WholeKind.Prompt) return true;
             else if (events[i].Kind is WholeKind.Call or WholeKind.Text) return false;
         return true;
+    }
+
+    /// <summary>Rule 6's cheap first look (B6 round 2): the end of the transcript, growing 256 KB, 2 MB, then
+    /// <see cref="WholeTranscript.TailBytes"/>, until it holds a human prompt (the turn's start) or the whole file. Lines are numbered back
+    /// from the end (-1 = the last; no newline count of the file before the tail), which is all <see cref="PushBack.UndoneTargets"/> needs
+    /// to find this turn's calls. Measured 26 Dec on the largest Framework transcript (35 MB): see the B6 progress file.</summary>
+    private static List<WholeEv> TurnTail(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var len = fs.Length;
+        foreach (var size in new[] { 256L << 10, 2L << 20, WholeTranscript.TailBytes })
+        {
+            var take = Math.Min(len, size);
+            fs.Seek(len - take, SeekOrigin.Begin);
+            var buf = new byte[take];
+            fs.ReadExactly(buf, 0, (int)take);
+            var lines = System.Text.Encoding.UTF8.GetString(buf).Split('\n').ToList();
+            if (take < len && lines.Count > 0) lines.RemoveAt(0);   // a cut first line is not JSON
+            if (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
+            var events = WholeTranscript.Parse(lines, -1);
+            if (take >= len || size == WholeTranscript.TailBytes || events.Any(e => e.Kind == WholeKind.Prompt && e.Tool == "human")) return events;
+        }
+        return new List<WholeEv>();
     }
 
     /// <summary>Rule 6's SELECT-only reader of a touched row or record, cached per target. Opened only when a turn has a stop, drop or

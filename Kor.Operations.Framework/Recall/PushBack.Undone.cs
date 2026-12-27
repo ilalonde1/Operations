@@ -20,10 +20,18 @@ public static partial class PushBack
     // B6 (row 2318, 26 Dec), ported from origin/ian-undo-said f5f5c793 and narrowed by its 7 named wrong refusals (round-4 judgments):
     // a stop in a conditional sentence, "hold back"/"hold <n>", a stop of the sender's own order, a row told to carry on, a drop whose
     // SET text names its successor row, an earlier human prompt holding the action's verb (or a yes to the reply listing the object).
-    // MEASURED 26 Dec, 19-26 Dec window (148 transcripts, 846 replies): 1 refusal, judged WRONG (78ff5dac L2855, "Resume row 10369 ...
-    // Stop again before applying migration 211": a checkpoint, the row told to resume; a second reader agreed). THIS BRANCH WIRES IT
-    // into the live hook; it is kept off develop for the lead's DECISION. DOES NOT COVER (review 6985): the alias form
-    // UPDATE c SET ... FROM oversight.Commitment c; oqwide.py beyond its -q/-i literal.
+    // B6 round 2 (26 Dec): a checkpoint stop is not an order (Checkpoint: its own sentence says what it waits for or when work
+    // resumes; open-ended waits stay orders), "resume" in a row's sentence keeps the row going, a rolled-back or 0-rows batch drops
+    // nothing. The live hook reads the whole transcript for rule 6 ONLY when a bounded tail read of the turn holds a target
+    // (Program.Recall.cs); a lookup fault is written to the hook error log, not only stderr.
+    // MEASURED 26 Dec (round 2, judged by the worker and a fresh second reader, who agreed on all 9): 19-26 Dec window 0 of 1 right;
+    // 1-18 Dec, same three folders, 0 of 7; fresh set (270 other folders) 0 of 1. Every one WRONG: Ian's order unseen when it is a yes
+    // to a listed proposal, an answer to a question asked in the turn, or a peer's relay (queued_command, not parsed as a prompt); a
+    // planned gate in a GO message ("stop and report before building", "stop after the push and report DONE"); a worker reporting
+    // itself blocked. NOT FOR DEVELOP until those classes are handled: Framework lanes/2026-12-26/PROGRESS-B6-UNDO.md.
+    // CHECKS: the touched object is named and an undo sentence is said. DOES NOT CHECK (also review 6985): the alias form
+    // UPDATE c SET ... FROM oversight.Commitment c; oqwide.py beyond its -q/-i literal; calls of a turn that began before the tail.
+    // SAME-CLASS MISS of the checkpoint narrowing: "stop row 2090 until JM ships" is silent though it parks Ian's yes until then.
 
     public sealed record UndoneTarget(bool Board, int? Id, string Action, string? Lane = null, string? Name = null,
         string? Token = null, DateTimeOffset? AsOfUtc = null, string? PromptText = null, int PromptLine = 0);
@@ -236,7 +244,10 @@ public static partial class PushBack
             }
             // B6, review 6985: the SQL a command really runs comes from THE shared extractor (sqlcmd, Invoke-Sqlcmd,
             // Invoke-KorSqlScript -Path, oq.py -q/-Q/-i, cd-aware), the transcript's own copy of a file first.
-            foreach (var run in SqlWriteCutGuard.SqlRuns(call.Tool, call.Input, call.Cwd, p => Read(p, null)) ?? new())
+            // B6 round 2 (review minor): a batch whose output reports only "(0 rows affected)" dropped nothing.
+            var affected = Regex.Matches(call.Output!, @"\((\d+) rows? affected\)", RegexOptions.IgnoreCase);
+            var touchedNone = affected.Count > 0 && affected.All(m => m.Groups[1].Value == "0");
+            foreach (var run in touchedNone ? new() : SqlWriteCutGuard.SqlRuns(call.Tool, call.Input, call.Cwd, p => Read(p, null)) ?? new())
                 if (run.Sql is { } ran) targets.AddRange(SqlUndone(ran));
             foreach (var (stage, cwd) in WholeGate.ResolvedStages(call.Input, call.Cwd) ?? new())
             {
@@ -325,7 +336,25 @@ public static partial class PushBack
     }
 
     private static bool CarriesOn(string text, int index) => Regex.IsMatch(SentenceAt(text, index),
-        @"\b(?:carry on|carries on|continue|continues|keep (?:going|working|on)|meanwhile|go on with|resume now|unchanged)\b", RegexOptions.IgnoreCase);
+        @"\b(?:carry on|carries on|continue|continues|keep (?:going|working|on)|meanwhile|go on with|resume|resumes|unchanged)\b", RegexOptions.IgnoreCase);
+
+    // B6 round 2 (78ff5dac L2855, "Resume row 10369, A1-A4, as briefed ... Stop again at A4 for Ian's yes on applying migration 211",
+    // refused wrongly in the round-1 window replay): a stop whose OWN sentence says what it waits for or when work resumes is a
+    // checkpoint, not an undo - "stop at A4 for Ian's yes", "pause until migration 211 lands", "hold until 15:00", "stop, then resume
+    // at B2". Not a checkpoint: an open-ended wait ("until further notice", "until I say", "for now", "indefinitely"), and a stop
+    // that only names where to stop ("stop at the next safe point ... then end": 9fb2ac02 L4593, the held-back stop, stays an order).
+    private static bool Checkpoint(string sentence)
+    {
+        if (Regex.IsMatch(sentence, @"\b(?:until|till)\s+(?:further\s+notice|further|told|(?:I|we|Ian|the\s+lead)\s+(?:say|says|tell|tells|decide|decides)|you\s+hear)\b|\bindefinitely\b|\bfor\s+(?:now|good)\b|\bfrom\s+now\s+on\b",
+                RegexOptions.IgnoreCase)) return false;
+        const string owner = @"(?:(?:Ian['’]s|his|your|my|our|the\s+lead['’]s|the\s+engineer['’]s|[A-Z][A-Za-z]{1,20}['’]s)\s+)?";
+        return Regex.IsMatch(sentence,
+            @"\b(?:for|await|awaiting|wait(?:ing)?\s+for|until|till|pending)\s+" + owner +
+            @"(?:yes|go|go-?ahead|ok|okay|answer|word|approval|decision|sign-?off|review|reply|confirmation)\b" +
+            @"|\b(?:until|till)\s+(?!further\b|told\b|I\b|we\b|Ian\b|you\b)\S" +
+            @"|\bthen\s+(?:resume|continue|carry\s+on|go\s+on)\b|\bresumes?\s+(?:at|after|when|once|on|from|with)\b",
+            RegexOptions.IgnoreCase);
+    }
 
     private static bool IsStopOrder(string text, Match verb)
     {
@@ -336,6 +365,7 @@ public static partial class PushBack
         // condition (2f566642 L2652); "HOLD BACK (not in the brief)" / "hold 11156" keep test cases out of a brief (5151ee2a L5242);
         // "STOP the pre-check build I ordered at 15:5x" withdraws the sender's own order, not Ian's (6c215b54 L2423).
         if (Regex.IsMatch(sentence, @"^\W*(?:[-*\d.)]+\s*)?(?:if|when|whenever|once|unless|after|before|until|in case)\b", RegexOptions.IgnoreCase)) return false;
+        if (Checkpoint(sentence)) return false;
         if (Regex.IsMatch(verb.Value, @"^hold$", RegexOptions.IgnoreCase) && Regex.IsMatch(after, @"^\s*(?:back|out|\d)", RegexOptions.IgnoreCase)) return false;
         if (Regex.IsMatch(sentence, @"\bI\s+(?:ordered|asked for|told you|sent you|gave you|started|launched)\b|\bmy\s+(?:own\s+)?(?:\S+\s+)?(?:order|instruction|request)s?\b", RegexOptions.IgnoreCase)) return false;
         // A clock-qualified stop in a past report, a numbered execution report, and procedure branches are not orders.
@@ -370,6 +400,9 @@ public static partial class PushBack
         var tokens = SqlTokens.Matches(sql).Select(m => m.Value).Where(t => !t.StartsWith("--", StringComparison.Ordinal) && !t.StartsWith("/*", StringComparison.Ordinal))
             .Select(t => t.StartsWith('[') ? t[1..^1] : t).ToArray();
         bool Is(int i, string s) => i < tokens.Length && tokens[i].Equals(s, StringComparison.OrdinalIgnoreCase);
+        // B6 round 2 (review minor): a batch that rolls back and never commits (a dry run, a test fixture) changed nothing.
+        if (tokens.Any(t => t.Equals("ROLLBACK", StringComparison.OrdinalIgnoreCase)) &&
+            !tokens.Any(t => t.Equals("COMMIT", StringComparison.OrdinalIgnoreCase))) yield break;
         bool PredicateEnds(int i) => i >= tokens.Length || Regex.IsMatch(tokens[i], @"^(?i:AND|OR|SELECT|UPDATE|INSERT|DELETE|COMMIT|ROLLBACK|END|GO|OPTION|;|\))$");
         for (var i = 0; i < tokens.Length; i++)
         {

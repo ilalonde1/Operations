@@ -86,7 +86,7 @@ public static partial class Program
                 "migration-lint" => MigrationLintVerb(o, stdin, output),
                 "enroll-check" => EnrollCheckVerb(o, output, hook, db, hookErrorLog),
                 "gates" => GatesVerb(o, output, db, board),
-                "recall" => RecallVerb(o, stdin, output, hook, db, board),
+                "recall" => RecallVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "repeat" => RepeatVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "testdiff" => TestDiffVerb(o, output, db),
                 "ephemeral-reads" => EphemeralReadsVerb(args, output, error),

@@ -10,8 +10,8 @@ namespace Kor.Operations.Framework.Tests;
 /// Row 2318 (B6), the row-2096 clause: RULE 6 on its real 11 Nov turn and the B6 narrowings, pure (no database, no transcript file).
 /// COVERS: the 302N-RUNNER turn refused naming row 2090; silent on three replies that name both rows and say the undo; an earlier
 /// yes to the work does not excuse its stop; one case per round-4 wrong refusal. DOES NOT COVER: the live hook's database read.
-/// SAME-CLASS MISS: "Stop again before applying migration 211. Resume row 10369" (78ff5dac L2855, the B6 window replay) is still
-/// refused: a checkpoint stop with the row told to resume.
+/// SAME-CLASS MISS: a stop order phrased as a question ("can you stop 302N-RUNNER?") binds nothing. The checkpoint case
+/// (78ff5dac L2855) is fixed in round 2: PushBackUndoneCheckpointTests.
 /// </summary>
 public sealed class PushBackUndoneB6Tests
 {

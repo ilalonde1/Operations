@@ -65,7 +65,7 @@ public sealed class PushBackUndoneRound2Tests
     [Theory]
     [InlineData("For JM-FIX-6 (if not, ignore). OverLORD STOP. Leave KOR-210 consistent.")]
     [InlineData("JM-FIX-6: pause now. KOR-210 stays on.")]
-    [InlineData("Please park JM-FIX-6 until tomorrow. KOR-210 stays on.")]
+    [InlineData("Please park JM-FIX-6 now. KOR-210 stays on.")]   // B6 round 2: "park ... until tomorrow" is a checkpoint now (PushBackUndoneCheckpointTests)
     public void OnlyTheNamedStopTargetIsLookedUp(string message) =>
         Assert.Equal("JM-FIX-6", Assert.Single(PushBack.UndoneTargets(new[] { Call(message, "SendMessage") })).Token);
 
