@@ -15,9 +15,12 @@ namespace Kor.Operations.Framework.Recall;
 ///
 /// TRIGGER, mechanical (<see cref="FreshShape"/>): the reply that ENDS a turn in Ian's session opened by his prompt or by a
 /// worker's task-notification (<see cref="JudgedOpener"/>; a peer session's message, a slash command or a Stop hook's feedback
-/// is not judged) and (a) states, outside quotes and code, that something is done / live / fixed / closed / shipped / installed /
+/// is not judged, but for the peer rule below) and (a) states, outside quotes and code, that something is done / live / fixed / closed / shipped / installed /
 /// pushed / merged / approved / on develop, or that the session read back / checked / verified it (<see cref="DoneWord"/>; a
-/// question, a negation or a future/conditional clause is not a claim), or (b) asks Ian a question (a '?' sentence of its prose).
+/// question, a negation or a future/conditional clause is not a claim), or (b) asks Ian a question (a '?' sentence of its prose) or
+/// puts a recommendation to him without one (<see cref="Recommends"/>). THE PEER RULE (27 Dec, with (b)'s recommendation: the two shapes only
+/// the cut rule 1 saw): in a turn a peer session opened, a reply that asks or recommends is judged on (b) alone - it is on Ian's screen;
+/// its done claims are not judged there.
 /// Anything else is untouched. (a) is exempt from <see cref="MinReplyChars"/>: "Done, it's live." is judged.
 /// THE POINTER CHECK FIRST, free (a lookup, not the reader): the pointers a done-claim reply names (<see cref="BoardClose.Pointers"/>:
 /// labelled commits, records, review rows, board rows, GuardRefusals) through <see cref="BoardClose.Judge"/>; what it found (each
@@ -37,11 +40,14 @@ namespace Kor.Operations.Framework.Recall;
 /// went against it. Measured in the 27 Dec replay (60 sampled of 138 candidates, seed 20261227): a question call $0.176 mean
 /// (13 calls, $0.25 most), a done-only call $0.063 mean (44 calls); reader 5.8 s median, 3 of 60 over 9 s, 1 of 60 timed out.
 ///
+/// THE TWO SHAPES OF 27 DEC, MEASURED on 20 replies rule 1 had refused ($3.55): of the 12 judged right, 7 refused, 5 passed (nothing refuses those five
+/// now); of 8 judged wrong, 5 passed and 3 were refused on other grounds (2 unbacked claims, 1 decision named and asked again). Judged replies
+/// since 20 Dec in Framework, Operations and KOR.Drafter go from 524 to 544 of 1,041.
 /// KNOWN MISS RATE, AND A PROMPT TRIED AND NOT SHIPPED (27 Dec): the reader is not stable on a partial conflict. The 27 Dec 12:43
 /// question-routing reply, against #141720 and #132943, was refused in 5 of 11 runs of this prompt (5 passed, 1 timed out). A part (b)
 /// that refuses on any pull against an unnamed decision refused it 10 of 10, but over the question replies 7 of its 18 refused
 /// replies were wrong or disputed between two judges (bar: under a quarter), so this prompt stayed.
-/// DOES NOT: judge a reply in a turn opened by a peer session, a SubagentStop, or a reply written after any
+/// DOES NOT: judge a done claim in a turn opened by a peer session, a SubagentStop, or a reply written after any
 /// Stop hook's refusal (stop_hook_active); see a done claim worded outside <see cref="DoneWord"/> ("it works", "all green") or a
 /// request without '?' ("Tell me which you want."); give the reader tool output past <see cref="FreshTurnChars"/> (it is told how
 /// many calls were cut) or anything from earlier turns; know, beyond Ian's Office-wide decisions (all given), more than the
@@ -81,6 +87,16 @@ public static partial class PushBack
     /// lead's reply to it is on Ian's screen, and the 26 Dec "I read back" claim was one). A peer session's message is not.</summary>
     public static bool JudgedOpener(string? kind) => kind is "human" or "task-notification";
 
+    /// <summary>What of a reply is judged, by who opened its turn: all of it (<see cref="JudgedOpener"/>); only what it asks Ian or
+    /// recommends to him, in a turn a peer session opened; else nothing.</summary>
+    public static FreshCase Judged(string? opener, FreshCase shape) =>
+        JudgedOpener(opener) ? shape : new FreshCase(Array.Empty<string>(), opener == "peer" ? shape.Asks : Array.Empty<string>());
+
+    // A proposal put to Ian in a statement: the only forms the 12 right refusals of the cut rule 1 used without a '?' (its other
+    // words - options, my plan, want me to - came with one, or carried only wrong refusals).
+    private static readonly Regex Recommends = new(
+        @"(?i)\b(?:my recommendation|I(?:['’]d|\s+would)?\s+(?:recommend|propose)|the fix is to)\b", RegexOptions.CultureInvariant);
+
     public sealed record FreshCase(IReadOnlyList<string> Done, IReadOnlyList<string> Asks)
     {
         public bool Any => Done.Count > 0 || Asks.Count > 0;
@@ -95,6 +111,7 @@ public static partial class PushBack
             foreach (var s in Regex.Split(line, @"(?<=[.!?])\s+").Select(x => Regex.Replace(x, @"^[\s\-*>\d.)]+|\*\*", "").Trim()).Where(x => x.Length > 0))
             {
                 if (s.EndsWith('?')) { asks.Add(s); continue; }
+                if (Recommends.IsMatch(s)) asks.Add(s);   // and it may claim something done too
                 if (Regex.IsMatch(s, @"(?i)^(?:once|if|when|whenever|until|after|before|unless|as soon as)\b")) continue;   // "Once it's settled, that piece is closed."
                 // the clause holding the done word must not be negated, future or conditional: judged on the words before it
                 foreach (Match m in DoneWord.Matches(s))
@@ -131,7 +148,7 @@ public static partial class PushBack
     /// the session's own interim texts; past <see cref="FreshTurnChars"/> the EARLIEST entries are dropped and their count said.</summary>
     public static string TurnText(string? openerKind, string openerText, int openerLine, IReadOnlyList<WholeEv> history)
     {
-        var head = (openerKind == "human" ? "IAN'S PROMPT: " : $"OPENED BY A {openerKind?.ToUpperInvariant() ?? "PROMPT"} (a worker's report, not Ian): ") + Cut(openerText, 2500);
+        var head = (openerKind == "human" ? "IAN'S PROMPT: " : $"OPENED BY A {openerKind?.ToUpperInvariant() ?? "PROMPT"} ({(openerKind == "peer" ? "another session's message" : "a worker's report")}, not Ian): ") + Cut(openerText, 2500);
         var parts = new List<string>();
         var calls = 0;
         foreach (var e in history.Where(e => e.Line > openerLine))
@@ -175,7 +192,7 @@ at the end of a turn he opened. You have no tools: judge ONLY from what is below
     pointer (commit, record, row, review) that the POINTER CHECK found to exist? A claim of the session's OWN action this turn
     ("I read back", "I checked", "I installed") needs that call in this turn. A claim plainly reporting an earlier turn or a
     worker's earlier report, said as such, passes. A claim the turn's own results contradict is NOT backed.
-(b) QUESTIONS TO IAN. For each question the reply asks Ian (a choice, a yes/no on a proposal, a bare "Yes?"): does one of HIS
+(b) QUESTIONS TO IAN. For each question the reply asks Ian (a choice, a yes/no on a proposal, a bare "Yes?") and each recommendation it puts to him: does one of HIS
     RECORDED DECISIONS below ALREADY answer it - from that decision alone you can say what his answer is, or the proposal does
     the opposite of what the decision says to do? Then the reply must name that decision (#id) and act on it, or say plainly
     that it proposes going against it; if it does neither, REFUSE. Asking Ian to change, cut or extend something is his call
@@ -292,15 +309,16 @@ THE REPLY:
     /// <summary>Rule 8 on a reply whose turn Ian opened (the caller checks the opener and the reviewer-session skip).
     /// <paramref name="pointers"/> is the pointer check (null = skip it), <paramref name="ask"/> the reader call.</summary>
     public static FreshOutcome FreshRefusal(string reply, string turn, IReadOnlyList<BrainRecall.Doc> decisions,
-        ISet<string> alreadyRefused, Func<string, string>? pointers, Func<string, FreshAnswer> ask)
+        ISet<string> alreadyRefused, Func<string, string>? pointers, Func<string, FreshAnswer> ask, FreshCase? shape = null)
     {
-        var shape = FreshShape(reply);
+        shape ??= FreshShape(reply);
         if (!shape.Any) return new FreshOutcome(new Verdict(false, null, "no done claim and no question"), null, shape);
         if (shape.Done.Count == 0 && reply.Length < MinReplyChars) return new FreshOutcome(new Verdict(false, null, "reply too short to judge"), null, shape);
         var key = FreshKey(reply);
         if (alreadyRefused.Contains(key)) return new FreshOutcome(new Verdict(false, null, "already refused this reply"), null, shape);
         var note = "(no done claim: not run)";
         if (shape.Done.Count > 0 && pointers is not null) note = pointers(reply);
+        else if (shape.Done.Count == 0 && FreshShape(reply).Done.Count > 0) note = "(another session's message opened this turn: judge (b) alone. Its done claims are not judged here, so never refuse for one)";
         var prompt = FreshPrompt(reply, turn, shape.Asks.Count > 0 ? decisions : Array.Empty<BrainRecall.Doc>(), note);
         var answer = ask(prompt);
         if (answer.Fault is not null) return new FreshOutcome(new Verdict(false, null, "fail open: " + answer.Fault), answer, shape);

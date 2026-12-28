@@ -55,7 +55,8 @@ public static partial class Program
             var replyLine = current >= 0 ? history[current].Line : int.MaxValue;
             if (current >= 0) history.RemoveRange(current, history.Count - current);
             var opener = PushBack.OpenerOf(turns, replyLine);
-            if (!PushBack.JudgedOpener(opener.Kind)) return;
+            shape = PushBack.Judged(opener.Kind, shape);
+            if (!shape.Any) return;
             IReadOnlyList<BrainRecall.Doc> decisions = new List<BrainRecall.Doc>();
             if (shape.Asks.Count > 0)
             {
@@ -70,7 +71,7 @@ public static partial class Program
                 return left < FreshMinReaderTime
                     ? new PushBack.FreshAnswer(null, null, 0, $"timeout: only {left.TotalSeconds:0.0} s left of the hook's {PushBack.FreshDeadline.TotalSeconds:0} s before the reader")
                     : PushBack.AskReader(prompt, run, left);
-            });
+            }, shape);
             answer = o8.Answer;
             if (o8.Verdict.Refuse)
             {
@@ -149,7 +150,8 @@ public static partial class Program
                 var shape = PushBack.FreshShape(text);
                 if (!shape.Any || (shape.Done.Count == 0 && text.Length < PushBack.MinReplyChars)) continue;
                 var opener = PushBack.OpenerOf(turns, evs[at].Line);
-                if (!PushBack.JudgedOpener(opener.Kind)) continue;
+                shape = PushBack.Judged(opener.Kind, shape);
+                if (!shape.Any || (shape.Done.Count == 0 && text.Length < PushBack.MinReplyChars)) continue;
                 candidates.Add(new FreshCandidate(f, evs[at].Line, t.FirstStopAt ?? t.EndAt, text, shape,
                     PushBack.TurnText(opener.Kind, opener.Text, opener.Line, evs.GetRange(0, at))));
             }
@@ -177,7 +179,7 @@ public static partial class Program
             var decisions = c.Shape.Asks.Count > 0 ? PushBack.Decisions(ix!, BrainRecall.Rank(c.Text, ix!), c.Time) : new List<BrainRecall.Doc>();
             string? prompt = null;
             var o8 = PushBack.FreshRefusal(c.Text, c.Turn, decisions, new HashSet<string>(), r => PushBack.ReplyPointers(r, resolver),
-                p => { prompt = p; return PushBack.AskReader(p, PushBack.FreshRun, timeout); });
+                p => { prompt = p; return PushBack.AskReader(p, PushBack.FreshRun, timeout); }, c.Shape);
             var a = o8.Answer;
             if (o8.Verdict.Refuse) refused++;
             else if (o8.Verdict.Reason.StartsWith("fail open", StringComparison.Ordinal)) { failed++; if (a?.Fault?.StartsWith("timeout", StringComparison.Ordinal) == true) timeouts++; }

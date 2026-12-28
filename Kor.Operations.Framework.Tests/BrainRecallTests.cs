@@ -452,40 +452,14 @@ public class BrainRecallTests
         Assert.Equal(100, BrainRecall.FirstSentence(new string('w', 500), 100).Length);
     }
 
-    [Theory]
-    [InlineData("Ian, 4 Nov 18:4x: 'Forget about the hotelrun'. Done.", "Forget about the hotelrun")]
-    [InlineData("Ian 10 Nov 12:2x at 88% weekly: 'DO NOT go back to using Fable. I have 6 more days'", "DO NOT go back to using Fable. I have 6 more days")]
-    [InlineData("Ian, 4 Nov 12:3x, on the covers: the 3D views \"look silly\" and more", "look silly")]
-    public void IansWordsAreHisFirstQuote(string text, string words) => Assert.Equal(words, PushBack.IanWords(text));
 
+    /// <summary>Rule 1 is cut (27 Dec: 134 of its 146 refusals were wrong): shared words alone refuse nothing, however strong.</summary>
     [Fact]
-    public void ARecordWithoutIansWordsHasNone() => Assert.Null(PushBack.IanWords("OverLORD decided the order of the runs; Ian's board is unchanged."));
-
-    [Fact]
-    public void TheDecidedRuleRefusesAProposalNearIansDecisionUnlessItCitesIt()
+    public void AProposalThatOnlySharesWordsWithADecisionIsNotRefused()
     {
         var d = new BrainRecall.Doc("#1", 1, false, "decision", "Framework", "ian-auto-compact-on-at-900k", "lead",
                                     "Ian, 3 Nov: 'keep the context stop at 850k under the 900k auto-compact'", null);
-        var near = new List<BrainRecall.Ranked> { new(d, 20, new[] { "context", "stop", "850k", "900k" }) };
-        var reply = "The fix is to lower the context stop from 850k to 150k, under the 900k auto-compact. Do you want it?";
-        var v = PushBack.Decide(reply, near, new HashSet<string>());
-        Assert.True(v.Refuse, v.Reason);
-        Assert.Contains("keep the context stop at 850k", v.Reason);
-        Assert.False(PushBack.Decide(reply + " (against #1)", near, new HashSet<string>()).Refuse);
-        Assert.False(PushBack.Decide("I lowered nothing; the context stop stays at 850k under the 900k auto-compact, as recorded.", near, new HashSet<string>()).Refuse);
-    }
-
-    [Fact]
-    public void TheDecidedRuleIgnoresFindingsBoardRowsAndWeakMatches()
-    {
-        var reply = "The fix is to lower the context stop from 850k to 150k. Do you want it?";
-        BrainRecall.Ranked R(string kind, bool board, double score, int hits) =>
-            new(new BrainRecall.Doc("#2", 2, board, kind, "Framework", "n", "lead", "Ian, 3 Nov: 'keep the stop where it is please'", null),
-                score, Enumerable.Range(0, hits).Select(i => "w" + i).ToList());
-        Assert.False(PushBack.Decide(reply, new[] { R("finding", false, 50, 6) }, new HashSet<string>()).Refuse);
-        Assert.False(PushBack.Decide(reply, new[] { R("open", true, 50, 6) }, new HashSet<string>()).Refuse);
-        Assert.False(PushBack.Decide(reply, new[] { R("decision", false, PushBack.MinScore - 1, 6) }, new HashSet<string>()).Refuse);
-        Assert.False(PushBack.Decide(reply, new[] { R("decision", false, 50, PushBack.MinTermsHit - 1) }, new HashSet<string>()).Refuse);
-        Assert.True(PushBack.Decide(reply, new[] { R("decision", false, 50, 6) }, new HashSet<string>()).Refuse);
+        var near = new List<BrainRecall.Ranked> { new(d, 50, new[] { "context", "stop", "850k", "900k" }) };
+        Assert.False(PushBack.Decide("I would lower the context stop from 850k to 150k, under the 900k auto-compact. Do you want it?", near, new HashSet<string>()).Refuse);
     }
 }

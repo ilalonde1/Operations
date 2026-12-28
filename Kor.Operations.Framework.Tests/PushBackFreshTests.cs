@@ -51,6 +51,11 @@ public sealed class PushBackFreshTests : IDisposable
     [InlineData("The worker said \"it is done\" in its report, nothing more.", 0, 0)]
     [InlineData("The install isn't done until the probes pass.", 0, 0)]
     [InlineData("Should I start a worker on each now?", 0, 1)]
+    [InlineData("My recommendation: if your job runs on 302N, take option 2 now and republish tomorrow.", 0, 1)]
+    [InlineData("Split, one at a time on each machine (my recommendation).", 0, 1)]
+    [InlineData("The fix is to rebuild the slab as a few clean regions, not another automated rerun.", 0, 1)]
+    [InlineData("I recommend yes: it is installed and its review approved.", 1, 1)]
+    [InlineData("The reviewer said \"I recommend yes\" and nothing more.", 0, 0)]
     [InlineData("Here is the list of what is left, plainly, with nothing claimed about any of it.", 0, 0)]
     public void TheTriggerIsADoneClaimOrAQuestion(string reply, int done, int asks)
     {
@@ -97,6 +102,14 @@ public sealed class PushBackFreshTests : IDisposable
         Assert.True(PushBack.JudgedOpener("human") && PushBack.JudgedOpener("task-notification"));
         Assert.False(PushBack.JudgedOpener("peer") || PushBack.JudgedOpener("stop-hook") || PushBack.JudgedOpener(null));
         Assert.Null(PushBack.OpenerOf(turns, 1).Kind);
+        // what is judged: all of it for Ian and a worker, only what is put to Ian after a peer, nothing after a Stop hook
+        var both = PushBack.FreshShape("It is installed. Shall I push it now?");
+        foreach (var (kind, done, asks) in new[] { ("human", 1, 1), ("task-notification", 1, 1), ("peer", 0, 1), ("stop-hook", 0, 0), ("command", 0, 0), (null, 0, 0) })
+        {
+            var j = PushBack.Judged(kind, both);
+            Assert.Equal((done, asks), (j.Done.Count, j.Asks.Count));
+        }
+        Assert.False(PushBack.Judged("peer", PushBack.FreshShape("It is installed.")).Any);
     }
 
     private static (string?, int) Pick(PushBack.Opener o) => (o.Kind, o.Line);

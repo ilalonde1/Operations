@@ -6,10 +6,9 @@ namespace Kor.Operations.Framework.Recall;
 /// <summary>
 /// Board row 1893 part 3, the push-back (BRAIN lane, 10 Nov): a Stop check on the reply about to go to Ian.
 ///
-/// RULE 1, DECIDED. The reply proposes or asks (<see cref="IsProposal"/>), and one of its <see cref="Nearest"/> nearest records
-/// (<see cref="BrainRecall.Rank"/>) is a DECISION or DEAD END that carries Ian's own quoted words, scored at least
-/// <see cref="MinScore"/> on at least <see cref="MinTermsHit"/> shared words, and the reply does not cite it by id. Then the turn is
-/// refused once, quoting his words and the record: re-read it, cite it, or say plainly to Ian that the proposal goes against it.
+/// RULE 1, DECIDED, IS CUT (27 Dec, IAN'S PLAN item 5, row 9657; #164309: cut the wording rules that fail more than they catch). It refused a proposal that
+/// shared words with one of Ian's decisions. A fresh reader judged each of its 146 refusals of 11 Nov to 27 Dec, taken from the transcripts (4 of them
+/// logged): 134 wrong, 12 right. RULE 8 reads the decisions themselves; the two shapes of the 12 it did not see were added to its trigger.
 ///
 /// RULE 2, SEEN. The reply tells Ian he has seen or looked at something (<see cref="SeenClaim"/>), and the claim's sentence names no
 /// evidence (a record or row id, quoted words) and is not itself inside quotation marks. Nothing in the brain
@@ -31,14 +30,11 @@ namespace Kor.Operations.Framework.Recall;
 /// RULE 8, FRESH READER (D9 rule 2): a done claim or a question to Ian, after rules 1-7 pass, is read by a fresh claude -p against
 /// the turn's tool results and Ian's decisions; logged under <see cref="FreshGuardName"/>. Trigger, prompt and limits: PushBack.Fresh.cs.
 ///
-/// Each refusal fires once per session per key (a record id, rule 7's question set, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
-/// already active, so it cannot loop. Does NOT: judge whether the proposal really contradicts the decision (a shared-word match is
-/// not a contradiction, so rule 1 asks, it does not decide); see a decision recorded under other words; check a finding (reviews,
-/// measurements: only Ian's decisions and dead ends); infer a paraphrase of a previous proposal.
-/// FALSE ALARMS, measured 10 Nov with kor recall --replay: OverLORD cde1e168, 44 replies - first version 6 refusals, 5 false (3 "you
-/// approved" claims naming their record or date, 1 the phrase quoted back, 1 the bare word "proposal"), so those were cut; after, 2
-/// refusals: the trap-e claim, and #131858 (Ian: "I dont want this delaying the packages for omar and jm") on a reply proposing a new lane,
-/// judged plausibly right. Drafter lane fbcc2875, 7 replies: 0.
+/// Each refusal fires once per session per key (rule 7's question set, or rule 2/3/4's sentence), and never when Claude Code says a Stop hook is
+/// already active, so it cannot loop. Rules 2-7 do NOT: see a decision a proposal goes against (rule 8 does); check a finding (reviews,
+/// measurements); infer a paraphrase of a previous proposal.
+/// FALSE ALARMS, measured 10 Nov with kor recall --replay: OverLORD cde1e168, 44 replies - 3 "you approved" claims naming their record or
+/// date, the phrase quoted back and the bare word "proposal" were refused and were cut.
 /// </summary>
 public static partial class PushBack
 {
@@ -59,9 +55,6 @@ public static partial class PushBack
         _ => "push-back " + (key ?? "(no key)"),
     };
 
-    public const int Nearest = 5;
-    public const double MinScore = 12.0;
-    public const int MinTermsHit = 4;
     public const int MinReplyChars = 60;
 
     private static readonly Regex Proposal = new(
@@ -340,10 +333,6 @@ public static partial class PushBack
     /// <summary>Evidence named in the claim's own sentence: a record or row id, or quoted words.</summary>
     private static readonly Regex Evidence = new(@"(#\d{3,}|\brows? \d{3,}|[""“][^""”]{3,}[""”])", RegexOptions.CultureInvariant);
 
-    private static readonly Regex IanQuote = new(
-        @"\bIan\b[^""“\n]{0,120}?[:\s,]\s*(?:[""“]([^""”\n]{6,300})[""”]|'([^'\n]{6,300})'(?=[\s.,;:)]|$))",
-        RegexOptions.CultureInvariant);
-
     public static bool IsProposal(string reply) => Proposal.IsMatch(reply);
 
     /// <summary>The sentences of a reply that propose or ask (<see cref="IsProposal"/>), joined; empty when none. The push-back ranks
@@ -370,15 +359,9 @@ public static partial class PushBack
         return null;
     }
 
-    /// <summary>Ian's first quoted words in a record, or null when the record quotes none.</summary>
-    public static string? IanWords(string text)
-    {
-        var m = IanQuote.Match(text ?? "");
-        return m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim() : null;
-    }
-
     public sealed record Verdict(bool Refuse, string? Key, string Reason, string? ProposalSentence = null);
 
+    /// <param name="ranked">not read since rule 1 was cut: its callers in Program.Recall.cs are another branch's on 27 Dec, and it goes when the two are joined.</param>
     public static Verdict Decide(string reply, IReadOnlyList<BrainRecall.Ranked> ranked, ISet<string> alreadyRefused,
         IReadOnlyList<WholeEv>? history = null, bool questionsToIan = true)
     {
@@ -399,21 +382,6 @@ public static partial class PushBack
                     $"BRAIN PUSH-BACK (seen): this reply tells Ian he has seen something - \"{Cut(seen, 200)}\". Nothing in the record shows " +
                     "what Ian has seen. Name the evidence (his own message, or the file opened on his screen and when) or take the claim out. " +
                     "10 Nov, after \"the sheets you've seen\", Ian: \"I HAVEN'T SEEN ANY THING YET?!?!?!\"");
-        }
-        foreach (var r in IsProposal(reply) ? ranked.Take(Nearest) : Enumerable.Empty<BrainRecall.Ranked>())
-        {
-            var d = r.Doc;
-            if (d.Board || (d.Kind != "decision" && d.Kind != "dead-end")) continue;
-            if (r.Score < MinScore || r.Hit.Count < MinTermsHit) continue;
-            if (Regex.IsMatch(reply, @"#\s?" + d.Id + @"\b")) continue;
-            var key = "record:" + d.Id;
-            if (alreadyRefused.Contains(key)) continue;
-            var words = IanWords(d.Text);
-            if (words is null) continue;
-            return new Verdict(true, key,
-                $"BRAIN PUSH-BACK (decided): this proposal shares {r.Hit.Count} words ({string.Join(", ", r.Hit.Take(8))}) with Ian's recorded " +
-                $"{d.Kind} {d.Ref} [{d.Where}] {d.Name}: Ian: \"{Cut(words, 300)}\". Read it (brain.Memory Id {d.Id}). If the proposal agrees with it, " +
-                $"cite {d.Ref}; if it goes against it, tell Ian so in plain words with his own words above. A word match is not proof it applies.");
         }
         var did = ReadRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
         return did.Refuse ? did : SearchRefusal(reply, history ?? Array.Empty<WholeEv>(), alreadyRefused);
