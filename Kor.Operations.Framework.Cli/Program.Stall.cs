@@ -18,7 +18,7 @@ public static partial class Program
     /// </summary>
     private static int StallVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
-        if (o.Get("--replay") is { } replay) return StallReplay(replay, o.Get("--since"), o.Get("--window-hours"), o.Get("--never-records") is not null, output,
+        if (o.Get("--replay") is { } replay) return StallReplay(replay, o.Get("--since"), o.Get("--window-hours"), o.Get("--never-records") is not null, o.Get("--list") is not null, output,
                                                                         o.Get("--ledger") is not null ? (db, board) : null);
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
@@ -111,7 +111,7 @@ public static partial class Program
 
     /// <summary>
     /// Row 1308's dry run: <c>kor stall --replay &lt;transcript.jsonl | list.txt&gt; [--since ISO-UTC] [--window-hours H]
-    /// [--never-records]</c>. Each transcript's calls in order through <see cref="StallGuard.Decide"/>, as the hook would
+    /// [--never-records] [--list]</c>. Each transcript's calls in order through <see cref="StallGuard.Decide"/>, as the hook would
     /// have decided them; a diagnosis is read off the transcript (<see cref="StallGuard.DiagnosedInTranscript"/>).
     /// What happens after a refusal is not in the transcript, so it is modelled, two ways:
     /// <list type="bullet">
@@ -121,6 +121,7 @@ public static partial class Program
     /// <item>--never-records (the seeds): the session never records, so every later attempt on the stalled target is
     /// refused and never runs.</item>
     /// </list>
+    /// <c>--list</c>: one JSON line per call read as a permission refusal or a timeout too (whose words were they).
     /// One JSON line per refusal and per call a transcript diagnosis cleared, then one summary line. Reads only.
     /// <c>--ledger</c> (board row 2251, HARD): each call is decided twice, without and with the dead-end ledger; a
     /// <c>kor record --kind dead-end</c> call reads the module's dead ends AS OF the call through
@@ -128,7 +129,7 @@ public static partial class Program
     /// One "hard" JSON line per HARD notice, and the summary counts the G1 decisions the ledger changed (must be 0).
     /// The as-of index keeps today's Status: a dead end retired or superseded since is left out of the past too.
     /// </summary>
-    private static int StallReplay(string what, string? sinceText, string? windowText, bool neverRecords, TextWriter output,
+    private static int StallReplay(string what, string? sinceText, string? windowText, bool neverRecords, bool listFailures, TextWriter output,
                                    (BrainDb? Db, BrainDb? Board)? ledger = null)
     {
         var asOfIndex = new Dictionary<DateTime, Recall.BrainRecall.Index>();
@@ -212,7 +213,12 @@ public static partial class Program
                         output.WriteLine(JsonSerializer.Serialize(new { verdict = "allowed-diagnosed", transcript = f, line = c.Line, at = c.At, tool = c.Tool, why = d.ClearedBy, text = Head(SecretGuard.Mask(c.Text) ?? "", 200) }, ReplayJson));
                     }
                 }
-                if (inWindow && StallGuard.Classify(c) is { } fl) failures[fl.Class] = failures.GetValueOrDefault(fl.Class) + 1;
+                if (inWindow && StallGuard.Classify(c) is { } fl)
+                {
+                    failures[fl.Class] = failures.GetValueOrDefault(fl.Class) + 1;
+                    if (listFailures && (fl.Class is "refused" or "timeout"))
+                        output.WriteLine(JsonSerializer.Serialize(new { verdict = "failure", cls = fl.Class, transcript = f, line = c.Line, id = c.Id, evidence = SecretGuard.Mask(fl.Evidence), text = Head(SecretGuard.Mask(c.Text) ?? "", 260) }, ReplayJson));
+                }
                 ran.Add(c);
                 if (StallGuard.Judged(c.Tool)) prev = c;
             }

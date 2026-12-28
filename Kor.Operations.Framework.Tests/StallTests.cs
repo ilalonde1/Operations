@@ -238,6 +238,61 @@ public class StallTests
     public void DataIsNotAFailure(string command, string output) =>
         Assert.Null(StallGuard.Classify(Call("Bash", command, output, 0)));
 
+    // 27 Dec: words a command PRINTED taken as its own failure (record #166617; the refusal of 19:51:35). Covers: the two real
+    // commands, a git show, a stored note, a real program beside a read; and that a read's own error, a program's refusal at exit 0,
+    // a failing command that also prints source, and its evidence line are kept. DOES NOT COVER: a script that prints stored text.
+    private const string Catch = "catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* stays open: it only asks again */ }";
+
+    [Theory]
+    [InlineData("cd \"C:/w/Operations-onep\"; cat Cli/Program.StartDocs.cs | cut -c1-230; F=$(ls Framework/*/StartDocs.cs); echo \"$F\"; grep -v \"^using\" $F | cut -c1-260 | head -150", Catch)]
+    [InlineData("cd \"C:/w/Operations-pkgcopy/Framework\" && sed -n 480,796p Enforce/AskedGuard.cs; cat Enforce/Rules.cs Enforce/CoordinatorApproval.cs", Catch)]
+    // GuardRefusal 29825, 27 Dec 20:05, 'operations-pkgcopy' (records #167078, #167079): an edit and a build that printed source,
+    // then a git grep and two reads
+    [InlineData("node ed.js; cd \"C:/w/Operations-pkgcopy\" && dotnet build -v q; sed -n 40,60p Framework/Enforce/PackageCopyGuard.cs",
+                "    0 Error(s)\ncatch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Answer(null, $\"{full} cannot be read\"); }")]
+    [InlineData("cd \"C:/w/Operations-pkgcopy\" && git grep -n \"OpenRolledBack\" -- Tests/KorInstallGuardTests.cs | head; sed -n 1,40p Cli/Program.Enforce.cs; sed -n 150,200p Tests/AppZipGuardTests.cs",
+                "try { Directory.Delete(_root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }")]
+    // 27 Dec 20:14 and 20:18, 'scratchpad': saved replay lines that quote other commands' errors
+    [InlineData("for l in 863 303; do grep -E \"line:$l\" \"C:/t/scratchpad/dropped.jsonl\" | cut -c1-420; done",
+                "\"evidence\":\"Sqlcmd: Error: Error occurred while opening or operating on file C: (Reason: Access is denied).")]
+    [InlineData("C:/t/scratchpad/kor-new/kor.exe stall --replay C:/t/list.txt > C:/t/f.jsonl; grep failure C:/t/f.jsonl | sort | uniq -c",
+                "      1 \"cls\":\"refused\"\t\"evidence\":\"| Response status code does not indicate success: 401 (Unauthorized).")]
+    [InlineData("cd C:/w/Operations && git show HEAD:Framework/Start/StartDocs.cs", Catch)]
+    [InlineData("cd C:/w/Operations && git show HEAD:docs/notes.md", "The share said Access is denied on 3 Nov.")]
+    [InlineData("python -I C:/w/tools/kor_brain.py show --lane Operations --name gaps", "- SamGov 1 failed (06:00): HTTP 401. The list left this one out.")]
+    [InlineData("cd C:/w/Operations; sed -n 1,9p notes.md; dotnet build -v q", "The share said Access is denied on 3 Nov.\n    0 Error(s)")]
+    [InlineData("python -I gen.py", Catch)]
+    public void TextACommandPrintedIsNotItsFailure(string command, string output) =>
+        Assert.Null(StallGuard.Classify(Call("Bash", command, output, 0)));
+
+    [Theory]
+    [InlineData("cd C:/w && cat //KOR-FS01/E$/a.txt", "Exit code 1\ncat: //KOR-FS01/E$/a.txt: Permission denied", true, "refused")]
+    [InlineData("ls //KOR-FS01/E$; cat a.txt", "ls: cannot open directory '//KOR-FS01/E$': Permission denied\ntext", false, "refused")]
+    [InlineData("git fetch origin; git show HEAD:a.cs", "Exit code 128\n" + Catch + "\nfatal: unable to access: Permission denied", true, "refused")]
+    // the four real ones the first cut of this fix lost (replay 13-27 Dec), beside a read or a heredoc at exit 0
+    [InlineData("sed -n 1,40p README.md | cut -c1-200; python -I tools/SqlQuery/oq.py -d KorTransmittals -Q \"SELECT 1\"", "text\nSqlcmd: Error: Microsoft ODBC Driver 17 for SQL Server : Login failed for user 'opportunities_app'..", false, "refused")]
+    [InlineData("cat > gtok.sh <<'EOF'\necho token\nEOF\nbash gtok.sh", "{\"error\":{\"code\":\"ErrorAccessDenied\",\"message\":\"Access is denied. Check credentials and try again.\"}}", false, "refused")]
+    [InlineData("cat notes.md; bash gtok.sh", "{\"error\":{\"code\":\"ErrorAccessDenied\",\"message\":\"Access is denied. Check credentials and try again.\"}}", false, "refused")]
+    [InlineData("date; pwsh -File g.ps1", "jmarkulin ERROR Response status code does not indicate success: Forbidden (Forbidden).", false, "refused")]
+    [InlineData("pwsh -File g.ps1 | tail -5", "jmarkulin ERROR Response status code does not indicate success: Forbidden (Forbidden).", false, "refused")]
+    [InlineData("sed -n 1,40p src/Client.cs; python -I g.py KOR-FS01", "Exit code 5\n" + Catch + "\nKOR-FS01: Access is denied.", true, "refused")]
+    [InlineData("sed -n 1,40p src/Client.cs; dotnet build App", "Exit code 1\n" + Catch + "\nApp.cs(3,1): error CS1002: ; expected", true, "exit")]
+    public void ACommandsOwnFailureIsKeptBesideWhatItPrints(string command, string output, bool error, string cls)
+    {
+        var f = StallGuard.Classify(Call("Bash", command, output, 0, error));
+        Assert.NotNull(f);
+        Assert.Equal(cls, f.Class);
+        Assert.DoesNotContain("catch", f.Evidence);   // the evidence is the failure, not the printed source
+    }
+
+    [Fact]
+    public void TwoReadsOfTheSameSourceDoNotStallTheThird()
+    {
+        const string cd = "cd \"C:/w/Operations-pkgcopy/Kor.Operations.Framework\" && ";
+        var h = new[] { Call("Bash", cd + "sed -n 200,409p Enforce/A.cs; cat Enforce/B.cs", Catch, 0), Call("Bash", cd + "sed -n 1,199p Enforce/A.cs; cat Enforce/C.cs", Catch, 1) };
+        Assert.False(StallGuard.Decide(Call("Bash", cd + "cat Enforce/Rules.cs", null, 2), h, NoDiagnosis, T0.AddMinutes(2)).Refuse);
+    }
+
     [Theory]
     [InlineData("curl -s https://x.example.com/api", "HTTP/1.1 401 Unauthorized", "refused")]
     [InlineData("Test-Path '\\\\192.168.1.18\\C$'", "System error 5 has occurred.\nAccess is denied.", "refused")]

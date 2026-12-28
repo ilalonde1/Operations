@@ -188,6 +188,67 @@ public static class StallGuard
         "group-object", "convertto-json", "convertfrom-json",
     };
 
+    // ---- whose words a line is (27 Dec, record #166617 and the refusal of 19:51:35) ------------------------------------------
+    // CLASS: words a command PRINTED taken as the command's own failure. Replay of 13-27 Dec: 8 of 8 refusals were this (seven on
+    // a printed "catch (... UnauthorizedAccessException)", one on a stored note saying "HTTP 401").
+    // A failure is a program's own error line, a non-zero exit, or a build/test summary. Text printed by a read, a search, a listing
+    // or a git show never is, and neither is a line shaped like source code, whoever prints it. A program's own output at exit 0
+    // still counts (the seed: Graph's "Forbidden" at 7b3e2b20:306, exit 0).
+    // In a command that prints a file AND runs something, at exit 0, a line counts only in a tool's own form (OwnError, StatusLine): the
+    // first cut lost four real ones of 306 there (three "Sqlcmd: Error: Login failed", one Graph {"error":{"code":"ErrorAccessDenied"}).
+    // DOES NOT SEE: any other wording of a real refusal in such a command (nothing says which of the two wrote the line);
+    // a script not named here that prints stored text. SAME-CLASS MISS: `python -I show_log.py` printing "Access is denied".
+    private static readonly Regex SourceLine = new(
+        @"\A\s*(?://|/\*|\*\s)|\bcatch\s*[({]|\A\s*except\b[^:]*:|\b(?:is|or|throws?|new|typeof)\s*\(?\s*[\w.]*Exception\b|[;{]\s*\z|=>|\}\s*(?:catch|finally)\b", I);
+
+    private static readonly HashSet<string> GitText = new(StringComparer.OrdinalIgnoreCase)
+        { "show", "diff", "log", "blame", "grep", "cat-file", "status", "ls-files", "ls-tree", "rev-parse", "rev-list", "branch", "worktree", "reflog", "config" };
+    private static readonly HashSet<string> Listers = new(StringComparer.OrdinalIgnoreCase)
+        { "ls", "dir", "gci", "get-childitem", "find", "stat", "file", "wc", "sha256sum", "md5sum", "get-filehash", "date", "get-date" };
+    private static readonly HashSet<string> TwoOperands = new(StringComparer.OrdinalIgnoreCase)
+        { "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "sed", "awk", "jq" };
+    private static readonly HashSet<string> OneOperand = new(StringComparer.OrdinalIgnoreCase)
+        { "cat", "head", "tail", "less", "more", "type", "get-content", "gc", "cut", "sort", "uniq", "column" };
+    private static readonly Regex StoredText = new(@"\bkor_brain\.py[""']?\s+(?:show|list|search)\b|\bboard_render\.py\b|\bkor(?:\.exe)?[""']?\s+(?:read|memory|recall|start|asked|events|gates|state\s+show)\b", I);
+
+    // a tool's own status, by its form at the line's start
+    private static readonly Regex StatusLine = new(
+        @"\A(?:Sqlcmd: Error: |\{\s*""error""\s*:\s*\{|HTTP/[\d.]+ 40[13]\b|curl: \(|ssh: |System error \d|(?:[\w.]+Exception: )?Response status code|Access is denied\.?\s*\z)", I);
+
+    /// <summary>Does the step print text it did not write: a file read or searched (with its file operand), git's stored text, a record
+    /// or the board? A listing (names, counts, a date) does too, unless only <paramref name="stored"/> text is asked for.</summary>
+    private static bool PrintsText(string segment, bool stored = false)
+    {
+        var w = Words(segment).Where(x => x.Length > 0).ToList();
+        if (w.Count == 0) return false;
+        var program = Program(segment);
+        if (StoredText.IsMatch(segment)) return true;
+        if (Listers.Contains(program)) return !stored;
+        if (program == "git")
+        {
+            var i = 1;
+            while (i < w.Count && w[i].StartsWith('-')) i += w[i] is "-C" or "-c" ? 2 : 1;
+            return i < w.Count && GitText.Contains(w[i]) && (!stored || w[i] is "show" or "diff" or "log" or "blame" or "grep" or "cat-file");
+        }
+        // a redirect's target is written, not read: `cat > gtok.sh <<EOF` prints nothing
+        for (var r = w.Count - 1; r > 0; r--)
+            if (Regex.IsMatch(w[r], @"\A\d*>{1,2}\z")) w.RemoveRange(r, Math.Min(2, w.Count - r));
+        var operands = w.Skip(1).Count(a => !a.StartsWith('-') && !Regex.IsMatch(a, @"\A(?:\d+|\d*[<>].*)\z"));
+        if (OneOperand.Contains(program)) return operands >= 1;
+        return TwoOperands.Contains(program) && operands >= (w.Any(a => a is "-e" or "-f" or "-Path" or "-Pattern") ? 1 : 2);
+    }
+
+    /// <summary>A step that only passes on or shapes what it is given (a reader with no file of its own, an echo).</summary>
+    private static bool Filters(string segment) => Readers.Contains(Program(segment));
+
+    /// <summary>The line is the tool's own error: it opens with a program of the command, the shell or git's error word, or it is
+    /// PowerShell's error block.</summary>
+    private static bool OwnError(string line, IReadOnlyList<string> programs, bool psError) =>
+        programs.Any(p => line.StartsWith(p + ":", StringComparison.OrdinalIgnoreCase) || line.StartsWith(p + " :", StringComparison.OrdinalIgnoreCase))
+        || Regex.IsMatch(line, @"\A(?:/usr/bin/)?(?:ba)?sh(?:\.exe)?: ", I)
+        || (programs.Contains("git") && Regex.IsMatch(line, @"\A(?:fatal|error): ", I))
+        || (psError && line.StartsWith("| ", StringComparison.Ordinal));
+
     private static readonly HashSet<string> Informational = new(StringComparer.OrdinalIgnoreCase)
     {
         "grep", "egrep", "fgrep", "rg", "findstr", "diff", "fc", "cmp", "comm", "test", "[", "[[", "where", "which", "robocopy",
@@ -233,8 +294,14 @@ public static class StallGuard
         var shell = IsShell(c.Tool);
         var segments = shell ? Segments(c) : new List<string>();
         var programs = segments.Select(Program).Where(p => p.Length > 0).ToList();
-        var readerOnly = shell && programs.Count > 0 && programs.All(p => Readers.Contains(p));
+        // whose words the output is (27 Dec, record #166617): a command that only reads or lists prints OTHER text, so only its own
+        // error lines count; one that reads and also runs something, and did not fail, is not judged on lines it may have read
+        var working = segments.Where(s => FamilyOfSegment(s) is not null).ToList();
+        var readerOnly = shell && programs.Count > 0 && working.All(s => PrintsText(s) || Filters(s));
+        var failedCall = c.IsError || (ExitCode.Match(output.TrimStart()) is { Success: true } ec && ec.Groups["n"].Value.Trim('0', '-').Length > 0);
+        var printedToo = shell && !readerOnly && !failedCall && working.Any(s => PrintsText(s, stored: true));
         var lines = output.Replace("\r", "").Split('\n');
+        var psError = lines.Any(l => l.TrimEnd() == "Line |");
         var lowText = text.ToLowerInvariant();
 
         List<string> Hits(Regex rx)
@@ -250,7 +317,8 @@ public static class StallGuard
                 var m = rx.Match(line);
                 if (!m.Success) continue;
                 if (lowText.Contains(m.Value.ToLowerInvariant())) continue;                       // the command searched for it
-                if (readerOnly && !programs.Any(p => line.StartsWith(p + ":", StringComparison.OrdinalIgnoreCase))) continue;
+                if (SourceLine.IsMatch(line)) continue;                                           // code that names an error is not one
+                if ((readerOnly || printedToo) && !OwnError(line, programs, psError) && !(printedToo && StatusLine.IsMatch(line))) continue;
                 hits.Add(line);
             }
             return hits;
@@ -293,8 +361,10 @@ public static class StallGuard
                 if (run is { Kind: "build" or "test", Outcome: "pass" }) return null;
                 if (fam is not null && !IsInformational(fam) && !(last is not null && IsInformational(last)))
                 {
-                    var sig = $"exit {code}: {Signature(lines.Skip(1))}";
-                    var evidence = Clip(ErrorLine(lines.Skip(1)) ?? $"Exit code {code}", 200);
+                    var own = lines.Skip(1).Where(l => !SourceLine.IsMatch(l)).ToList();   // printed source is not what failed
+                    if (own.All(string.IsNullOrWhiteSpace)) own = lines.Skip(1).ToList();
+                    var sig = $"exit {code}: {Signature(own)}";
+                    var evidence = Clip(ErrorLine(own) ?? $"Exit code {code}", 200);
                     // an exit code is the COMMAND's, not the host's: the target is the family, and only the same command again
                     // is a repeat (pass 5, judges: netops runs on KOR-BK01/KOR-RDS01 whose next call carried a script with
                     // the hanging step removed were fixes, not retries)
