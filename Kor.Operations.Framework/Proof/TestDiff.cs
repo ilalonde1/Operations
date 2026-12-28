@@ -37,6 +37,10 @@ public static class TestDiff
     {
         /// <summary>One test assembly inferred by the existing TRX reader; null means absent or ambiguous.</summary>
         public string? Project { get; init; }
+        /// <summary>That assembly's whole path; when the run started and finished, as the TRX's Times say (null = not there).</summary>
+        public string? Binary { get; init; }
+        public DateTimeOffset? Start { get; init; }
+        public DateTimeOffset? Finish { get; init; }
 
         /// <summary>Why this run cannot stand as complete beyond an abort or an unfinished case (review row 2267): no result at all
         /// (a filter that matched nothing reads as '0 of 0 failing'), or the trx's own counters disagreeing with its results.</summary>
@@ -86,12 +90,18 @@ public static class TestDiff
             .Distinct().ToList();
         var counters = doc.Descendants(Ns + "Counters").FirstOrDefault();
         int? total = int.TryParse((string?)counters?.Attribute("total"), out var t) ? t : null;
-        var projects = doc.Descendants(Ns + "UnitTest").Select(t =>
+        var binaries = doc.Descendants(Ns + "UnitTest").Select(t =>
                 (string?)t.Element(Ns + "TestMethod")?.Attribute("codeBase") ?? (string?)t.Attribute("storage"))
-            .OfType<string>().Select(p => System.IO.Path.GetFileNameWithoutExtension(p.Replace('\\', '/')))
+            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var times = doc.Descendants(Ns + "Times").FirstOrDefault();
+        DateTimeOffset? At(string name) => DateTimeOffset.TryParse((string?)times?.Attribute(name), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d : null;
+        var projects = binaries.Select(p => System.IO.Path.GetFileNameWithoutExtension(p.Replace('\\', '/')))
             .Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         return new Run(trxPath, all, defined, aborts, sequencePath is null ? null : ReadUnfinished(sequencePath), total)
-            { Project = projects.Length == 1 ? projects[0] : null };
+            {
+                Project = projects.Length == 1 ? projects[0] : null, Start = At("start"), Finish = At("finish"),
+                Binary = binaries is [var one] && System.IO.Path.IsPathFullyQualified(one) ? one : null,
+            };
     }
 
     /// <summary>A blame collector's Sequence_*.xml: every test it saw start, in order; Completed="False" = started, never finished.</summary>

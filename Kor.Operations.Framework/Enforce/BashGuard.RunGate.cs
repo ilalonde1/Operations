@@ -295,7 +295,7 @@ public static partial class BashGuard
         "A run of a whole test project with no --filter, and no question stated. A whole run holds the build lock for minutes: say which " +
         "question it answers that no finished run of this code answers, in front of it, at least 5 words: " + RunBecauseVar + "=\"<the question>\" " +
         "dotnet test ... (PowerShell: $env:" + RunBecauseVar + "='<the question>'; dotnet test ...). FULL_SUITE=1 passes too. For one area run its " +
-        "classes: --filter \"FullyQualifiedName~<class>\" is never asked. Add --logger trx, so the result is stored and nobody runs it again.";
+        "classes: --filter \"FullyQualifiedName~<class>\" is never asked. Add --logger \"trx;LogFileName=<a name of its own>.trx\", so the result is stored and nobody runs it again.";
 
     /// <summary>The run gate (see the header above; the old App-suite rule of 14 Dec, widened to every test project on 27 Dec: its --logger,
     /// --results-directory and kept-output ways through are gone, since a kept result still answers no question; FULL_SUITE=1 stays).
@@ -364,7 +364,7 @@ public sealed class RunGate(Func<string, TreeState?> tree, Func<string, string, 
         {
             var t = tree(c.Top!) ?? throw new InvalidOperationException($"git could not read {c.Top}");
             Before = t;
-            if (t.Clean && c.Whole && c.TrxNames.Count == 0) Note = "run gate: this whole run writes no TRX file, so its result is not stored and the next session cannot reuse it: add --logger trx.";
+            if (t.Clean && c.Whole && c.TrxNames.Count == 0) Note = "run gate: this whole run writes no TRX file, so its result is not stored and the next session cannot reuse it: add --logger \"trx;LogFileName=<a name of its own>.trx\".";
             return t.Clean ? stored(c.Repo!, t.Head, c.Project!, c.Filter) : null;
         });
         RecordedTestRun? run;

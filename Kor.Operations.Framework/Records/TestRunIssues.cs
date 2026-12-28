@@ -22,15 +22,12 @@ namespace Kor.Operations.Framework.Records;
 /// fail in a dirty tree opens and resolves nothing (it is recorded as dirty).
 /// <para>THE RUN'S RESULT (BRIEF-RUN-GATE item 1c, 27 Dec: 2 runs of about 660 since 20 Dec were stored, both by hand with kor testrun
 /// record, because nothing else called it): <see cref="Store"/> writes a finished run to brain.TestRun by itself, so the run gate has
-/// something to read. It needs the TRX file the command's OWN logger wrote (--logger trx): with none, nothing is stored. The tree must
-/// be clean at the same commit before the run (kor enforce kept it in the run's record) and after it. NOT STORED, each with its
-/// reason: a dirty tree, a tree that moved, a run the gate cannot match (<see cref="BashGuard.TestCall.Unmatched"/>), a TRX older than
-/// the run or of another project, a background run that has not finished (it is stored on the session's next command after its TRX
+/// something to read. It needs the TRX file the command's OWN logger wrote: with none, nothing is stored. Whether the result is this
+/// commit's is one check, <see cref="RunProof"/>. NOT STORED, each with its reason: what that check cannot show, a run the gate
+/// cannot match (<see cref="BashGuard.TestCall.Unmatched"/>), a background run that has not finished (it is stored on the session's next command after its TRX
 /// is there; never, when no command follows in 24 hours or the tree has moved by then; one Claude Code moved to the background counts as
 /// one), a run stopped by its time limit. A share or database fault puts the run back for the next command, three tries in all (a try that failed at the
-/// database leaves its copy of the TRX on the share, with no row). A TRX is a run's own only when it was written after the run started and
-/// before the next dotnet run was let into that tree. DOES NOT SEE a run started there outside a guarded session, or inside a script.
-/// SAME-CLASS MISS: a file another session changed and put back while the tests ran.</para>
+/// database leaves its copy of the TRX on the share, with no row).</para>
 /// </summary>
 public static class TestRunIssues
 {
@@ -58,7 +55,7 @@ public static class TestRunIssues
     /// <param name="returned">the call <paramref name="toolUseId"/> came back (false: it went to the background).</param>
     /// <param name="write">runs the recording in a unit of work of its own (the CLI's BrainDb.Use; tests an in-memory store).</param>
     public static IReadOnlyList<string> Store(string? session, string? toolUseId, bool returned, string? output, Func<Func<ITestBaselineStore, int>, int> write,
-        string? storeRoot, Func<string, TreeState?>? tree = null, string? runsDir = null, Func<string, string, string>? copy = null)
+        string? storeRoot, Func<string, TreeState?>? tree = null, string? runsDir = null, Func<string, string, string>? copy = null, Func<string, string?>? versionOf = null)
     {
         var said = new List<string>();
         foreach (var run in RunRecords.Waiting(session, runsDir))
@@ -71,12 +68,12 @@ public static class TestRunIssues
                 if (mine && run.Claim()) { run.Done(); said.Add("not stored: " + (calls is [var one] ? one.Unmatched : "not one dotnet test")); }
                 continue;
             }
-            var trx = run.Trx is { } known && File.Exists(known) ? known : TrxOf(call, mine ? output : null, run.Started, run.Until);
+            var trx = run.Trx is { } known && File.Exists(known) ? known : TrxOf(call, mine ? output : null, run.Started);
             if (!mine && (!run.Background || trx is null || DateTime.UtcNow - File.GetLastWriteTimeUtc(trx) < TimeSpan.FromSeconds(2))) continue;   // still running, or its logger still writing
             if (!run.Claim()) continue;
             try
             {
-                said.Add(One(run, call, trx, session!, write, storeRoot, tree ?? TreeState.Read, copy));
+                said.Add(One(run, call, trx, session!, write, storeRoot, tree ?? TreeState.Read, copy, versionOf ?? RunProof.VersionOf));
                 run.Done();
             }
             catch (Exception e)   // one run's fault never costs another its look
@@ -89,25 +86,21 @@ public static class TestRunIssues
     }
 
     private static string One(RunRecords.Kept run, BashGuard.TestCall call, string? trx, string session, Func<Func<ITestBaselineStore, int>, int> write,
-        string? storeRoot, Func<string, TreeState?> tree, Func<string, string, string>? copy)
+        string? storeRoot, Func<string, TreeState?> tree, Func<string, string, string>? copy, Func<string, string?> versionOf)
     {
-        if (!run.Clean) return "not stored: the tree was not clean before the run";
-        if (trx is null) return "not stored: the command wrote no TRX file (--logger trx)";
-        if (tree(call.Top!) is not { } now) return "not stored: git could not read the tree after the run";
-        if (now.Head != run.Head) return "not stored: the commit changed while it ran";
-        if (!now.Clean) return "not stored: the tree changed while it ran";
-        if (TestDiff.ReadTrx(trx).Project is var project && !string.Equals(project, call.Project, StringComparison.OrdinalIgnoreCase))
-            return $"not stored: the TRX is of {project ?? "no one project"}, the command of {call.Project}";
-        var id = write(s => new TestBaselineService(s).RecordRun(trx, call.Repo!, run.Head, call.Project!, call.Filter, null, storeRoot, session, copy, perTest: false));
+        var checkedSha = trx is null ? null : Freshness.FileSha256(trx);
+        if (RunProof.Missing(run, call, trx, tree(call.Top!), versionOf, DateTimeOffset.UtcNow) is { } why) return "not stored: " + why;
+        var id = write(s => new TestBaselineService(s).RecordRun(trx!, call.Repo!, run.Head, call.Project!, call.Filter, null, storeRoot, session, copy, perTest: false, checkedSha));
         return $"stored as brain.TestRun {id}: {call.Repo} {run.Head[..9]} {call.Project} {call.Filter ?? "(no filter)"}";
     }
 
-    /// <summary>The TRX the command's own logger wrote since the run started: the one file its output names; else the file its --logger
-    /// names; else, for a bare --logger trx, the only new one in its results folder (--results-directory when that is a whole path,
-    /// else the project's TestResults). Null when there is none, or more than one.</summary>
-    internal static string? TrxOf(BashGuard.TestCall call, string? output, DateTimeOffset started, DateTimeOffset? until = null)
+    /// <summary>The TRX the command itself names, written since the run started: the one file its output names; else its --logger's
+    /// LogFileName, in its --results-directory when that is a whole path, else in the project's TestResults. Null when there is none, or
+    /// more than one. A bare --logger trx whose output was cut or went elsewhere names no file: any run could have written what is there.</summary>
+    internal static string? TrxOf(BashGuard.TestCall call, string? output, DateTimeOffset started)
     {
-        bool Fresh(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) is var at && at >= started.UtcDateTime.AddSeconds(-2) && (until is null || at <= until.Value.UtcDateTime);
+        // the file system's clock ticks coarsely; the strict times are the ones inside the file (RunProof)
+        bool Fresh(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) >= started.UtcDateTime.AddSeconds(-2);
         var said = output is null ? new List<string>() : ResultsFile.Matches(output).Select(m => m.Groups["p"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (said.Count > 0) return said.Count == 1 && Fresh(said[0]) ? said[0] : null;
         if (call.TrxNames is not [var logger]) return null;
@@ -115,7 +108,7 @@ public static class TestRunIssues
         if (!Path.IsPathFullyQualified(results)) return null;
         if (Regex.Match(logger, @"(?:\A|;)\s*LogFileName=(?<f>[^;]+)", RegexOptions.IgnoreCase) is { Success: true } named)
             return Path.GetFullPath(Path.Combine(results, BashGuard.Win(named.Groups["f"].Value.Trim()))) is var file && Fresh(file) ? file : null;
-        return Directory.Exists(results) && Directory.EnumerateFiles(results, "*.trx").Where(Fresh).Take(2).ToList() is [var only] ? only : null;
+        return null;
     }
 
     /// <summary>

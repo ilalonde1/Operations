@@ -30,8 +30,12 @@ public sealed class RunGateTests : IDisposable
         foreach (var p in new[] { "Kor.X.Tests", "Kor.Y.Tests" })
         {
             Directory.CreateDirectory(Path.Combine(_tree, p));
-            File.WriteAllText(Path.Combine(_tree, p, p + ".csproj"), "<Project/>");
+            File.WriteAllText(Path.Combine(_tree, p, p + ".csproj"), "<Project><ItemGroup><ProjectReference Include=\"..\\Kor.Lib\\Kor.Lib.csproj\" /></ItemGroup></Project>");
+            Directory.CreateDirectory(Path.Combine(_tree, p, "bin"));
+            foreach (var dll in new[] { p, "Kor.Lib" }) File.WriteAllText(Path.Combine(_tree, p, "bin", dll + ".dll"), "");
         }
+        Directory.CreateDirectory(Path.Combine(_tree, "Kor.Lib"));
+        File.WriteAllText(Path.Combine(_tree, "Kor.Lib", "Kor.Lib.csproj"), "<Project/>");
         File.WriteAllText(Path.Combine(_tree, "All.sln"), "");
         Directory.CreateDirectory(Path.Combine(_tree, ".git"));
         Directory.CreateDirectory(_runs);
@@ -255,6 +259,79 @@ public sealed class RunGateTests : IDisposable
         Assert.Null(TreeState.Read(Path.GetTempPath()));
     }
 
+    // ---- the class: a result stored against code it did not run (RunProof) ----------------------------------------------------
+
+    /// <summary>One row per way in; the first is the honest run, so every other row fails by its one change alone. NOT COVERED: a real build
+    /// and a real TRX (the version is given here; ARealBinarySaysItsCommit reads one), and what RunProof's summary says it cannot see.</summary>
+    [Theory]
+    [InlineData("nothing", null)]
+    [InlineData("TRX started before the command", "started before the command")]
+    [InlineData("TRX says no times", "does not say when")]
+    [InlineData("TRX finished in the future", "finished outside the command")]
+    [InlineData("TRX finished before it started", "finished outside the command")]
+    [InlineData("the next run's TRX", "it is that run's")]
+    [InlineData("bare logger, output cut", "no TRX file is shown")]
+    [InlineData("two TRX files named", "no TRX file is shown")]
+    [InlineData("another tree's binary", "not in this tree")]
+    [InlineData("another project's binary", "the TRX is of Kor.Y.Tests")]
+    [InlineData("two binaries", "no one test binary")]
+    [InlineData("test binary of another commit", "Kor.X.Tests.dll was built from bbbbbbbbb")]
+    [InlineData("library of another commit", "Kor.Lib.dll was built from bbbbbbbbb")]
+    [InlineData("binary says no commit", "does not say which commit")]
+    [InlineData("library missing", "no binary beside")]
+    [InlineData("binary rebuilt during the run", "built after the tests started")]
+    [InlineData("library rebuilt during the run", "built after the tests started")]
+    [InlineData("a reference that cannot be followed", "cannot be followed")]
+    [InlineData("HEAD moved", "the commit changed")]
+    [InlineData("tree changed", "the tree changed")]
+    [InlineData("tree dirty before", "not clean before")]
+    [InlineData("git fails after", "git could not read")]
+    public void AResultIsStoredOnlyWhenItIsShownToBeThisCommits(string way, string? why)
+    {
+        var store = new Memory();
+        var other = new string('b', 40);
+        var lib = Path.Combine(_tree, "Kor.X.Tests", "bin", "Kor.Lib.dll");
+        var own = Path.Combine(_tree, "Kor.X.Tests", "bin", "Kor.X.Tests.dll");
+        Start(Full + (way == "bare logger, output cut" ? " --logger trx" : " --logger \"trx;LogFileName=r.trx\""), "toolu_1", way == "tree dirty before" ? new TreeState(Sha, new[] { "? x.cs" }) : Clean());
+        Thread.Sleep(20);
+        if (way == "the next run's TRX") { Start(Full + " --filter A", "toolu_2", Clean()); Thread.Sleep(20); }
+        var trx = way switch
+        {
+            "TRX started before the command" => Trx(startedAgo: 60),
+            "TRX finished in the future" => Trx(finishedAgo: -600),
+            "TRX finished before it started" => Trx(finishedAgo: 60),
+            "another tree's binary" => Trx(binary: @"C:\other\Kor.X.Tests\bin\Kor.X.Tests.dll"),
+            "another project's binary" => Trx(project: "Kor.Y.Tests"),
+            _ => Trx(),
+        };
+        if (way == "TRX says no times") File.WriteAllText(trx, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(trx), "<Times[^>]*>", ""));
+        if (way == "two binaries") File.WriteAllText(trx, File.ReadAllText(trx).Replace("</TestDefinitions>", "<UnitTest name=\"Z\" storage=\"C:\\z\\Kor.X.Tests.dll\" /></TestDefinitions>"));
+        if (way == "library missing") File.Delete(lib);
+        if (way == "binary rebuilt during the run") File.SetLastWriteTimeUtc(own, DateTime.UtcNow.AddSeconds(1));
+        if (way == "library rebuilt during the run") File.SetLastWriteTimeUtc(lib, DateTime.UtcNow.AddSeconds(1));
+        if (way == "a reference that cannot be followed") File.WriteAllText(Path.Combine(_tree, "Kor.Lib", "Kor.Lib.csproj"), "<Project><ProjectReference Include=\"$(Other)\" /></Project>");
+        var output = way == "two TRX files named" ? $"Results File: {trx}\nResults File: C:\\z\\other.trx\n" : "cut";
+        var after = way switch { "HEAD moved" => Clean(other), "tree changed" => new TreeState(Sha, new[] { "1 .M a.cs" }), "git fails after" => null, _ => Clean() };
+        string? VersionOf(string f) => way == "binary says no commit" ? "1.0.0"
+            : way == "test binary of another commit" && f == own || way == "library of another commit" && f == lib ? "1.0.0+" + other : "1.0.0+" + Sha;
+        var said = TestRunIssues.Store("s", "toolu_1", true, output, w => w(store), @"\\KOR-FS01\test-results$", _ => after, _runs, (from, _) => from, VersionOf)[0];
+        if (why is null) Assert.StartsWith("stored as brain.TestRun 1", said);
+        else Assert.Contains(why, said);
+        Assert.Equal(why is null ? 1 : 0, store.Runs.Count);
+    }
+
+    [Fact]
+    public void AFileWrittenOverBetweenTheCheckAndTheStoreIsNotStored()
+    {
+        var store = new Memory();
+        Assert.Contains("not the file that was checked", Assert.Throws<InvalidOperationException>(() => new TestBaselineService(store)
+            .RecordRun(Trx(), "Operations", Sha, "Kor.X.Tests", null, null, @"\\KOR-FS01\test-results$", "s", (from, _) => from, false, new string('0', 64))).Message);
+        Assert.Empty(store.Runs);
+    }
+
+    [Fact]
+    public void ARealBinarySaysItsCommit() => Assert.Matches(@"\+[0-9a-f]{40}\z", RunProof.VersionOf(typeof(RunGateTests).Assembly.Location));
+
     // ---- the store --------------------------------------------------------------------------------------------------------------
 
     private sealed class Memory : ITestBaselineStore
@@ -275,15 +352,17 @@ public sealed class RunGateTests : IDisposable
         public void MarkLanded(int id) => throw new NotSupportedException();
     }
 
-    private string Trx(string name = "r.trx", string project = "Kor.X.Tests", string outcome = "Passed")
+    private string Trx(string name = "r.trx", string project = "Kor.X.Tests", string outcome = "Passed", double startedAgo = 0, double finishedAgo = 0, string? binary = null)
     {
+        var at = DateTimeOffset.UtcNow;
+        binary ??= Path.Combine(_tree, project, "bin", project + ".dll");
         var dir = Path.Combine(_tree, "Kor.X.Tests", "TestResults");
         Directory.CreateDirectory(dir);
         var file = Path.Combine(dir, name);
         File.WriteAllText(file, $"""
-            <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>
+            <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Times start="{at.AddSeconds(-startedAgo):O}" finish="{at.AddSeconds(-finishedAgo):O}" /><Results>
             <UnitTestResult testName="A.B" outcome="{outcome}" /><UnitTestResult testName="A.C" outcome="Passed" /></Results>
-            <TestDefinitions><UnitTest name="A.B" storage="c:\x\{project}.dll"><TestMethod codeBase="c:\x\{project}.dll" className="A" name="B" /></UnitTest></TestDefinitions>
+            <TestDefinitions><UnitTest name="A.B" storage="{binary}"><TestMethod codeBase="{binary}" className="A" name="B" /></UnitTest></TestDefinitions>
             <ResultSummary outcome="Completed"><Counters total="2" /></ResultSummary></TestRun>
             """);
         return file;
@@ -293,13 +372,13 @@ public sealed class RunGateTests : IDisposable
         new RunRecords("s", _tree, dir: _runs).Remember(command, Shell.Bash, null, 60000, background, id, before);
 
     private IReadOnlyList<string> Finish(Memory store, string? id, string? output = null, TreeState? after = null, bool returned = true, string session = "s") =>
-        TestRunIssues.Store(session, id, returned, output, w => w(store), @"\\KOR-FS01\test-results$", _ => after ?? Clean(), _runs, (from, _) => from);
+        TestRunIssues.Store(session, id, returned, output, w => w(store), @"\\KOR-FS01\test-results$", _ => after ?? Clean(), _runs, (from, _) => from, _ => "1.0.0+" + Sha);
 
     [Fact]
     public void AFinishedRunIsStoredOnceWithItsCountsAndTheGateThenFindsIt()
     {
         var store = new Memory();
-        Start(Full + " --logger trx", "toolu_1", Clean());
+        Start(Full + " --logger \"trx;LogFileName=r.trx\"", "toolu_1", Clean());
         var trx = Trx(outcome: "Failed");
         Assert.StartsWith("stored as brain.TestRun 1: Operations ecee1d96c Kor.X.Tests (no filter)", Assert.Single(Finish(store, "toolu_1", $"Results File: {trx}\n\nFailed!  - Failed: 1")));
         var run = Assert.Single(store.Runs);
@@ -318,8 +397,8 @@ public sealed class RunGateTests : IDisposable
     [InlineData("dirty before", "not clean before")]
     [InlineData("dirty after", "changed while it ran")]
     [InlineData("commit after", "the commit changed")]
-    [InlineData("no trx", "wrote no TRX")]
-    [InlineData("old trx", "wrote no TRX")]
+    [InlineData("no trx", "no TRX file is shown")]
+    [InlineData("old trx", "no TRX file is shown")]
     [InlineData("another project", "the TRX is of Kor.Y.Tests")]
     [InlineData("not matched", "environment variable KOR_LIVE")]
     public void WhatIsNotStoredSaysWhy(string way, string why)
@@ -338,7 +417,7 @@ public sealed class RunGateTests : IDisposable
     public void ABackgroundRunIsStoredOnlyOnceItsTrxIsThereAndOnlyInItsOwnSession()
     {
         var store = new Memory();
-        Start(Full + " --logger trx", "toolu_bg", Clean(), background: true);
+        Start(Full + " --logger \"trx;LogFileName=r.trx\"", "toolu_bg", Clean(), background: true);
         Assert.Empty(Finish(store, "toolu_bg", "Command running in background", returned: false));
         Assert.Empty(Finish(store, "toolu_other"));                    // still running: nothing said, still kept
         var trx = Trx();
@@ -355,8 +434,8 @@ public sealed class RunGateTests : IDisposable
     {
         var store = new Memory();
         IReadOnlyList<string> Go(string id, bool down, string output = "") => TestRunIssues.Store("s", id, true, output,
-            w => down ? throw new IOException("the share is down") : w(store), @"\\KOR-FS01\test-results$", _ => Clean(), _runs, (from, _) => from);
-        Start(Full + " --logger trx", "toolu_1", Clean());
+            w => down ? throw new IOException("the share is down") : w(store), @"\\KOR-FS01\test-results$", _ => Clean(), _runs, (from, _) => from, _ => "1.0.0+" + Sha);
+        Start(Full + " --logger \"trx;LogFileName=r.trx\"", "toolu_1", Clean());
         var trx = Trx();
         File.SetLastWriteTimeUtc(trx, DateTime.UtcNow.AddSeconds(-1.9));
         Assert.Contains("the share is down", Assert.Single(Go("toolu_1", true, $"Results File: {trx}")));
@@ -374,7 +453,7 @@ public sealed class RunGateTests : IDisposable
     }
 
     [Theory]
-    [InlineData("--logger trx", "--logger trx")]
+    [InlineData("--logger trx", "--logger \"trx;LogFileName=same.trx\"")]
     [InlineData("--logger \"trx;LogFileName=same.trx\"", "--logger \"trx;LogFileName=same.trx\"")]
     public void AStoppedWholeRunNeverTakesTheNextRunsTrx(string first, string second)
     {
@@ -386,14 +465,14 @@ public sealed class RunGateTests : IDisposable
         var trx = Trx("same.trx");
         Assert.Contains("FullyQualifiedName~A", Assert.Single(Finish(store, "toolu_filtered", $"Results File: {trx}")));
         Thread.Sleep(2200);
-        Assert.Empty(Finish(store, "toolu_later"));
+        Assert.All(Finish(store, "toolu_later"), said => Assert.StartsWith("not stored: ", said));
         Assert.Equal("FullyQualifiedName~A", Assert.Single(store.Runs).Filter);   // no whole run was stored
     }
 
     [Fact]
     public void AFreshClaimOfAnOldRunIsNotTakenBack()
     {
-        Start(Full + " --logger trx", "toolu_1", Clean());
+        Start(Full + " --logger \"trx;LogFileName=r.trx\"", "toolu_1", Clean());
         File.SetLastWriteTimeUtc(Assert.Single(Directory.GetFiles(_runs)), DateTime.UtcNow.AddHours(-1));
         Assert.True(Assert.Single(RunRecords.Waiting("s", _runs)).Claim());
         Assert.Empty(RunRecords.Waiting("s", _runs));
@@ -402,7 +481,7 @@ public sealed class RunGateTests : IDisposable
     [Fact]
     public void AStoreCutOffByTheHooksLimitComesBack()
     {
-        Start(Full + " --logger trx", "toolu_1", Clean());
+        Start(Full + " --logger \"trx;LogFileName=r.trx\"", "toolu_1", Clean());
         Assert.True(Assert.Single(RunRecords.Waiting("s", _runs)).Claim());
         Assert.Empty(RunRecords.Waiting("s", _runs));   // another process has it
         File.SetLastWriteTimeUtc(Assert.Single(Directory.GetFiles(_runs)), DateTime.UtcNow.AddMinutes(-2));
@@ -413,7 +492,7 @@ public sealed class RunGateTests : IDisposable
     public void AForegroundRunMovedToTheBackgroundIsStoredWhenItEnds()
     {
         var store = new Memory();
-        Start(Full + " --logger trx", "toolu_1", Clean());
+        Start(Full + " --logger \"trx;LogFileName=r.trx\"", "toolu_1", Clean());
         Assert.Empty(Finish(store, "toolu_1", "moved to the background", returned: false));
         File.SetLastWriteTimeUtc(Trx(), DateTime.UtcNow.AddSeconds(-1.9));
         Thread.Sleep(300);
@@ -424,7 +503,7 @@ public sealed class RunGateTests : IDisposable
     public void ARunSeenGoneKeepsItsRecordForTheStore()
     {
         var project = Path.Combine(_tree, "Kor.X.Tests").ToLowerInvariant();
-        Start(Full + " --logger trx", "toolu_1", Clean(), background: true);
+        Start(Full + " --logger \"trx;LogFileName=r.trx\"", "toolu_1", Clean(), background: true);
         var alive = new Proc("7", "testhost.exe", $"testhost.exe {project}\\bin\\kor.x.tests.dll", DateTime.UtcNow.ToString("o"));
         new RunRecords("s2", _tree, processes: () => new[] { alive }, dir: _runs).Snapshot();
         new RunRecords("s2", _tree, processes: () => Array.Empty<Proc>(), dir: _runs).Snapshot();

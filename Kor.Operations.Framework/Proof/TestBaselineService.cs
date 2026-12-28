@@ -56,7 +56,7 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
     /// alone: those rows are the LATEST outcome per name, and a filtered run would take a full run's rows from under kor testdiff.
     /// <see cref="CompareCommit"/> reads such a run's names from its stored TRX.</param>
     public int RecordRun(string path, string repo, string sha, string project, string? filter, string? sequence,
-        string? storeRoot, string session, Func<string, string, string>? copy, bool perTest)
+        string? storeRoot, string session, Func<string, string, string>? copy, bool perTest, string? provedSha256 = null)
     {
         var root = RequireStore(storeRoot); // before even reading a file or consulting the store
         Component(repo, "repo", 160);
@@ -70,6 +70,7 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
         var source = TestDiff.ReadTrx(path, sequence);
         foreach (var name in source.Outcomes.Keys) Text(name, "test name", 800);
         var sourceHash = Freshness.FileSha256(path);
+        if (provedSha256 is not null && sourceHash != provedSha256) throw new InvalidOperationException("the TRX is not the file that was checked: another run wrote it since");
         var copied = (copy ?? Copy)(path, destination);
         var copiedHash = Freshness.FileSha256(copied);
         if (copiedHash != sourceHash || Freshness.FileSha256(path) != sourceHash)
