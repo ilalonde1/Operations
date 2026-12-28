@@ -20,7 +20,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// variable set in front, any option the store cannot tell apart (a configuration other than Debug, a property, a framework, runtime or
 /// settings file, --no-build unless a build of the same project stands right before it and must have passed: `dotnet build P &amp;&amp; dotnet test P --no-build`), an earlier step in the command that could
 /// change the tree, more than one dotnet test, a project or folder the command does not prove, a loop, a variable in the filter.
-/// DOES NOT SEE: a replay, a Revit or an ETABS run; a script, bash -c or make step that starts tests inside itself; an environment
+/// DOES NOT SEE: a changed file git ignores (a local settings or data file a test reads: the tree still counts as clean); a replay, a Revit or an ETABS run; a script, bash -c or make step that starts tests inside itself; an environment
 /// the session itself was started with; a stored run that failed on something outside the commit (a share, a database, the clock) -
 /// the variable is the way through. FAILS OPEN, said to the session: git or the database unreadable, or over <see cref="RunGate.Limit"/>.
 /// SAME-CLASS MISS: the same tests on the same code under another commit id (an amended message, a merge that changed other
@@ -55,6 +55,7 @@ public static partial class BashGuard
     private static readonly string[] NoRun = { "--list-tests", "-t", "--help", "-h", "-?", "/?", "--version" };
     private static readonly Regex Redirection = new(@"\A(?:\d?|&)>{1,2}(?<to>.*)\z|\A<", RegexOptions.Singleline | RegexOptions.CultureInvariant, Rx);
     private static readonly Regex Assigned = new(@"\A(?:export\s+)?(?<n>[A-Za-z_]\w*)=(?:""(?<v>(?:\\.|[^""\\])*)""|'(?<v>[^']*)'|(?<v>[^\s;&|]*))(?=\s|\z)", RegexOptions.CultureInvariant, Rx);
+    private static readonly Regex InFrontOf = new(@"(?<=\A|\s)(?<n>[A-Za-z_]\w*)=(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>[^\s;&|]*))", RegexOptions.CultureInvariant, Rx);
     private static readonly Regex AssignedPs = new(@"\A\$env:(?<n>\w+)\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)'|(?<v>[^\s;]+))\s*\z", I, Rx);
     // an earlier step that cannot change the tree, or the folder in a way SourceResolver does not follow
     private static readonly Regex HarmlessStep = new(
@@ -150,6 +151,9 @@ public static partial class BashGuard
                     || Environment.GetEnvironmentVariable(a.Groups["n"].Value) is not null);
                 rest = next;
             }
+            // behind a condition's word, env or timeout (`then X=1 dotnet test`, `env X=1 dotnet test`) it is that program's environment too
+            if (isDotnet)
+                foreach (Match a in InFrontOf.Matches(text[..Math.Max(0, text.Length - p.Head.Length)])) Set(a.Groups["n"].Value, a.Groups["v"].Value, true);
             if (any && rest.Length == 0) { (because, env) = (own ?? because, ownEnv ?? env); continue; }
             if (!isDotnet)
             {

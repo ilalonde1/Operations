@@ -27,7 +27,9 @@ namespace Kor.Operations.Framework.Records;
 /// reason: a dirty tree, a tree that moved, a run the gate cannot match (<see cref="BashGuard.TestCall.Unmatched"/>), a TRX older than
 /// the run or of another project, a background run that has not finished (it is stored on the session's next command after its TRX
 /// is there; never, when no command follows in 24 hours or the tree has moved by then; one Claude Code moved to the background counts as
-/// one), a run stopped by its time limit. A share or database fault puts the run back for the next command, three tries in all.
+/// one), a run stopped by its time limit. A share or database fault puts the run back for the next command, three tries in all (a try that failed at the
+/// database leaves its copy of the TRX on the share, with no row). A TRX is a run's own only when it was written after the run started and
+/// before the next dotnet run was let into that tree. DOES NOT SEE a run started there outside a guarded session, or inside a script.
 /// SAME-CLASS MISS: a file another session changed and put back while the tests ran.</para>
 /// </summary>
 public static class TestRunIssues
@@ -69,7 +71,7 @@ public static class TestRunIssues
                 if (mine && run.Claim()) { run.Done(); said.Add("not stored: " + (calls is [var one] ? one.Unmatched : "not one dotnet test")); }
                 continue;
             }
-            var trx = run.Trx is { } known && File.Exists(known) ? known : TrxOf(call, mine ? output : null, run.Started);
+            var trx = run.Trx is { } known && File.Exists(known) ? known : TrxOf(call, mine ? output : null, run.Started, run.Until);
             if (!mine && (!run.Background || trx is null || DateTime.UtcNow - File.GetLastWriteTimeUtc(trx) < TimeSpan.FromSeconds(2))) continue;   // still running, or its logger still writing
             if (!run.Claim()) continue;
             try
@@ -103,9 +105,9 @@ public static class TestRunIssues
     /// <summary>The TRX the command's own logger wrote since the run started: the one file its output names; else the file its --logger
     /// names; else, for a bare --logger trx, the only new one in its results folder (--results-directory when that is a whole path,
     /// else the project's TestResults). Null when there is none, or more than one.</summary>
-    internal static string? TrxOf(BashGuard.TestCall call, string? output, DateTimeOffset started)
+    internal static string? TrxOf(BashGuard.TestCall call, string? output, DateTimeOffset started, DateTimeOffset? until = null)
     {
-        bool Fresh(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) >= started.UtcDateTime.AddSeconds(-2);
+        bool Fresh(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) is var at && at >= started.UtcDateTime.AddSeconds(-2) && (until is null || at <= until.Value.UtcDateTime);
         var said = output is null ? new List<string>() : ResultsFile.Matches(output).Select(m => m.Groups["p"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (said.Count > 0) return said.Count == 1 && Fresh(said[0]) ? said[0] : null;
         if (call.TrxNames is not [var logger]) return null;

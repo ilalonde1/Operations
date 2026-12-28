@@ -625,7 +625,7 @@ public static partial class BashGuard
             if (p.Head.Contains("Speed!=Slow", StringComparison.Ordinal)) continue;
             if (Regex.IsMatch(p.Head, @"--filter\s+[""']?[^""'\s]*\b(?:FullyQualifiedName|ClassName|Name|DisplayName)[~=]", RegexOptions.None, Rx)
                 && !p.Head.Contains("SixSetsBuildAsBanked", StringComparison.Ordinal)) continue;   // the slow class itself still checks (review 5269)
-            // a deliberate full run whose result is kept (16127: a base run to a trx, judged wrong) - as the App suite rule
+            // a deliberate full run whose result is kept (16127: a base run to a trx, judged wrong)
             if (Regex.IsMatch(p.Head, @"--logger\b|--results-directory\b", RegexOptions.None, Rx)) continue;
             var root = BuildRoot(command, shell, ctx.Cwd);
             var missing = MissingSlowInputs(root);

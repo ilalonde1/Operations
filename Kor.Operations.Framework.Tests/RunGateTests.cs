@@ -165,6 +165,8 @@ public sealed class RunGateTests : IDisposable
     [Theory]
     [InlineData("KOR_LIVE=1 dotnet test Kor.X.Tests", "environment variable KOR_LIVE")]
     [InlineData("export KOR_LIVE=1; dotnet test Kor.X.Tests", "environment variable KOR_LIVE")]
+    [InlineData("if true; then KOR_LIVE=1 dotnet test Kor.X.Tests; fi", "environment variable KOR_LIVE")]
+    [InlineData("until mkdir C:/x/l; do sleep 20; done; env KOR_LIVE=1 dotnet test Kor.X.Tests", "environment variable KOR_LIVE")]
     [InlineData("dotnet test Kor.X.Tests -c Release", "configuration other than Debug")]
     [InlineData("dotnet test Kor.X.Tests -p:Speed=1", "option -p")]
     [InlineData("dotnet test Kor.X.Tests --settings a.runsettings", "option --settings")]
@@ -369,6 +371,32 @@ public sealed class RunGateTests : IDisposable
         Assert.Empty(Go("x", false));
         Assert.Single(store.Runs);
         Assert.Empty(Directory.GetFiles(_runs, "*", SearchOption.AllDirectories));
+    }
+
+    [Theory]
+    [InlineData("--logger trx", "--logger trx")]
+    [InlineData("--logger \"trx;LogFileName=same.trx\"", "--logger \"trx;LogFileName=same.trx\"")]
+    public void AStoppedWholeRunNeverTakesTheNextRunsTrx(string first, string second)
+    {
+        var store = new Memory();
+        Start(Full + " " + first, "toolu_whole", Clean(), background: true);   // stopped: it never writes a TRX
+        Thread.Sleep(50);
+        Start(Full + " --filter \"FullyQualifiedName~A\" " + second, "toolu_filtered", Clean());
+        Thread.Sleep(50);
+        var trx = Trx("same.trx");
+        Assert.Contains("FullyQualifiedName~A", Assert.Single(Finish(store, "toolu_filtered", $"Results File: {trx}")));
+        Thread.Sleep(2200);
+        Assert.Empty(Finish(store, "toolu_later"));
+        Assert.Equal("FullyQualifiedName~A", Assert.Single(store.Runs).Filter);   // no whole run was stored
+    }
+
+    [Fact]
+    public void AFreshClaimOfAnOldRunIsNotTakenBack()
+    {
+        Start(Full + " --logger trx", "toolu_1", Clean());
+        File.SetLastWriteTimeUtc(Assert.Single(Directory.GetFiles(_runs)), DateTime.UtcNow.AddHours(-1));
+        Assert.True(Assert.Single(RunRecords.Waiting("s", _runs)).Claim());
+        Assert.Empty(RunRecords.Waiting("s", _runs));
     }
 
     [Fact]

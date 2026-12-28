@@ -449,7 +449,7 @@ public sealed class RunRecords
     }
 
     /// <summary>A test run whose result may still be stored: its call, and the tree it started from.</summary>
-    public sealed record Kept(string Path, string ToolUseId, string Tool, string Command, string? Cwd, string Head, bool Clean, DateTimeOffset Started, bool Background, string? Trx)
+    public sealed record Kept(string Path, string ToolUseId, string Tool, string Command, string? Cwd, string Head, bool Clean, DateTimeOffset Started, bool Background, string? Trx, DateTimeOffset? Until = null)
     {
         /// <summary>How often a store is tried; a share that is down must not cost every later command its time.</summary>
         public const int Tries = 3;
@@ -459,7 +459,8 @@ public sealed class RunRecords
         /// starts, so one cut off by the hook's time limit counts too.</summary>
         public bool Claim()
         {
-            try { File.Move(Path, Taken); }
+            // its time first: a move keeps the old one, and an old claim is taken for one that was cut off
+            try { File.SetLastWriteTimeUtc(Path, DateTime.UtcNow); File.Move(Path, Taken); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
             Change(Taken, r => r["tries"] = Tried(r) + 1);
             return true;
@@ -493,6 +494,21 @@ public sealed class RunRecords
         }
     }
 
+    /// <summary>W8 let a new dotnet run into this tree, so every earlier one there is over: a TRX written from now on is not theirs (a
+    /// run that was stopped leaves its record and no TRX, and the next run's would be taken for it).</summary>
+    private void EndEarlier(string root)
+    {
+        foreach (var folder in new[] { _dir!, Path.Combine(_dir!, EndedFolder) }.Where(Directory.Exists))
+            foreach (var path in Directory.EnumerateFiles(folder, "*.json").ToList())
+                try
+                {
+                    if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject r || r["head"] is null || r["next_run_at_utc"] is not null || Str(r, "tree_root") != root) continue;
+                    r["next_run_at_utc"] = UtcText(_now);
+                    if (File.Exists(path)) Write(path, r);
+                }
+                catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+    }
+
     private const string TakenSuffix = ".taken";
     private static int Tried(JsonObject r) => r["tries"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
 
@@ -521,7 +537,8 @@ public sealed class RunRecords
                     if (Str(r, "head") is not { } head || Str(r, "tool_use_id") is not { } id || Str(r, "whole_command") is not { } command || UtcSeconds(Str(r, "started_at_utc")) is not { } at) continue;
                     if (Tried(r) >= Kept.Tries) { File.Delete(path); continue; }
                     bool B(string n) => r[n] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
-                    kept.Add(new Kept(path, id, Str(r, "tool") ?? "Bash", command, Str(r, "start_folder"), head, B("clean"), DateTimeOffset.FromUnixTimeMilliseconds((long)(at * 1000)), B("background"), Str(r, "trx")));
+                    kept.Add(new Kept(path, id, Str(r, "tool") ?? "Bash", command, Str(r, "start_folder"), head, B("clean"), DateTimeOffset.FromUnixTimeMilliseconds((long)(at * 1000)), B("background"), Str(r, "trx"),
+                                      UtcSeconds(Str(r, "next_run_at_utc")) is { } next ? DateTimeOffset.FromUnixTimeMilliseconds((long)(next * 1000)) : null));
                 }
                 catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         }
@@ -603,6 +620,7 @@ public sealed class RunRecords
         var root = BashGuard.BuildRoot(command, shell, _cwd);
         if (root is null || string.IsNullOrEmpty(_session) || _dir is null) return;
         var targets = RunTargets(command, _cwd, root);
+        EndEarlier(root);
         if (string.IsNullOrEmpty(toolUseId)) before = null;
         if (targets.Count == 0 && before is null) return;
         var (minutes, source) = RunPromise(description, timeoutMs);
