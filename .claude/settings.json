@@ -115,7 +115,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe pretool --check plan-review --when \"Agent|Bash|PowerShell|SendMessage\" --within 20 --check enforce --module Operations --when \"Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit\" --within 15 --check stall --module Operations --when \"Bash|PowerShell|WebFetch|mcp__.*\" --within 15 --check context --module Operations --when \"*\" --within 10 --check start-docs --doc \"docs/HANDOVER.md#STATE NOW\" --doc \"docs/HANDOVER.md#Five questions\" --when \"*\" --within 10 --check recall --when \"Bash|PowerShell|Write|Agent|SendMessage\" --within 15 --hook",
+            "command": "C:/KOR-Operations/kor/kor.exe pretool --check plan-review --when \"Agent|Bash|PowerShell|SendMessage\" --within 20 --check enforce --module Operations --when \"Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit\" --within 15 --check stall --module Operations --when \"Bash|PowerShell|WebFetch|mcp__.*\" --within 15 --check context --module Operations --when \"*\" --within 10 --check start-docs --doc \"docs/HANDOVER.md#STATE NOW\" --doc \"docs/HANDOVER.md#Five questions\" --when \"*\" --within 10 --check recall --when \"Bash|PowerShell|Write|Agent|SendMessage\" --within 15 --hook || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"kor pretool: CRASHED OR DID NOT START. NO kor check (enforce, stall, plan-review, context, start-docs, recall) ran at this PreToolUse. Tell Ian, and take nothing here as checked.\"}}'",
             "timeout": 25,
             "statusMessage": "The per-call kor checks in ONE process, each on its own matcher and time limit: plan-review, enforce, stall, context, start-docs, recall (Framework BRIEF-ONE-PROCESS, 27 Dec)"
           }
@@ -127,29 +127,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe capture-check --hook",
-            "timeout": 30,
-            "statusMessage": "Asking once per turn what it found - a failed run, a pipeline outcome, Ian's decision, a diagnosis - and once per new commit what it taught (row 1393, Knowledge IDE K4)"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe context --module \"Operations\" --hook",
-            "timeout": 10,
-            "statusMessage": "At STOP, is the handover written? (G5, board row 1474)"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe recall --hook --push-back",
-            "timeout": 15,
-            "statusMessage": "Push-back: does the reply contradict a decision of Ian's (row 1893)"
+            "command": "C:/KOR-Operations/kor/kor.exe pretool --event Stop --check capture-check --within 30 --check context --module Operations --within 10 --check recall --push-back --within 15 --hook || echo '{\"systemMessage\":\"kor pretool: CRASHED OR DID NOT START. NO kor check (capture-check, context, recall) ran at this Stop. Tell Ian, and take nothing here as checked.\"}'",
+            "timeout": 35,
+            "statusMessage": "The Stop kor checks in ONE process, each on its own time limit: capture-check, context, recall (Framework BRIEF-RUN-GATE, 27 Dec)"
           }
         ]
       }
@@ -175,19 +155,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe context --module \"Operations\" --hook",
-            "timeout": 10,
-            "statusMessage": "Is this session at its context line? (G5, board row 1474)"
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe recall --hook",
-            "timeout": 15,
-            "statusMessage": "Ranked recall: the records and board rows that match this prompt (row 1893)"
+            "command": "C:/KOR-Operations/kor/kor.exe pretool --event UserPromptSubmit --check context --module Operations --within 10 --check recall --within 15 --hook || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"UserPromptSubmit\",\"additionalContext\":\"kor pretool: CRASHED OR DID NOT START. NO kor check (context, recall) ran at this UserPromptSubmit. Tell Ian, and take nothing here as checked.\"}}'",
+            "timeout": 20,
+            "statusMessage": "The UserPromptSubmit kor checks in ONE process, each on its own time limit: context, recall (Framework BRIEF-RUN-GATE, 27 Dec)"
           }
         ]
       }
