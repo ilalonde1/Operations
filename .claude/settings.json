@@ -111,68 +111,13 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Agent|Bash|PowerShell|SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe plan-review --hook",
-            "timeout": 20,
-            "statusMessage": "Checking a second reader reviewed this brief or board row (rows 1310/1311, 9679)"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe enforce --module \"Operations\" --hook",
-            "timeout": 15,
-            "statusMessage": "Checking the call against the recorded lessons (Knowledge IDE K7: brain.Check)"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell|WebFetch|mcp__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe stall --module \"Operations\" --hook",
-            "timeout": 15,
-            "statusMessage": "Has this target failed twice in a row? (G1 stall guard, board row 1308)"
-          }
-        ]
-      },
-      {
         "matcher": "*",
         "hooks": [
           {
             "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe context --module \"Operations\" --hook",
-            "timeout": 10,
-            "statusMessage": "How full is this session's context? WARN at 300k and every 100k, STOP at 850k: only the handover then (G5, board row 1474)"
-          }
-        ]
-      },
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe start-docs --doc \"docs/HANDOVER.md#STATE NOW\" --doc \"docs/HANDOVER.md#Five questions\" --hook",
-            "timeout": 10,
-            "statusMessage": "Has this session read its start docs with the Read tool? (W1/W6, CLAUDE.md start routine step 1; Framework lanes/2026-11-19/PLAN-W1-W9-CHECKS.md)"
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|PowerShell|Write|Agent|SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe recall --hook",
-            "timeout": 15,
-            "statusMessage": "Ranked recall: the records and board rows that match this action (row 1893)"
+            "command": "C:/KOR-Operations/kor/kor.exe pretool --check plan-review --when \"Agent|Bash|PowerShell|SendMessage\" --within 20 --check enforce --module Operations --when \"Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit\" --within 15 --check stall --module Operations --when \"Bash|PowerShell|WebFetch|mcp__.*\" --within 15 --check context --module Operations --when \"*\" --within 10 --check start-docs --doc \"docs/HANDOVER.md#STATE NOW\" --doc \"docs/HANDOVER.md#Five questions\" --when \"*\" --within 10 --check recall --when \"Bash|PowerShell|Write|Agent|SendMessage\" --within 15 --hook",
+            "timeout": 25,
+            "statusMessage": "The per-call kor checks in ONE process, each on its own matcher and time limit: plan-review, enforce, stall, context, start-docs, recall (Framework BRIEF-ONE-PROCESS, 27 Dec)"
           }
         ]
       }
