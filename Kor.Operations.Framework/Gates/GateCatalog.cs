@@ -66,6 +66,7 @@ public static class GateCatalog
             new GateName(AskedGuard.GuardName, true),   // IAN'S PLAN step 6: claude_asked_guard.py ported (all five remote-action rules), logged as 'asked'
             new GateName(KorInstallGuard.GuardName, true),   // IAN'S PLAN step 6: a kor install from a checkout that would lose the checks, logged as 'kor-install'
             new GateName(CommitProofGuard.GuardName, true),   // IAN'S PLAN step 6: commit_proof_guard.py's R3 and R4, Framework sessions only; row 10474's R5 (one review per range) in every module; logged as 'commit-proof'
+            new GateName(PackageCopyGuard.GuardName, true),   // row 2136: a job package copied out with no gate pass, logged as 'kor-package-copy'
             new GateName(CheckStore.Guard, true),
         },
         ["kor stall"] = new[] { new GateName(StallStore.Guard, true) },

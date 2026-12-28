@@ -111,6 +111,7 @@ public static partial class Program
             if (CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log, Stall.StallTranscript.PathFor(transcript, session, agent))) return 0;
             if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out pythonWarning, db, transcript)) return 0;
             if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
+            if (PackageCopyRefusal(o, tool, input, cwd, session, transcript, hookEvent, output, hook, db, board, Log, w => closeWarning = closeWarning is null ? w : closeWarning + "\n" + w)) return 0;
             if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out scratchWarning)) return 0;
             if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out budgetWarning, db, transcript)) return 0;
         }
