@@ -221,7 +221,9 @@ public static class ReviewRules
         "resume or reuse. On 9 Dec 31097 ~12 cold helpers each re-read the same results and rebuilt them.";
 
     // ---- row 9681: Rule C (the text half; the files are WholeCheck's) ---------------------------------------------
-    private static readonly Regex FixOrder = new(@"(?<!-)\b(?:fix|correct|apply)\b(?!-)(?![ \t]+table:)" +
+    // 27 Dec (BRIEF-IANS-METHODS item 1): "fix nothing" orders no fix (the 31097 parking look briefs, 15 Dec, refused six times), and
+    // neither does "fix with it" (a status reply's heading, 27 Dec)
+    private static readonly Regex FixOrder = new(@"(?<!-)\b(?:fix|correct|apply)\b(?!-)(?![ \t]+table:)(?![ \t]+(?:nothing|none)\b)(?![ \t]+with[ \t]+(?:it|this|that|them)\b)" +
                                                  @"(?![ \t]+(?:(?:any|a|the|every|all|each|its|your|their|both|two|three|those)[ \t]+){0,2}" +
                                                  @"(?:[""'‘’]?changes\b|blocking\b|review\b|review-\d+|minors?\b|findings?\b|[^.\r\n]{0,25}?\bverdicts?\b))", I, T);
     public static readonly Regex AnalysisModel = new(@"(?i:\b(?:e2k|f2k|etabs|model-audit|ledgers?|writers?)\b)|\bSAFE\b", C, T);
@@ -239,8 +241,15 @@ public static class ReviewRules
         return null;
     }
 
-    /// <summary>fix_jobs: the jobs a fix could be FOR - named once outside parentheses on its line, in a sentence (split at
-    /// . ! ? and line ends) with no negation.</summary>
+    // where a sentence ends for fix_jobs: a mark before white space, or a line end. The "." inside Program.cs is no end - it cut "Do not
+    // touch tools/SafeOpenCheck/Program.cs, docs/codex/CODEX-60077-*" in two, and 60077 read as the job to fix (27 Dec)
+    private static readonly Regex FixSentenceEnd = new(@"[.!?](?=\s|\z)|\n", C, T);
+    // "... and jobs/60077-01-927-main are not ours: leave them", "leave jobs/60077-01-927-main alone"
+    private static readonly Regex HandsOff = new(@"\bnot[ \t]+(?:ours|mine|yours)\b|\bleave\b[^.\r\n]*\balone\b", I, T);
+
+    /// <summary>fix_jobs: the jobs a fix could be FOR - named once outside parentheses on its line, in a sentence
+    /// (<see cref="FixSentenceEnd"/>) with no negation and no <see cref="HandsOff"/> words. DOES NOT COVER a do-not-touch list whose
+    /// "do not" is on an earlier line or sentence. SAME-CLASS MISS: "Out of scope:\n- jobs/60077-01-927-main".</summary>
     public static List<string> FixJobs(string? text)
     {
         text ??= "";
@@ -251,11 +260,10 @@ public static class ReviewRules
             if (out_.Contains(job)) continue;
             var lineHead = text[..m.Index].Split('\n')[^1];
             if (lineHead.Count(c => c == '(') > lineHead.Count(c => c == ')')) continue;
-            var start = ".!?\n".Max(c => text.LastIndexOf(c, Math.Max(0, m.Index - 1), m.Index)) + 1;
-            if (m.Index == 0) start = 0;
-            var ends = ".!?\n".Select(c => text.IndexOf(c, m.Index + m.Length)).Where(i => i >= 0).ToList();
-            var sentence = OrderText.Aside.Replace(text[start..(ends.Count > 0 ? ends.Min() : text.Length)], "");
-            if (!OrderText.Negation.IsMatch(sentence)) out_.Add(job);
+            var start = FixSentenceEnd.Matches(text[..m.Index]).LastOrDefault() is { } before ? before.Index + 1 : 0;
+            var end = FixSentenceEnd.Match(text, m.Index + m.Length) is { Success: true } after ? after.Index : text.Length;
+            var sentence = OrderText.Aside.Replace(text[start..end], "");
+            if (!OrderText.Negation.IsMatch(sentence) && !HandsOff.IsMatch(sentence)) out_.Add(job);
         }
         return out_;
     }

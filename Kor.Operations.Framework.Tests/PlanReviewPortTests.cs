@@ -897,6 +897,17 @@ public sealed class PlanReviewPortTests : IDisposable
         Case("29e a drafting fix on 31097 (a job with a check list) naming no analysis model passes", Go("Job 31097-01, board row 9640. Fix the dimension strings on sheet S2.03 and re-plot it."), "allow");
         Case("29f the 30816 twin of 27u5 (an e2k fix on a job with no check list) passes", Go("Job 30816-02, board row 9640. Fix the slab edges at L39 in the e2k."), "allow");
         Check("29g a 5-digit number with no job folder and check list is not a Rule C job", WholeCheck.Missing("See detail 01321. Fix the e2k slab edge there.") is null);
+        // 27 Dec, the replay of 13-27 Dec: 8 of 8 Rule C refusals were wrong. The shapes, shortened from what was sent (01819, 31097 and 60077 have check lists)
+        const string takeoff = " Then correct the READ.md line and run takeoff on the e2k ledger.";
+        foreach (var (n, t) in new[]
+                 {
+                     ("29i the port brief naming 60077 in a do-not-touch list", "Limits: no new .py. Do not touch tools/SafeOpenCheck/Program.cs, docs/codex/CODEX-60077-*, jobs/60077-01-927-main." + takeoff),
+                     ("29j its later form, 'not ours'", "tools/SafeOpenCheck/Program.cs, docs/codex/CODEX-60077-* and jobs/60077-01-927-main are not ours: leave them." + takeoff),
+                     ("29k the 31097 parking look brief, 'fix nothing'", @"FLOOR = P1. Your whole brief is C:\VIsual Studio Projects\KOR.Drafter\work\31097-01-heather-lands\safe-2026-12-08\final12-parking\BRIEF-LOOK.md. No SAFE runs. Write only under final12-parking/look/P1/; fix nothing, commit nothing."),
+                     ("29l a status reply headed 'FIX WITH IT'", "345 rows, 297 for 01819 and 48 for 31218. SAFE packages have their own door.\n4. FIX WITH IT: #133900, the gate accepts a looker's earlier pass."),
+                 })
+            Check($"{n} is no fix on the job - got {WholeCheck.Missing(t)}", WholeCheck.Missing(t) is null);
+        Check("29m its twin that orders the fix is still refused", WholeCheck.Missing("Job 60077-01: do not touch Program.cs. Fix the slab edges of 60077 in the e2k.") is { Job: "60077" });
         Check("29h the logged rule text carries 'Rule C'", ReviewRules.WholeReason(("31097", "fix", "it has no 'Whole check:' line")).Split(':')[0].Contains("Rule C"));
         Done("26-29");
     }
