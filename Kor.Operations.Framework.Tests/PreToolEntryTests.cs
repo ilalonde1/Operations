@@ -636,8 +636,9 @@ public class PreToolEntryTests
     [MemberData(nameof(LiveSettings))]
     public void EnrollCheckAndGatesReadTheOneEntryAsTheChecksItRuns(string path)
     {
-        var live = File.ReadAllText(path);
         var module = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(path)))!;
+        // as the list makes it: a line changed on the list differs until the rewrite is run there (HookListTests reads the file as it is)
+        var live = HookList.Rewrite(File.ReadAllText(path), module, out _) ?? File.ReadAllText(path);
         var text = PreToolEntry.Split(live);   // an event already switched: its separate form is what the entry is compared against
         var one = HookList.Rewrite(text, module, out var line)!;
         // the live file as it stands today, some events switched and some not, ends at the same calls

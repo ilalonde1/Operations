@@ -6,7 +6,7 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// The one settings list (<see cref="HookList"/>, BRIEF-ONE-SETTINGS item 2). COVERS: the live file of every enrolled repo on this PC is
-/// what the list makes, but for the start-docs KOR.Drafter owes; a file made from nothing is it too; each kind of difference the
+/// what the list makes, but for the start-docs KOR.Drafter owes and the SendMessage KOR Website gets; a file made from nothing is it too; each kind of difference the
 /// summary says is compared is a finding that names the line, and the rewrite puts it right and leaves every other line as it was;
 /// Operations' file of before 27 Dec (its cut `repeat` line) fails by name. DOES NOT COVER: that Claude Code runs the lines; what the
 /// summary says is not compared. SAME-CLASS MISS: a fault in the list itself that the live files share.
@@ -42,6 +42,13 @@ public class HookListTests
         var live = File.ReadAllText(Live(module));
         var findings = EnrollCheck.SettingsFindings(live, module);
         if (module == "KOR.Drafter") Assert.Contains("kor start-docs", Assert.Single(findings));
+        // KOR Website: the lead's change of 27 Dec, a difference until the rewrite is run there
+        else if (module == "KOR Website" && findings.Count > 0)
+        {
+            Assert.StartsWith("PreToolUse kor enforce has the matcher", Assert.Single(findings));
+            Assert.Empty(EnrollCheck.SettingsFindings(HookList.Rewrite(live, module, out _), module));
+            return;
+        }
         else Assert.Empty(findings);
         // the rewrite of a file that is right changes the crash notice at most
         var again = HookList.Rewrite(live, module, out _);

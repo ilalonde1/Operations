@@ -7,7 +7,7 @@ namespace Kor.Operations.Framework.Enroll;
 /// <summary>
 /// THE ONE LIST of the kor hook lines in the KOR repos' .claude/settings.json (IAN'S PLAN item 1, row 2138; Framework
 /// lanes/2026-12-27/BRIEF-ONE-SETTINGS.md): <see cref="Hooks"/> says each line once, <see cref="Repos"/> says what a repo has of its
-/// own and WHY. Started from the live files of 27 Dec; no check was added or dropped to make the repos alike.
+/// own and WHY. Started from the live files of 27 Dec; no check was added or dropped to make the repos alike. A line changed since is named in its repo's Why.
 /// WHO READS IT: <c>kor pretool --rewrite DIR [--write]</c> makes a repo's kor lines from it (<see cref="Rewrite"/>), and
 /// <c>kor enroll-check</c> fails when the file differs from what it makes, naming the difference (<see cref="Differences"/>).
 /// TO CHANGE A LINE: change it here, INSTALL kor (the installed kor carries the list), then run the rewrite in each repo. A hand
@@ -66,8 +66,8 @@ public static class HookList
             HasNoPlanReview, MessagesToEnforce),
         new RepoHooks("KOR Inspections Bookings", new[] { "--owner", "Inspections Bookings" }, HandoverDocs, FiveChecks, EditsAndMessages, BothShells, Nothing,
             HasNoPlanReview, MessagesToEnforce),
-        new RepoHooks("KOR Website", new[] { "--owner", "KOR Website" }, HandoverDocs, FiveChecks, Edits, BothShells, Nothing,
-            HasNoPlanReview, "enforce does NOT run on SendMessage, so board_time sees no message here. No reason is on record: as found on 27 Dec, for the lead"),
+        new RepoHooks("KOR Website", new[] { "--owner", "KOR Website" }, HandoverDocs, FiveChecks, EditsAndMessages, BothShells, Nothing,
+            HasNoPlanReview, MessagesToEnforce + ". A CHANGE, the Framework lead's ruling of 27 Dec: the live file left SendMessage out, for no recorded reason, and differs until the rewrite is run there"),
         new RepoHooks("StandardDetails", new[] { "--owner", "Standard Details" }, HandoverDocs, FiveChecks, EditsAndMessages, BothShells, Nothing,
             HasNoPlanReview, MessagesToEnforce),
     };
