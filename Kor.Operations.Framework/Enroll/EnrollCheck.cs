@@ -27,8 +27,9 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// on UserPromptSubmit and on Stop (G5, board row 1474); kor fresh --file-changed; kor plan-review on PreToolUse covering
 /// Agent, Bash, PowerShell and SendMessage, in the 3 modules of PlanReviewModules only; and this
 /// check itself on SessionStart. Each with --hook; a --module, where given, is the repo's module. Every parsed start
-/// call also passes StartOptions' shared pre-read option checks, without ever running a start. Once PreToolUse holds the one entry
-/// (kor pretool), any other kor line there is a finding, by name.</item>
+/// call also passes StartOptions' shared pre-read option checks, without ever running a start. Once PreToolUse, Stop or
+/// UserPromptSubmit holds the one entry (kor pretool), any other kor line at that event is a finding, by name. The entry's crash
+/// notice (PreToolEntry.Notice) is accepted, not asked for: a line without one is no finding.</item>
 /// <item>The git hooks (git's own hooks path, so core.hooksPath is honoured): post-commit, post-merge and post-checkout
 /// each call <c>kor capture-git &lt;that hook&gt;</c>; pre-push calls <c>capture-git pre-push</c>, still runs each of the
 /// repo's guards and exits with their result (<c>exit $rc</c>). Comment lines never count.</item>
@@ -238,15 +239,16 @@ public static class EnrollCheck
                     foreach (var h in hs.EnumerateArray())
                     {
                         if (h.ValueKind != JsonValueKind.Object || !h.TryGetProperty("command", out var cmd) || cmd.ValueKind != JsonValueKind.String) continue;
-                        var km = KorProgram.Match(cmd.GetString()!);
+                        var km = KorProgram.Match(PreToolEntry.CutNotice(cmd.GetString()!));   // its crash notice is no argument
                         if (!km.Success) continue;
                         var args = SplitArgs(km.Groups[1].Value);
                         if (args.Count == 0) continue;
                         int? timeout = h.TryGetProperty("timeout", out var to) && to.ValueKind == JsonValueKind.Number && to.TryGetInt32(out var n) ? n : null;
-                        // the one PreToolUse entry (BRIEF-ONE-PROCESS) is read as the checks it runs, each with its own matcher
-                        // and time limit (the entry's timeout caps them all); a line it cannot read stays one 'pretool' call, so
-                        // every check it was meant to carry is reported missing
-                        if (args[0] == PreToolEntry.Verb && TryPreTool(args) is { } groups)
+                        // the one entry (BRIEF-ONE-PROCESS; Stop and UserPromptSubmit since BRIEF-RUN-GATE) is read as the checks it
+                        // runs, each with its own matcher and time limit (the entry's timeout caps them all); a line it cannot read,
+                        // or one for another event than it is wired on, stays one 'pretool' call, so every check it was meant to carry
+                        // is reported missing
+                        if (args[0] == PreToolEntry.Verb && PreToolEntry.EventOf(args) == ev.Name && TryPreTool(args) is { } groups)
                         {
                             var hooked = args.Contains("--hook");
                             var entry = ++entries;
@@ -306,15 +308,16 @@ public static class EnrollCheck
             var uncovered = need.Tools.Where(t => !hooked.Any(c => Covers(c.Matcher, t))).ToList();
             if (uncovered.Count > 0) findings.Add($"{need.Name} does not cover {string.Join(", ", uncovered)}");
         }
-        // Ian, 27 Dec (#166622, no needless processes): once a repo has the one entry, the per-call checks may not grow back one line at
-        // a time. A repo with no entry yet passes with its separate lines.
-        var perCall = calls.Where(c => c.Event == "PreToolUse").ToList();
-        if (perCall.Any(c => c.Entry is not null))
+        // Ian, 27 Dec (#166622, no needless processes): once a repo has the one entry at an event, that event's checks may not grow back
+        // one line at a time. An event with no entry yet passes with its separate lines.
+        foreach (var at in PreToolEntry.VerbsAt.Keys)
         {
+            var perCall = calls.Where(c => c.Event == at).ToList();
+            if (!perCall.Any(c => c.Entry is not null)) continue;
             foreach (var c in perCall.Where(c => c.Entry is null))
-                findings.Add($"PreToolUse kor {c.Verb} is a separate line beside the one entry (kor pretool): one more process on every call it matches - make it a --check group of that entry, or drop it");
+                findings.Add($"{at} kor {c.Verb} is a separate line beside the one entry (kor pretool): one more process on every call it matches - make it a --check group of that entry, or drop it");
             if (perCall.Select(c => c.Entry).Where(e => e is not null).Distinct().Count() is > 1 and var n)
-                findings.Add($"PreToolUse has {n} one-entry lines (kor pretool): one process each - put their --check groups on one");
+                findings.Add($"{at} has {n} one-entry lines (kor pretool): one process each - put their --check groups on one");
         }
         // Invalid starts already have a finding; their page counts must not reach Enumerable.Range below.
         var starts = validStarts.Where(c => c.Event == "SessionStart" && c.Has("--hook")).ToList();

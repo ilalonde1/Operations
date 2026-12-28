@@ -29,6 +29,7 @@ public static partial class Program
         // reached a pipe - a hook, a Bash tool - as invalid UTF-8). Hook JSON was unaffected
         // (System.Text.Json escapes non-ASCII), plain text was not.
         try { Console.OutputEncoding = new UTF8Encoding(false); } catch (IOException) { } catch (PlatformNotSupportedException) { }
+        if (args.FirstOrDefault() == Enroll.PreToolEntry.Verb && args.Contains("--hook")) return PreToolMain(args);
         return Run(args, ReadStdin, Console.Out, Console.Error, DefaultHookErrorLog);
     }
 
@@ -129,9 +130,9 @@ public static partial class Program
         if (IsFreshModule(o)) output.WriteLine($"kor fresh: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
         // row 1209: the enrolment check says it could not check, never nothing (a silent hook reads as a pass)
         if (o.Positional.FirstOrDefault() == "enroll-check") output.WriteLine($"kor enroll-check: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
-        // the one PreToolUse entry (BRIEF-ONE-PROCESS): a line it cannot read runs NO check - said to the session, never silent
+        // the one entry (BRIEF-ONE-PROCESS): a line it cannot read runs NO check - said to the session, never silent
         if (o.Positional.FirstOrDefault() == "pretool")
-            output.WriteLine(PreToolNoCheckRan(OneLine(e.Message)));
+            output.WriteLine(PreToolNoCheckRan(OneLine(e.Message), Enroll.PreToolEntry.EventOf(o.Arguments) is var ev && Enroll.PreToolEntry.VerbsAt.ContainsKey(ev) ? ev : Enroll.PreToolEntry.ToolEvent));
         return 0;
     }
 
@@ -673,7 +674,8 @@ public static partial class Program
         error.WriteLine($"       kor context --module M --hook   (PreToolUse every tool, UserPromptSubmit, Stop: G5 context line, board row 1474 - WARN {Context.ContextGuard.N(Context.ContextGuard.WarnTokens)} and every {Context.ContextGuard.N(Context.ContextGuard.WarnStepTokens)} after, STOP {Context.ContextGuard.N(Context.ContextGuard.StopTokens)})");
         error.WriteLine("       kor context --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--auto-compact-window N [--auto-compact-model M]]   (row 1474 dry run; reads only)");
         error.WriteLine("       kor pretool --check VERB [its arguments] --when MATCHER --within SECONDS [--check ...] --hook   (BRIEF-ONE-PROCESS: the PreToolUse checks enforce|stall|plan-review|context|start-docs|recall in ONE process, each on its own matcher and limit, at once; deny wins, contexts joined)");
-        error.WriteLine("       kor pretool --line-for <repo dir> | --rewrite <repo dir> [--write]   (the one-entry line for a repo; its settings.json with that line in place of the separate ones, printed or written)");
+        error.WriteLine("       kor pretool --event Stop|UserPromptSubmit --check VERB [its arguments] --within SECONDS [--check ...] --hook   (BRIEF-RUN-GATE: the same entry at Stop - capture-check|context|recall - and at the prompt - context|recall; no --when there; every block reason kept)");
+        error.WriteLine("       kor pretool --line-for <repo dir> | --rewrite <repo dir> [--write]   (the one-entry lines for a repo, one per event, each with its crash notice; its settings.json with them in place of the separate ones, printed or written)");
         error.WriteLine("       kor pretool --replay @list.txt|file|dir --cache-dir D [--since ISO] [--until ISO] [--per-file N (15)] [--max N (330)] [--tools T,T] [--repos-root R] [--docs-read] [--allowed N] [--timing] [--out F.jsonl]   (the differential replay, rolled back)");
         error.WriteLine("       kor pretool --replay @list.txt|file|dir --gaps [--since ISO] [--until ISO]   (what a tool call cost in real sessions, per tool)");
         error.WriteLine("       kor statusline --hook   (row 1892: Claude Code's status line command; JSON on stdin; stores the real weekly percent at most once per 5 minutes)");

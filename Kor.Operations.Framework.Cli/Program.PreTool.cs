@@ -13,7 +13,8 @@ namespace Kor.Operations.Framework.Cli;
 /// rules, what it covers and what it does not). <c>kor pretool --replay</c>: its differential harness (rule 11), every replayed call
 /// through the separate checks and through the one entry, each side on its own rolled-back databases, its own cache dir, its own
 /// session id and its own copy of the transcript cut at the call. <c>kor pretool --timing</c>: the same calls as real processes,
-/// six at once (as Claude Code starts them) against one. <c>kor pretool --line-for DIR</c>: the one-entry line for a repo's settings.
+/// six at once (as Claude Code starts them) against one. <c>kor pretool --line-for DIR</c>: the one-entry lines for a repo's settings.
+/// The replay and the timing cover PreToolUse alone; Stop and UserPromptSubmit are held by PreToolEntryTests.
 /// </summary>
 public static partial class Program
 {
@@ -28,22 +29,48 @@ public static partial class Program
         List<PreToolEntry.Check> checks;
         try { checks = PreToolEntry.Parse(o.Arguments); }
         catch (ArgumentException e) { throw new ArgumentException("the settings line cannot be read, fix it: " + e.Message); }
+        var ev = PreToolEntry.EventOf(o.Arguments);
         var raw = stdin();
         // an input that names no tool fires no check: said (HookFailure), never a silent pass of all six
-        if (hook && PreToolToolOf(raw) is null) throw new ArgumentException("the hook input names no tool");
-        var results = PreToolRun(checks, raw, hookErrorLog, null, waitOut: false);
-        return PreToolSay(results, output, error, hook, hookErrorLog);
+        if (hook && ev == PreToolEntry.ToolEvent && PreToolToolOf(raw) is null) throw new ArgumentException("the hook input names no tool");
+        // the checks decide by the input's own event: a line for another one would run them all and say nothing
+        if (hook && ev != PreToolEntry.ToolEvent && PreToolInput(raw, "hook_event_name") is var called && called != ev)
+            throw new ArgumentException($"the line is for {ev} and the hook input is for {called ?? "no event"}");
+        var results = PreToolRun(checks, raw, hookErrorLog, null, waitOut: false, ev);
+        return PreToolSay(results, output, error, hook, hookErrorLog, ev);
     }
+
+    /// <summary>The installed kor as this hook (Main): everything it says is held and written once, as the last act, and the process
+    /// then ends itself with 0. The settings line's crash notice prints on any non-zero exit and Claude Code reads two JSON objects as a
+    /// parse failure, so a refusal already written must never be followed by one: a check left running over its limit cannot
+    /// crash the process after the write, because nothing runs after it. A crash before the write prints nothing but the notice.</summary>
+    private static int PreToolMain(string[] args)
+    {
+        var said = new StringWriter();
+        var code = Run(args, ReadStdin, said, Console.Error, DefaultHookErrorLog);
+        Console.Out.Write(said.ToString());
+        Console.Out.Flush();
+        if (OperatingSystem.IsWindows()) TerminateProcess(GetCurrentProcess(), (uint)code);
+        return code;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
     /// <summary>The tool a PreToolUse input names; null when it is not a JSON object with a tool_name (no check fires then: each
     /// separate check allowed such an input).</summary>
-    internal static string? PreToolToolOf(string? raw)
+    internal static string? PreToolToolOf(string? raw) => PreToolInput(raw, "tool_name");
+
+    private static string? PreToolInput(string? raw, string name)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         try
         {
             using var d = JsonDocument.Parse(raw);
-            return d.RootElement.ValueKind == JsonValueKind.Object ? Str(d.RootElement, "tool_name") : null;
+            return d.RootElement.ValueKind == JsonValueKind.Object ? Str(d.RootElement, name) : null;
         }
         catch (JsonException) { return null; }
     }
@@ -52,9 +79,9 @@ public static partial class Program
     /// gives each check its own (brain, board) units of work and is called once per check (null: each opens its own, as the installed
     /// kor does); they are disposed when the check returns. With dbs given every check is waited out.</summary>
     internal static List<PreToolEntry.Result> PreToolRun(IReadOnlyList<PreToolEntry.Check> checks, string? raw, string hookErrorLog,
-                                                         Func<PreToolEntry.Check, (BrainDb? Db, BrainDb? Board)>? dbs, bool waitOut)
+                                                         Func<PreToolEntry.Check, (BrainDb? Db, BrainDb? Board)>? dbs, bool waitOut, string ev = PreToolEntry.ToolEvent)
     {
-        var tool = PreToolToolOf(raw);
+        var tool = ev == PreToolEntry.ToolEvent ? PreToolToolOf(raw) : ev;   // the other events have no matcher: every check fires
         return PreToolEntry.RunAll(checks, tool, c =>
         {
             var so = new StringWriter();
@@ -66,12 +93,13 @@ public static partial class Program
         }, waitOut || dbs is not null);
     }
 
-    internal static int PreToolSay(List<PreToolEntry.Result> results, TextWriter output, TextWriter error, bool hook, string hookErrorLog)
+    internal static int PreToolSay(List<PreToolEntry.Result> results, TextWriter output, TextWriter error, bool hook, string hookErrorLog,
+                                   string ev = PreToolEntry.ToolEvent)
     {
         foreach (var r in results.Where(r => r.TimedOut))
             LogHookLine(hookErrorLog, Options.Parse(new[] { PreToolEntry.Verb }), $"{r.Check.Verb} over its {r.Check.WithinSeconds} s limit - not waited for, its output dropped");
         var notes = new List<string>();
-        var merged = PreToolEntry.Merge(results.Where(r => !r.TimedOut).Select(r => r.Output), notes);
+        var merged = PreToolEntry.Merge(results.Where(r => !r.TimedOut).Select(r => r.Output), notes, ev);
         foreach (var r in results.Where(r => r.Error.Length > 0)) error.Write(r.Error);
         foreach (var n in notes) error.WriteLine("kor pretool: " + n);
         if (!hook)
@@ -81,39 +109,43 @@ public static partial class Program
             output.WriteLine(merged is null ? "merged: nothing said" : "merged: " + merged);
             return 0;
         }
-        if (results.Count > 0 && results.All(r => r.TimedOut)) output.WriteLine(PreToolNoCheckRan($"every check that fired ({string.Join(", ", results.Select(r => r.Check.Verb))}) ran over its time limit"));
+        if (results.Count > 0 && results.All(r => r.TimedOut)) output.WriteLine(PreToolNoCheckRan($"every check that fired ({string.Join(", ", results.Select(r => r.Check.Verb))}) ran over its time limit", ev));
         if (merged is not null) output.WriteLine(merged);
         return 0;
     }
 
-    /// <summary>The PreToolUse output that tells the session no per-call check ran, and why.</summary>
-    internal static string PreToolNoCheckRan(string why) =>
-        JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext =
-            $"kor pretool: COULD NOT RUN - {why} (logged). NO per-call kor check ({string.Join(", ", PreToolEntry.Verbs)}) ran on this call." } });
+    /// <summary>The output that says no kor check ran at this event, and why.</summary>
+    internal static string PreToolNoCheckRan(string why, string ev = PreToolEntry.ToolEvent) =>
+        PreToolEntry.NoticeJson(ev, ev == PreToolEntry.ToolEvent
+            ? $"kor pretool: COULD NOT RUN - {why} (logged). NO per-call kor check ({string.Join(", ", PreToolEntry.Verbs)}) ran on this call."
+            : $"kor pretool: COULD NOT RUN - {why} (logged). NO kor check ({string.Join(", ", PreToolEntry.VerbsAt[ev])}) ran at this {ev}.");
 
-
-    /// <summary>The repo's separate PreToolUse kor lines of the six verbs, in settings order, and the one-entry line for them.</summary>
-    internal static (List<EnrollCheck.KorCall> Lines, string Program, string Line) PreToolLinesOf(string settingsJson)
+    /// <summary>The repo's separate kor lines at an event, in settings order (a one entry already there read as its checks), and the
+    /// one-entry line for them, without its crash notice.</summary>
+    internal static (List<EnrollCheck.KorCall> Lines, string Program, string Line) PreToolLinesOf(string settingsJson, string ev = PreToolEntry.ToolEvent)
     {
         var (calls, unreadable) = EnrollCheck.KorCalls(settingsJson);
         if (unreadable is not null) throw new ArgumentException(unreadable);
-        var lines = calls.Where(c => c.Event == "PreToolUse" && PreToolEntry.Verbs.Contains(c.Verb) && c.Has("--hook")).ToList();
-        if (lines.Count == 0) throw new ArgumentException("no separate PreToolUse kor line of " + string.Join(", ", PreToolEntry.Verbs));
+        var lines = calls.Where(c => c.Event == ev && PreToolEntry.VerbsAt[ev].Contains(c.Verb) && c.Has("--hook")).ToList();
+        if (lines.Count == 0) throw new ArgumentException($"no separate {ev} kor line of " + string.Join(", ", PreToolEntry.VerbsAt[ev]));
         const string program = "C:/KOR-Operations/kor/kor.exe";
-        return (lines, program, PreToolEntry.LineFor(program, lines.Select(c => (c.Matcher, c.Verb, (IReadOnlyList<string>)c.Args, c.Timeout))));
+        return (lines, program, PreToolEntry.LineFor(program, lines.Select(c => (c.Matcher, c.Verb, (IReadOnlyList<string>)c.Args, c.Timeout)), ev));
     }
 
     private static int PreToolLineFor(string repoDir, TextWriter output)
     {
         var settings = File.ReadAllText(Path.Combine(repoDir, ".claude", "settings.json"));
-        var (lines, _, line) = PreToolLinesOf(settings);
-        output.WriteLine($"{lines.Count} separate line(s): {string.Join(", ", lines.Select(l => l.Verb))}; timeout {PreToolEntry.EntryTimeout(lines.Select(l => l.Timeout))} s");
-        output.WriteLine(line);
+        foreach (var ev in PreToolEntry.VerbsAt.Keys)
+        {
+            var (lines, _, line) = PreToolLinesOf(settings, ev);
+            output.WriteLine($"{ev}: {lines.Count} separate line(s): {string.Join(", ", lines.Select(l => l.Verb))}; timeout {PreToolEntry.EntryTimeout(lines.Select(l => l.Timeout))} s");
+            output.WriteLine(line + PreToolEntry.Notice(ev));
+        }
         return 0;
     }
 
-    /// <summary><c>kor pretool --rewrite DIR [--write]</c>: the repo's .claude/settings.json with its separate PreToolUse kor lines
-    /// replaced by the one entry (<see cref="PreToolEntry.Rewrite"/>). Says first whether the file's own text survives a read and
+    /// <summary><c>kor pretool --rewrite DIR [--write]</c>: the repo's .claude/settings.json with its separate kor lines
+    /// at PreToolUse, Stop and UserPromptSubmit replaced by the one entry of each and its crash notice (<see cref="PreToolEntry.Rewrite"/>). Says first whether the file's own text survives a read and
     /// re-write unchanged (if not, the rewrite would also reformat it - refused with --write). Without --write it prints the new
     /// text and changes nothing. Exit 1 when there is nothing to rewrite or the round trip is not exact.</summary>
     private static int PreToolRewrite(string repoDir, bool write, TextWriter output)
@@ -126,7 +158,7 @@ public static partial class Program
         var exact = Norm(round) == Norm(text);
         output.WriteLine($"{path}: read and re-written unchanged {(exact ? "EXACTLY" : "NOT exactly (the rewrite would reformat other lines)")}");
         var rewritten = PreToolEntry.Rewrite(text, out var line);
-        if (rewritten is null) { output.WriteLine("nothing to rewrite: no separate PreToolUse kor line of " + string.Join(", ", PreToolEntry.Verbs)); return 1; }
+        if (rewritten is null) { output.WriteLine("nothing to rewrite: each event of " + string.Join(", ", PreToolEntry.VerbsAt.Keys) + " has its one entry and crash notice, or no kor line of its checks"); return 1; }
         var final = Norm(rewritten).Replace("\n", eol) + (text.EndsWith('\n') ? eol : "");
         if (!write) { output.WriteLine(final); return exact ? 0 : 1; }
         if (!exact) { output.WriteLine("refused: --write would reformat the file"); return 1; }

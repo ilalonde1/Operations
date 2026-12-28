@@ -16,8 +16,12 @@ namespace Kor.Operations.Framework.Tests;
 /// the rest of a settings file.
 /// ALSO: each of the six bad in nine ways leaves the other five deciding; an entry that ran no check says so; a second per-call kor line
 /// beside the one entry is an enroll finding; the six real checks answer alike alone and together on three inputs.
+/// STOP AND UserPromptSubmit (BRIEF-RUN-GATE item 3): the same bad-check cases on their checks; every block reason kept; the event
+/// name; the real checks alike alone and together. THE CRASH NOTICE (item 2): read off, and only when harmless; through Git Bash and
+/// the built kor.exe, a refusal comes out as the one JSON object, and a kor that is missing or dies says so.
 /// DOES NOT COVER: that six real checks give the same answers in one process as alone (kor pretool --replay does that, on real
-/// calls), or the timing. SAME-CLASS MISS: a race between two real checks that no test input here triggers.
+/// calls), or the timing; what Claude Code then does with the output. SAME-CLASS MISS: a race between two real checks that no test
+/// input here triggers.
 /// </summary>
 [Collection(LiveDb.Name)]   // rolled-back live transactions, and KOR_RECALL_INDEX is changed
 public class PreToolEntryTests
@@ -157,6 +161,266 @@ public class PreToolEntryTests
             Assert.Equal(string.Join("\n\n", PreToolEntry.Verbs.Where(v => v != bad && v != refuses).Select(v => "warned by " + v)), h["additionalContext"]!.GetValue<string>());
         }
         finally { released.Set(); }
+    }
+
+    // ---- Stop and UserPromptSubmit (BRIEF-RUN-GATE item 3) ----------------------------------------------------------------
+
+    private static string Block(string why) => JsonSerializer.Serialize(new { decision = "block", reason = why });
+    private static string PromptContext(string text) => JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "UserPromptSubmit", additionalContext = text } });
+    private static string Kor(string line) => "C:/KOR-Operations/kor/kor.exe " + line;
+    private static string TestLog => Path.Combine(Path.GetTempPath(), "kor-test-hook-errors.log");
+
+    public static IEnumerable<object[]> EachOtherEventsCheckBadInEachWay() =>
+        from ev in new[] { "Stop", "UserPromptSubmit" }
+        from verb in PreToolEntry.VerbsAt[ev]
+        from way in new[] { "crash", "hang", "plain text", "cut JSON", "another decision", "decision not a word", "a key twice", "JSON null", "a bare notice" }
+        select new object[] { ev, verb, way };
+
+    /// <summary>One check is bad; every other one speaks, and all of them are heard: each block with its reason at Stop, each context
+    /// at the prompt, under the event's own name.</summary>
+    [Theory]
+    [MemberData(nameof(EachOtherEventsCheckBadInEachWay))]
+    public void AtStopAndAtThePromptOneBadCheckLeavesTheOthersDeciding(string ev, string bad, string way)
+    {
+        using var released = new ManualResetEventSlim();
+        string Good(string verb) => ev == "Stop" ? Block("blocked by " + verb) : PromptContext("said by " + verb);
+        (string, string) Bad()
+        {
+            switch (way)
+            {
+                case "crash": throw new InvalidOperationException("boom");
+                case "hang": released.Wait(TimeSpan.FromSeconds(30)); return (Good("too late"), "");
+                case "plain text": return ("something went wrong", "");
+                case "cut JSON": return (Good("cut")[..30], "");
+                case "another decision": return ("{\"decision\":\"approve\",\"reason\":\"let it stop\"}", "");
+                case "decision not a word": return ("{\"decision\":7,\"reason\":7}", "");
+                case "a key twice": return ("{\"decision\":\"block\",\"decision\":\"block\"}", "");
+                case "JSON null": return ("null", "");
+                case "a bare notice": return ("{\"systemMessage\":\"by the way\"}", "");
+                default: throw new ArgumentException(way);
+            }
+        }
+        try
+        {
+            var checks = PreToolEntry.VerbsAt[ev].Select(v => C(v, "*", v == bad && way == "hang" ? 1 : 20)).ToArray();
+            var results = PreToolEntry.RunAll(checks, ev, c => c.Verb == bad ? Bad() : (Good(c.Verb), ""));
+            var o = new StringWriter();
+            Assert.Equal(0, Program.PreToolSay(results, o, new StringWriter(), hook: true, TestLog, ev));
+            var said = JsonNode.Parse(o.ToString())!;   // one JSON object
+            var others = PreToolEntry.VerbsAt[ev].Where(v => v != bad).ToList();
+            if (ev == "Stop")
+            {
+                Assert.Equal("block", said["decision"]!.GetValue<string>());
+                Assert.Equal(string.Join("\n\n", others.Select(v => "blocked by " + v)), said["reason"]!.GetValue<string>());
+                Assert.Null(said["hookSpecificOutput"]);
+            }
+            else
+            {
+                Assert.Null(said["decision"]);
+                Assert.Equal("UserPromptSubmit", said["hookSpecificOutput"]!["hookEventName"]!.GetValue<string>());
+                var context = said["hookSpecificOutput"]!["additionalContext"]!.GetValue<string>();
+                Assert.All(others, v => Assert.Contains("said by " + v, context));
+                // Claude Code adds a prompt hook's plain text to the context, so it is kept, not lost
+                Assert.Equal(way is "plain text", context.Contains("something went wrong", StringComparison.Ordinal));
+                Assert.Equal(way is "JSON null", context.Contains("null", StringComparison.Ordinal));
+            }
+        }
+        finally { released.Set(); }
+    }
+
+    [Fact]
+    public void AtStopNobodyBlockingSaysNothingAndContinueFalseStands()
+    {
+        Assert.Null(PreToolEntry.Merge(new[] { "", " " }, null, "Stop"));
+        var m = JsonNode.Parse(PreToolEntry.Merge(new[] { "{\"continue\":true}", Block("write it down"), "{\"continue\":false,\"stopReason\":\"enough\"}" }, null, "Stop")!)!;
+        Assert.Equal("block", m["decision"]!.GetValue<string>());
+        Assert.Equal("write it down", m["reason"]!.GetValue<string>());
+        Assert.False(m["continue"]!.GetValue<bool>());
+        Assert.Equal("enough", m["stopReason"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("--event Stop --check capture-check --within 30 --check context --module X --within 10 --check recall --push-back --within 15 --hook", "Stop", 3)]
+    [InlineData("--event UserPromptSubmit --check context --module X --within 10 --check recall --within 15 --hook", "UserPromptSubmit", 2)]
+    public void AnotherEventsLineParsesEachCheckWithItsOwnLimit(string line, string ev, int n)
+    {
+        var args = EnrollCheck.SplitArgs(line);
+        Assert.Equal(ev, PreToolEntry.EventOf(args));
+        var checks = PreToolEntry.Parse(args);
+        Assert.Equal(n, checks.Count);
+        Assert.Equal(15, checks[^1].WithinSeconds);   // the reply reader's own 11 s run inside recall's 15
+        Assert.All(checks, c => Assert.Equal("*", c.When));
+    }
+
+    [Theory]
+    [InlineData("--event Stop --check enforce --within 15", "not one of capture-check")]
+    [InlineData("--event UserPromptSubmit --check capture-check --within 15", "not one of context")]
+    [InlineData("--check capture-check --when Bash --within 15", "not one of enforce")]
+    [InlineData("--event SubagentStop --check context --within 15", "--event 'SubagentStop'")]
+    [InlineData("--event Stop --check context --when \"*\" --within 15", "has no matcher")]
+    [InlineData("--event Stop --check context", "no --within")]
+    [InlineData("--check context --when \"*\" --within 5 --event Stop", "before the first --check")]
+    [InlineData("--check context --when \"*\" --within 5 --hook || exit 2", "'||'")]
+    [InlineData("--check context --when \"*\" --within 5 --hook ; ls", "';'")]
+    public void ALineForTheWrongEventOrWithATailIsRefused(string line, string why) =>
+        Assert.Contains(why, Assert.Throws<ArgumentException>(() => PreToolEntry.Parse(EnrollCheck.SplitArgs(line))).Message);
+
+    [Theory]
+    [InlineData("Stop", "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"x\"}", "for UserPromptSubmit")]
+    [InlineData("Stop", "", "for no event")]
+    [InlineData("UserPromptSubmit", "{\"hook_event_name\":\"Stop\"}", "for Stop")]
+    public void AnInputForAnotherEventSaysNoCheckRan(string ev, string raw, string why)
+    {
+        var o = new StringWriter();
+        Assert.Equal(0, Program.Run(new[] { "pretool", "--event", ev, "--check", "context", "--within", "5", "--hook" }, () => raw, o, new StringWriter(), TestLog));
+        var said = JsonNode.Parse(o.ToString())!;
+        var text = (ev == "Stop" ? said["systemMessage"] : said["hookSpecificOutput"]!["additionalContext"])!.GetValue<string>();
+        Assert.Contains("COULD NOT RUN", text);
+        Assert.Contains(why, text);
+        Assert.Contains("ran at this " + ev, text);
+        Assert.Null(said["decision"]);
+    }
+
+    /// <summary>The real checks of each event on one input, alone and then at once in this process, answer alike. COVERS a reply that
+    /// ends a turn with nothing owed and one that asks to be blocked by push-back (a question of its own), and a prompt.</summary>
+    [Theory]
+    [InlineData("Stop", "All 12 tests pass. Nothing else is open.")]
+    [InlineData("Stop", "I built a new tool for this: tools/scan.ps1, a brand new corpus walker, because no such tool exists. Should I also build a second one for the drawings, or is there no need? I have not looked for an existing one anywhere in the repository, and I propose that we write a third script as well.")]
+    [InlineData("UserPromptSubmit", "please rebuild the recall index with snapshot isolation and a deadlock retry for the kor recall hook")]
+    public void TheRealChecksAtStopAndPromptAnswerTheSameTogetherAsAlone(string ev, string text)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pretool-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            (List<PreToolEntry.Check> Checks, string Input, string Log, string Session) Side(string name)
+            {
+                var d = Path.Combine(dir, name);
+                Directory.CreateDirectory(d);
+                var session = name + Path.GetFileName(dir);
+                var transcript = Path.Combine(d, "t.jsonl");
+                File.WriteAllText(transcript, "{\"type\":\"user\",\"sessionId\":\"" + session + "\",\"message\":{\"content\":\"hi\"}}\n");
+                var input = JsonSerializer.Serialize(new { session_id = session, transcript_path = transcript, cwd = dir, hook_event_name = ev, prompt = text, last_assistant_message = text });
+                var checks = PreToolEntry.VerbsAt[ev].Select(v => new PreToolEntry.Check(v, (v switch
+                {
+                    "context" => new[] { "--module", "Framework", "--spend-root", "off" },
+                    "recall" => ev == "Stop" ? new[] { "--push-back", "--no-log" } : Array.Empty<string>(),
+                    _ => new[] { "--module", "Framework" },
+                }).Concat(new[] { "--cache-dir", d }).ToList(), "*", 60)).ToList();
+                return (checks, input, Path.Combine(d, "hook-errors.log"), session);
+            }
+            static (BrainDb?, BrainDb?) Dbs(PreToolEntry.Check c) => c.Verb == "recall" ? (null, null)
+                : (BrainDb.OpenRolledBack(KorStandardsConnection.Login.Brain), BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board));
+            string Plain(string output, string name) => output.Replace(name + Path.GetFileName(dir), "<session>")
+                .Replace(JsonEncodedText.Encode(Path.Combine(dir, name)).ToString(), "<dir>").Replace(Path.Combine(dir, name), "<dir>");
+            var a = Side("a-"); var b = Side("b-");
+            var alone = a.Checks.Select(c => Plain(Assert.Single(Program.PreToolRun(new[] { c }, a.Input, a.Log, Dbs, waitOut: true, ev)).Output, "a-")).ToList();
+            var together = Program.PreToolRun(b.Checks, b.Input, b.Log, Dbs, waitOut: true, ev);
+            Assert.Equal(PreToolEntry.VerbsAt[ev], together.Select(r => r.Check.Verb));
+            Assert.Equal(alone, together.Select(r => Plain(r.Output, "b-")));
+            if (text.Contains("brand new", StringComparison.Ordinal)) Assert.Contains(alone, x => x.Contains("\"block\"", StringComparison.Ordinal));   // the run was real: push-back blocked
+            foreach (var log in new[] { a.Log, b.Log }) Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    }
+
+    // ---- the crash notice (BRIEF-RUN-GATE item 2) -------------------------------------------------------------------------
+
+    private const string OneLine = "pretool --check enforce --module X --when \"*\" --within 15 --check stall --when \"*\" --within 15 --hook";
+
+    [Fact]
+    public void TheCrashNoticeIsReadOffAndOnlyAHarmlessOne()
+    {
+        foreach (var (ev, line) in new[] { ("PreToolUse", Kor(OneLine)), ("Stop", Kor("pretool --event Stop --check context --within 10 --hook")),
+                                           ("UserPromptSubmit", Kor("pretool --event UserPromptSubmit --check context --within 10 --hook")) })
+        {
+            var with = line + PreToolEntry.Notice(ev);
+            Assert.Equal(line, PreToolEntry.CutNotice(with));
+            Assert.Equal(PreToolEntry.Expand(line), PreToolEntry.Expand(with, ev));
+            Assert.Null(PreToolEntry.Expand(with, ev == "Stop" ? "PreToolUse" : "Stop"));   // wired on another event
+            var notice = JsonNode.Parse(PreToolEntry.Notice(ev)[" || echo '".Length..^1])!;
+            Assert.DoesNotContain("ecision", notice.ToJsonString());
+        }
+        foreach (var tail in new[]
+        {
+            " || exit 2", " || true", " || echo ok", " ; echo '{\"systemMessage\":\"x\"}'", " && echo '{\"systemMessage\":\"x\"}'",
+            " || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\"}}'",
+            " || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"x\",\"permissionDecision\":\"allow\"}}'",
+            " || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"Stop\",\"additionalContext\":\"x\"}}'",
+            " || echo '{\"systemMessage\":\"x\",\"continue\":false}'", " || echo '{\"systemMessage\":\"x\"}' ; ls",
+        })
+        {
+            Assert.Null(PreToolEntry.Expand(Kor(OneLine) + tail));
+            var settings = JsonSerializer.Serialize(new { hooks = new { PreToolUse = new[] { new { matcher = "*", hooks = new[] { new { type = "command", command = Kor(OneLine) + tail, timeout = 20 } } } } } });
+            Assert.Contains(EnrollCheck.SettingsFindings(settings, "X"), f => f.StartsWith("missing PreToolUse", StringComparison.Ordinal) && f.Contains("kor enforce"));
+        }
+    }
+
+    [Fact]
+    public void AOneEntryWithoutTheNoticeGetsItOnceAndNothingElseChanges()
+    {
+        var bare = JsonSerializer.Serialize(new { hooks = new { PreToolUse = new[] { new { matcher = "*", hooks = new[] { new { type = "command", command = Kor(OneLine), timeout = 20 } } } } } });
+        var with = PreToolEntry.Rewrite(bare, out var line)!;
+        Assert.Equal(Kor(OneLine) + PreToolEntry.Notice("PreToolUse"), line);
+        Assert.Equal(JsonNode.Parse(bare.Replace(JsonEncodedText.Encode(Kor(OneLine)).ToString(), JsonEncodedText.Encode(line!).ToString()))!.ToJsonString(), JsonNode.Parse(with)!.ToJsonString());
+        Assert.Null(PreToolEntry.Rewrite(with, out _));
+        static string Calls(string s) => string.Join("\n", EnrollCheck.KorCalls(s).Calls.Select(c => $"{c.Event}|{c.Matcher}|{c.Verb}|{string.Join(" ", c.Args)}|{c.Timeout}|{c.Entry}"));
+        Assert.Equal(Calls(bare), Calls(with));
+    }
+
+    /// <summary>The settings line itself, through Git Bash and the built kor.exe - what Claude Code runs. A refusal is the one JSON
+    /// object on stdout and exit 0, also when another check is left hanging; a kor.exe that is missing, and a program that dies
+    /// with nothing said, give the notice and no decision. The last case is why kor writes once and ends itself: a program that
+    /// died AFTER its refusal would put two objects there, and Claude Code would read neither.</summary>
+    [Fact]
+    public void ThroughTheShellARefusalStaysARefusalAndADeadKorSaysSo()
+    {
+        const string bash = @"C:\Program Files\Git\bin\bash.exe";
+        var kor = Path.Combine(AppContext.BaseDirectory, "kor.exe");
+        Assert.True(File.Exists(bash), bash);
+        Assert.True(File.Exists(kor), kor);
+        var dir = Path.Combine(Path.GetTempPath(), "pretool-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var input = JsonSerializer.Serialize(new { session_id = "pretool-shell-test", cwd = dir, hook_event_name = "PreToolUse", tool_name = "Bash", tool_input = new { command = "git status" } });
+            (int Exit, string Out) Shell(string command, string? stdin = null)
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(bash) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+                psi.ArgumentList.Add("-c"); psi.ArgumentList.Add(command);
+                using var p = System.Diagnostics.Process.Start(psi)!;
+                var o = p.StandardOutput.ReadToEndAsync(); _ = p.StandardError.ReadToEndAsync();
+                p.StandardInput.Write(stdin ?? input); p.StandardInput.Close();
+                Assert.True(p.WaitForExit(60000), "the line did not end");
+                return (p.ExitCode, o.Result);
+            }
+            string Exe(string path) => "\"" + path.Replace('\\', '/') + "\"";
+            const string refuse = " pretool --check enforce --when \"*\" --module Framework --within 15 --hook";
+            // enforce's piped-build rule refuses (--no-log: no live refusal row)
+            var piped = JsonSerializer.Serialize(new { session_id = "pretool-shell-test", cwd = dir, hook_event_name = "PreToolUse", tool_name = "Bash", tool_input = new { command = "dotnet build x.csproj | tail -3" } });
+            var line = Exe(kor) + refuse.Replace("--when", "--no-log --only bash --when") + PreToolEntry.Notice("PreToolUse");
+            Assert.Single(PreToolEntry.Expand(line, "PreToolUse")!);
+            var (exit, said) = Shell(line, piped);
+            Assert.Equal(0, exit);
+            Assert.Equal("deny", JsonNode.Parse(said)!["hookSpecificOutput"]!["permissionDecision"]!.GetValue<string>());
+            Assert.DoesNotContain("CRASHED", said);
+            // nothing to say: nothing said, no notice
+            Assert.Equal((0, ""), Shell(line));
+            // a line kor cannot read: its own words, not the notice
+            var broken = Shell(Exe(kor) + " pretool --check enforce --hook" + PreToolEntry.Notice("PreToolUse"));
+            Assert.Contains("COULD NOT RUN", JsonNode.Parse(broken.Out)!["hookSpecificOutput"]!["additionalContext"]!.GetValue<string>());
+            // kor is not there; a program that dies with nothing said
+            foreach (var ev in PreToolEntry.VerbsAt.Keys)
+                foreach (var dead in new[] { Exe(Path.Combine(dir, "kor.exe")), "sh -c 'exit 139' #" })
+                {
+                    var tail = PreToolEntry.Notice(ev);
+                    var (e, o) = Shell(dead.EndsWith('#') ? dead[..^1] + tail : dead + refuse + tail);
+                    Assert.Equal(0, e);
+                    var n = JsonNode.Parse(o)!;   // one object
+                    Assert.Contains("CRASHED OR DID NOT START", (ev == "Stop" ? n["systemMessage"] : n["hookSpecificOutput"]!["additionalContext"])!.GetValue<string>());
+                    Assert.DoesNotContain("ecision", o);
+                }
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
 
     /// <summary>The six real checks on one input, each alone and then all at once in this process, give the same outputs: the
@@ -309,6 +573,12 @@ public class PreToolEntryTests
         Assert.Contains("PreToolUse kor stall is a separate line", Assert.Single(New(Kor + "stall --hook", One)));   // before it, and a check it already runs
         Assert.Contains("PreToolUse kor repeat is a separate line", Assert.Single(New(One, Kor + "repeat --hook")));  // a verb that is none of the six
         Assert.Contains("2 one-entry lines", Assert.Single(New(One, One)));
+        // the same at Stop, and an entry wired on an event that is not its own carries nothing there
+        string At(string ev, params string[] commands) => Settings(commands).Replace("\"PreToolUse\"", "\"" + ev + "\"");
+        const string Stop = Kor + "pretool --event Stop --check capture-check --within 30 --check context --within 10 --hook";
+        Assert.Contains(EnrollCheck.SettingsFindings(At("Stop", Stop, Kor + "recall --push-back --hook"), "Framework"), f => f.StartsWith("Stop kor recall is a separate line"));
+        Assert.DoesNotContain(EnrollCheck.SettingsFindings(At("Stop", Stop), "Framework"), f => f.StartsWith("missing Stop kor capture-check"));
+        Assert.Contains(EnrollCheck.SettingsFindings(At("Stop", One), "Framework"), f => f.StartsWith("missing Stop kor capture-check"));
     }
 
     [Fact]
@@ -378,31 +648,34 @@ public class PreToolEntryTests
     [MemberData(nameof(LiveSettings))]
     public void EnrollCheckAndGatesReadTheOneEntryAsTheChecksItRuns(string path)
     {
-        var text = File.ReadAllText(path);
+        var live = File.ReadAllText(path);
         var module = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(path)))!;
-        var one = PreToolEntry.Rewrite(text, out var line);
-        if (one is null)
-        {
-            text = PreToolEntry.Split(text);   // already switched: its separate form is what the entry is compared against
-            one = PreToolEntry.Rewrite(text, out line)!;
-        }
+        var text = PreToolEntry.Split(live);   // an event already switched: its separate form is what the entry is compared against
+        var one = PreToolEntry.Rewrite(text, out var line)!;
+        // the live file as it stands today, some events switched and some not, ends at the same calls
+        static IEnumerable<string> Sorted(string s) => EnrollCheck.KorCalls(s).Calls.Select(c => $"{c.Event} {c.Matcher ?? "*"} {c.Verb} {string.Join(" ", c.Args.Order())} {c.Timeout} {c.Entry is not null}").Order();
+        Assert.Equal(Sorted(one), Sorted(PreToolEntry.Rewrite(live, out _) ?? live));
         Assert.Contains(" pretool --check ", line);
-        // a kor line that is none of the six stays its own line, and beside the one entry it is a finding
-        var left = EnrollCheck.KorCalls(one).Calls.Where(c => c.Event == "PreToolUse" && c.Entry is null).Select(c => $"PreToolUse kor {c.Verb} is a separate line").ToList();
+        Assert.Contains(" pretool --event Stop --check capture-check ", line);
+        Assert.Contains(" pretool --event UserPromptSubmit --check ", line);
+        Assert.Equal(3, PreToolEntry.VerbsAt.Keys.Count(ev => line!.Contains(PreToolEntry.Notice(ev), StringComparison.Ordinal)));
+        Assert.Equal(PreToolEntry.VerbsAt.Keys.Order(), EnrollCheck.KorCalls(one).Calls.Where(c => c.Entry is not null).Select(c => c.Event).Distinct().Order());
+        // a kor line that is none of the entry's checks stays its own line, and beside the one entry it is a finding
+        var left = EnrollCheck.KorCalls(one).Calls.Where(c => PreToolEntry.VerbsAt.ContainsKey(c.Event) && c.Entry is null).Select(c => $"{c.Event} kor {c.Verb} is a separate line").ToList();
         var found = EnrollCheck.SettingsFindings(one, module);
         Assert.Equal(EnrollCheck.SettingsFindings(text, module), found.Where(f => !left.Any(f.StartsWith)));
         Assert.All(left, l => Assert.Contains(found, f => f.StartsWith(l)));
         string Key(HookLine h) => $"{h.Event} {h.Matcher ?? "*"} {GateCatalog.CarrierOf(h.Command, null).Key}";
-        var before = GateCatalog.SettingsHooks(module, text).Where(h => h.Event == "PreToolUse").Select(Key).OrderBy(k => k).ToList();
-        var after = GateCatalog.SettingsHooks(module, one).Where(h => h.Event == "PreToolUse").Select(Key).OrderBy(k => k).ToList();
+        var before = GateCatalog.SettingsHooks(module, text).Where(h => PreToolEntry.VerbsAt.ContainsKey(h.Event)).Select(Key).OrderBy(k => k).ToList();
+        var after = GateCatalog.SettingsHooks(module, one).Where(h => PreToolEntry.VerbsAt.ContainsKey(h.Event)).Select(Key).OrderBy(k => k).ToList();
         Assert.Equal(before, after);
         // the rest of the file is kept: every other event's hooks, byte for byte as JSON
         var a = JsonNode.Parse(text)!; var b = JsonNode.Parse(one)!;
-        foreach (var ev in a["hooks"]!.AsObject().Select(p => p.Key).Where(k => k != "PreToolUse"))
+        foreach (var ev in a["hooks"]!.AsObject().Select(p => p.Key).Where(k => !PreToolEntry.VerbsAt.ContainsKey(k)))
             Assert.Equal(a["hooks"]![ev]!.ToJsonString(), b["hooks"]![ev]!.ToJsonString());
         Assert.Equal(a.AsObject().Select(p => p.Key), b.AsObject().Select(p => p.Key));
         // and back: Split gives the same separate calls - verb, matcher, arguments, time limit - in the same order
-        string Call(EnrollCheck.KorCall c) => $"{c.Event}|{c.Matcher ?? "*"}|{c.Verb}|{string.Join(" ", c.Args)}|{c.Timeout ?? EnrollCheck.DefaultHookTimeout}";
+        string Call(EnrollCheck.KorCall c) => $"{c.Event}|{c.Matcher ?? "*"}|{c.Verb}|{string.Join(" ", c.Args.Where(a => a != "--hook"))}|{c.Has("--hook")}|{c.Timeout ?? EnrollCheck.DefaultHookTimeout}";   // --hook is a flag: its place says nothing
         Assert.Equal(EnrollCheck.KorCalls(text).Calls.Select(Call), EnrollCheck.KorCalls(PreToolEntry.Split(one)).Calls.Select(Call));
         Assert.Equal(text, PreToolEntry.Split(text));   // no one entry: untouched
     }
