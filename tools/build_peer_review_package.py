@@ -1167,7 +1167,7 @@ def check_numbers(name: str, sources: list[str], pdf: Path) -> list[str]:
 
 # ---------------------------------------------------------------- the build
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(epilog=f"The hand-off gate runs {HANDOFF_TAKEOFF}", formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--src", type=Path, help="an assembled package (the shape RUN-ALL.sh writes)")
     g.add_argument("--assemble", type=Path, help="an INPUTS.env: run the job's RUN-ALL.sh on it first, then lay out "
@@ -2051,7 +2051,22 @@ def main() -> int:
 # look gate). DOES NOT: row 42 (the image placement count is still printed, not checked); a gate that cannot run (no pin, a
 # crash) is a refusal. SAME-CLASS MISS: a send made from the folder BEFORE this step finishes (the folder is complete from
 # the copies onward; only the rename marks it).
-HANDOFF_TAKEOFF = Path(__file__).resolve().parents[2] / "KOR.Drafter" / "work" / "_tools" / "takeoff" / "45beed64" / "takeoff.exe"   # KOR.Drafter 45beed64
+# THE GATE'S BUILD is KOR.Drafter's one takeoff (its row 10333, #156646), found as tools/virtual_drafter.py one_takeoff finds it:
+# the row of KOR.Drafter tools/takeoff-pins/PINS.csv whose use is CURRENT. An older build writes no pass row, and kor enforce
+# refuses the copy of a package without one (row 2136). No list, no such row, or two, stops here, before any work.
+def current_takeoff(drafter: Path = Path(__file__).resolve().parents[2] / "KOR.Drafter") -> Path:
+    pins = drafter / "tools" / "takeoff-pins" / "PINS.csv"
+    try:
+        with open(pins, encoding="utf-8", newline="") as f:
+            current = [r["pin"] for r in csv.DictReader(f) if r.get("use") == "CURRENT"]
+    except (OSError, KeyError, UnicodeDecodeError) as e:
+        raise SystemExit(f"HANDOFF GATE: the current takeoff build cannot be read from {pins} ({type(e).__name__}): stopped")
+    if len(current) != 1:
+        raise SystemExit(f"HANDOFF GATE: {pins}: {len(current)} rows are CURRENT, one is needed: stopped")
+    return drafter.joinpath(*current[0].split("/"), "takeoff.exe")
+
+
+HANDOFF_TAKEOFF = current_takeoff()
 
 
 def job_of(out: Path, src: Path) -> str:
