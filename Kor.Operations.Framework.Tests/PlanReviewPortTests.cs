@@ -369,6 +369,8 @@ public sealed class PlanReviewPortTests : IDisposable
     [InlineData("I found no duplicate, but the Drafter search timed out.", "timed out")]
     [InlineData("I found no duplicate because the search timed out.", "timed out")]
     [InlineData("With no filter the search timed out.", "timed out")]
+    [InlineData("Nothing found before both searches timed out.", "timed out")]
+    [InlineData("No match as two searches timed out.", "timed out")]
     [InlineData("No search timed out in Framework; two timed out in Operations.", "timed out")]
     [InlineData("No existing guard: the other branches were not checked.", "not checked")]
     [InlineData("I could not search the Drafter's docs.", "could not search")]

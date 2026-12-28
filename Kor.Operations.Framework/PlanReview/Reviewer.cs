@@ -31,7 +31,7 @@ public static class Reviewer
     // A phrase that says the fault did NOT happen: "none timed out", "no search timed out", "0 of 12 searches timed out", "was not timed out". The
     // denial must stand before the phrase in its own clause and govern it: a new subject between them ("with no filter the search timed out") or
     // a denial after it ("one search timed out, no others") leaves the fault standing.
-    private static readonly Regex ClauseEnd = new(@"[.!?;:,()\n]|\s[-–—]\s|\b(?:but|and|because|since|although|though|while|so|then)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
+    private static readonly Regex ClauseEnd = new(@"[.!?;:,()\n]|\s[-–—]\s|\b(?:but|and|because|since|although|though|while|so|then|as|before|after|until|when|where|which|that|if)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
     private static readonly Regex Denied = new(@"(?:\b(?:no|zero|without|0)\s+|\b(?:none|neither|not one|never|nothing|(?:0|zero) of (?:the )?\w+)\s+(?:of\s+(?:the|my|these|those|them|its)\s+)?|(?:\bnot|n['’]t)\s+)" +
         @"(?:(?!(?:the|a|an|one|this|that|it|i|my|its)\b)[\w'’-]+\s+){0,4}\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
     private static readonly Regex Section2 = new(@"^\s*(?:\*\*)?\(?2[.)]\s*(?:\*\*)?\s*(?:the\s+)?cheap", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);

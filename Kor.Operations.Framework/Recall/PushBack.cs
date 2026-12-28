@@ -61,7 +61,7 @@ public static partial class PushBack
         @"(?i)\b(should I|shall I|do you want( me)?|want me to|would you like|I propose|I'd propose|I recommend|my recommendation|the fix is|the plan is|my plan|your call|options? (are|is)\b|option [a-c1-3]\b)",
         RegexOptions.CultureInvariant);
 
-    // Rule 4's extra forms deliberately do not broaden rule 1's ranking trigger.
+    // Rule 4's extra forms: kept out of Proposal, which the hook's ProposalText and the recall tests read too.
     private static readonly Regex BuildProposal = new(
         @"(?i)\b(the fix that would hold|I(?:'ll|’ll| will)|we (?:should|could|can)|let(?:'s|’s| us)|I (?:can|could))\b(?!['’]t\b)",
         RegexOptions.CultureInvariant);
@@ -102,7 +102,7 @@ public static partial class PushBack
         return Regex.Replace(text, "\"[^\"]*\"|“[^”]*”|‘[^’]*’|(?<!\\w)'[^'\\n]*'(?!\\w)", " ");
     }
 
-    /// <summary>Rule 4 only: proposal sentences outside quotes and code. Rule 1's IsProposal/ProposalText stay unchanged.</summary>
+    /// <summary>Rule 4 only: proposal sentences outside quotes and code.</summary>
     public static IReadOnlyList<string> BuildProposals(string reply)
     {
         var sentences = Regex.Split(Prose(reply), @"(?<=[.!?])\s+|\n+|;\s+|\bbut\s+(?=I\b)")

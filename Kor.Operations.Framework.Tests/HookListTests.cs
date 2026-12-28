@@ -47,7 +47,7 @@ public class HookListTests
         // the five that get plan-review (a change of 27 Dec): a difference until the rewrite is run there, and only that one
         else if (GetPlanReview.Contains(module) && findings.Count > 0)
         {
-            Assert.All(findings, f => Assert.True(f.Contains("plan-review") || f.StartsWith("PreToolUse kor enforce has the matcher") || f.StartsWith("PreToolUse kor pretool has a time limit of 20 s, the list 25 s"), f));
+            Assert.All(findings, f => Assert.True(f.StartsWith("missing PreToolUse") && f.Contains("kor plan-review") || f.StartsWith("PreToolUse kor enforce has the matcher") || f.StartsWith("PreToolUse kor pretool has a time limit of 20 s, the list 25 s"), f));
             Assert.Contains(findings, f => f.StartsWith("missing PreToolUse") && f.Contains("kor plan-review"));
             Assert.Empty(EnrollCheck.SettingsFindings(HookList.Rewrite(live, module, out _), module));
             return;

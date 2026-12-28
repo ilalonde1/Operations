@@ -34,7 +34,7 @@ public static class HookList
                                    (string Verb, string Why)[] Owed, params string[] Why);
 
     private const string Edits = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
-    private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief), made here and not yet in the live file until the rewrite is run: row 9679 wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
+    private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief): row 9679 had wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
         "With it, board_time reads a message there, so enforce no longer runs on SendMessage (it did only where there was no plan-review, 14 Dec)";
 
     private static readonly string[] HandoverDocs = { "docs/HANDOVER.md#STATE NOW", "docs/HANDOVER.md#Five questions" };
