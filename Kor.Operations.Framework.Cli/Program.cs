@@ -56,7 +56,7 @@ public static partial class Program
                 "--version" or "version" => Version(output),
                 "ping" => PingVerb(output, hook),
                 "capture-git" => CaptureGit(o, stdin, output, hook, db, hookErrorLog),
-                "capture-tool" => CaptureTool(o, stdin, output, hook, db),
+                "capture-tool" => CaptureTool(o, stdin, output, hook, db, hookErrorLog),
                 "capture-compact" => CaptureCompact(o, stdin, output, hook, db, hookErrorLog),
                 "capture-end" => CaptureEnd(o, stdin, output, hook, db),
                 "events" => Events(o, output, db),
@@ -417,7 +417,7 @@ public static partial class Program
     /// <summary>PostToolUse and PostToolUseFailure. In hook mode a cut Bash output's note (<see cref="SampleNote"/>) goes out first, from
     /// the payload alone: a capture or a database that fails or stalls cannot cost it, and nothing else is printed in hook mode. --only
     /// sample makes the note alone, for a Bash or a Grep result: no database, no event, no file. Any other --only name does nothing.</summary>
-    private static int CaptureTool(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
+    private static int CaptureTool(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, string hookErrorLog)
     {
         var input = stdin();
         var only = o.Get("--only");
@@ -430,6 +430,9 @@ public static partial class Program
         if (only is not null) return 0;
         var h = ClaudeCapture.Parse(input ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
         ApprovalStore.Ingest(h.SessionId, h.TranscriptPath, DateTimeOffset.UtcNow, o.Get("--cache-dir"), db);
+        // the run gate's store: this call's test run when it came back, and a background one that has finished since
+        if (h.ToolName is "Bash" or "PowerShell")
+            StoreTestRuns(o, h.SessionId, h.ToolUseId, h.BackgroundTaskId is null || h.Error is not null, h.Error is null ? h.Output : (h.Output ?? "") + "\n" + h.Error, output, hook, db, hookErrorLog);
         var e = ClaudeCapture.Tool(h, o.Get("--module"));
         if (e is null)
         {
@@ -449,6 +452,33 @@ public static partial class Program
         }
         return 0;
     }
+
+    /// <summary>Its share of capture-tool's 15 s hook limit: the largest TRX of 27 Dec (7 MB) took 5 s to copy to FS01 and 1.6 s to read back.</summary>
+    internal static readonly TimeSpan StoreCap = TimeSpan.FromSeconds(11);
+
+    /// <summary>The run gate's store (<see cref="TestRunIssues.Store"/>), within <see cref="StoreCap"/>: stored or not, one line in the hook log says
+    /// which and why. A failure is logged and costs nothing else. A command with no kept test run reads one small folder.</summary>
+    private static void StoreTestRuns(Options o, string? session, string? toolUseId, bool returned, string? text, TextWriter output, bool hook, BrainDb? db, string hookErrorLog)
+    {
+        IReadOnlyList<string> said;
+        try
+        {
+            var work = Task.Run(() => TestRunIssues.Store(session, toolUseId, returned, text,
+                record => BrainDb.Use(db, d => record(new Proof.SqlTestBaselineStore(d))), Environment.GetEnvironmentVariable("KOR_TEST_STORE"), runsDir: TestRunsDir.Value));
+            said = work.Wait(db is null ? StoreCap : Timeout.InfiniteTimeSpan) ? work.Result : new[] { $"not stored: over {Secs(StoreCap)} s - not waited for" };
+        }
+        catch (Exception e)
+        {
+            LogHookError(hookErrorLog, o, e is AggregateException { InnerException: { } inner } ? inner : e);
+            return;
+        }
+        foreach (var line in said)
+            if (hook) LogHookLine(hookErrorLog, o, "test run " + line);
+            else output.WriteLine("test run " + line);
+    }
+
+    /// <summary>Test seam: the run records' folder (null = the live one).</summary>
+    internal static readonly AsyncLocal<string?> TestRunsDir = new();
 
     /// <summary>PostCompact. A credential value in the summary is masked and the rest stored; ONE line in the hook error log
     /// names the mask (rule, length, where - never the value), and outside hook mode the same line is printed.</summary>

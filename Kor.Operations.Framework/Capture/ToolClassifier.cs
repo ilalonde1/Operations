@@ -43,8 +43,11 @@ public static class ToolClassifier
     // An optional folder before the tool: a quoted one may hold spaces ("C:/VIsual Studio Projects/..."), a bare one not.
     private const string PathPrefix = @"(?:[""'][^""'\n]*?[\\/]|[""']|[^""'\s;&|]*[\\/])?";
 
-    private static readonly Regex DotnetTest = new(Pos + PathPrefix + @"dotnet(?:\.exe)?[""']?\s+test\b(?<args>[^\n]*)", O);
-    private static readonly Regex DotnetBuild = new(Pos + PathPrefix + @"dotnet(?:\.exe)?[""']?\s+build\b(?<args>[^\n]*)", O);
+    // What may stand in front of the program itself: NAME=value (the run gate's KOR_RUN_BECAUSE="...", 27 Dec: without this a run that
+    // states its question was no test event), and timeout N. Quoted text is blanked on the neutral copy, its quotes stay.
+    private const string InFront = @"(?:[A-Za-z_]\w*=(?:""[^""\n]*""|'[^'\n]*'|[^\s;&|""']*)[ \t]+)*(?:timeout[ \t]+(?:-\S+[ \t]+)*\S+[ \t]+)?";
+    private static readonly Regex DotnetTest = new(Pos + InFront + PathPrefix + @"dotnet(?:\.exe)?[""']?\s+test\b(?<args>[^\n]*)", O);
+    private static readonly Regex DotnetBuild = new(Pos + InFront + PathPrefix + @"dotnet(?:\.exe)?[""']?\s+build\b(?<args>[^\n]*)", O);
     // Structure, on the neutral copy: the tool in command position, and its segment up to a real ; | or newline.
     private static readonly Regex Sqlcmd = new(Pos + PathPrefix + @"sqlcmd(?:\.exe)?[""']?(?<rest>\s[^\n;|]*)", O);
     private static readonly Regex KorSql = new(@"(?:^|[;&|(\n]|-File)\s*" + PathPrefix + @"Invoke-KorSqlScript(?:\.ps1)?[""']?(?<rest>[^\n;|]*)", O);

@@ -22,7 +22,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--judged",                                                      // kor recall --replay --logged (row 9680)
         "--emit-hook", "--project-dir",                                  // kor plan-review plan-step (row 9657)
         "--role", "--only",                                              // kor plan-review (IAN'S PLAN step 6)
-        "--emit-bash-replay",                                            // kor enforce bash guard replay (IAN'S PLAN step 6)
+        "--emit-bash-replay", "--run-gate-replay",                       // kor enforce bash guard replays (IAN'S PLAN step 6; BRIEF-RUN-GATE)
         "--now",                                                         // kor enforce / plan-review --only board-time, a replay clock (row 9657)
         "--out", "--dirty-state-dir",                                    // kor commit-scope emit; kor enforce's first-edit records (row 9657)
         "--installed-sha",                                               // kor enforce --only kor-install, the installed commit in a replay (row 9657)

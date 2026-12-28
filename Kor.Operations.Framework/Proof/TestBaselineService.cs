@@ -46,9 +46,17 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
     private static string Sha(string sha) => BrainStore.Sha(sha) is { } s && s == sha
         ? s : throw new ArgumentException("sha must be exactly 40 lowercase hexadecimal characters");
 
-    /// <summary>The copy delegate is a local test seam; production returns the destination after File.Copy without overwrite.</summary>
+    /// <summary>A run recorded by hand (kor testrun record): the run, and each test's outcome.</summary>
     public int Record(string path, string repo, string sha, string project, string? filter, string? sequence,
-        string? storeRoot, string session, Func<string, string, string>? copy = null)
+        string? storeRoot, string session, Func<string, string, string>? copy = null) =>
+        RecordRun(path, repo, sha, project, filter, sequence, storeRoot, session, copy, perTest: true);
+
+    /// <summary>The copy delegate is a local test seam; production returns the destination after File.Copy without overwrite.</summary>
+    /// <param name="perTest">false (a run stored by itself, TestRunIssues.Store) writes the run and its counts, and leaves brain.TestResult
+    /// alone: those rows are the LATEST outcome per name, and a filtered run would take a full run's rows from under kor testdiff.
+    /// <see cref="CompareCommit"/> reads such a run's names from its stored TRX.</param>
+    public int RecordRun(string path, string repo, string sha, string project, string? filter, string? sequence,
+        string? storeRoot, string session, Func<string, string, string>? copy, bool perTest)
     {
         var root = RequireStore(storeRoot); // before even reading a file or consulting the store
         Component(repo, "repo", 160);
@@ -66,7 +74,7 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
         var copiedHash = Freshness.FileSha256(copied);
         if (copiedHash != sourceHash || Freshness.FileSha256(path) != sourceHash)
             throw new IOException("testrun record: copied TRX SHA-256 differs from the source; no database rows written");
-        var run = TestDiff.ReadTrx(copied, sequence);
+        var run = perTest ? TestDiff.ReadTrx(copied, sequence) : source;   // the same bytes by their hash; the second read crosses the network
         foreach (var name in run.Outcomes.Keys) Text(name, "test name", 800);
         var gaps = string.Join("\n", run.Aborts.Select(a => "RUN ABORTED: " + a)
             .Concat(run.Unfinished?.Select(n => "UNFINISHED: " + n) ?? Array.Empty<string>()).Concat(run.Gaps));
@@ -79,6 +87,7 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
             Complete = run.Complete, Gaps = gaps.Length == 0 ? null : gaps, TrxPath = destination,
             TrxSha256 = copiedHash, Session = session, RecordedAtUtc = Now()
         });
+        if (!perTest) return id;
         var failed = run.Failed.ToHashSet(StringComparer.Ordinal);
         var notRun = run.NotRun.ToHashSet(StringComparer.Ordinal);
         foreach (var (name, outcome) in run.Outcomes)
@@ -152,9 +161,21 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
         var recorded = store.LatestFullRun(repo, sha, project)
             ?? throw new InvalidOperationException("testdiff --line: no unfiltered TestRun for this repo, sha and project");
         var results = store.ReadResults(repo, sha, project);
+        var unread = false;
+        if (recorded.Results > 0 && results.All(r => r.RunId != recorded.Id))
+        {
+            // stored by itself, or every row taken by a later run: its own TRX holds its names and outcomes
+            try
+            {
+                if (Freshness.FileSha256(recorded.TrxPath) != recorded.TrxSha256) throw new InvalidOperationException($"testdiff --line: the stored TRX of TestRun {recorded.Id} is not the one recorded");
+                return Compare(repo, line, project, TestDiff.ReadTrx(recorded.TrxPath));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unread = true; }   // INCOMPLETE below, never green
+        }
         // TestResult is latest-by-name, not historical. A filtered rerun can displace the full run's rows. Do not
         // combine generations or silently turn their absence into a green comparison (193 has no historical results).
         var gaps = new List<string>();
+        if (unread) gaps.Add($"no result rows of TestRun {recorded.Id}, and its stored TRX could not be read: {recorded.TrxPath}");
         if (!recorded.Complete) gaps.Add(recorded.Gaps ?? "recorded run was incomplete");
         var own = results.Where(r => r.RunId == recorded.Id).Select(r => (r.TestName, r.Outcome == "NotRun" ? "NotExecuted" : r.Outcome)).ToArray();
         if (own.Length < recorded.Results && results.Any(r => r.RunId > recorded.Id))

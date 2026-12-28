@@ -24,11 +24,12 @@ public static partial class Program
     /// <summary>The bash guard: true when it answered (deny, one GuardRefusal row unless --no-log). A fault in deciding is
     /// logged and allows.</summary>
     private static bool BashRefusal(Options o, string tool, string input, string? cwd, string? session, string? transcript, TextWriter output, bool hook,
-        BrainDb? board, Action<Exception> log, RunRecords? runs)
+        BrainDb? board, Action<Exception> log, RunRecords? runs, RunGate? gate = null)
     {
         BashGuard.Refusal? r;
-        try { r = BashGuard.Decide(tool, input, new BashGuard.Context(cwd, session, transcript, runs)); }
+        try { r = BashGuard.Decide(tool, input, new BashGuard.Context(cwd, session, transcript, runs, gate)); }
         catch (Exception e) { log(e); return false; }
+        if (gate?.Again is { } again && o.Get("--no-log") is null) LogCwdGuardRefusal(BashGuard.GuardName, BashGuard.AgainRule, $"{tool}: {Clip(again, 380)}", session, cwd, board, log);
         if (r is null) return false;
         var reason = "kor enforce (bash guard): " + r.Reason;
         int? logged = null;
@@ -51,7 +52,8 @@ public static partial class Program
 
     /// <summary>What the bash part adds to an allow: the filled input (rule 7) and the overdue warnings; and the run record of a
     /// dotnet build/test/publish this call starts. Faults are logged and add nothing.</summary>
-    private static (JsonObject? Fill, string? Warnings) BashAllow(string tool, string input, JsonElement? toolInput, string? cwd, RunRecords? runs, Action<Exception> log)
+    private static (JsonObject? Fill, string? Warnings) BashAllow(string tool, string input, JsonElement? toolInput, string? cwd, RunRecords? runs, Action<Exception> log,
+        string? toolUseId = null, TreeState? before = null)
     {
         if (tool is not ("Bash" or "PowerShell")) return (null, null);
         JsonObject? fill = null;
@@ -69,7 +71,7 @@ public static partial class Program
                 var desc = ti.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
                 double? timeout = ti.TryGetProperty("timeout", out var t) && t.ValueKind == JsonValueKind.Number ? t.GetDouble() : null;
                 var bg = ti.TryGetProperty("run_in_background", out var b) && b.ValueKind == JsonValueKind.True;
-                runs.Remember(input, shell, desc, timeout, bg);
+                runs.Remember(input, shell, desc, timeout, bg, toolUseId, before);
             }
         }
         catch (Exception e) { log(e); }

@@ -69,11 +69,16 @@ public sealed class BashGuardTests : IDisposable
     [MemberData(nameof(Judged))]
     public void EveryJudgedRefusalLandsAsJudged(int id, string judgement, string rule, string tool, string command)
     {
-        var r = D(tool, command);
+        var r = Other(D(tool, command));
         var refuse = judgement == "right" ? !ReleasedRight.ContainsKey(id) : KeptWrong.ContainsKey(id);
         Assert.True(refuse == (r is not null), $"#{id} [{judgement}] {rule}: {(r is null ? "allowed" : "refused: " + r.Rule)}");
         if (rule.StartsWith("Backslashes inside python -c", StringComparison.Ordinal)) Assert.Null(r);   // retired, not ported
     }
+
+    /// <summary>The verdict of the rules these tables judged. A whole test run with no question stated is asked for one since 27 Dec
+    /// (the run gate, Ian #166612; RunGateTests holds it): that ask is newer than every row here - 11812 and 12516, deliberate full
+    /// runs judged wrongly refused, are asked too - and it says nothing about the rule a row is for.</summary>
+    private static BashGuard.Refusal? Other(BashGuard.Refusal? r) => r?.Rule == BashGuard.RuleOf(BashGuard.AppSuiteReason) ? null : r;
 
     [Fact]
     public void TheReleasedRightPythonHeredocIsRefusedByTheNoInlinePythonGuard()
@@ -112,7 +117,7 @@ public sealed class BashGuardTests : IDisposable
     public void ThePythonCasesAgreeOrTheNarrowingSaysWhy(int line, string command, string python)
     {
         var tool = System.Text.RegularExpressions.Regex.IsMatch(command, @"\$\w+\s*=|Get-|Select-Object|\$LASTEXITCODE") ? "PowerShell" : "Bash";
-        var r = D(tool, command);
+        var r = python == "allow" ? Other(D(tool, command)) : D(tool, command);
         var csharp = r is null ? "allow" : "deny";
         if (Moved(command) && python == "deny" && !Narrowed.ContainsKey(line)) { Assert.Null(r); return; }
         if (Narrowed.TryGetValue(line, out var why))
@@ -166,12 +171,12 @@ public sealed class BashGuardTests : IDisposable
     [InlineData("dotnet build --help 2>&1 | head -2")]
     [InlineData("dotnet test X --list-tests 2>&1 | grep -c Foo")]
     [InlineData("echo \"dotnet build X | head -1\"")]
-    public void APipedBuildThatKeepsTheExitCodeOrRunsNoBuildPasses(string cmd) => Assert.Null(D("Bash", cmd));
+    public void APipedBuildThatKeepsTheExitCodeOrRunsNoBuildPasses(string cmd) => Assert.Null(Other(D("Bash", cmd)));
 
     [Fact]
     public void PowerShellReadingLastExitCodePasses()
     {
-        Assert.Null(D("PowerShell", "dotnet test X 2>&1 | Select-Object -First 2; \"exit $LASTEXITCODE\""));
+        Assert.Null(Other(D("PowerShell", "dotnet test X 2>&1 | Select-Object -First 2; \"exit $LASTEXITCODE\"")));
         Assert.NotNull(D("PowerShell", "dotnet test X 2>&1 | Select-Object -First 2"));
     }
 
@@ -230,8 +235,8 @@ public sealed class BashGuardTests : IDisposable
         const string app = "dotnet test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --no-build";
         Assert.NotNull(D("Bash", app));
         Assert.Null(D("Bash", "FULL_SUITE=1 " + app));
-        Assert.Null(D("Bash", app + " --logger trx"));
-        Assert.Null(D("Bash", app + " > C:/x/full.txt 2>&1"));                                                     // 12516
+        Assert.NotNull(D("Bash", app + " --logger trx"));                  // since 27 Dec a whole run says its question (RunGateTests)
+        Assert.Null(D("Bash", "KOR_RUN_BECAUSE=\"does the whole App suite pass\" " + app + " > C:/x/full.txt 2>&1"));   // 12516
         Assert.Null(D("Bash", app + " --filter \"FullyQualifiedName~BdReports\""));
         const string hang = "dotnet test EngineeringTools.Tests/Kor.Operations.EngineeringTools.Tests.csproj --no-build -nologo";
         Assert.NotNull(D("Bash", hang));
@@ -255,7 +260,7 @@ public sealed class BashGuardTests : IDisposable
         Assert.Null(D("Bash", run + " --filter \"Speed!=Slow\"", ctx));
         Assert.Null(D("Bash", run + " --filter \"FullyQualifiedName~ATakeoffPinIsKeptOnFs01Tests\"", ctx));   // 15335
         Assert.NotNull(D("Bash", run + " --filter \"FullyQualifiedName~SixSetsBuildAsBankedTests\"", ctx));
-        Assert.Null(D("Bash", run + " --logger \"trx;LogFileName=base-full.trx\"", ctx));                    // 16127
+        Assert.Null(D("Bash", "KOR_RUN_BECAUSE=\"which tests fail on the base\" " + run + " --logger \"trx;LogFileName=base-full.trx\"", ctx));   // 16127
     }
 
     // ---- discard and hard reset: a real git repo and a fake transcript --------------------------------------------------

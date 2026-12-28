@@ -28,6 +28,7 @@ public static partial class Program
         if (o.Get("--emit-bash-replay") is { } rowsFile)
             return EmitBashReplay(rowsFile, o.Get("--projects-dir"), o.Get("--timeouts") is not null, output, Console.Error,
                                   o.Get("--loops") is not null, o.Get("--since"));
+        if (o.Get("--run-gate-replay") is { } runs1) return RunGateReplay(runs1, o, output);
         var module = o.Get("--module") ?? throw new ArgumentException("enforce needs --module <lane>");
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
@@ -120,14 +121,21 @@ public static partial class Program
         if ((!onlyBash || only.Contains(AskedGuard.OnlyName)) && tool is "Bash" or "PowerShell"
             && AskedRefusal(o, tool, input, cwd, session, transcript, hookEvent, output, hook, board, Log)) return 0;
         // claude_bash_guard.py's kept rules (IAN'S PLAN step 6); its run records are read once per Bash/PowerShell call
-        var runs = tool is "Bash" or "PowerShell" ? new RunRecords(session, cwd) : null;
+        var runs = tool is "Bash" or "PowerShell" ? new RunRecords(session, cwd, dir: TestRunsDir.Value) : null;
+        // the run gate (BRIEF-RUN-GATE item 1): the tree and the stored results, read only for a dotnet test
+        var gate = runs is null ? null : new RunGate(TreeState.Read, (repo, sha, project, filter) =>
+        {
+            Proof.RecordedTestRun? Read(BrainDb d) => new Proof.SqlTestBaselineStore(d).LatestFullRun(repo, sha, project, filter, completeOnly: true);
+            return db is not null ? Read(db) : BrainDb.Read3s(Read);
+        });
         // Delay hook context until every guard allows. A later denial drops the warnings and owns the sole JSON object.
         // Every allow context is joined here before it is serialized (row 9647's widened-Python warning, row 1793's
         // netops-scratch warning, the budget warning, W8's overdue-run warning); rule 7's description fill rides along as
         // updatedInput (the whole input, no permissionDecision: the normal permission flow).
         void Allow(string message)
         {
-            var (fill, overdue) = BashAllow(tool, input, toolInput, cwd, runs, Log);
+            var (fill, overdue) = BashAllow(tool, input, toolInput, cwd, runs, Log, toolUseId, gate?.Before);
+            if (gate?.Note is { } note) overdue = overdue is null ? note : overdue + "\n" + note;
             // the first-edit warning is worked out only here, so a call another guard denies spends no first-edit check
             // (a fixture with no hook_event_name, as kor's tests and replays send, spends no record and runs no git)
             var dirty = onlyBash || string.IsNullOrEmpty(hookEvent) ? null : CommitScopeWarning(o, tool, toolInput, cwd, session, transcript, toolUseId);
@@ -154,7 +162,7 @@ public static partial class Program
             if (BoardTimeRefusal(o, whole.RootElement, output, hook, board, Log, w => closeWarning = closeWarning is null ? w : closeWarning + "\n" + w)) return 0;
         }
         if (!onlyBash && CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log)) return 0;
-        if ((!onlyBash || only.Contains("bash")) && BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs)) return 0;
+        if ((!onlyBash || only.Contains("bash")) && BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs, gate)) return 0;
         if (onlyBash)
         {
             var names = only.Where(n => n is "bash" or SqlSchemaGuard.OnlyName or AskedGuard.OnlyName).ToList();

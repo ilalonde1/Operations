@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Enforce;
+using Kor.Operations.Framework.Proof;
 
 namespace Kor.Operations.Framework.Records;
 
@@ -18,6 +20,14 @@ namespace Kor.Operations.Framework.Records;
 /// Not covered: a pass of a wider filter (or none) never resolves - only the exact fqn filter is the issue's own check; a
 /// failing run whose output does not list the failed test by name (a crash, a build error) opens no regression; a pass or
 /// fail in a dirty tree opens and resolves nothing (it is recorded as dirty).
+/// <para>THE RUN'S RESULT (BRIEF-RUN-GATE item 1c, 27 Dec: 2 runs of about 660 since 20 Dec were stored, both by hand with kor testrun
+/// record, because nothing else called it): <see cref="Store"/> writes a finished run to brain.TestRun by itself, so the run gate has
+/// something to read. It needs the TRX file the command's OWN logger wrote (--logger trx): with none, nothing is stored. The tree must
+/// be clean at the same commit before the run (kor enforce kept it in the run's record) and after it. NOT STORED, each with its
+/// reason: a dirty tree, a tree that moved, a run the gate cannot match (<see cref="BashGuard.TestCall.Unmatched"/>), a TRX older than
+/// the run or of another project, a background run that has not finished (it is stored on the session's next command after its TRX
+/// is there; never, when no command follows in 24 hours or the tree has moved by then), a run stopped by its time limit.
+/// SAME-CLASS MISS: a file another session changed and put back while the tests ran.</para>
 /// </summary>
 public static class TestRunIssues
 {
@@ -36,6 +46,65 @@ public static class TestRunIssues
 
     public static int? Total(string? output) =>
         output is null ? null : TotalLine.Matches(output).Select(m => (int?)int.Parse(m.Groups[1].Value)).LastOrDefault();
+
+    private static readonly Regex ResultsFile = new(@"Results File:\s*(?<p>[^\r\n]+?\.trx)\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Stores the results of the session's finished test runs: the call that has just come back (<paramref name="toolUseId"/>), and any
+    /// background run whose TRX is there now. One line per run, "stored ..." or "not stored: why"; a background run still going says
+    /// nothing and is looked at again on the session's next command.</summary>
+    /// <param name="returned">the call <paramref name="toolUseId"/> came back (false: it went to the background).</param>
+    /// <param name="write">runs the recording in a unit of work of its own (the CLI's BrainDb.Use; tests an in-memory store).</param>
+    public static IReadOnlyList<string> Store(string? session, string? toolUseId, bool returned, string? output, Func<Func<ITestBaselineStore, int>, int> write,
+        string? storeRoot, Func<string, TreeState?>? tree = null, string? runsDir = null, Func<string, string, string>? copy = null)
+    {
+        var said = new List<string>();
+        foreach (var run in RunRecords.Waiting(session, runsDir))
+        {
+            var mine = run.ToolUseId == toolUseId;
+            if (mine && !returned) continue;
+            var calls = BashGuard.TestCalls(run.Command, run.Tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, run.Cwd);
+            if (calls is not [{ Unmatched: null } call])
+            {
+                if (mine && run.Claim()) said.Add("not stored: " + (calls is [var one] ? one.Unmatched : "not one dotnet test"));
+                continue;
+            }
+            var trx = TrxOf(call, mine ? output : null, run.Started);
+            if (!mine && (!run.Background || trx is null || DateTime.UtcNow - File.GetLastWriteTimeUtc(trx) < TimeSpan.FromSeconds(2))) continue;   // still running, or its logger still writing
+            if (!run.Claim()) continue;
+            said.Add(One(run, call, trx, session!, write, storeRoot, tree ?? TreeState.Read, copy));
+        }
+        return said;
+    }
+
+    private static string One(RunRecords.Kept run, BashGuard.TestCall call, string? trx, string session, Func<Func<ITestBaselineStore, int>, int> write,
+        string? storeRoot, Func<string, TreeState?> tree, Func<string, string, string>? copy)
+    {
+        if (!run.Clean) return "not stored: the tree was not clean before the run";
+        if (trx is null) return "not stored: the command wrote no TRX file (--logger trx)";
+        if (tree(call.Top!) is not { } now) return "not stored: git could not read the tree after the run";
+        if (now.Head != run.Head) return "not stored: the commit changed while it ran";
+        if (!now.Clean) return "not stored: the tree changed while it ran";
+        if (TestDiff.ReadTrx(trx).Project is var project && !string.Equals(project, call.Project, StringComparison.OrdinalIgnoreCase))
+            return $"not stored: the TRX is of {project ?? "no one project"}, the command of {call.Project}";
+        var id = write(s => new TestBaselineService(s).RecordRun(trx, call.Repo!, run.Head, call.Project!, call.Filter, null, storeRoot, session, copy, perTest: false));
+        return $"stored as brain.TestRun {id}: {call.Repo} {run.Head[..9]} {call.Project} {call.Filter ?? "(no filter)"}";
+    }
+
+    /// <summary>The TRX the command's own logger wrote since the run started: the one file its output names; else the file its --logger
+    /// names; else, for a bare --logger trx, the only new one in its results folder (--results-directory when that is a whole path,
+    /// else the project's TestResults). Null when there is none, or more than one.</summary>
+    internal static string? TrxOf(BashGuard.TestCall call, string? output, DateTimeOffset started)
+    {
+        bool Fresh(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) >= started.UtcDateTime.AddSeconds(-2);
+        var said = output is null ? new List<string>() : ResultsFile.Matches(output).Select(m => m.Groups["p"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (said.Count > 0) return said.Count == 1 && Fresh(said[0]) ? said[0] : null;
+        if (call.TrxNames is not [var logger]) return null;
+        var results = call.ResultsDir is { } d ? BashGuard.Win(d) : Path.Combine(call.ProjectDir!, "TestResults");
+        if (!Path.IsPathFullyQualified(results)) return null;
+        if (Regex.Match(logger, @"(?:\A|;)\s*LogFileName=(?<f>[^;]+)", RegexOptions.IgnoreCase) is { Success: true } named)
+            return Path.GetFullPath(Path.Combine(results, BashGuard.Win(named.Groups["f"].Value.Trim()))) is var file && Fresh(file) ? file : null;
+        return Directory.Exists(results) && Directory.EnumerateFiles(results, "*.trx").Where(Fresh).Take(2).ToList() is [var only] ? only : null;
+    }
 
     /// <summary>
     /// Maps one recorded test event onto issues. <paramref name="repoDir"/> = the repo the run was proved to run in (for

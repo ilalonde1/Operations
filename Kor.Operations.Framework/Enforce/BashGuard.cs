@@ -16,7 +16,8 @@ namespace Kor.Operations.Framework.Enforce;
 /// <item>NARROWED: heredoc (only a \\host share path in an UNQUOTED heredoc, <see cref="Heredoc"/>); share walks (only unbounded walks of big or shallow
 /// trees, <see cref="ShareWalk"/>); discard (only paths not the session's own in a shared checkout, <see cref="Discard"/>);
 /// hard reset (a clean agent worktree passes, <see cref="HardReset"/>); slow Core test (a class filter passes,
-/// <see cref="SlowCore"/>); full App suite (a deliberate run passes, <see cref="AppSuite"/>).</item>
+/// <see cref="SlowCore"/>).</item>
+/// <item>WIDENED 27 Dec into the run gate: full App suite, now every whole test run (<see cref="AppSuite"/>, BashGuard.RunGate.cs).</item>
 /// <item>ADDED 25 Dec (row 9645): a wait loop with no time limit (<see cref="WaitLoop"/>) - no brain.Check pattern can see a
 /// loop and its sleep together, since a pattern sees one segment.</item>
 /// <item>NOT HERE: SQL client with no timeout and kill by name are brain.Check rows (kor check-add); python -c backslashes
@@ -29,7 +30,7 @@ public static partial class BashGuard
     public const string GuardName = "bash";
 
     /// <summary>What the hook knows about the call besides its command.</summary>
-    public sealed record Context(string? Cwd, string? Session, string? TranscriptPath, RunRecords? Runs = null);
+    public sealed record Context(string? Cwd, string? Session, string? TranscriptPath, RunRecords? Runs = null, RunGate? Gate = null);
 
     /// <summary>A refusal: the rule (the Python rule's first sentence), the full reason, and what to log as Matched.</summary>
     public sealed record Refusal(string Rule, string Reason, string Matched);
@@ -50,9 +51,9 @@ public static partial class BashGuard
                ?? PipedBuild(command, shell, pieces)
                ?? PublishPipe(command, shell, pieces)
                ?? TreeBusy(command, shell, pieces, ctx)
-               ?? AppSuite(command, pieces)
                ?? AppHang(command, pieces)
                ?? SlowCore(command, shell, pieces, ctx)
+               ?? AppSuite(command, shell, pieces, ctx)   // after the two that say a run cannot work at all
                ?? WaitLoop(command, shell, pieces);
     }
 
@@ -582,32 +583,6 @@ public static partial class BashGuard
         var m = DotnetCall.Match(head);
         verb = m.Success ? m.Groups["verb"].Value.ToLowerInvariant() : "";
         return m.Success;
-    }
-
-    public const string AppSuiteReason =
-        "The full App suite without --filter: 3.5 minutes and the build lock, for a change that touches one area (it ran twice on " +
-        "2026-10-13, 7 minutes, for BdReports alone). Run the classes you changed: --filter \"FullyQualifiedName~<Namespace or " +
-        "class>\". A deliberate full run passes: prefix FULL_SUITE=1, or keep its result (--logger trx, or its output to a file).";
-
-    /// <summary>
-    /// NARROWED 14 Dec (judged 0 R / 2 W since 21 Nov: both deliberate full runs, one with a trx logger before a publish, one
-    /// with its output kept in a file for a done-when that asked for the whole project). CHECKS: a top-level dotnet test naming
-    /// Kor.Operations.App.Tests or Kor.Transmittals.App.Tests with no --filter. ALLOWS: FULL_SUITE=1 anywhere, --logger,
-    /// --results-directory, or its output redirected to a file. SAME-CLASS MISS: a full run of another big suite (Framework
-    /// tests, 7 min) - not looked at.
-    /// </summary>
-    internal static Refusal? AppSuite(string command, List<Piece> pieces)
-    {
-        if (Regex.IsMatch(command, @"\bFULL_SUITE=1\b", RegexOptions.None, Rx)) return null;
-        foreach (var p in pieces)
-        {
-            if (!IsDotnet(p.Head, out var v) || v != "test") continue;
-            if (!Regex.IsMatch(p.Head, @"Kor\.Operations\.App\.Tests|Kor\.Transmittals\.App\.Tests", RegexOptions.None, Rx)) continue;
-            if (Regex.IsMatch(command, @"--filter\b", RegexOptions.None, Rx)) continue;
-            if (Regex.IsMatch(p.Head, @"--logger\b|--results-directory\b|(?<![\d&>])(?:1?>{1,2})\s*(?!&)[^\s&]", RegexOptions.None, Rx)) continue;
-            return Refuse(AppSuiteReason, p.Head);
-        }
-        return null;
     }
 
     public const string AppHangReason =

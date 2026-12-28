@@ -13,7 +13,9 @@ public interface ITestBaselineStore
     void RetireBaseline(int id, string by, string because);
     int InsertRun(RecordedTestRun run);
     void UpsertResult(StoredTestResult result);
-    RecordedTestRun? LatestFullRun(string repo, string sha, string project);
+    /// <summary>The newest run of this repo, commit and project with exactly this filter (null = a full run), byte for byte;
+    /// <paramref name="completeOnly"/> passes over one that was aborted or has gaps.</summary>
+    RecordedTestRun? LatestFullRun(string repo, string sha, string project, string? filter = null, bool completeOnly = false);
     IReadOnlyList<StoredTestResult> ReadResults(string repo, string sha, string project);
     IReadOnlyList<RecordedTestRun> UnlandedRuns(string repo);
     void MarkLanded(int id);

@@ -282,6 +282,9 @@ public static partial class BashGuard
 /// Never a lock granting permission to run. Unknown or ambiguous matches stay unknown. A record not observed is kept 24 hours;
 /// only an observed run with a successful snapshot showing it gone is pruned. No snapshot = no evidence, no pruning, no
 /// warning. Every filesystem failure is silent.
+/// Since 27 Dec (the run gate) a dotnet test the gate could match also keeps the whole command and the tree as it stood before the run
+/// (tool_use_id, head, clean), for the store after it (<see cref="Waiting"/>, Records/TestRunIssues.Store); such a record is moved to an
+/// "ended" folder when its run is seen gone, not deleted, and lives 24 hours there too.
 /// DOES NOT: attribute a solution-level or root launch (no project target: no record written); see a run started outside a
 /// guarded session. SAME-CLASS MISS: a run whose process line names its project by a relative path from another folder.
 /// </summary>
@@ -427,12 +430,53 @@ public sealed class RunRecords
                 var uncertain = _snapshot.Any(p => previous.ContainsKey(p.Pid) && (UtcSeconds(p.Created) is not { } c || c == previous[p.Pid]));
                 if (!uncertain)
                 {
-                    try { File.Delete(path); } catch (IOException) { }
+                    try { if (r["head"] is null) File.Delete(path); else MoveToEnded(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                     _records.Remove(path);
                 }
             }
         }
         return _snapshot;
+    }
+
+    private const string EndedFolder = "ended";
+
+    private static void MoveToEnded(string path)
+    {
+        var ended = Path.Combine(Path.GetDirectoryName(path)!, EndedFolder);
+        Directory.CreateDirectory(ended);
+        foreach (var old in Directory.EnumerateFiles(ended, "*.json").Where(f => DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromHours(24)).ToList()) File.Delete(old);
+        File.Move(path, Path.Combine(ended, Path.GetFileName(path)), overwrite: true);
+    }
+
+    /// <summary>A test run whose result may still be stored: its call, and the tree it started from.</summary>
+    public sealed record Kept(string Path, string ToolUseId, string Tool, string Command, string? Cwd, string Head, bool Clean, DateTimeOffset Started, bool Background)
+    {
+        /// <summary>Takes the record away, once: false when another process has it already.</summary>
+        public bool Claim()
+        {
+            try { File.Move(Path, Path + ".taken"); File.Delete(Path + ".taken"); return true; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        }
+    }
+
+    /// <summary>The session's kept test runs, running or ended (a session and its helpers share one id).</summary>
+    public static List<Kept> Waiting(string? session, string? dir = null)
+    {
+        var kept = new List<Kept>();
+        dir ??= Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } local ? Path.Combine(local, "KOR", "runs") : null;
+        if (string.IsNullOrEmpty(session) || dir is null) return kept;
+        foreach (var folder in new[] { dir, Path.Combine(dir, EndedFolder) }.Where(Directory.Exists))
+            foreach (var path in Directory.EnumerateFiles(folder, "*.json"))
+                try
+                {
+                    var text = File.ReadAllText(path);
+                    if (!text.Contains("\"head\"", StringComparison.Ordinal) || JsonNode.Parse(text) is not JsonObject r || Str(r, "session_id") != session) continue;
+                    if (Str(r, "head") is not { } head || Str(r, "tool_use_id") is not { } id || Str(r, "whole_command") is not { } command || UtcSeconds(Str(r, "started_at_utc")) is not { } at) continue;
+                    bool B(string n) => r[n] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+                    kept.Add(new Kept(path, id, Str(r, "tool") ?? "Bash", command, Str(r, "start_folder"), head, B("clean"), DateTimeOffset.FromUnixTimeMilliseconds((long)(at * 1000)), B("background")));
+                }
+                catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        return kept;
     }
 
     private JsonObject? Owner(Proc p, string root)
@@ -503,13 +547,15 @@ public sealed class RunRecords
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return p; }
     }
 
-    /// <summary>Remember a dotnet build/test/publish this hook let through (no record without a project target).</summary>
-    public void Remember(string command, Shell shell, string? description, double? timeoutMs, bool background)
+    /// <summary>Remember a dotnet build/test/publish this hook let through (no record without a project target, or the tree a matched
+    /// test run starts from).</summary>
+    public void Remember(string command, Shell shell, string? description, double? timeoutMs, bool background, string? toolUseId = null, TreeState? before = null)
     {
         var root = BashGuard.BuildRoot(command, shell, _cwd);
         if (root is null || string.IsNullOrEmpty(_session) || _dir is null) return;
         var targets = RunTargets(command, _cwd, root);
-        if (targets.Count == 0) return;
+        if (string.IsNullOrEmpty(toolUseId)) before = null;
+        if (targets.Count == 0 && before is null) return;
         var (minutes, source) = RunPromise(description, timeoutMs);
         var r = new JsonObject
         {
@@ -519,6 +565,14 @@ public sealed class RunRecords
             ["targets"] = new JsonArray(targets.Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()),
             ["observed_processes"] = new JsonArray(), ["last_checked_at_utc"] = null, ["last_warned_at_utc"] = null,
         };
+        if (before is not null)
+        {
+            r["tool_use_id"] = toolUseId;
+            r["tool"] = shell == Shell.PowerShell ? "PowerShell" : "Bash";
+            r["whole_command"] = command;
+            r["head"] = before.Head;
+            r["clean"] = before.Clean;
+        }
         Write(Path.Combine(_dir, Guid.NewGuid().ToString("N") + ".json"), r);
     }
 
