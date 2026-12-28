@@ -13,10 +13,12 @@ namespace Kor.Operations.Framework.PlanReview;
 /// KOR repos' tracked files, 20 s per repo), answers (1) what already exists, (2) the cheapest way, (3) what is wrong,
 /// (4) VERDICT: GO or VERDICT: CHANGE. Stored as &lt;sha&gt;.txt in the review store. ONE REVIEW PER TARGET PER SESSION
 /// (row 2138): a second review of the same target in the same session is refused (exit 4) naming accept. A GO whose
-/// section (1) admits its search did not finish is settled to CHANGE (18 Nov). Exit: 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed.
+/// section (1) admits its search did not finish is settled to CHANGE (18 Nov; a denial, "none timed out", is no admission: <see cref="AdmitsUnfinished"/>). Exit: 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed.
 /// accept: certifies the exact reviewed text, or edited text at a target this session reviewed, with a reason of at least
 /// 8 words (appends "VERDICT: GO"). DOES NOT COVER: a review in another session; a path renamed between reviews; a path
 /// reused for a DIFFERENT brief (accepted on a reason alone); a cost line that is false.
+/// MEND (27 Dec, #151652; Framework lanes/2026-12-27/BRIEF-MEND-CHECK.md) is one of the questions in the prompt, no check of its own: the reviewer sends back a brief that redoes a
+/// whole where a part is wrong. DOES NOT: see work done without a brief, or a repo with no kor plan-review line (<see cref="Enroll.HookList"/> says which have one).
 /// </summary>
 public static class Reviewer
 {
@@ -26,6 +28,12 @@ public static class Reviewer
     private static readonly Regex Name = new(@"`([^`\s]{4,60})`|\b([A-Za-z][A-Za-z0-9]*(?:[_\-.][A-Za-z0-9]+)+)\b|\b([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+)\b", RegexOptions.CultureInvariant, T);
     private static readonly HashSet<string> Common = new(StringComparer.Ordinal) { "c#", "e.g", "i.e", "kor.exe", "claude-code", "oversight.commitment", "oq.py", "board-row" };
     private static readonly Regex Unchecked = new(@"timed out|not checked|could not (?:search|check|grep)|search (?:failed|was cut)|unable to search", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
+    // A phrase that says the fault did NOT happen: "none timed out", "no search timed out", "0 of 12 searches timed out", "was not timed out". The
+    // denial must stand before the phrase in its own clause and govern it: a new subject between them ("with no filter the search timed out") or
+    // a denial after it ("one search timed out, no others") leaves the fault standing.
+    private static readonly Regex ClauseEnd = new(@"[.!?;:,()\n]|\s[-–—]\s|\b(?:but|and|because|since|although|though|while|so|then)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
+    private static readonly Regex Denied = new(@"(?:\b(?:no|zero|without|0)\s+|\b(?:none|neither|not one|never|nothing|(?:0|zero) of (?:the )?\w+)\s+(?:of\s+(?:the|my|these|those|them|its)\s+)?|(?:\bnot|n['’]t)\s+)" +
+        @"(?:(?!(?:the|a|an|one|this|that|it|i|my|its)\b)[\w'’-]+\s+){0,4}\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
     private static readonly Regex Section2 = new(@"^\s*(?:\*\*)?\(?2[.)]\s*(?:\*\*)?\s*(?:the\s+)?cheap", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
 
     public const string Prompt = """
@@ -51,6 +59,20 @@ narrowed search still times out, say which folder and narrow again. Answer in at
 (2) the cheapest way to the same goal without cutting quality. Never yourself suggest a script (.py/.ps1) as the
     cheaper path to a new check, verb, gate or route: the cheap way is the existing C# verb to extend;
 (3) what is wrong with it or its order;
+    UNDOES (Ian, #133228): if it stops, delays or changes something Ian decided or work already ordered, it must name that
+    and the cost; if it does not, say which;
+    FAILS (Ian, #131887): the likeliest way it fails, and whether the text would show that before the expensive step;
+    DELIVERABLE (Ian, #131887): what it changes in something Ian or the office receives, in one line, or "nothing";
+    FAILS and DELIVERABLE are notes; only an unnamed undo of Ian's decision is CHANGE;
+    MEND (Ian, every project, #151652: "We edit like a human - iteration. We don't start over from scratch every time" #151012;
+    "you must first IDENTIFY the issue then identify the proper fix THEN MEND THAT" #151584): a text that changes something
+    which already exists (code, a model, a document, a page, a plan, a handover) says what is wrong, what the fix is and what
+    stays untouched. Ask: could the parts it does not name as wrong be kept, and only the faulty ones changed? If yes, and it
+    rebuilds, rewrites or reruns the WHOLE, the verdict is 'VERDICT: CHANGE - mend it: keep <what is right>', naming what to
+    keep. A reason counts only for the parts it covers: faults in two storeys are no reason to redo six. Making the thing
+    afresh beside the old one ("a new model, not a mend of it") is a rebuild, not new work, and an approved plan does not
+    excuse it. A whole passes when the reason covers the whole. A text that changes named parts passes even when it does not
+    spell out the rest (a NOTE at most). Never ask this of new work, of a delete or of a text that only reads, checks or installs;
 (4) the last line exactly 'VERDICT: GO' if it is sound enough to act on (list smaller improvements above as NOTES - they
 do not block), or 'VERDICT: CHANGE - <the change>' ONLY for a fault that would duplicate existing work, waste a run, ship a
 fault or break one of the owner's recorded decisions. Do not withhold GO for refinements: an endless CHANGE costs more than
@@ -148,13 +170,25 @@ THE TEXT:
     /// <summary>search_part: section (1) of a reviewer's answer, or all of it when unmarked.</summary>
     public static string SearchPart(string output) => Section2.Match(output) is { Success: true } m ? output[..m.Index] : output;
 
+    /// <summary>The first phrase in a text that admits an unfinished search, or null; one its own clause denies (<see cref="Denied"/>) is not one.</summary>
+    public static string? AdmitsUnfinished(string text)
+    {
+        foreach (Match hit in Unchecked.Matches(text))
+        {
+            var before = text[..hit.Index];
+            var clause = ClauseEnd.Matches(before) is { Count: > 0 } ends ? before[(ends[^1].Index + ends[^1].Length)..] : before;
+            if (!Denied.IsMatch(clause.TrimStart())) return hit.Value;
+        }
+        return null;
+    }
+
     /// <summary>settle(): a GO turned into CHANGE when section (1) admits its search for existing work did not complete.</summary>
     public static string Settle(string output)
     {
         var found = ReviewRules.Verdict.Matches(output);
-        var hit = Unchecked.Match(SearchPart(output));
-        if (found.Count == 0 || found[^1].Groups[1].Value.ToUpperInvariant() != "GO" || !hit.Success) return output;
-        return output.TrimEnd() + $"\n\nSETTLED BY THE GUARD: the answer says '{hit.Value}' about its own search, so absence of existing " +
+        var hit = AdmitsUnfinished(SearchPart(output));
+        if (found.Count == 0 || found[^1].Groups[1].Value.ToUpperInvariant() != "GO" || hit is null) return output;
+        return output.TrimEnd() + $"\n\nSETTLED BY THE GUARD: the answer says '{hit}' about its own search, so absence of existing " +
                "work is unproven.\nVERDICT: CHANGE - finish the search for existing commands/tools/gates of this kind, then " +
                "kor plan-review accept <path> --because \"<what was changed, in at least 8 words>\"; a second review of the same target " +
                "in the same session is refused when CLAUDE_CODE_SESSION_ID is set\n";

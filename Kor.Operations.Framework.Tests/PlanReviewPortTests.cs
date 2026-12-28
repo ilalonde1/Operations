@@ -350,8 +350,34 @@ public sealed class PlanReviewPortTests : IDisposable
             Check($"25 the reviewer is started with {flag}", args.Contains(flag));
         foreach (var want in new[] { "#1262", "#133115", "#131911", "EngineeringTools.Core", ".py or .ps1", "VERDICT: CHANGE - put it in C#", "Never yourself suggest a script" })
             Check($"28 the reviewer PROMPT carries the no-scripts rule: {want}", Reviewer.Prompt.Contains(want));
+        foreach (var want in new[] { "MEND (Ian, every project, #151652", "VERDICT: CHANGE - mend it: keep", "Never ask this of new work", "UNDOES (Ian, #133228)", "FAILS (Ian, #131887)", "DELIVERABLE (Ian, #131887)", "only an unnamed undo of Ian's decision is CHANGE" })
+            Check($"28 the reviewer PROMPT asks: {want}", Reviewer.Prompt.Contains(want));
         Check("28 the PROMPT formats with recall/prior/text only", !Reviewer.FormatPrompt("r", "p", "t").Contains("{recall}"));
         Done("16-25, 28");
+    }
+
+    /// <summary>A denied fault is no fault (27 Dec: two GOs were settled to CHANGE on "none timed out" and "no search timed out"; the first two rows are
+    /// those sentences). DOES NOT COVER: a phrase that reports what a DOCUMENT says of itself ("the doc says later fixes were not checked").</summary>
+    [Theory]
+    [InlineData("I've finished the code reads (13 calls, all narrowed, none timed out); here is the verdict.", null)]
+    [InlineData("(1) WHAT EXISTS (Framework *.cs, KOR.Drafter *.cs, KOR.Drafter docs and the 27 Dec lane briefs searched; no search timed out)", null)]
+    [InlineData("0 of 12 searches timed out.", null)]
+    [InlineData("None of my searches timed out, and no repo search failed.", null)]
+    [InlineData("The narrowed grep was not timed out.", null)]
+    [InlineData("One search timed out, no others.", "timed out")]
+    [InlineData("The search of KOR.Drafter timed out.", "timed out")]
+    [InlineData("I found no duplicate, but the Drafter search timed out.", "timed out")]
+    [InlineData("I found no duplicate because the search timed out.", "timed out")]
+    [InlineData("With no filter the search timed out.", "timed out")]
+    [InlineData("No search timed out in Framework; two timed out in Operations.", "timed out")]
+    [InlineData("No existing guard: the other branches were not checked.", "not checked")]
+    [InlineData("I could not search the Drafter's docs.", "could not search")]
+    [InlineData("Not checked: live DB counts.", "Not checked")]
+    public void OnlyAnUnfinishedSearchThatIsNotDeniedSettlesAGo(string said, string? admits)
+    {
+        Assert.Equal(admits, Reviewer.AdmitsUnfinished(said));
+        var settled = Reviewer.Settle(said + "\n(2) the cheapest way: this.\nVERDICT: GO");
+        Assert.Equal(admits is null ? "GO" : "CHANGE", Reviewer.LastVerdict(settled));
     }
 
     // ---- the oq.py -i preflight ---------------------------------------------------------------------------------

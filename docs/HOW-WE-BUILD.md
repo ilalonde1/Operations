@@ -53,6 +53,7 @@ that read only our requests.
 Two faults of one shape: stop, name the class in one sentence, write the check that finds every instance, then fix
 once (CLAUDE.md rules 10 and 11). A measured cause before any code; if the measurement refutes the stated cause,
 close it on the measurement and write no fix.
+**Mend, in every project** (Ian #151012, #151584, office-wide #151652: "We edit like a human - iteration. We don't start over from scratch every time"; "you must first IDENTIFY the issue then identify the proper fix THEN MEND THAT"): say what is wrong, what the fix is and what stays untouched; kor plan-review sends back a brief that redoes the whole where a part is wrong.
 
 **The hard-problem lane** (board row 2251; Ian 20 Nov: "TARGET tough problems ... codex targeted just at those hard but
 focused problems"). The LEDGER is the dead-end records: each refuted experiment is `kor record --kind dead-end` with its
