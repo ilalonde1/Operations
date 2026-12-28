@@ -285,7 +285,7 @@ public static partial class BashGuard
 /// Since 27 Dec (the run gate) a dotnet test the gate could match also keeps the whole command and the tree as it stood before the run
 /// (tool_use_id, head, clean), for the store after it (<see cref="Waiting"/>, Records/TestRunIssues.Store); such a record is moved to an
 /// "ended" folder when its run is seen gone, not deleted, and lives 24 hours there too.
-/// DOES NOT: attribute a solution-level or root launch (no project target: no record written); see a run started outside a
+/// DOES NOT: attribute a solution-level or root launch (no project target: no record written, unless the run gate read its tree - that record names no project, so W8 attributes nothing by it); see a run started outside a
 /// guarded session. SAME-CLASS MISS: a run whose process line names its project by a relative path from another folder.
 /// </summary>
 public sealed class RunRecords
@@ -449,14 +449,59 @@ public sealed class RunRecords
     }
 
     /// <summary>A test run whose result may still be stored: its call, and the tree it started from.</summary>
-    public sealed record Kept(string Path, string ToolUseId, string Tool, string Command, string? Cwd, string Head, bool Clean, DateTimeOffset Started, bool Background)
+    public sealed record Kept(string Path, string ToolUseId, string Tool, string Command, string? Cwd, string Head, bool Clean, DateTimeOffset Started, bool Background, string? Trx)
     {
-        /// <summary>Takes the record away, once: false when another process has it already.</summary>
+        /// <summary>How often a store is tried; a share that is down must not cost every later command its time.</summary>
+        public const int Tries = 3;
+        private string Taken => Path + TakenSuffix;
+
+        /// <summary>Takes the record for this process: false when another has it. Each claim counts as a try, written before the store
+        /// starts, so one cut off by the hook's time limit counts too.</summary>
         public bool Claim()
         {
-            try { File.Move(Path, Path + ".taken"); File.Delete(Path + ".taken"); return true; }
+            try { File.Move(Path, Taken); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+            Change(Taken, r => r["tries"] = Tried(r) + 1);
+            return true;
         }
+
+        /// <summary>The claimed record goes: its run is stored, or never will be.</summary>
+        public void Done()
+        {
+            try { File.Delete(Taken); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        /// <summary>The store failed on something outside the run (the share, the database): put back, for the session's next command.</summary>
+        public void Release(string? trx)
+        {
+            Change(Taken, r => { r["background"] = true; r["trx"] = trx; });
+            try { File.Move(Taken, Path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+
+        /// <summary>A command started in the foreground went to the background: it ends later.</summary>
+        public void WentToBackground() => Change(Path, r => r["background"] = true);
+
+        private static void Change(string path, Action<JsonObject> change)
+        {
+            try
+            {
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject r) return;
+                change(r);
+                Write(path, r);
+            }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private const string TakenSuffix = ".taken";
+    private static int Tried(JsonObject r) => r["tries"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : 0;
+
+    /// <summary>A claim older than any store's time limit is a store that was cut off: its record comes back.</summary>
+    private static void TakeBackCutOff(string folder)
+    {
+        foreach (var taken in Directory.EnumerateFiles(folder, "*.json" + TakenSuffix).ToList())
+            try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(taken) > TimeSpan.FromMinutes(1)) File.Move(taken, taken[..^TakenSuffix.Length]); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The session's kept test runs, running or ended (a session and its helpers share one id).</summary>
@@ -466,16 +511,20 @@ public sealed class RunRecords
         dir ??= Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } local ? Path.Combine(local, "KOR", "runs") : null;
         if (string.IsNullOrEmpty(session) || dir is null) return kept;
         foreach (var folder in new[] { dir, Path.Combine(dir, EndedFolder) }.Where(Directory.Exists))
+        {
+            TakeBackCutOff(folder);
             foreach (var path in Directory.EnumerateFiles(folder, "*.json"))
                 try
                 {
                     var text = File.ReadAllText(path);
                     if (!text.Contains("\"head\"", StringComparison.Ordinal) || JsonNode.Parse(text) is not JsonObject r || Str(r, "session_id") != session) continue;
                     if (Str(r, "head") is not { } head || Str(r, "tool_use_id") is not { } id || Str(r, "whole_command") is not { } command || UtcSeconds(Str(r, "started_at_utc")) is not { } at) continue;
+                    if (Tried(r) >= Kept.Tries) { File.Delete(path); continue; }
                     bool B(string n) => r[n] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
-                    kept.Add(new Kept(path, id, Str(r, "tool") ?? "Bash", command, Str(r, "start_folder"), head, B("clean"), DateTimeOffset.FromUnixTimeMilliseconds((long)(at * 1000)), B("background")));
+                    kept.Add(new Kept(path, id, Str(r, "tool") ?? "Bash", command, Str(r, "start_folder"), head, B("clean"), DateTimeOffset.FromUnixTimeMilliseconds((long)(at * 1000)), B("background"), Str(r, "trx")));
                 }
                 catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+        }
         return kept;
     }
 

@@ -26,7 +26,8 @@ namespace Kor.Operations.Framework.Records;
 /// be clean at the same commit before the run (kor enforce kept it in the run's record) and after it. NOT STORED, each with its
 /// reason: a dirty tree, a tree that moved, a run the gate cannot match (<see cref="BashGuard.TestCall.Unmatched"/>), a TRX older than
 /// the run or of another project, a background run that has not finished (it is stored on the session's next command after its TRX
-/// is there; never, when no command follows in 24 hours or the tree has moved by then), a run stopped by its time limit.
+/// is there; never, when no command follows in 24 hours or the tree has moved by then; one Claude Code moved to the background counts as
+/// one), a run stopped by its time limit. A share or database fault puts the run back for the next command, three tries in all.
 /// SAME-CLASS MISS: a file another session changed and put back while the tests ran.</para>
 /// </summary>
 public static class TestRunIssues
@@ -61,17 +62,26 @@ public static class TestRunIssues
         foreach (var run in RunRecords.Waiting(session, runsDir))
         {
             var mine = run.ToolUseId == toolUseId;
-            if (mine && !returned) continue;
+            if (mine && !returned) { if (!run.Background) run.WentToBackground(); continue; }
             var calls = BashGuard.TestCalls(run.Command, run.Tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, run.Cwd);
             if (calls is not [{ Unmatched: null } call])
             {
-                if (mine && run.Claim()) said.Add("not stored: " + (calls is [var one] ? one.Unmatched : "not one dotnet test"));
+                if (mine && run.Claim()) { run.Done(); said.Add("not stored: " + (calls is [var one] ? one.Unmatched : "not one dotnet test")); }
                 continue;
             }
-            var trx = TrxOf(call, mine ? output : null, run.Started);
+            var trx = run.Trx is { } known && File.Exists(known) ? known : TrxOf(call, mine ? output : null, run.Started);
             if (!mine && (!run.Background || trx is null || DateTime.UtcNow - File.GetLastWriteTimeUtc(trx) < TimeSpan.FromSeconds(2))) continue;   // still running, or its logger still writing
             if (!run.Claim()) continue;
-            said.Add(One(run, call, trx, session!, write, storeRoot, tree ?? TreeState.Read, copy));
+            try
+            {
+                said.Add(One(run, call, trx, session!, write, storeRoot, tree ?? TreeState.Read, copy));
+                run.Done();
+            }
+            catch (Exception e)   // one run's fault never costs another its look
+            {
+                run.Release(trx);
+                said.Add($"not stored yet: {e.GetType().Name}: {e.Message} (tried again on the session's next command, {RunRecords.Kept.Tries} tries in all)");
+            }
         }
         return said;
     }

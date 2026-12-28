@@ -430,9 +430,18 @@ public static partial class Program
         if (only is not null) return 0;
         var h = ClaudeCapture.Parse(input ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
         ApprovalStore.Ingest(h.SessionId, h.TranscriptPath, DateTimeOffset.UtcNow, o.Get("--cache-dir"), db);
-        // the run gate's store: this call's test run when it came back, and a background one that has finished since
-        if (h.ToolName is "Bash" or "PowerShell")
-            StoreTestRuns(o, h.SessionId, h.ToolUseId, h.BackgroundTaskId is null || h.Error is not null, h.Error is null ? h.Output : (h.Output ?? "") + "\n" + h.Error, output, hook, db, hookErrorLog);
+        try { return CaptureToolEvent(o, h, output, hook, db); }
+        finally
+        {
+            // last: a slow copy to the share must not cost the call its event. The run gate's store: this call's test run when it came
+            // back, and a background one that has finished since
+            if (h.ToolName is "Bash" or "PowerShell")
+                StoreTestRuns(o, h.SessionId, h.ToolUseId, h.BackgroundTaskId is null || h.Error is not null, h.Error is null ? h.Output : (h.Output ?? "") + "\n" + h.Error, output, hook, db, hookErrorLog);
+        }
+    }
+
+    private static int CaptureToolEvent(Options o, ClaudeCapture.HookInput h, TextWriter output, bool hook, BrainDb? db)
+    {
         var e = ClaudeCapture.Tool(h, o.Get("--module"));
         if (e is null)
         {

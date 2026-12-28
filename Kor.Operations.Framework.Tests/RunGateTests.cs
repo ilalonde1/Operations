@@ -171,6 +171,15 @@ public sealed class RunGateTests : IDisposable
     [InlineData("dotnet test Kor.X.Tests -- RunConfiguration.X=1", "option --")]
     [InlineData("dotnet test Kor.X.Tests --no-build", "--no-build")]
     [InlineData("dotnet build Kor.Y.Tests && dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("dotnet build Kor.X.Tests; dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("dotnet build Kor.X.Tests\ndotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("dotnet build Kor.X.Tests || dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("dotnet build Kor.X.Tests | tail -3 && dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("! dotnet build Kor.X.Tests && dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("true || dotnet build Kor.X.Tests && dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("dotnet build Kor.X.Tests --help && dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("dotnet build Kor.X.Tests && echo ok; dotnet test Kor.X.Tests --no-build", "--no-build")]
+    [InlineData("cd Kor.Y.Tests && dotnet build && cd ../Kor.X.Tests && dotnet test --no-build", "--no-build")]
     [InlineData("dotnet build Kor.X.Tests -c Release && dotnet test Kor.X.Tests --no-build", "a build with a configuration")]
     [InlineData("dotnet test All.sln", "a solution")]
     [InlineData("dotnet test", "a solution")]
@@ -337,6 +346,50 @@ public sealed class RunGateTests : IDisposable
         Thread.Sleep(300);
         Assert.StartsWith("stored as brain.TestRun 1", Assert.Single(Finish(store, "toolu_other")));
         Assert.Empty(Finish(store, "toolu_other"));
+    }
+
+    [Fact]
+    public void AFaultOfTheShareOrTheDatabaseIsTriedAgainThreeTimesAndCostsNoOtherRun()
+    {
+        var store = new Memory();
+        IReadOnlyList<string> Go(string id, bool down, string output = "") => TestRunIssues.Store("s", id, true, output,
+            w => down ? throw new IOException("the share is down") : w(store), @"\\KOR-FS01\test-results$", _ => Clean(), _runs, (from, _) => from);
+        Start(Full + " --logger trx", "toolu_1", Clean());
+        var trx = Trx();
+        File.SetLastWriteTimeUtc(trx, DateTime.UtcNow.AddSeconds(-1.9));
+        Assert.Contains("the share is down", Assert.Single(Go("toolu_1", true, $"Results File: {trx}")));
+        Thread.Sleep(300);
+        Assert.StartsWith("stored as brain.TestRun 1", Assert.Single(Go("toolu_2", false)));   // the next command, any command
+        Start(Full + " --logger \"trx;LogFileName=b.trx\"", "toolu_3", Clean());
+        Trx("b.trx");
+        Assert.Contains("not stored yet", Assert.Single(Go("toolu_3", true)));
+        Thread.Sleep(2100);
+        Assert.Contains("not stored yet", Assert.Single(Go("x", true)));
+        Assert.Contains("not stored yet", Assert.Single(Go("x", true)));
+        Assert.Empty(Go("x", false));
+        Assert.Single(store.Runs);
+        Assert.Empty(Directory.GetFiles(_runs, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void AStoreCutOffByTheHooksLimitComesBack()
+    {
+        Start(Full + " --logger trx", "toolu_1", Clean());
+        Assert.True(Assert.Single(RunRecords.Waiting("s", _runs)).Claim());
+        Assert.Empty(RunRecords.Waiting("s", _runs));   // another process has it
+        File.SetLastWriteTimeUtc(Assert.Single(Directory.GetFiles(_runs)), DateTime.UtcNow.AddMinutes(-2));
+        Assert.Single(RunRecords.Waiting("s", _runs));
+    }
+
+    [Fact]
+    public void AForegroundRunMovedToTheBackgroundIsStoredWhenItEnds()
+    {
+        var store = new Memory();
+        Start(Full + " --logger trx", "toolu_1", Clean());
+        Assert.Empty(Finish(store, "toolu_1", "moved to the background", returned: false));
+        File.SetLastWriteTimeUtc(Trx(), DateTime.UtcNow.AddSeconds(-1.9));
+        Thread.Sleep(300);
+        Assert.StartsWith("stored as brain.TestRun 1", Assert.Single(Finish(store, "toolu_2")));
     }
 
     [Fact]

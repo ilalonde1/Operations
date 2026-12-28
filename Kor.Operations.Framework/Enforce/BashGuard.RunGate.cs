@@ -18,7 +18,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// It matches on commit, project and filter, never on wording (the cut kor repeat matched wording and was wrong 10 of 10, #164309).
 /// NOT MATCHED, so never refused as answered and never stored as a plain run (<see cref="TestCall.Unmatched"/>): an environment
 /// variable set in front, any option the store cannot tell apart (a configuration other than Debug, a property, a framework, runtime or
-/// settings file, --no-build without a build of the same project in the same command), an earlier step in the command that could
+/// settings file, --no-build unless a build of the same project stands right before it and must have passed: `dotnet build P &amp;&amp; dotnet test P --no-build`), an earlier step in the command that could
 /// change the tree, more than one dotnet test, a project or folder the command does not prove, a loop, a variable in the filter.
 /// DOES NOT SEE: a replay, a Revit or an ETABS run; a script, bash -c or make step that starts tests inside itself; an environment
 /// the session itself was started with; a stored run that failed on something outside the commit (a share, a database, the clock) -
@@ -116,7 +116,7 @@ public static partial class BashGuard
     {
         var calls = new List<TestCall>();
         string? because = null, env = null, before = null;
-        var builds = new List<DotnetArgs>();
+        DotnetArgs? built = null;   // what the step before built, when this one runs only if that build ran and passed
         var nest = Nesting(pieces, shell);
         var written = new List<string>();   // files earlier steps write by a whole literal path: harmless outside the tree
         var tests = pieces.Count(p => IsDotnet(p.Head, out var v) && v == "test");
@@ -124,6 +124,8 @@ public static partial class BashGuard
         {
             var p = pieces[at];
             var text = p.Text.Trim();
+            var justBuilt = built;
+            if (text.Length > 0) built = null;
             string? own = null, ownEnv = null;
             void Set(string name, string value, bool exported)
             {
@@ -165,14 +167,14 @@ public static partial class BashGuard
             }
             var words = Words(p.Head, shell);
             var args = ReadArgs(words.Skip(2).ToList());
-            if (verb == "build") { builds.Add(args); if (args.Unlike is not null) before ??= "a build with " + args.Unlike; continue; }
+            if (verb == "build") { built = !args.NoRun && !FlowWord.IsMatch(text) && ProvedByAnd(pieces, at) ? args : null; if (args.Unlike is not null) before ??= "a build with " + args.Unlike; continue; }
             if (verb != "test") { before ??= "dotnet " + verb; continue; }
             if (args.NoRun) continue;
             var why = (ownEnv ?? env) is { } name1 ? $"the environment variable {name1} is set" : args.Unlike;
             why ??= before is not null ? $"an earlier step could change the tree ({before})" : null;
             why ??= nest[at].Loops > 0 ? "it runs in a loop" : null;
             why ??= tests > 1 ? "the command holds more than one dotnet test" : null;
-            why ??= args.NoBuild && !builds.Any(b => b.Targets.SequenceEqual(args.Targets)) ? "--no-build: the binaries may be another commit's" : null;
+            why ??= args.NoBuild && !(justBuilt is not null && justBuilt.Targets.SequenceEqual(args.Targets)) ? "--no-build: the binaries may be another commit's" : null;
             why ??= args.Filter is { } f && (f.Length == 0 || f.IndexOfAny(new[] { '$', '`', '%' }) >= 0) ? "the filter holds a variable" : null;
             string? top = null, repo = null, project = null, projectDir = null;
             var proved = why is null ? Plain(command, pieces, at, nest) : null;
@@ -233,6 +235,16 @@ public static partial class BashGuard
         }
         steps.Add(pieces[at].Head);
         return string.Join(" && ", steps);
+    }
+
+    /// <summary>Whether what follows step <paramref name="at"/> runs only when that step ran and passed: joined to it by &amp;&amp;, and every
+    /// joiner before it back to the start, a ; or a newline is &amp;&amp; too (`true || build &amp;&amp; test` tests without building).</summary>
+    private static bool ProvedByAnd(List<Piece> pieces, int at)
+    {
+        if (pieces[at].After != "&&") return false;
+        var k = at - 1;
+        while (k >= 0 && pieces[k].After == "&&") k--;
+        return k < 0 || pieces[k].After is ";" or "\n";
     }
 
     private static string FirstWords(string s)
