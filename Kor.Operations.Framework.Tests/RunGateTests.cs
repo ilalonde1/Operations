@@ -282,6 +282,15 @@ public sealed class RunGateTests : IDisposable
     [InlineData("binary rebuilt during the run", "built after the tests started")]
     [InlineData("library rebuilt during the run", "built after the tests started")]
     [InlineData("a reference that cannot be followed", "cannot be followed")]
+    [InlineData("library builds under an AssemblyName", null)]
+    [InlineData("library builds under an AssemblyName, of another commit", "kor.dll was built from bbbbbbbbb")]
+    [InlineData("the tests build under another AssemblyName", "not the one Kor.X.Tests builds (Other.dll)")]
+    [InlineData("an AssemblyName with a property in it", "the AssemblyName in Kor.Lib.csproj cannot be read")]
+    [InlineData("an AssemblyName with a condition", "the AssemblyName in Kor.Lib.csproj cannot be read")]
+    [InlineData("an AssemblyName in a group with a condition", "the AssemblyName in Kor.Lib.csproj cannot be read")]
+    [InlineData("an AssemblyName in a Choose", "the AssemblyName in Kor.Lib.csproj cannot be read")]
+    [InlineData("an AssemblyName given twice", "the AssemblyName in Kor.Lib.csproj cannot be read")]
+    [InlineData("two projects build one name", "two projects build Kor.X.Tests.dll")]
     [InlineData("HEAD moved", "the commit changed")]
     [InlineData("tree changed", "the tree changed")]
     [InlineData("tree dirty before", "not clean before")]
@@ -310,10 +319,25 @@ public sealed class RunGateTests : IDisposable
         if (way == "binary rebuilt during the run") File.SetLastWriteTimeUtc(own, DateTime.UtcNow.AddSeconds(1));
         if (way == "library rebuilt during the run") File.SetLastWriteTimeUtc(lib, DateTime.UtcNow.AddSeconds(1));
         if (way == "a reference that cannot be followed") File.WriteAllText(Path.Combine(_tree, "Kor.Lib", "Kor.Lib.csproj"), "<Project><ProjectReference Include=\"$(Other)\" /></Project>");
+        var kor = Path.Combine(_tree, "Kor.X.Tests", "bin", "kor.dll");
+        var group = way switch
+        {
+            "library builds under an AssemblyName" or "library builds under an AssemblyName, of another commit" => "<PropertyGroup><AssemblyName>kor</AssemblyName></PropertyGroup>",
+            "an AssemblyName with a property in it" => "<PropertyGroup><AssemblyName>$(X)kor</AssemblyName></PropertyGroup>",
+            "an AssemblyName with a condition" => "<PropertyGroup><AssemblyName Condition=\"'$(X)' == ''\">kor</AssemblyName></PropertyGroup>",
+            "an AssemblyName in a group with a condition" => "<PropertyGroup Condition=\"'$(X)' == ''\"><AssemblyName>kor</AssemblyName></PropertyGroup>",
+            "an AssemblyName in a Choose" => "<Choose><When Condition=\"true\"><PropertyGroup><AssemblyName>kor</AssemblyName></PropertyGroup></When></Choose>",
+            "an AssemblyName given twice" => "<PropertyGroup><AssemblyName>kor</AssemblyName><AssemblyName>kor</AssemblyName></PropertyGroup>",
+            "two projects build one name" => "<PropertyGroup><AssemblyName>Kor.X.Tests</AssemblyName></PropertyGroup>",
+            _ => null,
+        };
+        // the library's own-named binary is gone, so only its AssemblyName can find the one that is there
+        if (group is not null) { File.WriteAllText(Path.Combine(_tree, "Kor.Lib", "Kor.Lib.csproj"), $"<Project>{group}</Project>"); File.Move(lib, kor); }
+        if (way == "the tests build under another AssemblyName") File.WriteAllText(Path.Combine(_tree, "Kor.X.Tests", "Kor.X.Tests.csproj"), "<Project><PropertyGroup><AssemblyName>Other</AssemblyName></PropertyGroup></Project>");
         var output = way == "two TRX files named" ? $"Results File: {trx}\nResults File: C:\\z\\other.trx\n" : "cut";
         var after = way switch { "HEAD moved" => Clean(other), "tree changed" => new TreeState(Sha, new[] { "1 .M a.cs" }), "git fails after" => null, _ => Clean() };
         string? VersionOf(string f) => way == "binary says no commit" ? "1.0.0"
-            : way == "test binary of another commit" && f == own || way == "library of another commit" && f == lib ? "1.0.0+" + other : "1.0.0+" + Sha;
+            : way == "test binary of another commit" && f == own || way == "library of another commit" && f == lib || way.EndsWith("AssemblyName, of another commit") && f == kor ? "1.0.0+" + other : "1.0.0+" + Sha;
         var said = TestRunIssues.Store("s", "toolu_1", true, output, w => w(store), @"\\KOR-FS01\test-results$", _ => after, _runs, (from, _) => from, VersionOf)[0];
         if (why is null) Assert.StartsWith("stored as brain.TestRun 1", said);
         else Assert.Contains(why, said);
