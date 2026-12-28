@@ -14,22 +14,13 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 
 /// <summary>
 /// <c>kor enroll-check</c> (Framework board row 1209, mistake 139: capture was wired only in Framework while "all repos" was
-/// claimed). Three checks per repo, each naming what is missing:
-/// Explicit board pages must be complete, and newest summaries satisfy the existing records-or-small-start choice.
-/// An opted-in record must have a RESUME hook in the same module, and a RESUME hook needs its record opted in.
-/// These are static settings checks, not proof a hook fires; a disabled matching entry can still hide a near-full page.
+/// claimed). Three checks per repo, each naming what is wrong:
 /// <list type="number">
-/// <item>.claude/settings.json holds every framework hook (<see cref="Required"/>): the kor start parts record, state,
-/// memory (pages 1..M, every one), records (pages 1..4, every one - 3 Nov) and board (--owner or --tag); capture-start; capture-tool on PostToolUse AND PostToolUseFailure covering
-/// Bash and PowerShell; capture-tool --only sample on PostToolUse covering Grep; capture-check on Stop with a timeout of at least 30 s (row 1393: it reads the ending turn off the
-/// transcript - an entry left at the old 15 s fails, naming the timeout); capture-compact; capture-end; kor enforce; kor stall on PreToolUse
-/// covering Bash, PowerShell, WebFetch and MCP tools (G1, board row 1308); kor context on PreToolUse covering every tool,
-/// on UserPromptSubmit and on Stop (G5, board row 1474); kor fresh --file-changed; kor plan-review on PreToolUse covering
-/// Agent, Bash, PowerShell and SendMessage, in the 3 modules of PlanReviewModules only; and this
-/// check itself on SessionStart. Each with --hook; a --module, where given, is the repo's module. Every parsed start
-/// call also passes StartOptions' shared pre-read option checks, without ever running a start. Once PreToolUse, Stop or
-/// UserPromptSubmit holds the one entry (kor pretool), any other kor line at that event is a finding, by name. The entry's crash
-/// notice (PreToolEntry.Notice) is accepted, not asked for: a line without one is no finding.</item>
+/// <item>.claude/settings.json holds the kor hook lines THE ONE LIST gives this repo (<see cref="HookList"/>, which says what is
+/// compared and what is not): none missing, none extra, none different. First the rules that say why a fault matters
+/// (<see cref="SettingsFindings"/>: a hook missing, without --hook, naming another module, not reaching a tool, cut off too early,
+/// a start option kor start would refuse, a page or half of a pair missing, a separate line beside the one entry), then every other
+/// difference from the list. No start is ever run. A crash notice that is missing or old is a note (<see cref="HookList.Notes"/>).</item>
 /// <item>The git hooks (git's own hooks path, so core.hooksPath is honoured): post-commit, post-merge and post-checkout
 /// each call <c>kor capture-git &lt;that hook&gt;</c>; pre-push calls <c>capture-git pre-push</c>, still runs each of the
 /// repo's guards and exits with their result (<c>exit $rc</c>). Comment lines never count.</item>
@@ -40,11 +31,10 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// module idle since its last start and a longer one would hide a break for a week more.</item>
 /// </list>
 /// What it does NOT check: that kor.exe at the hook's path is the installed version, or that a hook actually ran (only
-/// the session check reads what was BUILT, and only for session-start); hooks outside the framework list (the Python
+/// the session check reads what was BUILT, and only for session-start); hooks that are not kor's (the Python
 /// guards); settings.local.json or user settings, which could add or shadow a hook; a guard line that runs but whose
-/// exit code is thrown away by something other than the shim's last line. Same-class fault it would miss: a SessionStart
-/// hook whose command is right but whose timeout is too short to finish. A database read failing at start is reported
-/// only then; a mistyped executable path that never invokes kor is not validated as a start call.
+/// exit code is thrown away by something other than the shim's last line. Same-class fault it would miss: a hook switched off by a
+/// field no one compares ("if"). A database read failing at start is reported only then.
 /// </summary>
 public static class EnrollCheck
 {
@@ -92,16 +82,10 @@ public static class EnrollCheck
 
     public static readonly string[] GitCaptureHooks = { "post-commit", "post-merge", "post-checkout" };
 
-    /// <summary>One framework hook: the settings event, the tools its matcher must cover (none = no matcher needed), the
-    /// kor verb and what its arguments must say.</summary>
-    /// <param name="Modules">the modules it is asked of; null = every one.</param>
-    public sealed record Hook(string Name, string Event, string[] Tools, string Verb, Func<KorCall, bool> Fits, int? MinTimeout = null,
-                              string[]? Modules = null);
-
     /// <summary>A kor call found in a settings hook: the event, its matcher, the verb and the parsed options.</summary>
     /// <param name="Timeout">the entry's "timeout" in seconds; null = not set (Claude Code's default, 60 s).</param>
     /// <param name="Entry">which one-entry line (kor pretool) of the file runs this check, counted from 1; null = a line of its own.</param>
-    public sealed record KorCall(string Event, string? Matcher, string Verb, IReadOnlyList<string> Args, int? Timeout = null, int? Entry = null)
+    public sealed record KorCall(string Event, string? Matcher, string Verb, IReadOnlyList<string> Args, int? Timeout = null, int? Entry = null, Wiring? Wire = null)
     {
         public string? Opt(string name)
         {
@@ -112,28 +96,9 @@ public static class EnrollCheck
         public bool Has(string flag) => Args.Contains(flag);
     }
 
-    private static readonly string[] Shell = { "Bash", "PowerShell" };
-    private static readonly string[] EnforceTools = { "Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit" };
-    private static readonly string[] RecallTools = { "Bash", "PowerShell", "Write", "Agent", "SendMessage" };
-
-    /// <summary>kor verbs wired in some repos but not yet required of every one, each with the row that rolls it out. The
-    /// enroll-check theory (EnrollCheckTests.RemovingAnyOneKorHookFailsNamingIt) skips exactly these.</summary>
-    public static readonly IReadOnlyDictionary<string, string> NotYetRequired = new Dictionary<string, string>
-    {
-        // none now: kor repeat --hook (row 1998), the only entry (rollout row 2037), is cut (D9, Ian 26 Dec #164098)
-    };
-
-    // declared before Required: static fields initialise in text order (Required reads this)
-    private static readonly string[] StallTools = { "Bash", "PowerShell", "WebFetch", "mcp__networkops__networkops_run" };
-
-    // G5 (row 1474): every work tool, so its matcher must reach them all ("*" or none does); an MCP tool's name stands for them
-    private static readonly string[] ContextTools = { "Bash", "PowerShell", "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "Agent",
-                                                     "WebFetch", "WebSearch", "SendMessage", "NotebookEdit", "mcp__networkops__networkops_run" };
-
-    private static readonly string[] PlanReviewTools = { "Agent", "Bash", "PowerShell", "SendMessage" };
-
-    /// <summary>The repos row 9679 wired kor plan-review in; the other four never had it (read 15 Dec), so it is not asked of them.</summary>
-    private static readonly string[] PlanReviewModules = { "Framework", "Operations", "KOR.Drafter" };
+    /// <summary>How a call is written in the file, beside what it runs: the program, the hook's own time limit (null = none set) and,
+    /// for the one entry, the crash notice after it ("" = none).</summary>
+    public sealed record Wiring(string Program, int? EntryTimeout, string? Notice);
 
     public const int RecordsPages = 4;
 
@@ -143,59 +108,9 @@ public static class EnrollCheck
     /// <summary>Claude Code's timeout for a command hook that sets none, in seconds.</summary>
     public const int DefaultHookTimeout = 60;
 
-    public static readonly IReadOnlyList<Hook> Required = new[]
-    {
-        new Hook("SessionStart kor start --part record", "SessionStart", Array.Empty<string>(), "start", c => c.Opt("--part") == "record"),
-        new Hook("SessionStart kor start --part state", "SessionStart", Array.Empty<string>(), "start", c => c.Opt("--part") == "state"),
-        new Hook("SessionStart kor start --part memory --page 1", "SessionStart", Array.Empty<string>(), "start", c => c.Opt("--part") == "memory"),
-        // the RECORDS pages (the lead, 3 Nov) are checked after this list: all RecordsPages of them, unless the repo runs the SMALL
-        // START (row 1893, RESET step 1, framework-84's ruling 10 Nov): kor recall --hook on UserPromptSubmit brings the records that
-        // match at the moment of acting instead of 4 pages at every start. A records --newest summary also wires them. Since 26 Dec
-        // (row 9680, RecallVariants.HookDefault = specific) the hook brings a record only when it shares 3+ rare words with the moment
-        // AND was written within a day of it, so most records past the newest 10 per kind reach a session only by a kor recall run.
-        // --tag T alone is a board too (3 Nov: one product owner, tag-filtered board - the front-door repo's start)
-        new Hook("SessionStart kor start --part board --owner ... (or --tag ...)", "SessionStart", Array.Empty<string>(), "start",
-                 c => c.Opt("--part") == "board" && (c.Opt("--owner") is not null || c.Opt("--tag") is not null)),
-        new Hook("SessionStart kor capture-start", "SessionStart", Array.Empty<string>(), "capture-start", _ => true),
-        new Hook("SessionStart kor enroll-check", "SessionStart", Array.Empty<string>(), "enroll-check", _ => true),
-        // --only sample makes the cut-output note alone (IAN'S PLAN step 6): it records nothing, so it is not the capture hook
-        new Hook("PostToolUse (Bash|PowerShell) kor capture-tool", "PostToolUse", Shell, "capture-tool", c => c.Opt("--only") is null),
-        new Hook("PostToolUseFailure (Bash|PowerShell) kor capture-tool", "PostToolUseFailure", Shell, "capture-tool", c => c.Opt("--only") is null),
-        // the Grep entry (IAN'S PLAN step 6): dropped, a cut search is no longer marked as a sample and nothing else says so
-        new Hook("PostToolUse (Grep) kor capture-tool --only sample", "PostToolUse", new[] { "Grep" }, "capture-tool", c => c.Opt("--only") == "sample"),
-        // row 1393: the Stop check reads the ending turn off the transcript (a 4 MB tail; a background run's launch is found
-        // by one pass over the file - 1.15 s warm on the 789 MB OverLORD transcript, 3 Nov) before its DB calls: at least
-        // 30 s, so a cold read is never cut off (a hook cut off by its timeout is an ask silently lost)
-        new Hook("Stop kor capture-check", "Stop", Array.Empty<string>(), "capture-check", _ => true, MinTimeout: StopCheckMinTimeout),
-        new Hook("PostCompact kor capture-compact", "PostCompact", Array.Empty<string>(), "capture-compact", _ => true),
-        new Hook("SessionEnd kor capture-end", "SessionEnd", Array.Empty<string>(), "capture-end", _ => true),
-        new Hook("PreToolUse (Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor enforce", "PreToolUse", EnforceTools, "enforce", _ => true),
-        new Hook("FileChanged kor fresh --file-changed", "FileChanged", Array.Empty<string>(), "fresh", c => c.Has("--file-changed")),
-        // G1, the stall guard (board row 1308): a target that failed twice in a row is refused at the third attempt. Its
-        // matcher must reach the shells, WebFetch and the MCP tools (an MCP tool's name stands for them all here)
-        new Hook("PreToolUse (Bash|PowerShell|WebFetch|mcp__.*) kor stall (G1 stall guard, row 1308)", "PreToolUse", StallTools, "stall", _ => true),
-        // G5, the context cliff (board row 1474): WARN and STOP on every tool, the same on each prompt, and the Stop block
-        // that asks for the handover - all three, or a session can reach the cliff with no warning
-        new Hook("PreToolUse (*) kor context (G5 context cliff, row 1474)", "PreToolUse", ContextTools, "context", _ => true),
-        // W1/W6 (Framework lanes/2026-11-19/PLAN-W1-W9-CHECKS.md check 1): no work tool until the start routine's docs are
-        // read with the Read tool; every tool, so the same matcher as kor context; at least one --doc
-        new Hook("PreToolUse (*) kor start-docs --doc ... (W1/W6, the start routine's docs read first)", "PreToolUse", ContextTools, "start-docs",
-                 c => c.Opt("--doc") is not null),
-        new Hook("UserPromptSubmit kor context (G5 context cliff, row 1474)", "UserPromptSubmit", Array.Empty<string>(), "context", _ => true),
-        // row 1893 (the brain): the records nearest the act, before it - wired in 7 of 7 repos 19 Nov (Framework row 2196 found
-        // a repo could drop them unnoticed: enroll-check did not ask for them)
-        new Hook("PreToolUse (Bash|PowerShell|Write|Agent|SendMessage) kor recall (row 1893)", "PreToolUse", RecallTools, "recall",
-                 c => !c.Has("--push-back")),
-        new Hook("Stop kor recall --push-back (row 1893, push back on Ian's decisions)", "Stop", Array.Empty<string>(), "recall",
-                 c => c.Has("--push-back")),
-        new Hook("Stop kor context (G5 context cliff, row 1474)", "Stop", Array.Empty<string>(), "context", _ => true),
-        // --only runs one part of the check, so it is not the whole hook
-        new Hook("PreToolUse (Agent|Bash|PowerShell|SendMessage) kor plan-review (row 9679)", "PreToolUse", PlanReviewTools, "plan-review",
-                 c => c.Opt("--only") is null, Modules: PlanReviewModules),
-    };
-
     // kor.exe (or a bare kor) as the program, then its arguments
     internal static readonly Regex KorProgram = new(@"(?:^|[\s""'/\\])kor(?:\.exe)?[""']?\s+(.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    private static readonly Regex KorVerb = new(@"\A-{0,2}[a-z][a-z0-9-]*\z", RegexOptions.CultureInvariant);
 
     /// <summary>The arguments of a command line, split on blanks with "..." and '...' kept whole (quotes removed).</summary>
     public static List<string> SplitArgs(string s)
@@ -239,10 +154,14 @@ public static class EnrollCheck
                     foreach (var h in hs.EnumerateArray())
                     {
                         if (h.ValueKind != JsonValueKind.Object || !h.TryGetProperty("command", out var cmd) || cmd.ValueKind != JsonValueKind.String) continue;
-                        var km = KorProgram.Match(PreToolEntry.CutNotice(cmd.GetString()!));   // its crash notice is no argument
+                        var line = PreToolEntry.CutNotice(cmd.GetString()!);   // its crash notice is no argument
+                        var notice = cmd.GetString()![line.Length..];
+                        var km = KorProgram.Match(line);
                         if (!km.Success) continue;
                         var args = SplitArgs(km.Groups[1].Value);
-                        if (args.Count == 0) continue;
+                        // a verb is lower-case: ".../KOR Website/tools/x.py" is a path, not kor with an argument
+                        if (args.Count == 0 || !KorVerb.IsMatch(args[0])) continue;
+                        var program = line[..km.Groups[1].Index].TrimEnd();
                         int? timeout = h.TryGetProperty("timeout", out var to) && to.ValueKind == JsonValueKind.Number && to.TryGetInt32(out var n) ? n : null;
                         // the one entry (BRIEF-ONE-PROCESS; Stop and UserPromptSubmit since BRIEF-RUN-GATE) is read as the checks it
                         // runs, each with its own matcher and time limit (the entry's timeout caps them all); a line it cannot read,
@@ -253,10 +172,10 @@ public static class EnrollCheck
                             var hooked = args.Contains("--hook");
                             var entry = ++entries;
                             calls.AddRange(groups.Select(g => new KorCall(ev.Name, g.When, g.Verb, hooked ? g.Args.Append("--hook").ToList() : g.Args.ToList(),
-                                                                          Math.Min(g.WithinSeconds, timeout ?? DefaultHookTimeout), entry)));
+                                                                          Math.Min(g.WithinSeconds, timeout ?? DefaultHookTimeout), entry, new Wiring(program, timeout, notice))));
                             continue;
                         }
-                        calls.Add(new KorCall(ev.Name, matcher, args[0], args.Skip(1).ToList(), timeout));
+                        calls.Add(new KorCall(ev.Name, matcher, args[0], args.Skip(1).ToList(), timeout, Wire: new Wiring(program, timeout, null)));
                     }
                 }
             }
@@ -279,45 +198,47 @@ public static class EnrollCheck
         catch (ArgumentException) { return string.Equals(matcher, tool, StringComparison.Ordinal); }
     }
 
-    /// <summary>Missing framework hooks and invalid parsed start arguments, by name; [] = the static checks pass.
-    /// Uses KorCalls/SplitArgs and the CLI's shared validation, pairing resume and record hooks per module.
-    /// Does not execute starts or test database reads: a syntactically paired hook can still fail at runtime.</summary>
+    /// <summary>What is wrong with the kor hooks of a settings.json, by name; [] = it is what the one list makes. The rules hold for any
+    /// module; the comparison with the list for the modules on it. Static: no start is run and no database read.</summary>
     public static List<string> SettingsFindings(string? settingsJson, string module)
     {
         var (calls, unreadable) = KorCalls(settingsJson);
         if (unreadable is not null) return new List<string> { unreadable };
         var findings = new List<string>();
+        var named = new HashSet<string>(StringComparer.Ordinal);   // the lines (HookList.KeyOf) a rule has already found fault with
+        void Say(string finding, string line) { findings.Add(finding); named.Add(line); }
+        var repo = HookList.RepoOf(module);
         var validStarts = new List<KorCall>();
         foreach (var call in calls.Where(c => c.Verb == "start"))
             if (StartOptions.Validate(call.Args, call.Has("--hook")) is { } reason)
-                findings.Add($"SessionStart kor start --part {call.Opt("--part") ?? "all"}: {reason}");
+                Say($"SessionStart kor start --part {call.Opt("--part") ?? "all"}: {reason}", HookList.KeyOf(call));
             else validStarts.Add(call);
-        foreach (var need in Required)
+        foreach (var need in HookList.Hooks)
         {
-            if (need.Modules is { } asked && !asked.Contains(module, StringComparer.OrdinalIgnoreCase)) continue;
+            if (!need.AskedOf(repo)) continue;
             var fit = calls.Where(c => c.Event == need.Event && c.Verb == need.Verb && need.Fits(c)).ToList();
-            var named = need.Name + " --hook";
-            if (fit.Count == 0) { findings.Add($"missing {named}"); continue; }
+            var key = need.Key;
+            if (fit.Count == 0) { Say($"missing {need.Name} --hook" + (repo?.Owed.FirstOrDefault(o => o.Verb == need.Verb) is { Why: { } why } && need.Event == PreToolEntry.ToolEvent ? $" ({why})" : ""), key); continue; }
             var hooked = fit.Where(c => c.Has("--hook")).ToList();
-            if (hooked.Count == 0) { findings.Add($"{need.Name} has no --hook (a failure would fail the session)"); continue; }
+            if (hooked.Count == 0) { Say($"{need.Name} has no --hook (a failure would fail the session)", key); continue; }
             var wrong = hooked.Where(c => c.Opt("--module") is { } m && m != module).Select(c => c.Opt("--module")).Distinct().ToList();
-            if (wrong.Count > 0) findings.Add($"{need.Name} names --module {string.Join(", ", wrong)}, not {module}");
+            if (wrong.Count > 0) Say($"{need.Name} names --module {string.Join(", ", wrong)}, not {module}", key);
             if (need.MinTimeout is { } min && hooked.All(c => (c.Timeout ?? DefaultHookTimeout) < min))
-                findings.Add($"{need.Name} has a timeout of {hooked.Max(c => c.Timeout ?? DefaultHookTimeout)} s, under {min} s - it reads the " +
-                             "turn from the transcript and asks for the turn's findings (row 1393); a hook cut off by its timeout asks nothing");
-            var uncovered = need.Tools.Where(t => !hooked.Any(c => Covers(c.Matcher, t))).ToList();
-            if (uncovered.Count > 0) findings.Add($"{need.Name} does not cover {string.Join(", ", uncovered)}");
+                Say($"{need.Name} has a timeout of {hooked.Max(c => c.Timeout ?? DefaultHookTimeout)} s, under {min} s - it reads the " +
+                             "turn from the transcript and asks for the turn's findings (row 1393); a hook cut off by its timeout asks nothing", key);
+            var uncovered = (need.Tools ?? Array.Empty<string>()).Where(t => !hooked.Any(c => Covers(c.Matcher, t))).ToList();
+            if (uncovered.Count > 0) Say($"{need.Name} does not cover {string.Join(", ", uncovered)}", key);
         }
         // Ian, 27 Dec (#166622, no needless processes): once a repo has the one entry at an event, that event's checks may not grow back
-        // one line at a time. An event with no entry yet passes with its separate lines.
+        // one line at a time. An event with no entry at all is a difference from the list, below.
         foreach (var at in PreToolEntry.VerbsAt.Keys)
         {
             var perCall = calls.Where(c => c.Event == at).ToList();
             if (!perCall.Any(c => c.Entry is not null)) continue;
             foreach (var c in perCall.Where(c => c.Entry is null))
-                findings.Add($"{at} kor {c.Verb} is a separate line beside the one entry (kor pretool): one more process on every call it matches - make it a --check group of that entry, or drop it");
+                Say($"{at} kor {c.Verb} is a separate line beside the one entry (kor pretool): one more process on every call it matches - make it a --check group of that entry, or drop it", HookList.KeyOf(c));
             if (perCall.Select(c => c.Entry).Where(e => e is not null).Distinct().Count() is > 1 and var n)
-                findings.Add($"{at} has {n} one-entry lines (kor pretool): one process each - put their --check groups on one");
+                Say($"{at} has {n} one-entry lines (kor pretool): one process each - put their --check groups on one", at);
         }
         // Invalid starts already have a finding; their page counts must not reach Enumerable.Range below.
         var starts = validStarts.Where(c => c.Event == "SessionStart" && c.Has("--hook")).ToList();
@@ -326,24 +247,24 @@ public static class EnrollCheck
             var record = lane.Where(c => c.Opt("--part") == "record").ToList();
             var resume = lane.Any(c => c.Opt("--part") == "resume");
             if (record.Any(c => c.Has("--resume-part")) && !resume)
-                findings.Add($"SessionStart kor start --module {lane.Key} --part record --resume-part has no --part resume --hook: the resume is on no part");
+                Say($"SessionStart kor start --module {lane.Key} --part record --resume-part has no --part resume --hook: the resume is on no part", "SessionStart kor start --part resume");
             else if (resume && record.Any(c => !c.Has("--resume-part")))
-                findings.Add($"SessionStart kor start --module {lane.Key} --part resume has a record hook without --resume-part: the resume is printed twice");
+                Say($"SessionStart kor start --module {lane.Key} --part resume has a record hook without --resume-part: the resume is printed twice", "SessionStart kor start --part record");
         }
         // memory pages: every page 1..M of the M the valid hooks declare
         var mem = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "memory" && c.Has("--hook")).ToList();
         var declared = mem.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();
         var pages = mem.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
         var lost = Enumerable.Range(1, declared).Where(p => !pages.Contains(p)).ToList();
-        if (lost.Count > 0) findings.Add($"missing SessionStart kor start --part memory --page {string.Join(",", lost)} of {declared}");
+        if (lost.Count > 0) Say($"missing SessionStart kor start --part memory --page {string.Join(",", lost)} of {declared}", "SessionStart kor start --part memory");
         if (mem.Any(c => c.Has("--index")) && mem.Any(c => !c.Has("--index")))
-            findings.Add("SessionStart kor start --part memory entries mix --index and no --index (pages come from different texts)");
+            Say("SessionStart kor start --part memory entries mix --index and no --index (pages come from different texts)", "SessionStart kor start --part memory");
         var board = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "board" && c.Has("--hook")
             && (c.Has("--page") || c.Has("--pages"))).ToList();
         var boardDeclared = board.Select(c => int.TryParse(c.Opt("--pages"), out var n) ? n : 1).DefaultIfEmpty(0).Max();
         var boardPages = board.Select(c => int.TryParse(c.Opt("--page"), out var p) ? p : 1).ToHashSet();
         var boardLost = Enumerable.Range(1, boardDeclared).Where(p => !boardPages.Contains(p)).ToList();
-        if (boardLost.Count > 0) findings.Add($"missing SessionStart kor start --part board --page {string.Join(",", boardLost)} of {boardDeclared}");
+        if (boardLost.Count > 0) Say($"missing SessionStart kor start --part board --page {string.Join(",", boardLost)} of {boardDeclared}", "SessionStart kor start --part board");
         // records pages: every page 1..M of the M the hooks declare; with no pages, the --newest summary AND kor recall --hook on
         // UserPromptSubmit (rule below) - without them, the records reach the session nowhere
         var rec = validStarts.Where(c => c.Event == "SessionStart" && c.Opt("--part") == "records" && c.Has("--hook")).ToList();
@@ -358,15 +279,17 @@ public static class EnrollCheck
         // run, and this check proves the wiring only, not that a record arrives). Recall alone (row 1893's small start) or --newest alone is a finding - each is half of the pair,
         // and removing either one must be caught (EnrollCheckTests.RemovingAnyOneKorHookFailsNamingIt on the live settings).
         if (recDeclared == 0 && !newest)
-            findings.Add($"missing SessionStart kor start --part records --newest 10 --hook (with UserPromptSubmit kor recall --hook; " +
-                         $"or every page --part records --page 1..{RecordsPages} --pages {RecordsPages} --hook)");
+            Say($"missing SessionStart kor start --part records --newest 10 --hook (with UserPromptSubmit kor recall --hook; " +
+                         $"or every page --part records --page 1..{RecordsPages} --pages {RecordsPages} --hook)", "SessionStart kor start --part records");
         if (recDeclared == 0 && newest && !recall)
-            findings.Add("missing UserPromptSubmit kor recall --hook: SessionStart kor start --part records --newest lists only the newest " +
-                         "records per kind and sends the rest to kor recall (the hook brings only fresh, specific ones; an older record needs a kor recall run)");
+            Say("missing UserPromptSubmit kor recall --hook: SessionStart kor start --part records --newest lists only the newest " +
+                         "records per kind and sends the rest to kor recall (the hook brings only fresh, specific ones; an older record needs a kor recall run)", "UserPromptSubmit kor recall");
         var recLost = Enumerable.Range(1, recDeclared).Where(p => !recPages.Contains(p)).ToList();
         if (newest && recPaged.Any(c => c.Has("--page") || c.Has("--pages")))
-            findings.Add("SessionStart kor start --part records entries mix --newest and --page/--pages (choose one records start)");
-        else if (recLost.Count > 0) findings.Add($"missing SessionStart kor start --part records --page {string.Join(",", recLost)} of {recDeclared}");
+            Say("SessionStart kor start --part records entries mix --newest and --page/--pages (choose one records start)", "SessionStart kor start --part records");
+        else if (recLost.Count > 0) Say($"missing SessionStart kor start --part records --page {string.Join(",", recLost)} of {recDeclared}", "SessionStart kor start --part records");
+        // the differences the list alone sees; a line a rule above has named is not named twice
+        if (repo is not null) findings.AddRange(HookList.Differences(calls, repo).Where(d => !named.Contains(d.Key)).Select(d => d.Text));
         return findings;
     }
 

@@ -286,7 +286,7 @@ public class StartPagesTests
     {
         var longText = string.Join("\n", Enumerable.Repeat(new string('x', 99), 91)) + "x"; // 9,100
         var warning = Warn(longText, part, 2, 2);
-        Assert.EndsWith($"!! START PART NEAR FULL: {part} page 2 of 2 is 9100 of 9,900 chars - wire page 3 (--page 3 --pages 3 on every {part} hook in .claude/settings.json)", warning);
+        Assert.EndsWith($"!! START PART NEAR FULL: {part} page 2 of 2 is 9100 of 9,900 chars - wire page 3 (one more {part} page in the one settings list, kor's Enroll/HookList.cs; install kor, then kor pretool --rewrite DIR --write)", warning);
         Assert.Equal(longText, Warn(longText, part, 1, 2));
         Assert.Equal(longText, Warn(longText, part, 2, 2, budget: null));
         Assert.Equal(new string('x', 8000), Warn(new string('x', 8000), part, 2, 2));

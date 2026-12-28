@@ -287,8 +287,9 @@ public static class PreToolEntry
 
     /// <summary>The shell tail for a settings line: printed by the shell itself (echo is a builtin: no process) when kor exits other
     /// than 0, which kor does in hook mode only by crashing or not starting.</summary>
-    public static string Notice(string ev) => " || echo '" + NoticeJson(ev,
-        $"kor pretool: CRASHED OR DID NOT START. NO kor check ({string.Join(", ", VerbsAt[ev])}) ran at this {ev}. Tell Ian, and take nothing here as checked.") + "'";
+    /// <param name="wired">the checks this line runs, so a repo is never told a check it does not wire was missed; null = every one the event has.</param>
+    public static string Notice(string ev, IEnumerable<string>? wired = null) => " || echo '" + NoticeJson(ev,
+        $"kor pretool: CRASHED OR DID NOT START. NO kor check ({string.Join(", ", wired is null ? VerbsAt[ev] : VerbsAt[ev].Intersect(wired))}) ran at this {ev}. Tell Ian, and take nothing here as checked.") + "'";
 
     private static readonly Regex NoticeTail = new(@"\s\|\|\s*echo\s+'(?<json>[^'\r\n]*)'\s*$", RegexOptions.CultureInvariant);
 
@@ -340,75 +341,7 @@ public static class PreToolEntry
     /// <summary>The entry's own timeout for its checks' limits: the longest + 5 s, so Claude Code never ends it before its last check.</summary>
     public static int EntryTimeout(IEnumerable<int?> limits) => limits.Max(l => l ?? EnrollCheck.DefaultHookTimeout) + 5;
 
-    /// <summary>A settings.json with, at each event of <see cref="VerbsAt"/>, its separate kor lines replaced by the one entry with its
-    /// crash notice (timeout = the longest check limit + 5 s, so the entry outlives every check's own limit), placed where the first of
-    /// them was; a one entry already there gets the notice when it has none. A group that held other hooks too keeps them; a group left
-    /// empty goes. Every other part of the file is kept, in order. Null when nothing changes. The text is 2-space indented, as the
-    /// enrolled files are; <paramref name="line"/> is the changed commands, one a line.</summary>
-    public static string? Rewrite(string settingsJson, out string? line)
-    {
-        line = null;
-        var root = JsonNode.Parse(settingsJson, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
-                   ?? throw new ArgumentException("settings.json is not a JSON object");
-        var changed = new List<string>();
-        foreach (var ev in VerbsAt.Keys)
-            if (root["hooks"]?[ev] is JsonArray groups) changed.AddRange(RewriteEvent(groups, ev));
-        if (changed.Count == 0) return null;
-        line = string.Join("\n", changed);
-        return Indented(root);
-    }
-
-    private static List<string> RewriteEvent(JsonArray pre, string ev)
-    {
-        var changed = new List<string>();
-        var found = new List<(string? Matcher, string Verb, IReadOnlyList<string> Args, int? Timeout)>();
-        int? at = null;
-        string? program = null;
-        for (var gi = 0; gi < pre.Count; gi++)
-        {
-            if (pre[gi] is not JsonObject g || g["hooks"] is not JsonArray hs) continue;
-            var matcher = Str(g["matcher"]);
-            for (var hi = 0; hi < hs.Count; hi++)
-            {
-                if (hs[hi] is not JsonObject h || Str(h["command"]) is not { } cmd) continue;
-                if (Expand(cmd, ev) is not null)
-                {
-                    if (CutNotice(cmd) != cmd) continue;
-                    h["command"] = cmd.TrimEnd() + Notice(ev);
-                    changed.Add(cmd.TrimEnd() + Notice(ev));
-                    continue;
-                }
-                var km = KorProgram.Match(cmd);
-                if (!km.Success) continue;
-                var args = EnrollCheck.SplitArgs(km.Groups[1].Value);
-                if (args.Count == 0 || !VerbsAt[ev].Contains(args[0]) || !args.Contains("--hook")) continue;
-                int? timeout = h["timeout"] is JsonValue tv && tv.TryGetValue<int>(out var t) ? t : null;
-                found.Add((matcher, args[0], args.Skip(1).ToList(), timeout));
-                program ??= cmd[..km.Groups[1].Index].TrimEnd();
-                hs.RemoveAt(hi--);
-                at ??= gi;
-            }
-        }
-        if (found.Count == 0) return changed;
-        for (var gi = pre.Count - 1; gi >= 0; gi--)
-            if (pre[gi] is JsonObject g && g["hooks"] is JsonArray { Count: 0 }) { pre.RemoveAt(gi); if (gi < at) at--; }
-        var line = LineFor(program!, found, ev) + Notice(ev);
-        changed.Add(line);
-        var entry = new JsonObject();
-        if (ev == ToolEvent) entry["matcher"] = "*";
-        entry["hooks"] = new JsonArray(new JsonObject
-        {
-            ["type"] = "command",
-            ["command"] = line,
-            ["timeout"] = EntryTimeout(found.Select(f => f.Timeout)),
-            ["statusMessage"] = (ev == ToolEvent ? "The per-call kor checks in ONE process, each on its own matcher and time limit: " : $"The {ev} kor checks in ONE process, each on its own time limit: ")
-                + $"{string.Join(", ", found.Select(f => f.Verb))} (Framework {(ev == ToolEvent ? "BRIEF-ONE-PROCESS" : "BRIEF-RUN-GATE")}, 27 Dec)",
-        });
-        pre.Insert(Math.Clamp(at ?? 0, 0, pre.Count), entry);
-        return changed;
-    }
-
-    /// <summary>The inverse of <see cref="Rewrite"/>: every one-entry hook put back as its separate lines, one group per check with the
+    /// <summary>The inverse of the one entry: every one-entry hook put back as its separate lines, one group per check with the
     /// check's matcher (PreToolUse) and limit as the group's matcher and timeout, where the entry was. A settings text with no
     /// one entry comes back as it was (not re-written). Tests that mutate a repo's live settings one hook at a time read it so.</summary>
     public static string Split(string settingsJson)

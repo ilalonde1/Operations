@@ -56,7 +56,7 @@ public class EnrollCheckTests
     }
 
     [Fact]
-    public void AValidExtraStartLeavesFindingsUnchanged()
+    public void AValidExtraStartIsNamedAsExtra()
     {
         var baseline = EnrollCheck.SettingsFindings(RealSettings(), This.Module);
         var settings = Mutate(r => r["hooks"]!["SessionStart"]![0]!["hooks"]!.AsArray().Add(new JsonObject
@@ -64,7 +64,7 @@ public class EnrollCheckTests
             ["type"] = "command",
             ["command"] = $"kor.exe start --module {This.Module} --part board --owner Framework --hook"
         }));
-        Assert.Equal(baseline, EnrollCheck.SettingsFindings(settings, This.Module));
+        Assert.StartsWith("extra SessionStart kor start --part board", Assert.Single(EnrollCheck.SettingsFindings(settings, This.Module).Except(baseline)));
     }
 
     [Theory]
@@ -149,9 +149,6 @@ public class EnrollCheckTests
                 {
                     var cmd = hs[h]!["command"]?.GetValue<string>() ?? "";
                     if (!cmd.Contains("kor.exe")) continue;
-                    // a verb wired here but not yet required of every repo (each names its rollout row) is not asked of enroll-check
-                    var verb = EnrollCheck.SplitArgs(cmd[(cmd.IndexOf("kor.exe") + 8)..]).FirstOrDefault() ?? "";
-                    if (EnrollCheck.NotYetRequired.ContainsKey(verb)) continue;
                     var copy = JsonNode.Parse(root.ToJsonString())!;
                     copy["hooks"]![ev]![g]!["hooks"]!.AsArray().RemoveAt(h);
                     yield return new object[] { $"{ev}: {cmd[(cmd.IndexOf("kor.exe") + 8)..]}", copy.ToJsonString() };
@@ -162,11 +159,9 @@ public class EnrollCheckTests
     [Fact]
     public void TheRealSettingsPass()
     {
-        var findings = EnrollCheck.SettingsFindings(RealSettings(), This.Module);
-        // G5's hooks reach this repo at install, after kor (Framework docs/G5-CONTEXT-STOPS.md): none yet is allowed, some is not
-        if (!EnrollCheck.KorCalls(RealSettings()).Calls.Any(c => c.Verb == "context")) findings.RemoveAll(f => f.Contains("row 1474", StringComparison.Ordinal));
-        Assert.Empty(findings);
-        Assert.Equal(EnrollCheck.SettingsFindings(RealSettings(), This.Module), EnrollCheck.SettingsFindings(RawSettings(), This.Module));
+        Assert.Empty(EnrollCheck.SettingsFindings(RawSettings(), This.Module));
+        // put back as separate lines, the same checks are found, and the only fault is that they are separate
+        Assert.All(EnrollCheck.SettingsFindings(RealSettings(), This.Module), f => Assert.Contains("separate kor line(s), one process each", f));
     }
 
     /// <summary>The real settings carry no kor context hook until install, so the removal theory below never reaches G5's three
@@ -235,10 +230,6 @@ public class EnrollCheckTests
         // make the theory below pass by testing nothing
         Assert.True(EachKorHookRemoved().Count() >= 20, $"only {EachKorHookRemoved().Count()} kor hooks found");
     }
-
-    [Fact]
-    public void EveryNotYetRequiredVerbNamesItsRolloutRow() =>
-        Assert.All(EnrollCheck.NotYetRequired, kv => Assert.Matches(@"^row \d+$", kv.Value));
 
     [Theory]
     [MemberData(nameof(EachKorHookRemoved))]
@@ -324,7 +315,8 @@ public class EnrollCheckTests
         Assert.DoesNotContain("--owner", s);   // the mutation took: the board entry has no owner left
         Assert.Equal(replacement.Length > 0, s.Contains("--tag"));
         var findings = EnrollCheck.SettingsFindings(s, This.Module);
-        Assert.Equal(fails, findings.Any(f => f.Contains("--part board")));
+        Assert.Equal(fails, findings.Any(f => f.StartsWith("missing SessionStart kor start --part board --owner")));
+        if (!fails) Assert.Contains(findings, f => f.Contains("--part board --page 1 has the arguments"));   // a board, but not the listed one
     }
 
     [Fact]

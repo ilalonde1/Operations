@@ -69,12 +69,16 @@ public static partial class Program
             : "kor enroll-check: FAIL - " + string.Join("; ",
                 failed.Select(r => $"{r.Repo.Folder}: {string.Join(", ", r.Findings)}")
                       .Concat(absent.Select(a => $"{a}: no checkout beside {Git.Leaf(here)}")));
-        output.WriteLine(line);
+        // named, never a failure: a crash notice that is missing or not the repo's own
+        var notes = targets.SelectMany(t => HookList.Notes(EnrollCheck.KorCalls(File.Exists(Path.Combine(t.Dir, ".claude", "settings.json"))
+            ? File.ReadAllText(Path.Combine(t.Dir, ".claude", "settings.json")) : null).Calls).Select(n => $"{t.Repo.Folder}: {n}")).ToList();
+        output.WriteLine(hook && notes.Count > 0 ? $"{line} | note, no fault: {string.Join("; ", notes)}" : line);
         var copies = copiesRun?.Result ?? new List<string>();
         if (copies.Count > 0) output.WriteLine(copies[0]);
         if (hook) return 0;
         foreach (var (repo, findings) in results)
             foreach (var f in findings) output.WriteLine($"  {repo.Folder}: {f}");
+        foreach (var note in notes) output.WriteLine($"  note, no fault: {note}");
         foreach (var f in copies.Skip(1)) output.WriteLine(f);
         // copies faults are reported, never part of the exit (row 2206): the exit is the enrolment's alone
         return failed.Count == 0 && absent.Count == 0 ? 0 : 1;

@@ -355,18 +355,6 @@ public class PreToolEntryTests
         }
     }
 
-    [Fact]
-    public void AOneEntryWithoutTheNoticeGetsItOnceAndNothingElseChanges()
-    {
-        var bare = JsonSerializer.Serialize(new { hooks = new { PreToolUse = new[] { new { matcher = "*", hooks = new[] { new { type = "command", command = Kor(OneLine), timeout = 20 } } } } } });
-        var with = PreToolEntry.Rewrite(bare, out var line)!;
-        Assert.Equal(Kor(OneLine) + PreToolEntry.Notice("PreToolUse"), line);
-        Assert.Equal(JsonNode.Parse(bare.Replace(JsonEncodedText.Encode(Kor(OneLine)).ToString(), JsonEncodedText.Encode(line!).ToString()))!.ToJsonString(), JsonNode.Parse(with)!.ToJsonString());
-        Assert.Null(PreToolEntry.Rewrite(with, out _));
-        static string Calls(string s) => string.Join("\n", EnrollCheck.KorCalls(s).Calls.Select(c => $"{c.Event}|{c.Matcher}|{c.Verb}|{string.Join(" ", c.Args)}|{c.Timeout}|{c.Entry}"));
-        Assert.Equal(Calls(bare), Calls(with));
-    }
-
     /// <summary>The settings line itself, through Git Bash and the built kor.exe - what Claude Code runs. A refusal is the one JSON
     /// object on stdout and exit 0, also when another check is left hanging; a kor.exe that is missing, and a program that dies
     /// with nothing said, give the notice and no decision. The last case is why kor writes once and ends itself: a program that
@@ -567,7 +555,7 @@ public class PreToolEntryTests
         List<string> New(params string[] commands) => EnrollCheck.SettingsFindings(Settings(commands), "Framework").Where(f => f.Contains("one entry") || f.Contains("one-entry")).ToList();
         const string One = Kor + "pretool --check enforce --when \"*\" --within 10 --check stall --when \"*\" --within 10 --hook";
         Assert.Empty(New(One));
-        Assert.Empty(New(Kor + "enforce --hook", Kor + "stall --hook", Kor + "recall --hook"));   // not yet switched: as before
+        Assert.Contains("has 3 separate kor line(s)", Assert.Single(New(Kor + "enforce --hook", Kor + "stall --hook", Kor + "recall --hook")));   // the list makes them one
         Assert.Empty(New(One, "python -I tools/kor_handover.py"));                               // not a kor line
         Assert.Contains("PreToolUse kor recall is a separate line", Assert.Single(New(One, Kor + "recall --hook")));
         Assert.Contains("PreToolUse kor stall is a separate line", Assert.Single(New(Kor + "stall --hook", One)));   // before it, and a check it already runs
@@ -651,19 +639,19 @@ public class PreToolEntryTests
         var live = File.ReadAllText(path);
         var module = Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(path)))!;
         var text = PreToolEntry.Split(live);   // an event already switched: its separate form is what the entry is compared against
-        var one = PreToolEntry.Rewrite(text, out var line)!;
+        var one = HookList.Rewrite(text, module, out var line)!;
         // the live file as it stands today, some events switched and some not, ends at the same calls
         static IEnumerable<string> Sorted(string s) => EnrollCheck.KorCalls(s).Calls.Select(c => $"{c.Event} {c.Matcher ?? "*"} {c.Verb} {string.Join(" ", c.Args.Order())} {c.Timeout} {c.Entry is not null}").Order();
-        Assert.Equal(Sorted(one), Sorted(PreToolEntry.Rewrite(live, out _) ?? live));
+        Assert.Equal(Sorted(one), Sorted(HookList.Rewrite(live, module, out _) ?? live));
         Assert.Contains(" pretool --check ", line);
         Assert.Contains(" pretool --event Stop --check capture-check ", line);
         Assert.Contains(" pretool --event UserPromptSubmit --check ", line);
-        Assert.Equal(3, PreToolEntry.VerbsAt.Keys.Count(ev => line!.Contains(PreToolEntry.Notice(ev), StringComparison.Ordinal)));
+        Assert.Equal(3, PreToolEntry.VerbsAt.Keys.Count(ev => line!.Contains(PreToolEntry.Notice(ev, EnrollCheck.KorCalls(one).Calls.Where(c => c.Event == ev).Select(c => c.Verb)), StringComparison.Ordinal)));
         Assert.Equal(PreToolEntry.VerbsAt.Keys.Order(), EnrollCheck.KorCalls(one).Calls.Where(c => c.Entry is not null).Select(c => c.Event).Distinct().Order());
         // a kor line that is none of the entry's checks stays its own line, and beside the one entry it is a finding
         var left = EnrollCheck.KorCalls(one).Calls.Where(c => PreToolEntry.VerbsAt.ContainsKey(c.Event) && c.Entry is null).Select(c => $"{c.Event} kor {c.Verb} is a separate line").ToList();
         var found = EnrollCheck.SettingsFindings(one, module);
-        Assert.Equal(EnrollCheck.SettingsFindings(text, module), found.Where(f => !left.Any(f.StartsWith)));
+        Assert.Equal(EnrollCheck.SettingsFindings(text, module).Where(f => !f.Contains("separate kor line(s)")), found.Where(f => !left.Any(f.StartsWith)));
         Assert.All(left, l => Assert.Contains(found, f => f.StartsWith(l)));
         string Key(HookLine h) => $"{h.Event} {h.Matcher ?? "*"} {GateCatalog.CarrierOf(h.Command, null).Key}";
         var before = GateCatalog.SettingsHooks(module, text).Where(h => PreToolEntry.VerbsAt.ContainsKey(h.Event)).Select(Key).OrderBy(k => k).ToList();
@@ -686,7 +674,7 @@ public class PreToolEntryTests
         var path = Path.Combine(@"C:\VIsual Studio Projects", "Framework", ".claude", "settings.json");
         // with no Framework checkout beside this one, a line of its own: the test never passes without checking
         var text = File.Exists(path) ? File.ReadAllText(path) : "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":\"C:/KOR-Operations/kor/kor.exe pretool --check enforce --when \\\"*\\\" --within 15 --check stall --when \\\"*\\\" --within 15 --hook\"}]}]}}";
-        var one = PreToolEntry.Rewrite(text, out _) ?? text;
+        var one = HookList.Rewrite(text, "Framework", out _) ?? text;
         var root = JsonNode.Parse(one)!;
         var entry = root["hooks"]!["PreToolUse"]!.AsArray().SelectMany(g => g!["hooks"]!.AsArray()).First(h => h!["command"]!.GetValue<string>().Contains(" pretool "))!;
         var cmd = entry["command"]!.GetValue<string>();

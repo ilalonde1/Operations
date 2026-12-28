@@ -494,7 +494,7 @@ public static partial class StartRender
             || text.Length <= NearFullAt && !continues) return text;
         var next = (long)pages + 1;
         var warning = $"{NearFullPrefix}{part} page {pages} of {pages} is {text.Length} of 9,900 chars - wire page {next} " +
-            $"(--page {next} --pages {next} on every {part} hook in .claude/settings.json)";
+            $"(one more {part} page in the one settings list, kor's Enroll/HookList.cs; install kor, then kor pretool --rewrite DIR --write)";
         return WithWarning(text, warning, budget.Value);
     }
 

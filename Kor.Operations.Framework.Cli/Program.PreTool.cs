@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Enroll;
 using Kor.Operations.Framework.Spend;
 
@@ -13,7 +14,7 @@ namespace Kor.Operations.Framework.Cli;
 /// rules, what it covers and what it does not). <c>kor pretool --replay</c>: its differential harness (rule 11), every replayed call
 /// through the separate checks and through the one entry, each side on its own rolled-back databases, its own cache dir, its own
 /// session id and its own copy of the transcript cut at the call. <c>kor pretool --timing</c>: the same calls as real processes,
-/// six at once (as Claude Code starts them) against one. <c>kor pretool --line-for DIR</c>: the one-entry lines for a repo's settings.
+/// six at once (as Claude Code starts them) against one. <c>kor pretool --line-for DIR</c>: the kor lines the one list gives a repo.
 /// The replay and the timing cover PreToolUse alone; Stop and UserPromptSubmit are held by PreToolEntryTests.
 /// </summary>
 public static partial class Program
@@ -128,24 +129,29 @@ public static partial class Program
         if (unreadable is not null) throw new ArgumentException(unreadable);
         var lines = calls.Where(c => c.Event == ev && PreToolEntry.VerbsAt[ev].Contains(c.Verb) && c.Has("--hook")).ToList();
         if (lines.Count == 0) throw new ArgumentException($"no separate {ev} kor line of " + string.Join(", ", PreToolEntry.VerbsAt[ev]));
-        const string program = "C:/KOR-Operations/kor/kor.exe";
-        return (lines, program, PreToolEntry.LineFor(program, lines.Select(c => (c.Matcher, c.Verb, (IReadOnlyList<string>)c.Args, c.Timeout)), ev));
+        return (lines, HookList.Program, PreToolEntry.LineFor(HookList.Program, lines.Select(c => (c.Matcher, c.Verb, (IReadOnlyList<string>)c.Args, c.Timeout)), ev));
     }
 
+    /// <summary>The module a repo folder is on the settings list: by its folder's name, or, for a worktree, its main checkout's.</summary>
+    private static HookList.RepoHooks ListedRepo(string repoDir) =>
+        HookList.RepoOf(EnrollCheck.RepoOf(Path.GetFullPath(repoDir))?.Module ?? Git.ModuleOf(repoDir) ?? "")
+        ?? throw new ArgumentException($"pretool: {repoDir} is not a repo on the settings list ({string.Join(", ", HookList.Repos.Select(r => r.Module))})");
+
+    /// <summary><c>kor pretool --line-for DIR</c>: every kor hook line the one list gives this repo, and why it is not as the others'.</summary>
     private static int PreToolLineFor(string repoDir, TextWriter output)
     {
-        var settings = File.ReadAllText(Path.Combine(repoDir, ".claude", "settings.json"));
-        foreach (var ev in PreToolEntry.VerbsAt.Keys)
-        {
-            var (lines, _, line) = PreToolLinesOf(settings, ev);
-            output.WriteLine($"{ev}: {lines.Count} separate line(s): {string.Join(", ", lines.Select(l => l.Verb))}; timeout {PreToolEntry.EntryTimeout(lines.Select(l => l.Timeout))} s");
-            output.WriteLine(line + PreToolEntry.Notice(ev));
-        }
+        var repo = ListedRepo(repoDir);
+        foreach (var why in repo.Why.Concat(repo.Owed.Select(o => $"owes {o.Verb}: {o.Why}"))) output.WriteLine($"{repo.Module}: {why}");
+        var made = JsonNode.Parse(HookList.Rewrite("{}", repo.Module, out _)!)!["hooks"]!.AsObject();
+        foreach (var (ev, groups) in made)
+            foreach (var g in groups!.AsArray())
+                foreach (var h in g!["hooks"]!.AsArray())
+                    output.WriteLine($"{ev} [{g["matcher"]?.GetValue<string>() ?? "-"}] {h!["timeout"]} s: {h["command"]!.GetValue<string>()}");
         return 0;
     }
 
-    /// <summary><c>kor pretool --rewrite DIR [--write]</c>: the repo's .claude/settings.json with its separate kor lines
-    /// at PreToolUse, Stop and UserPromptSubmit replaced by the one entry of each and its crash notice (<see cref="PreToolEntry.Rewrite"/>). Says first whether the file's own text survives a read and
+    /// <summary><c>kor pretool --rewrite DIR [--write]</c>: the repo's .claude/settings.json with its kor lines as the one list makes
+    /// them (<see cref="HookList.Rewrite"/>); every other line stays. Says first whether the file's own text survives a read and
     /// re-write unchanged (if not, the rewrite would also reformat it - refused with --write). Without --write it prints the new
     /// text and changes nothing. Exit 1 when there is nothing to rewrite or the round trip is not exact.</summary>
     private static int PreToolRewrite(string repoDir, bool write, TextWriter output)
@@ -157,8 +163,8 @@ public static partial class Program
         var round = PreToolEntry.Indented(JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })!);
         var exact = Norm(round) == Norm(text);
         output.WriteLine($"{path}: read and re-written unchanged {(exact ? "EXACTLY" : "NOT exactly (the rewrite would reformat other lines)")}");
-        var rewritten = PreToolEntry.Rewrite(text, out var line);
-        if (rewritten is null) { output.WriteLine("nothing to rewrite: each event of " + string.Join(", ", PreToolEntry.VerbsAt.Keys) + " has its one entry and crash notice, or no kor line of its checks"); return 1; }
+        var rewritten = HookList.Rewrite(text, ListedRepo(repoDir).Module, out var line);
+        if (rewritten is null) { output.WriteLine("nothing to rewrite: its kor lines are what the one settings list makes"); return 1; }
         var final = Norm(rewritten).Replace("\n", eol) + (text.EndsWith('\n') ? eol : "");
         if (!write) { output.WriteLine(final); return exact ? 0 : 1; }
         if (!exact) { output.WriteLine("refused: --write would reformat the file"); return 1; }
