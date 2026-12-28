@@ -14,7 +14,8 @@ namespace Kor.Operations.Framework.Enforce;
 /// that no gate had seen. It runs inside kor enforce, beside <see cref="AppZipGuard"/>.
 ///
 /// NOT LIVE until the Drafter writes the <see cref="LiveRef"/> event (Outcome opened, never a pass): before it, the call goes
-/// through and is told what would have been refused.
+/// through and is told what would have been refused. One exception: when the database cannot be read, the guard cannot tell
+/// whether it is live, so the copy is refused, before the event too.
 ///
 /// PLACES (listed 27 Dec, lanes/2026-12-27/PROGRESS-PACKAGE-COPY.md): Drafter-work\&lt;job&gt; on Kor-fs01, and a job's folder under
 /// Projects on Kor-fs01 (For Ian\For Jim\vN), by share, by E$ or by a mapped drive that is not C:.
@@ -62,7 +63,7 @@ public static class PackageCopyGuard
     public sealed record Source(string? Folder, string? Fault);
     /// <param name="Job">the job as the lift names it (60077-01, or the job folder's name).</param>
     /// <param name="Package">the package's folder name, as the lift names it.</param>
-    public sealed record Leaving(string Destination, string Job, string Package, IReadOnlyList<Source> Sources, string Text);
+    public sealed record Leaving(string Destination, string Job, string Package, IReadOnlyList<Source> Sources, string Text, bool PowerShell = false);
     /// <summary>What the store says: the switch, a pass for this sha, and an earlier pass of the same folder.</summary>
     public sealed record StoreAnswer(bool Live, bool Passed, bool PassedBefore);
     public sealed record Refusal(Leaving Copy, string Why, bool Live);
@@ -109,7 +110,7 @@ public static class PackageCopyGuard
             if (!place.Package && !sources.Any(s => s.Looks)) continue;
             var judged = sources.Count == 0 ? new List<Source> { new(null, "the command does not say which folder it copies") } : sources.Select(s => s.Source).ToList();
             var name = place.Name ?? sources.Where(s => s.Looks).Select(s => s.Name).First();
-            found.Add(new(to, place.Job, name, judged, step.Segment.Text));
+            found.Add(new(to, place.Job, name, judged, step.Segment.Text, tool == "PowerShell"));
         }
         return found;
     }
@@ -354,11 +355,35 @@ public static class PackageCopyGuard
     public static string Says(Refusal r)
     {
         var folder = r.Copy.Sources.Select(s => s.Folder).FirstOrDefault(f => f is not null);
-        var kind = folder is null ? "<safe, drafter-set or peer-review>" : HoldsSafe(folder) ? "safe" : "<drafter-set or peer-review>";
-        return $"{RuleName}: {r.Why}. The copy to {r.Copy.Destination} waits. Gate the whole folder, then copy it unchanged:\n" +
-               $"takeoff handoff-gate check --dir {(folder is null ? "<folder>" : $"\"{folder}\"")} --kind {kind} --run-record <json>\n" +
+        var kinds = folder is null ? Kinds : HoldsSafe(folder) ? new[] { "safe" } : Kinds.Where(k => k != "safe").ToArray();
+        var takeoff = CurrentTakeoff(DrafterRepo);
+        return $"{RuleName}: {r.Why}. The copy to {r.Copy.Destination} waits. Gate the whole folder, then copy it unchanged" +
+               $"{(kinds.Length > 1 ? ", with the line for its kind" : "")} (put your own path where a name is in CAPITALS" +
+               $"{(takeoff is null ? "; the current takeoff build could not be read from KOR.Drafter's PINS.csv, so TAKEOFF.exe is that too" : "")}):\n" +
+               string.Concat(kinds.Select(k => GateCommand(takeoff ?? "TAKEOFF.exe", r.Copy, folder, k) + "\n")) +
                "It needs a look by another session, a Codex response naming the manifest, and a run record with no failed gate.\n" +
                $"Only Ian can let it go without a pass, by typing as its own line in this session: {Approval} {r.Copy.Job} {r.Copy.Package} ({Window.TotalHours:0} h).";
+    }
+
+    /// <summary>The gate's own kinds (KOR.Drafter HandoffGateVerb; PackageCopyGuardTests.TheGatesParserTakesEachPrintedLine reads them there).</summary>
+    public static readonly string[] Kinds = { "safe", "drafter-set", "peer-review" };
+    private const string DrafterRepo = @"C:\VIsual Studio Projects\KOR.Drafter";
+
+    /// <summary>The gate's command for one kind, whole: every argument the gate asks for, runnable in the shell the copy was made in.</summary>
+    internal static string GateCommand(string takeoff, Leaving copy, string? folder, string kind) =>
+        $"{(copy.PowerShell ? "& " : "")}\"{takeoff}\" handoff-gate check --job \"{copy.Job}\" --dir \"{(folder ?? "FOLDER").Replace('\\', '/')}\" --kind {kind}" +
+        $"{(kind == "drafter-set" ? " --set \"DRAWING-SET.pdf\"" : "")} --run-record \"RUN-RECORD.json\"";
+
+    /// <summary>KOR.Drafter's one takeoff build: the row of its PINS.csv whose use is CURRENT (as its virtual_drafter.py finds it);
+    /// null when there is not exactly one.</summary>
+    internal static string? CurrentTakeoff(string drafter)
+    {
+        try
+        {
+            var current = File.ReadLines(Path.Combine(drafter, "tools", "takeoff-pins", "PINS.csv")).Select(l => l.Split(',')).Where(c => c.Length == 5 && c[4].Trim() == "CURRENT").ToList();
+            return current.Count == 1 ? $"{drafter}/{current[0][0]}/takeoff.exe".Replace('\\', '/') : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>A SAFE package: a SAFE model (.f2k or .FDB) somewhere in it. For the refusal's words only.</summary>

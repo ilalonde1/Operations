@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Enforce;
@@ -190,11 +191,54 @@ public sealed class PackageCopyGuardTests : IDisposable
         Assert.True(down.Live);
         Assert.Contains("could not be read (server down)", down.Why);
         var says = PackageCopyGuard.Says(down);
-        Assert.Contains($"\ntakeoff handoff-gate check --dir \"{c.Sources[0].Folder}\" --kind safe --run-record <json>\n", says);
+        var args = $" handoff-gate check --job \"31097-01\" --dir \"{_root}/package-b1\" --kind ";
+        Assert.Contains(args + "safe --run-record \"RUN-RECORD.json\"\n", says, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("--kind peer-review", says);
         Assert.Contains("a look by another session, a Codex response naming the manifest, and a run record with no failed gate", says);
         File.Delete($"{_root}/package-b1/a.f2k");
-        Assert.Contains("--kind <drafter-set or peer-review> --run-record <json>", PackageCopyGuard.Says(down));
+        var other = PackageCopyGuard.Says(down);
+        Assert.Contains(args + "drafter-set --set \"DRAWING-SET.pdf\" --run-record \"RUN-RECORD.json\"\n", other, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(args + "peer-review --run-record \"RUN-RECORD.json\"\n", other, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("--kind safe", other);
         Assert.Contains("IAN-APPROVED-PACKAGE-COPY 31097-01 handoff-b1", says);
+    }
+
+    /// <summary>The printed lines against the gate's own source in KOR.Drafter: the kinds it takes, the names its check asks for, and
+    /// its "--name value" rule. Reads that checkout's working files; it does not run the gate.</summary>
+    [SiblingRepoFact("KOR.Drafter")]
+    public void TheGatesParserTakesEachPrintedLine()
+    {
+        var drafter = Path.Combine(Directory.GetParent(EphemeralReadGuardTests.Root)!.FullName, "KOR.Drafter");
+        var verb = File.ReadAllText(Path.Combine(drafter, "Kor.Operations.EngineeringTools.TakeoffCli", "Verbs", "HandoffGateVerb.cs"));
+        var kinds = Regex.Match(verb, @"handoff-gate check --job <job> --dir <folder> --kind (\S+) --run-record").Groups[1].Value.Split('|');
+        Assert.Equal(kinds.Order(), PackageCopyGuard.Kinds.Order());
+        var asked = Regex.Match(verb, @"if \(([^\n]*)\)\r?\n\s*\{ Console\.Error\.WriteLine\(""handoff-gate check needs").Groups[1].Value;
+        var needs = Regex.Matches(asked, @"O\(""([\w-]+)""\)").Select(m => m.Groups[1].Value).ToList();
+        Assert.Contains("job", needs);
+        var copy = One("cp -r ROOT/package-b1 " + Work + "/31097-01-heather-lands/handoff-b1");
+        foreach (var kind in kinds)
+        {
+            var words = CommandSegments.Words(PackageCopyGuard.GateCommand("C:/x y/takeoff.exe", copy, $"{_root}/package-b1", kind));
+            Assert.Equal(new[] { "C:/x y/takeoff.exe", "handoff-gate", "check" }, words.Take(3));
+            var given = words.Skip(3).Chunk(2).ToList();
+            Assert.All(given, p => Assert.True(p.Length == 2 && p[0].StartsWith("--") && !p[1].StartsWith("--"), string.Join(" ", p)));
+            var names = given.Select(p => p[0][2..]).ToList();
+            Assert.Empty(needs.Append("run-record").Concat(kind == "drafter-set" ? new[] { "set" } : Array.Empty<string>()).Except(names));
+            Assert.All(names, n => Assert.Contains($"O(\"{n}\")", verb));
+        }
+    }
+
+    [Theory]
+    [InlineData("a/1,x,1,y,retired\na/2,x,1,y,CURRENT\n", "a/2/takeoff.exe")]
+    [InlineData("a/1,x,1,y,CURRENT\na/2,x,1,y,CURRENT\n", null)]
+    [InlineData("a/1,x,1,y,retired\n", null)]
+    public void TheCommandNamesTheCurrentBuild(string rows, string? exe)
+    {
+        Directory.CreateDirectory($"{_root}/d/tools/takeoff-pins");
+        File.WriteAllText($"{_root}/d/tools/takeoff-pins/PINS.csv", "pin,fs01,files,list_sha256,use\n" + rows);
+        Assert.Equal(exe is null ? null : $"{_root}/d/{exe}", PackageCopyGuard.CurrentTakeoff($"{_root}/d"));
+        Assert.Null(PackageCopyGuard.CurrentTakeoff($"{_root}/none"));
+        Assert.StartsWith("& \"", PackageCopyGuard.GateCommand("t", One("Copy-Item ROOT/package-b1 '" + Jim + "/v4' -Recurse", "PowerShell"), null, "safe"));
     }
 
     private static void Row(BrainDb db, string outcome, string reference, string? detail = null) =>
