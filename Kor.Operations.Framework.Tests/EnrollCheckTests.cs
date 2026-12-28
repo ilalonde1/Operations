@@ -273,16 +273,13 @@ public class EnrollCheckTests
     [InlineData("Framework")]
     [InlineData("Operations")]
     [InlineData("KOR.Drafter")]
-    public void ARemovedPlanReviewHookIsAFindingWhereItIsWired(string module) =>
-        Assert.StartsWith("missing PreToolUse", Assert.Single(FindingsWithoutPlanReview(module)));
-
-    [Theory]
     [InlineData("KOR.RevitTools")]
     [InlineData("NetworkOps")]
     [InlineData("KOR Inspections Bookings")]
     [InlineData("KOR Website")]
     [InlineData("StandardDetails")]
-    public void PlanReviewIsNotAskedOfTheOtherRepos(string module) => Assert.Empty(FindingsWithoutPlanReview(module));
+    public void ARemovedPlanReviewHookIsAFindingInEveryRepo(string module) =>
+        Assert.StartsWith("missing PreToolUse", Assert.Single(FindingsWithoutPlanReview(module)));
 
     [Fact]
     public void ANarrowedMatcherFailsNamingTheToolLeftOut()

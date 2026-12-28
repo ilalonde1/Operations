@@ -12,7 +12,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// writing is, by construction, not read off anything.
 ///
 /// WHERE IT RUNS: kor enforce --hook (Bash | PowerShell | Write | Edit | MultiEdit) and kor plan-review --hook (SendMessage); kor
-/// enforce also judges a SendMessage it is given (only the three folders with no kor plan-review line route one to it). Refusals
+/// enforce also judges a SendMessage it is given (on the settings list of 27 Dec, HookList, every KOR repo has kor plan-review, so none routes one to it). Refusals
 /// are logged to oversight.GuardRefusal under Guard 'board_time' (<see cref="GuardName"/>), Rule = the reason's first line up
 /// to 200 characters, as the Python's guard_log.record did. Audit: <c>kor board-time audit [--owner NAME]</c>.
 ///

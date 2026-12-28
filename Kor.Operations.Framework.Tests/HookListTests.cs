@@ -6,7 +6,7 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// The one settings list (<see cref="HookList"/>, BRIEF-ONE-SETTINGS item 2). COVERS: the live file of every enrolled repo on this PC is
-/// what the list makes, but for the start-docs KOR.Drafter owes and the SendMessage KOR Website gets; a file made from nothing is it too; each kind of difference the
+/// what the list makes, but for the start-docs KOR.Drafter owes and the plan-review five repos get; a file made from nothing is it too; each kind of difference the
 /// summary says is compared is a finding that names the line, and the rewrite puts it right and leaves every other line as it was;
 /// Operations' file of before 27 Dec (its cut `repeat` line) fails by name. DOES NOT COVER: that Claude Code runs the lines; what the
 /// summary says is not compared. SAME-CLASS MISS: a fault in the list itself that the live files share.
@@ -14,6 +14,8 @@ namespace Kor.Operations.Framework.Tests;
 public class HookListTests
 {
     public static IEnumerable<object[]> Listed() => HookList.Repos.Select(r => new object[] { r.Module });
+    private static readonly string[] GetPlanReview = { "KOR.RevitTools", "NetworkOps", "KOR Inspections Bookings", "KOR Website", "StandardDetails" };
+    public static IEnumerable<object[]> TheFive() => GetPlanReview.Select(m => new object[] { m });
 
     private static string Live(string module) => Path.Combine(@"C:\VIsual Studio Projects", module, ".claude", "settings.json");
     private static string Made(string module) => HookList.Rewrite("{}", module, out _)!;
@@ -42,10 +44,11 @@ public class HookListTests
         var live = File.ReadAllText(Live(module));
         var findings = EnrollCheck.SettingsFindings(live, module);
         if (module == "KOR.Drafter") Assert.Contains("kor start-docs", Assert.Single(findings));
-        // KOR Website: the lead's change of 27 Dec, a difference until the rewrite is run there
-        else if (module == "KOR Website" && findings.Count > 0)
+        // the five that get plan-review (a change of 27 Dec): a difference until the rewrite is run there, and only that one
+        else if (GetPlanReview.Contains(module) && findings.Count > 0)
         {
-            Assert.StartsWith("PreToolUse kor enforce has the matcher", Assert.Single(findings));
+            Assert.All(findings, f => Assert.True(f.Contains("plan-review") || f.StartsWith("PreToolUse kor enforce has the matcher") || f.StartsWith("PreToolUse kor pretool has a time limit of 20 s, the list 25 s"), f));
+            Assert.Contains(findings, f => f.StartsWith("missing PreToolUse") && f.Contains("kor plan-review"));
             Assert.Empty(EnrollCheck.SettingsFindings(HookList.Rewrite(live, module, out _), module));
             return;
         }
@@ -70,7 +73,7 @@ public class HookListTests
         Assert.Null(HookList.Rewrite(made, module, out _));
         // three entries, one process each, and the notice names this repo's own checks
         Assert.Equal(3, EnrollCheck.KorCalls(made).Calls.Where(c => c.Entry is not null).Select(c => c.Entry).Distinct().Count());
-        Assert.Equal(HookList.RepoOf(module)!.Checks.Contains("plan-review"), made.Contains("stall, plan-review, context"));
+        Assert.Contains("stall, plan-review, context", made);
     }
 
     [Fact]
@@ -160,20 +163,58 @@ public class HookListTests
     [Fact]
     public void AnOldOrMissingCrashNoticeIsNamedAndNeverAFinding()
     {
-        var own = PreToolEntry.Notice("PreToolUse", HookList.RepoOf("NetworkOps")!.Checks);
+        var own = PreToolEntry.Notice("PreToolUse", HookList.RepoOf("KOR.Drafter")!.Checks);
         foreach (var (instead, said) in new[] { (PreToolEntry.Notice("PreToolUse"), "not this repo's own"), ("", "missing") })
         {
-            var root = JsonNode.Parse(Made("NetworkOps"))!;
+            var root = JsonNode.Parse(Made("KOR.Drafter"))!;
             Say(HookOf(root, "PreToolUse", "pretool"), own, instead);
             var text = root.ToJsonString();
-            Assert.Empty(EnrollCheck.SettingsFindings(text, "NetworkOps"));
+            Assert.Contains("kor start-docs", Assert.Single(EnrollCheck.SettingsFindings(text, "KOR.Drafter")));   // the one it owes, nothing about the notice
             Assert.Contains(said, Assert.Single(HookList.Notes(EnrollCheck.KorCalls(text).Calls)));
-            Assert.Equal(JsonNode.Parse(Made("NetworkOps"))!.ToJsonString(), JsonNode.Parse(HookList.Rewrite(text, "NetworkOps", out _)!)!.ToJsonString());
+            Assert.Equal(JsonNode.Parse(Made("KOR.Drafter"))!.ToJsonString(), JsonNode.Parse(HookList.Rewrite(text, "KOR.Drafter", out _)!)!.ToJsonString());
         }
-        Assert.DoesNotContain("plan-review", own);
+        Assert.DoesNotContain("start-docs", own);
     }
 
     [Fact]
     public void ARepoThatIsNotListedIsRefused() =>
         Assert.Contains("not on the settings list", Assert.Throws<ArgumentException>(() => HookList.Rewrite("{}", "Michael Li", out _)).Message);
+
+    // ---- plan review in the five repos (BRIEF-MEND-EVERYWHERE item 1) --------------------------------------------------------
+
+    private const string Brief = "Serves: a repo with no IAN'S PLAN and no job checks.\nCost: 1) 20 minutes at most (an estimate, not measured); 2) 0 runs.\n" +
+        "Scope, counted: 2 items. Progress: one line per item (item, X of 2, minutes to done) in PROGRESS.md.\nFix the ETABS model of job 99999: 1) the two walls; 2) their loads.";
+
+    /// <summary>The hook's own path (kor plan-review --hook) in a repo with none of the files its rules read elsewhere: IAN'S PLAN (the plan
+    /// step judges Framework alone) and a job's check list (Rule C). An unreviewed brief gets as far as the last rule and is refused for its
+    /// review only; the same brief with a GO passes. DOES NOT COVER a paid reviewer's answer, nor a session's own hook run.</summary>
+    [Theory]
+    [MemberData(nameof(TheFive))]
+    public void InEachOfTheFiveABriefOwesItsReviewAndNothingElse(string module)
+    {
+        var parent = Path.Combine(Path.GetTempPath(), "plan-review-five-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(parent, module);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Assert.NotNull(Capture.Git.Run(dir, "init", "-q"));
+            var payload = System.Text.Json.JsonSerializer.Serialize(new { hook_event_name = "PreToolUse", session_id = Guid.NewGuid().ToString(), cwd = dir, tool_name = "Agent",
+                                                                         tool_input = new { subagent_type = "general-purpose", description = "zz", prompt = Brief } });
+            var (o, e, log) = (new StringWriter(), new StringWriter(), Path.Combine(parent, "hook.log"));
+            Assert.Equal(0, Cli.Program.Run(new[] { "plan-review", "--hook", "--no-log", "--project-dir", dir, "--cache-dir", parent }, () => payload, o, e, log));
+            Assert.Contains("has not been reviewed by a fresh second reader", o.ToString());
+            Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");   // no rule faulted on a file that is not there
+            using var doc = System.Text.Json.JsonDocument.Parse(payload);
+            Assert.Null(PlanReview.PlanReviewGate.Decide(doc.RootElement, new PlanReview.PlanReviewGate.Lookups { Verdict = _ => "GO", Ledger = false }).Reason);
+        }
+        finally { try { Directory.Delete(parent, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+    }
+
+    /// <summary>The plan step judges Framework's sessions alone: no other repo's folder is its root.</summary>
+    [Fact]
+    public void ThePlanStepIsFrameworksAlone()
+    {
+        foreach (var r in HookList.Repos.Where(r => Directory.Exists(Path.Combine(@"C:\VIsual Studio Projects", r.Module))))
+            Assert.Equal(r.Module == "Framework", Plan.PlanStepGate.FrameworkRoot(Path.Combine(@"C:\VIsual Studio Projects", r.Module)) is not null);
+    }
 }
