@@ -131,7 +131,7 @@ public static class ReviewRules
     private static readonly Regex CheaperLine = new(@"^[ \t]*(?:[-*#]+[ \t]*)?Cheaper proof:[ \t]*\S", IM, T);
 
     /// <summary>product_run_missing: the run phrase an ordered product run names when Proves:/Cheaper proof: are missing.
-    /// COVERS virtual_drafter run/check-plot, --sample, an invoked send-set, '&lt;Revit|ETABS|SAFE&gt; [sample|full] run(s)',
+    /// COVERS virtual_drafter or kor-drafter run/check-plot, --sample, an invoked send-set, '&lt;Revit|ETABS|SAFE&gt; [sample|full] run(s)',
     /// 'run ... in Revit|ETABS|SAFE'. DOES NOT COVER a run named another way, a negated or parenthesised run word, a false
     /// Proves: line. SAME-CLASS MISS: 'kick off 31218 on 302N'.</summary>
     public static string? ProductRunMissing(string? text)

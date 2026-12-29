@@ -102,6 +102,81 @@ public class TurnCaptureTests
     [InlineData("git commit -m \"python tools/virtual_drafter.py run is faster\"")]
     public void MentioningAPipelineIsNotRunningIt(string command) => Assert.Null(ToolClassifier.Classify(command, "  FAIL x: y", 1));
 
+    // ---- kor-drafter, the C# of virtual_drafter (28 Dec) ----------------------------------------------------------------
+    // lines of C:/kor-suite/chunk4/live-31218-cs-full.log (28 Dec 18:36): the PASS line holds a check's own "DIMTEXT FAIL"
+    private const string KdPassLine = "  PASS no dimension text on other linework, and none run together, on the plan sheets: DIMTEXT FAIL: 2 finding(s) over 1215 dimension values; 2 stated in known_differences.dim_text_touching - plot-dim-text.txt\n";
+    private const string KdStopped = "000-closedoc.json   ERROR closedoc REFUSED: '31218-01' has unsaved changes\n\n" +
+        "  FAIL stage drafting stopped: STEP FAILED: docs-close-1 (exit 1) - see run.json\nRUN FAILED: 1 fault(s), all of them:\n  stage drafting stopped\nexit 1\n";
+
+    /// <summary>COVERS: how a kor-drafter gate run is typed (bare, by path, .exe, quoted, behind env / NAME=value / timeout,
+    /// dotnet run) and its outcome from its own lines. DOES NOT COVER: the .dll run by dotnet, a run inside a script.
+    /// SAME-CLASS MISS: a finished run whose last line changes from "done: " reads 'unknown', not 'pass'.</summary>
+    [Theory]
+    [InlineData("kor-drafter run jobs/x/job.json --sample", "== read\n  PASS read gate: ok\ndone: run.json", null, "kor-drafter run jobs/x/job.json --sample", "pass")]
+    [InlineData("cd /c/x && src/KOR.Drafter.Pipeline/bin/Release/net8.0/kor-drafter.exe run j.json", KdPassLine + "done: run.json", null, "kor-drafter run j.json", "pass")]
+    [InlineData("KOR_REVIT_RUN_OK=31218-01 kor-drafter run j.json", KdPassLine + KdStopped, null, "kor-drafter run j.json", "fail")]
+    [InlineData("env -u KOR_REVIT_RUN_OK timeout 560 bin/kor-drafter.exe run j.json --to etabs > a.log 2>&1", "", null, "kor-drafter run j.json --to etabs", "unknown")]
+    [InlineData("& \"C:\\VIsual Studio Projects\\KOR.Drafter\\bin\\kor-drafter.exe\" check-plot j.json", "CHECK-PLOT 0 of 9 gate(s) failed []; 40 tiles in d", null, "kor-drafter check-plot j.json", "pass")]
+    [InlineData("kor-drafter check-plot j.json", "  FAIL plan text: 3 tags\nCHECK-PLOT 1 of 9 gate(s) failed ['plan text']; 40 tiles in d", null, "kor-drafter check-plot j.json", "fail")]
+    [InlineData("kor-drafter check j.json", "preflight: 0 missing field(s) []", null, "kor-drafter check j.json", "unknown")]
+    [InlineData("kor-drafter promote j.json", "promote refused: x", 1, "kor-drafter promote j.json", "fail")]
+    [InlineData("kor-drafter run j.json", "  PASS read gate: ok\nSTEP FAILED: x (exit 1) - see run.json", null, "kor-drafter run j.json", "unknown")]   // stopped before its end: never a pass
+    [InlineData("dotnet run --project src/KOR.Drafter.Pipeline/KOR.Drafter.Pipeline.csproj -c Release -- run j.json", "RUN FAILED: 1 fault(s), all of them:", null, "kor-drafter run j.json", "fail")]
+    [InlineData("dotnet run -c Release --project \"C:/VIsual Studio Projects/KOR.Drafter/src/KOR.Drafter.Pipeline\" -- check-plot j.json", "", 1, "kor-drafter check-plot j.json", "fail")]
+    public void AKorDrafterRunIsTheSameGateEvent(string command, string output, int? exit, string reference, string outcome)
+    {
+        var e = ToolClassifier.Classify(command, output, exit)!;
+        Assert.Equal(("gate", reference, outcome), (e.Kind, e.Ref, e.Outcome));
+        using var d = JsonDocument.Parse(e.Detail);
+        Assert.Equal(string.Join(' ', reference.Split(' ').Take(2)), d.RootElement.GetProperty("pipeline").GetString());
+        if (output.Contains("  FAIL ")) Assert.StartsWith("FAIL ", d.RootElement.GetProperty("gates")[0].GetString());   // not the PASS line that quotes a FAIL
+    }
+
+    [Theory]
+    [InlineData("kor-drafter release j.json")]
+    [InlineData("kor-drafter revise j.json")]
+    [InlineData("kor-drafter place j.json KOR-D-1 --sheet S1")]
+    [InlineData("kor-drafter verify x")]
+    [InlineData("kor-drafter covers x")]
+    [InlineData("kor-drafter drafted-set x")]
+    [InlineData("kor-drafter requests-check x")]
+    [InlineData("grep -n \"kor-drafter run\" docs/notes.md")]
+    [InlineData("git commit -m \"x; kor-drafter run is faster\"")]
+    [InlineData("dotnet run --project src/KOR.Drafter.Pipeline.Tests -- run j.json")]
+    [InlineData("dotnet run --project src/KOR.Drafter.Pipeline -- release j.json")]
+    public void AnotherKorDrafterVerbOrAMentionIsNoGateRun(string command) => Assert.Null(ToolClassifier.Classify(command, "  FAIL x: y", 1));
+
+    [Fact]
+    public void AKorDrafterRunIsCitedToItsProjectOrProgram_ABareNameToNothing()
+    {
+        var root = Directory.CreateTempSubdirectory("kd-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "KOR.Drafter.Pipeline.csproj"), "<Project/>");
+            string? Cited(string cmd) => SourceResolver.Resolve(cmd, "bash", root, ToolClassifier.Classify(cmd, "", null)!, SourceResolver.Probe.Real).Path;
+            Assert.Equal(Path.Combine(root, "KOR.Drafter.Pipeline.csproj"), Cited("dotnet run --project ./KOR.Drafter.Pipeline.csproj -- run j.json"));
+            Assert.Null(Cited("kor-drafter run j.json"));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    /// <summary>run / check-plot / promote are asked whatever they are (even with a .py named in the arguments), check only when it
+    /// fails, and a later pass clears no failure of them, check included.</summary>
+    [Fact]
+    public void AKorDrafterOutcomeIsAskedAsVirtualDraftersIs()
+    {
+        ToolClassifier.ToolEvent E(string cmd) => ToolClassifier.Classify(cmd, "done: x", null)!;
+        foreach (var verb in new[] { "run", "check-plot", "promote" }) Assert.True(TurnCapture.IsPipeline(E($"kor-drafter {verb} j.json --note a.py")));
+        Assert.False(TurnCapture.IsPipeline(E("kor-drafter check j.json")));
+        Assert.False(TurnCapture.IsPipeline(E("kor-drafter check")));
+        foreach (var name in new[] { "kor-drafter", "python tools/virtual_drafter.py" })
+        {
+            var r = Reasons(User("Here is the log."), Tool("t1", $"{name} check j.json"), Result("t1", "Exit code 1\npreflight failed", error: true),
+                            Tool("t2", $"{name} check j.json"), Result("t2", "done: ok"), Say("ok."));
+            Assert.Equal("failed-run", Assert.Single(r).Kind);
+        }
+    }
+
     [Fact]
     public void ABackgroundLaunchIsNotAnEventAtPostToolUse()
     {

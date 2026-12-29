@@ -288,6 +288,10 @@ public sealed class DrafterPythonGuardTests : IDisposable
         return root!.FullName.Replace('\\', '/');
     }
 
+    [Fact]
+    public void TheRefusalNamesKorDrafterToo() =>
+        Assert.Contains("kor-drafter run", DrafterPythonGuard.Says(D("Bash", "python -c \"print(1)\"", sessionModule: "Framework")!));
+
     [Theory]
     [InlineData("Write", "C:/Users/x/AppData/Local/Temp/claude/abc/scratchpad/jim/driver/drive.py", "AnyPython")]
     [InlineData("Bash", "cat > /tmp/x.py <<EOF\nprint(1)\nEOF", "AnyPython")]

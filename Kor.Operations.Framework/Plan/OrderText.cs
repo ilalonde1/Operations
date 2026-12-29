@@ -39,7 +39,7 @@ public static class OrderText
     public static readonly Regex ImperativeHead = new(@"(?:^|[.;:!?][""'\u201d)]*|[\r\n]|\s[-\u2013\u2014]|\(\w{1,2}\)|\b\d{1,2}[.)]|--machine|(?<![-\w])then(?=\s))" +
                                                        @"\s*(?:[-*]\s*)?(?:(?:please|now|then|and|first|also|only|so|just)\b[\s,]*)*$", I, Timeout);
     public static readonly Regex ProductRun = new(
-        @"virtual_drafter(?:\.py)?\s+(?:run|check-plot)\b" +
+        @"(?:virtual_drafter(?:\.py)?|\bkor-drafter(?:\.exe)?)\s+(?:run|check-plot)\b" +
         @"|(?<![\w-])--sample\b" +
         @"|\b(?:run|start|launch|fire|do)\s+(?:a\s+|one\s+|the\s+)?send-set\b|\bsend-set(?:\.ps1)?\s+-" +
         @"|\bsend-set\s+(?:the|a|all|one|both|\d+)\s" +

@@ -57,6 +57,15 @@ public static class ToolClassifier
     // "script" is the script's path token (SourceResolver proves the repo from it).
     private const string Python = @"(?:py|python[\w.]*)[""']?(?:\s+-\w+)*\s+";
     private static readonly Regex VirtualDrafter = new(Pos + PathPrefix + Python + @"(?<script>" + PathPrefix + @"virtual_drafter\.py)[""']?\s+(?<verb>run|check-plot|check|promote)(?![\w-])(?<args>[^\n]*)", O);
+    // kor-drafter, the C# of virtual_drafter.py (28 Dec, row 9103): the same four verbs are the same gate run; release, revise, place
+    // and its other verbs are not. By name, path or .exe, quoted or not, behind env -u X / NAME=value / timeout N (a Revit run needs
+    // its KOR_REVIT_RUN_OK), or dotnet run --project <the pipeline project> ... -- <verb>. MISSES: kor-drafter.dll given to dotnet.
+    private const string KdVerb = @"(?<verb>run|check-plot|check|promote)(?![\w-])(?<args>[^\n]*)";
+    private const string KdProject = @"KOR\.Drafter\.Pipeline(?=[\\/""'\s]|\.csproj)";
+    private static readonly Regex KorDrafter = new(Pos + @"(?:env[ \t]+(?:-u[ \t]+\w+[ \t]+)*)?" + InFront + "(?:" +
+        @"(?<script>" + PathPrefix + @"kor-drafter(?:\.exe)?)[""']?\s+" + KdVerb +
+        "|" + PathPrefix + @"dotnet(?:\.exe)?[""']?\s+run\s(?:[^\n;&|]*?\s)??--project[ \t=]+(?:(?<q>[""'])(?<script>[^""'\n]*?" + KdProject +
+        @"[^""'\n]*)\k<q>|(?<script>[^\s""';&|]*?" + KdProject + @"[^\s""';&|]*))(?:\s[^\n;&|]*?)?\s--\s+" + KdVerb + ")", O);
     private static readonly Regex CheckScript = new(Pos + PathPrefix + Python + @"(?<script>" + PathPrefix + @"(?<name>\w+_check)\.py)[""']?(?<args>[^\n]*)", O);
     // Names, on the ORIGINAL segment: NNN_ + no whitespace, quote or slash, ending at the FIRST ".sql" (lazy), so
     // "130_a.sql)" / "130_a.sql>log" / "130_a.sql,db/131_b.sql" give 130_a.sql and "130_a;131_b.sql" stays whole.
@@ -110,6 +119,13 @@ public static class ToolClassifier
             return Make("gate", "virtual_drafter " + verb + Args(m.Groups["args"], command), PipelineOutcome(output, exitCode), command, output,
                         PipelineSummary, ToolStart(neutral, m.Index), m.Groups["script"].Index, m.Groups["script"].Length,
                         pipeline: "virtual_drafter " + verb);
+        }
+        if ((m = KorDrafter.Match(neutral)).Success)
+        {
+            var verb = m.Groups["verb"].Value.ToLowerInvariant();
+            return Make("gate", "kor-drafter " + verb + Args(m.Groups["args"], command), KorDrafterOutcome(output, exitCode), command, output,
+                        KorDrafterSummary, ToolStart(neutral, m.Index), m.Groups["script"].Index, m.Groups["script"].Length,
+                        pipeline: "kor-drafter " + verb, failLine: KdFail);
         }
         if ((m = CheckScript.Match(neutral)).Success)
         {
@@ -297,6 +313,15 @@ public static class ToolClassifier
     internal static string PipelineOutcome(string o, int? exit) =>
         PipeRefused.IsMatch(o) ? "refused" : PipeFail.IsMatch(o) ? "fail" : exit is > 0 or < 0 ? "fail" : PipePass.IsMatch(o) ? "pass" : "unknown";
 
+    // kor-drafter judges by its OWN lines, at their start: a check's words quoted inside a line ("  PASS no dimension text ...: DIMTEXT
+    // FAIL: 2 finding(s) ... stated", 31218 on 28 Dec) are not its verdict. PASS needs the line it ends on (run: "done: <log>"; check-plot:
+    // "CHECK-PLOT 0 of N gate(s) failed"): a stop on stderr after some PASS lines, with no exit code seen, is unknown, never a pass.
+    private static readonly Regex KdFail = new(@"^  FAIL |^RUN FAILED:", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+    private static readonly Regex KdPass = new(@"^done: |^CHECK-PLOT 0 of ", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
+    internal static string KorDrafterOutcome(string o, int? exit) =>
+        KdFail.IsMatch(o) || exit is > 0 or < 0 ? "fail" : KdPass.IsMatch(o) ? "pass" : "unknown";
+
     /// <summary>A gate line: the PASS/FAIL/STOPPED names a pipeline prints (row 1393: "its gate lines").</summary>
     private static readonly Regex GateLine = new(@"\b(?:PASS(?:ED)?|FAIL(?:ED|S)?|STOPPED|REFUSED|PENDING_V3|INVALID)\b|stage_gate:|^== \w", RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
@@ -307,13 +332,16 @@ public static class ToolClassifier
     private static readonly Regex GateSummary = new(@"stage_gate:|\[\d+/\d+\]", O);
     private static readonly Regex PipelineSummary = new(@"GATE FAILED|STEP FAILED|preflight failed|refused before writing|^done: |Traceback", RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
+    private static readonly Regex KorDrafterSummary = new(@"^RUN FAILED:|^GATE FAILED|^STEP FAILED|^CHECK-PLOT \d|^preflight failed|refused before writing|^done: ", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+
     /// <summary>At most this many gate lines are kept on a pipeline event (first ones and every FAIL line first).</summary>
     public const int MaxGateLines = 60;
 
     /// <param name="pipeline">row 1393: a pipeline run - its Detail adds "pipeline" (which one) and "gates" (its PASS/FAIL lines:
     /// every FAIL-like line first, then the rest in order, at most <see cref="MaxGateLines"/>).</param>
+    /// <param name="failLine">what a FAIL-like line is for this pipeline; null = the Python pipelines' own words.</param>
     private static ToolEvent Make(string kind, string reference, string outcome, string command, string output, Regex summary, int at,
-                                  int targetIndex, int targetLength, string? pipeline = null)
+                                  int targetIndex, int targetLength, string? pipeline = null, Regex? failLine = null)
     {
         var lines = (Redact.Text(output) ?? "").Replace("\r", "").Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
         var cmd = Clip(Redact.Text(command)!, 400);
@@ -324,7 +352,7 @@ public static class ToolClassifier
         else
         {
             var gate = lines.Where(l => GateLine.IsMatch(l)).ToList();
-            var bad = gate.Where(l => PipeFail.IsMatch(l) || PipeRefused.IsMatch(l)).ToList();
+            var bad = gate.Where(l => failLine?.IsMatch(l) ?? (PipeFail.IsMatch(l) || PipeRefused.IsMatch(l))).ToList();
             var gates = bad.Concat(gate.Except(bad)).Take(MaxGateLines).Select(l => Clip(l.Trim(), 300)).ToList();
             detail = new { command = cmd, summary = sum, tail, lines = lines.Count, pipeline, gates, gate_lines = gate.Count };
         }

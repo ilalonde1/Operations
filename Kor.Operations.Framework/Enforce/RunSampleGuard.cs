@@ -14,11 +14,14 @@ namespace Kor.Operations.Framework.Enforce;
 ///
 /// COVERS: a Write, Edit or MultiEdit of a path ending kor.drafter/tools/virtual_drafter.py (markers
 /// <c>&gt;&gt;&gt; SAMPLE-FIRST STOP</c> .. <c>&lt;&lt;&lt; SAMPLE-FIRST STOP &lt;&lt;&lt;</c>) or
-/// kor.drafter/tools/virtual_drafter_build_gate_test.py (the SAMPLE-FIRST STOP TEST markers) that changes text inside a block
+/// kor.drafter/tools/virtual_drafter_build_gate_test.py (the SAMPLE-FIRST STOP TEST markers), or of the C# that holds the same
+/// stop (28 Dec, row 9103): kor.drafter/src/kor.drafter.pipeline/orchestrator/PreRevitGates.cs and RunFrame.cs, and in
+/// kor.drafter/src/kor.drafter.pipeline.tests/ PreRevitGatesTests.cs and RunFrameTests.cs (the TEST markers), that changes text inside a block
 /// (an old_string overlapping a block in the file as it is now; with replace_all, any occurrence), adds or removes a marker
 /// (a marker in old_string or new_string), or - a Write - leaves the blocks' text different from the file's now (a dropped
-/// block included). Each MultiEdit edit is judged against the file as it is now, as the Python did. Exactly the Python's
-/// file_reason for these two files: the path is matched as given, lower-cased with forward slashes (no resolution against the
+/// block included). Every block of a file is judged, not its first. A file that holds no markers has no block: only adding a
+/// marker to it is refused. Each MultiEdit edit is judged against the file as it is now, as the Python did. Exactly the Python's
+/// file_reason, for each of these six files: the path is matched as given, lower-cased with forward slashes (no resolution against the
 /// cwd), CRLF read as LF, a missing or unreadable file passes.
 /// NotebookEdit is judged as the Python judged it: it sends new_source and no old_string, so it is read as an Edit with an empty
 /// old text - it is refused only if a new_string holding a marker were sent, which NotebookEdit never sends. It is NOT a
@@ -35,7 +38,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// written by a session, an edit of the guard's own file. Also misses (carried from the Python header): a program the session
 /// runs that writes the file (python -c, a script with open(), a generator, git apply / am / merge / pull / rebase, a patch
 /// tool); a block edited in another checkout (a worktree folder not named KOR.Drafter, e.g. KOR.Drafter-revit, is not this
-/// path) and committed there; a Revit run started outside virtual_drafter.py run; a lift typed by Ian for another reason (the
+/// path) and committed there; a Revit run started outside virtual_drafter.py run and kor-drafter run; a lift typed by Ian for another reason (the
 /// token is the whole test); a row forged by a holder of korbrain_app INSERT. It holds an honest session against momentum; it
 /// is not a sandbox.
 /// SAME-CLASS FAULT IT WOULD MISS: a one-line in-place stream-editor delete of the marker range in the protected file
@@ -55,6 +58,10 @@ public static class RunSampleGuard
     {
         ("kor.drafter/tools/virtual_drafter.py", ">>> SAMPLE-FIRST STOP", "<<< SAMPLE-FIRST STOP <<<"),
         ("kor.drafter/tools/virtual_drafter_build_gate_test.py", ">>> SAMPLE-FIRST STOP TEST", "<<< SAMPLE-FIRST STOP TEST <<<"),
+        ("kor.drafter/src/kor.drafter.pipeline/orchestrator/prerevitgates.cs", ">>> SAMPLE-FIRST STOP", "<<< SAMPLE-FIRST STOP <<<"),
+        ("kor.drafter/src/kor.drafter.pipeline/orchestrator/runframe.cs", ">>> SAMPLE-FIRST STOP", "<<< SAMPLE-FIRST STOP <<<"),
+        ("kor.drafter/src/kor.drafter.pipeline.tests/prerevitgatestests.cs", ">>> SAMPLE-FIRST STOP TEST", "<<< SAMPLE-FIRST STOP TEST <<<"),
+        ("kor.drafter/src/kor.drafter.pipeline.tests/runframetests.cs", ">>> SAMPLE-FIRST STOP TEST", "<<< SAMPLE-FIRST STOP TEST <<<"),
     };
 
     public static readonly IReadOnlySet<string> Tools = new HashSet<string> { "Write", "Edit", "MultiEdit", "NotebookEdit" };

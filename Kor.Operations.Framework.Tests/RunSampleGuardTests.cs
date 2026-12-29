@@ -74,6 +74,35 @@ public sealed class RunSampleGuardTests : IDisposable
         Assert.Null(Write($"{_t}/KOR.Drafter/tools/x.md", Tok));                                         // an unrelated file
     }
 
+    /// <summary>The C# files that hold the stop (the Drafter, 28 Dec): PreRevitGates.cs and RunFrame.cs, 3 blocks each, and their
+    /// two test files. Every block is protected, not the first alone; the text between them is not. DOES NOT COVER: the real
+    /// files (fixtures only); a file with no markers yet, which protects nothing (as for the .py).</summary>
+    [Theory]
+    [InlineData("src/KOR.Drafter.Pipeline/Orchestrator/PreRevitGates.cs", "")]
+    [InlineData("src/KOR.Drafter.Pipeline/Orchestrator/RunFrame.cs", "")]
+    [InlineData("src/KOR.Drafter.Pipeline.Tests/PreRevitGatesTests.cs", " TEST")]
+    [InlineData("src/KOR.Drafter.Pipeline.Tests/RunFrameTests.cs", " TEST")]
+    public void TheCSharpStop_ThreeBlocksAreAllProtected_AndAMarkerRemovedIsRefused(string file, string test)
+    {
+        var path = $"{_t}/KOR.Drafter/{file}";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string Block(int n) => $"    // >>> SAMPLE-FIRST STOP{test} (row 2014) >>>\r\n    Stop({n});\r\n    // <<< SAMPLE-FIRST STOP{test} <<<\r\n";
+        var src = "class A {\r\n" + Block(1) + "    int between = 1;\r\n" + Block(2) + "    int more = 1;\r\n" + Block(3) + "}\r\n";
+        File.WriteAllText(path, src);
+        foreach (var n in new[] { 1, 2, 3 })
+        {
+            Assert.NotNull(Edit(path, $"Stop({n});", $"// Stop({n});"));
+            Assert.NotNull(Write(path, src.Replace($"Stop({n});", "")));
+        }
+        Assert.NotNull(Edit(path, $"    // <<< SAMPLE-FIRST STOP{test} <<<\r\n    int between = 1;", "    int between = 1;"));   // an end marker removed
+        Assert.NotNull(Edit(path, $"    // >>> SAMPLE-FIRST STOP{test} (row 2014) >>>\r\n", ""));                               // a begin marker removed
+        Assert.NotNull(Edit(path.Replace('/', '\\'), "Stop(2);", "Stop(9);"));
+        Assert.Null(Edit(path, "int between = 1;", "int between = 2;"));       // outside the blocks: other lanes' work
+        Assert.Null(Write(path, src.Replace("int more = 1;", "int more = 2;")));
+        File.WriteAllText(path, "class A { void Stop() { } }\n");              // no markers yet: no new rule
+        Assert.Null(Edit(path, "void Stop() { }", "void Stop() { return; }"));
+    }
+
     [Fact]
     public void ReplaceAll_ReachesAnOccurrenceInsideTheBlock_AndAMissingFilePasses()
     {

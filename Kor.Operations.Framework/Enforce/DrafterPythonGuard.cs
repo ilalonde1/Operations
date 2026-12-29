@@ -295,7 +295,7 @@ public static class DrafterPythonGuard
         $"{r.RuleName}. " +
         (r.Kind == Kind.InlinePython ? $"This runs Python that is not a kept file: {r.How}, in `{r.Path}`. "
                                      : $"This would create {r.Path.Replace('\\', '/')}: {r.How}. ") +
-        "Use the existing verbs (takeoff, kor, virtual_drafter run) or build it in C# in the existing project. " +
+        "Use the existing verbs (takeoff, kor, virtual_drafter run) or build it in C# in the existing project; kor-drafter run is virtual_drafter run in C#. " +
         $"Or get Ian's typed words: a line of his own that opens with {Approval}. " +
         "An Edit of an existing .py or .ps1, a Write replacing one, running an existing .py (python -I tools/x.py) and a new .ps1 in a repo's tools/ all pass.";
 

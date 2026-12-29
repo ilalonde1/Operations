@@ -278,6 +278,22 @@ public sealed class PlanReviewPortTests : IDisposable
         Done("15u-15y");
     }
 
+    /// <summary>kor-drafter run / check-plot names a product run as virtual_drafter's does (28 Dec), in the order grammar and the
+    /// review rule that reads it. SAME-CLASS MISS: 'run the C# drafter on 31218'.</summary>
+    [Theory]
+    [InlineData("Then kor-drafter run jobs/x/job.json --from revit", "kor-drafter run")]
+    [InlineData("Then bin/kor-drafter.exe check-plot jobs/x/job.json", "kor-drafter.exe check-plot")]
+    [InlineData("Then virtual_drafter.py run jobs/x/job.json", "virtual_drafter.py run")]
+    [InlineData("Read what kor-drafter prints", null)]
+    [InlineData("Then kor-drafter covers jobs/x/job.json", null)]
+    [InlineData("Do not start kor-drafter run on 31218", null)]
+    public void KorDrafterNamesAProductRun(string text, string? phrase)
+    {
+        Assert.Equal(phrase, Kor.Operations.Framework.Plan.OrderText.StartsWork(text));
+        Assert.Equal(phrase, ReviewRules.ProductRunMissing(text));
+        Assert.Null(ReviewRules.ProductRunMissing(text + "\nProves: x\nCheaper proof: y"));
+    }
+
     // ---- 15h-15t: PRODUCT RUN ---------------------------------------------------------------------------------------
     [Fact]
     public void Section15h_ProductRuns()

@@ -24,7 +24,7 @@ namespace Kor.Operations.Framework.Capture;
 /// *_check.py) whose outcome is fail / refused / stopped / invalid - not a command a hook refused (it never ran). Cleared,
 /// so not asked, by a LATER pass in the same turn: a build or test by any passing build or test, a *_check.py by a pass of
 /// the same script (the edit-build-fix loop, a red-first run made green). A pipeline run's failure is never cleared.</item>
-/// <item>PIPELINE OUTCOME: a stage_gate run, or a virtual_drafter run / check-plot / promote, that finished in the turn
+/// <item>PIPELINE OUTCOME: a stage_gate run, or a virtual_drafter or kor-drafter run / check-plot / promote, that finished in the turn
 /// with an outcome (not 'unknown'; not virtual_drafter check, the preflight) - in the foreground, or in the background
 /// with its task-notification starting this turn.</item>
 /// <item>FAILURE READ: a pipeline's failure line, as the pipeline prints it at the start of a line (GATE FAILED: / STEP
@@ -513,14 +513,16 @@ public static class TurnCapture
     private static readonly string[] Bad = { "fail", "refused", "stopped", "invalid" };
 
     /// <summary>
-    /// A pipeline run whose outcome is asked whatever it is: stage_gate run, virtual_drafter run / check-plot / promote.
-    /// NOT virtual_drafter check (the preflight - dry run 3 Nov: 5 of 12 sampled run-outcome asks were "check -&gt;
+    /// A pipeline run whose outcome is asked whatever it is: stage_gate run, virtual_drafter or kor-drafter run / check-plot / promote.
+    /// NOT their check (the preflight - dry run 3 Nov: 5 of 12 sampled run-outcome asks were "check -&gt;
     /// unknown" before a run started; a failed check is still a failed run) and not a *_check.py (asked when it fails).
     /// </summary>
     public static bool IsPipeline(ToolClassifier.ToolEvent e) =>
-        e.Kind == "gate" && (e.Ref.StartsWith("virtual_drafter ", StringComparison.Ordinal)
-                                 ? !e.Ref.StartsWith("virtual_drafter check ", StringComparison.Ordinal) && e.Ref != "virtual_drafter check"
-                                 : !e.Ref.Contains(".py", StringComparison.Ordinal));
+        e.Kind == "gate" && (IsDrafter(e) ? e.Ref.Split(' ')[1] != "check" : !e.Ref.Contains(".py", StringComparison.Ordinal));
+
+    /// <summary>A drafter run by either name: virtual_drafter.py or its C#, kor-drafter ("&lt;name&gt; &lt;verb&gt; ...").</summary>
+    private static bool IsDrafter(ToolClassifier.ToolEvent e) =>
+        e.Ref.StartsWith("virtual_drafter ", StringComparison.Ordinal) || e.Ref.StartsWith("kor-drafter ", StringComparison.Ordinal);
 
     /// <summary>
     /// Why this turn should be asked, or [] (the rules in the class summary). <paramref name="runs"/> = the turn's
@@ -539,10 +541,10 @@ public static class TurnCapture
             var bad = Bad.Contains(r.Event.Outcome);
             // cleared by a later pass in the turn (the edit-build-fix loop, a red-first run made green): a build or test by any
             // later passing build or test (a test run builds the code), a *_check.py by a later pass of the same script.
-            // A stage_gate or virtual_drafter failure is never cleared: a pipeline run is the work.
+            // A stage_gate, virtual_drafter or kor-drafter failure is never cleared: a pipeline run is the work.
             var later = runs.Skip(i + 1).Where(x => x.Event.Outcome == "pass").ToList();
             var cleared = bad && (r.Event.Kind is "test" or "build" && later.Any(x => x.Event.Kind is "test" or "build")
-                                  || r.Event.Kind == "gate" && !IsPipeline(r.Event) && !r.Event.Ref.StartsWith("virtual_drafter ", StringComparison.Ordinal)
+                                  || r.Event.Kind == "gate" && !IsPipeline(r.Event) && !IsDrafter(r.Event)
                                      && later.Any(x => x.Event.Ref.Split(' ')[0] == r.Event.Ref.Split(' ')[0]));
             var where = r.Background ? " (background, its result arrived in this turn)" : "";
             if (bad && !cleared) reasons.Add(new Reason("failed-run", r.Line, $"{r.Event.Kind} {r.Event.Outcome}: {Clip(r.Event.Ref, 160)}{where}"));
