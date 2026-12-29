@@ -19,6 +19,8 @@ namespace Kor.Operations.Framework.PlanReview;
 /// reused for a DIFFERENT brief (accepted on a reason alone); a cost line that is false.
 /// MEND (27 Dec, #151652; Framework lanes/2026-12-27/BRIEF-MEND-CHECK.md) is one of the questions in the prompt, no check of its own: the reviewer sends back a brief that redoes a
 /// whole where a part is wrong. DOES NOT: see work done without a brief, or a repo with no kor plan-review line (<see cref="Enroll.HookList"/> says which have one).
+/// LOOP (29 Dec, Ian "YES!!!"; Framework docs/THE-LOOP.md) is another: a plan that changes how a program reads, measures or judges, to cure a kind of mistake,
+/// names its score, pass mark, job set aside and outside check, or why the loop does not fit. DOES NOT: check that the score was run, or that the job stayed unopened.
 /// </summary>
 public static class Reviewer
 {
@@ -73,6 +75,14 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     afresh beside the old one ("a new model, not a mend of it") is a rebuild, not new work, and an approved plan does not
     excuse it. A whole passes when the reason covers the whole. A text that changes named parts passes even when it does not
     spell out the rest (a NOTE at most). Never ask this of new work, of a delete or of a text that only reads, checks or installs;
+    LOOP (Ian, 29 Dec 2026, every KOR project; the page is Framework docs/THE-LOOP.md): ask this only of a text that changes how
+    a program reads, measures or judges something, to cure a KIND of mistake. It must name four things: its SCORE (a count, X of
+    Y, taken before the change), its PASS MARK (fixed before the first try), the JOB SET ASIDE (not opened until the end) and the
+    OUTSIDE CHECK (Codex, or a person who did not make the fix). Named means it is in the text, or in a file the text points to
+    for it. If one is missing, the verdict is 'VERDICT: CHANGE - loop: name <what is missing>', naming each one missing. It passes
+    without them when it says in one line why the loop does not fit: a typo, a crash with one cause, or a mend whose tests come
+    from a finished review, which it names. Never ask this of a text that only reads, counts, looks, runs, installs, moves or
+    writes documents, nor of a new feature that cures no mistake;
 (4) the last line exactly 'VERDICT: GO' if it is sound enough to act on (list smaller improvements above as NOTES - they
 do not block), or 'VERDICT: CHANGE - <the change>' ONLY for a fault that would duplicate existing work, waste a run, ship a
 fault or break one of the owner's recorded decisions. Do not withhold GO for refinements: an endless CHANGE costs more than

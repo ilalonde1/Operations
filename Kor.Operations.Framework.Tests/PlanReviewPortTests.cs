@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Board;
 using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.PlanReview;
@@ -368,6 +369,8 @@ public sealed class PlanReviewPortTests : IDisposable
             Check($"28 the reviewer PROMPT carries the no-scripts rule: {want}", Reviewer.Prompt.Contains(want));
         foreach (var want in new[] { "MEND (Ian, every project, #151652", "VERDICT: CHANGE - mend it: keep", "Never ask this of new work", "UNDOES (Ian, #133228)", "FAILS (Ian, #131887)", "DELIVERABLE (Ian, #131887)", "only an unnamed undo of Ian's decision is CHANGE" })
             Check($"28 the reviewer PROMPT asks: {want}", Reviewer.Prompt.Contains(want));
+        foreach (var want in new[] { "LOOP (Ian, 29 Dec 2026, every KOR project", "Framework docs/THE-LOOP.md", "its SCORE", "its PASS MARK", "the JOB SET ASIDE", "OUTSIDE CHECK (Codex", "VERDICT: CHANGE - loop: name", "why the loop does not fit", "nor of a new feature that cures no mistake" })
+            Check($"28 the reviewer PROMPT asks for the loop: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));
         Check("28 the PROMPT formats with recall/prior/text only", !Reviewer.FormatPrompt("r", "p", "t").Contains("{recall}"));
         Done("16-25, 28");
     }

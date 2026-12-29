@@ -283,6 +283,14 @@ built" - and "only so far as it doesn't cut IQ". The method is `docs/HOW-WE-BUIL
 What it cost not to: 30 Oct, Halifax v4 shipped right but exhausted a 20x weekly allowance and $1,000 of credits -
 six sessions days old, every message relayed through the lead, four full reruns, side threads reported as news.
 
+## 16. One kind of mistake is cured by the loop.
+
+The page is `C:\VIsual Studio Projects\Framework\docs\THE-LOOP.md` (Ian, 29 Dec 2026: "YES!!!" to making it permanent).
+Read it before fixing a kind of mistake in how a program reads, measures or judges. Before the first change, have:
+ONE kind of mistake; a score, X of Y, over several jobs; a pass mark that does not move; one job set aside unopened.
+Then one change at a time, scored, kept or undone. Codex checks it before it goes in (the Framework lead starts Codex).
+A plan without these parts is sent back by kor plan-review, unless it says in one line why the loop does not fit.
+
 ## Environment facts worth not rediscovering
 
 - Rules live in `KorStandards` on `KOR-APP01\SQLEXPRESS`, schema `analysis`. A missing rule stops a
