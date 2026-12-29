@@ -138,12 +138,12 @@ Source: the full test run of 22 December, 14:32 to 14:51. None of the four failu
 - **Every way a release should be stopped.** A release must be refused when the comparison does not pass. On 22 December it was seen to refuse in four cases:
   the live comparison was not switched on; an earlier package was to be reused and was not there; two comparisons were not reached; and Deltek changed
   during the read. Two more cases, a made-up difference and Deltek being unreachable, were not shown that day at each of the three release steps.
-- **The version staff use now.** These results are for the new version at 9500eb41. It was not released, and the server was not updated, when this was written.
+- **The version staff used on 22 December.** These results are for the new version at 9500eb41. It was not released, and the server was not updated, when this was written.
   The released version has its own result, further down.
 
 ## The US dollar rate change
 
-**All figures in the sections above were measured before this change, in the passing run at 9500eb41. The figures in this section were
+**All figures from "The result of 22 December 2026" down to here were measured before this change, in the passing run at 9500eb41. The figures in this section were
 measured after it, at commit af7c9ed9.** The figures above use 1.36 Canadian dollars for one US dollar, except on the partner pages, which use
 1.378457 on the 2026 page and 1.3985 on the 2025 page (passing run, and the rate comparison of 22 December).
 
@@ -323,7 +323,10 @@ Ian accepted these three on 29 December 2026. They are not among the 27 he accep
 ## The result at 7af5085a, the released version
 
 *Written 29 December 2026.* Commit 7af5085a is the version released on 24 December as V44 (app version 2026.12.24.3). "The release run" below
-means the release check at that commit on 24 December, which ended at 14:28 (v44-package.log).
+means the release check at that commit on 24 December, which ended at 14:28.
+
+The logs of that run, of the seven runs of 23 December and of the full tests are kept in KOR's archive on KOR-FS01, in
+`IT\archive\2026-12-29\Operations-fin-proof-logs`.
 
 | Kinds of figure | Count | Source |
 |---|---:|---|
