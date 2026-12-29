@@ -8,8 +8,8 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 /// Figures on a screen of the 14 groups of row 10574 that have no dictionary entry and rest on a stated reason, not on a
 /// comparison with Deltek (the walk of 22 Dec 2026, docs/KOR-Financials-Secondary-Figures-One-By-One-2026-12-22.md).
 /// <see cref="ProofRegistry.Reasons"/> files reasons by dictionary key, and these have none, so they are filed here by the
-/// screen file and the binding that shows them. NOT ACCEPTED: each is for Ian to accept or refuse, apart from the 27 he
-/// accepted. The offline test holds each to a binding that is still on its screen and to a reason in words.
+/// screen file and the binding that shows them. Ian accepted all three on 29 Dec 2026, apart from the 27 he
+/// accepted before. The offline test holds each to a binding that is still on its screen and to a reason in words.
 /// </summary>
 internal static class ScreenFigureReasons
 {

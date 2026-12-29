@@ -1,8 +1,17 @@
-# KOR Financials against Deltek: the result of 22 December 2026
+# KOR Financials against Deltek
+
+**The version staff use, released on 24 December 2026, was checked against live Deltek that day before it went out. Every Financials and
+Analytics figure on our list that can be checked against Deltek, and is in use, matched it.** Of the 197 kinds of figure in our dictionary,
+170 are proved against live Deltek, 27 rest on a stated reason, and none differs. That result, and what it does not prove, is under
+"The result at 7af5085a, the released version".
+
+The sections before that one are the earlier results, in the order they were made. The first is the result of 22 December.
+
+## The result of 22 December 2026
 
 **On 22 December every Financials and Analytics figure on our list that can be checked against Deltek, and is in use, matched it.** Of the
 197 kinds of figure in our dictionary, 170 are proved against live Deltek, 27 rest on a stated reason, and none differs.
-The new version is not released yet. What is not proved is listed below.
+That version was not the one released. What was not proved then is listed below.
 
 This section replaces the result of 21 December. That document is kept whole further down, under "Before the fixes (21 December)".
 Its count of 469 out of 652, and a count of 785 used on the morning of 22 December, are out of date.
@@ -95,6 +104,8 @@ so a job with work before that date has all its billing and only part of its hou
 
 Those jobs still count in every total (the rule's wording in the program at 9500eb41).
 
+The grade for a person's own work changed again on 23 and 24 December. The rule in the released version is under "The staff grade" below.
+
 ## The software tests
 
 These check the program itself. They ran from 14:32 to 14:51 on 22 December at commit 9500eb41, before the passing run.
@@ -128,6 +139,7 @@ Source: the full test run of 22 December, 14:32 to 14:51. None of the four failu
   the live comparison was not switched on; an earlier package was to be reused and was not there; two comparisons were not reached; and Deltek changed
   during the read. Two more cases, a made-up difference and Deltek being unreachable, were not shown that day at each of the three release steps.
 - **The version staff use now.** These results are for the new version at 9500eb41. It was not released, and the server was not updated, when this was written.
+  The released version has its own result, further down.
 
 ## The US dollar rate change
 
@@ -287,9 +299,10 @@ open receivable, not yet confirmed by the partners.
   run, and all match. Row 10574 also showed from the ledger rows that the sum of account 1205 over all periods is the account's balance
   (`row10574-account-1205-2026-12-22.txt`).
 
-### The 3 reasons that wait for Ian
+### The 3 reasons for texts on the screens
 
-These three are not among the 27 he accepted, and the release check does not count them (`ScreenFigureReasons.cs`):
+Ian accepted these three on 29 December 2026. They are not among the 27 he accepted before, and the release check does not count them
+(`ScreenFigureReasons.cs`):
 
 | Text on the screen | Why it is not compared with Deltek |
 |---|---|
@@ -300,12 +313,104 @@ These three are not among the 27 he accepted, and the release check does not cou
 ### What the third run does not prove
 
 - **The screens with stored US dollar rates.** The two rate tables did not exist. The comparison's own log says that it proves the case of empty
-  tables only, with 1.36 for 2026 and for 2025.
+  tables only, with 1.36 for 2026 and for 2025. The runs from 23 December on used stored rates (the next section).
 - **Collections.** The screen is paused. Its 4 open comparisons and its failed live test are named above.
-- **The 27 figures on a stated reason, and the 3 that wait for Ian.** The 3 are not in the count of 27.
+- **The 27 figures on a stated reason, and the 3 texts above.** The 3 are not in the count of 27.
 - **That an assumption is right.** The marks say what is assumed. They do not test it.
 - **How the screens look.** The comparison reads the figures behind the screens. It does not look at a screen or at a note on it.
 - **Anything after 2fbbc96a.** Later commits need their own run.
+
+## The result at 7af5085a, the released version
+
+*Written 29 December 2026.* Commit 7af5085a is the version released on 24 December as V44 (app version 2026.12.24.3). "The release run" below
+means the release check at that commit on 24 December, which ended at 14:28 (v44-package.log).
+
+| Kinds of figure | Count | Source |
+|---|---:|---|
+| Proved against Deltek | 170 | release run |
+| Accepted on a stated reason | 27 | release run |
+| Differ from Deltek | 0 | release run |
+| **All** | **197** | release run |
+
+| Comparisons | Count | Source |
+|---|---:|---|
+| Match | 1,289 | release run |
+| Differ (Collections, paused) | 2 | release run |
+| Cannot be proved from Deltek (Collections, paused) | 2 | release run |
+| Nothing to show on either side | 3 | release run |
+| **All** | **1,296** | release run |
+
+- **The 2 that differ and the 2 that cannot be proved** are the same four Collections comparisons as in the earlier runs. The screen is paused.
+  One of the 14 live tests failed for that reason, `S7_Collections`, and the check allows it. The other 13 passed.
+- **The 3 with nothing to show** are on the staff performance list: "possible earlier ID", "time corrections", and the trend between two saved
+  quarters. The check accepts an empty result for these three only, and only while the fuller list each is drawn from matched
+  (`ProofRegistry.MayBeEmpty`).
+- **Deltek did not change during the read.** All 1,292 comparisons that had to settle did so on the first read.
+- **The package is tied to the result.** The check recorded the commit and the fingerprint of the program file in the package it had just built
+  (V44.proved.json).
+
+### US dollar rates
+
+This run used stored rates on both sides: 2,489 daily rates of the Bank of Canada and 1 final yearly rate, for 2025. This is what the run at
+2fbbc96a could not prove.
+
+One assumption is new: a US dollar amount that belongs to no year in Deltek is converted at this year's rate. The partners have not confirmed
+it, and the program says so where it applies (`FinancialCaveats.cs`).
+
+### The staff grade
+
+Ian changed the grade for a person's own work on 23 and 24 December. In the released version:
+
+- A typical person scores 75. The billable part moves the score by 0.8 points for each point above or below typical, and the value of work by
+  1.2 points. That is twice as far as before.
+- The value of work counts every job since 2020, and an older job counts less.
+- Days when the office was closed for Christmas are time off for everyone.
+- A saved grade carries the number of the rule that made it, now 4. Quarters saved under different rules are not compared.
+
+The comparison works out these grades on its own side from Deltek and states the rule itself. It proves that the grade follows the rule. It does
+not prove that the rule is a better measure of a person: the study made for it did not show that.
+
+### The runs between 2fbbc96a and the release
+
+| Commit | Run, 23 December | Outcome | Why |
+|---|---|---|---|
+| 892d6389 | ended 13:42 | Refused | One Analytics comparison differed, invoices by month: a US dollar amount with no year |
+| 5d680377 | ended 14:12 | Refused | Two comparisons of saved grades differed: an old copy of the app saved this quarter's grades during the run |
+| 43a4345a | ended 14:36 | Refused | Deltek changed during the read, and three comparisons of GL statement lines differed |
+| 43a4345a | ended 14:47 | Refused | Deltek changed during the read again, timesheets among it: 158 comparisons differed and one was not reached |
+| c85d2be4 | ended 15:35 | Passed | The check now reads again whatever moved (next section) |
+| d36e00cb | ended 23:10 | Passed | |
+| 529a51f7 | ended 23:47 | Passed | 1,289 of 1,296 match, as in the release run |
+
+In the first three, all 170 kinds of figure were still proved. In the fourth, 149 were.
+
+### The software tests
+
+The last full run was at 529a51f7, on 23 December:
+
+| Tests | Passed | Failed | Skipped | All |
+|---|---:|---:|---:|---:|
+| Operations app | 2,961 | 3 | 58 | 3,022 |
+| Server | 171 | 0 | 0 | 171 |
+| Development tools | 4,464 | 3 | 0 | 4,467 |
+| File service | 133 | 0 | 0 | 133 |
+| **All** | **7,729** | **6** | **58** | **7,793** |
+
+Three of the six failures were known before (board rows 10410 and 10655). The other three passed when run alone: `BoardWaitTests`, and the Clients
+job table at two sizes. The release check was running at the same time (board row 10707).
+
+There was no full run at 7af5085a itself. The tests of Financials and of the project tools were run one commit earlier, at 634cc337: 1,830 passed,
+none failed, and 56 that need live data were skipped (the commit's own record).
+
+### What the release run does not prove
+
+- **Collections and Compensation.** Both are paused and off the screens.
+- **The 27 figures and the 3 texts on a stated reason.** Ian accepted all 30.
+- **That an assumption is right.** The program says what is assumed, and the run does not test it.
+- **How the screens look.** People looked at the screens in five separate looks. The last was before the changes to the grade of 24 December.
+- **Deltek's own entries.** A match means that our figure agrees with what Deltek holds.
+- **The answers of the assistant on the server.** The server still runs a version from October, with older grading rules.
+- **Anything after 7af5085a.** A later version needs its own run.
 
 ## How the release check reads a Deltek that is in use
 

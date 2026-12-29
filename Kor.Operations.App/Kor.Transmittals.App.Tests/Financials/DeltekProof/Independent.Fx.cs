@@ -23,10 +23,10 @@ namespace Kor.Operations.App.Tests.Financials.DeltekProof;
 // A balance or a to-date position (cash, receivables, backlog, a job's fee and totals) converts at the rate of the
 // year of its date.
 //
-// WHAT A LIVE RUN PROVES TODAY: until KorTransmittals migration 017 is applied the tables do not exist, the read below
-// says so, and every year is the settled constant. A live run then proves the app against the constants (the "empty
-// table" case) and NOT the per-year averages. Those are held by FxRatesTests (the rule) and FxEverywhereTests (the
-// places), and by this side once the tables exist.
+// WHAT A LIVE RUN PROVES: since 23 Dec 2026 the tables hold rates (KorTransmittals migration 017), so a live run proves the
+// app against the per-year averages and the accountants' final rate, read here apart from the app. The result file says
+// "stored" for both sides when that is so. With the tables missing or empty the read below says so, every year is the
+// settled constant, and the run proves the constants only; the rule is then held by FxRatesTests and FxEverywhereTests.
 internal sealed partial class Independent
 {
     /// <summary>The proof's own read of dbo.FxDailyRate and dbo.FxYearFinalRate, or why there is none.</summary>
