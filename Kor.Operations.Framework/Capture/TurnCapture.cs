@@ -21,11 +21,11 @@ namespace Kor.Operations.Framework.Capture;
 /// A turn ASKS (<see cref="Evaluate"/>) when it holds any of:
 /// <list type="number">
 /// <item>FAILED RUN: a recognised run (<see cref="ToolClassifier"/>: test, build, migration, stage_gate, virtual_drafter,
-/// *_check.py) whose outcome is fail / refused / stopped / invalid - not a command a hook refused (it never ran). Cleared,
+/// kor-drafter, *_check.py) whose outcome is fail / refused / stopped / invalid - not a command a hook refused (it never ran). Cleared,
 /// so not asked, by a LATER pass in the same turn: a build or test by any passing build or test, a *_check.py by a pass of
 /// the same script (the edit-build-fix loop, a red-first run made green). A pipeline run's failure is never cleared.</item>
 /// <item>PIPELINE OUTCOME: a stage_gate run, or a virtual_drafter or kor-drafter run / check-plot / promote, that finished in the turn
-/// with an outcome (not 'unknown'; not virtual_drafter check, the preflight) - in the foreground, or in the background
+/// with an outcome (not 'unknown'; not their check, the preflight) - in the foreground, or in the background
 /// with its task-notification starting this turn.</item>
 /// <item>FAILURE READ: a pipeline's failure line, as the pipeline prints it at the start of a line (GATE FAILED: / STEP
 /// FAILED: / "  FAIL name: ..." / stage_gate: STOPPED|REFUSED / "NAME FAIL: N finding(s)"), in a tool result of the turn

@@ -315,12 +315,14 @@ public static class ToolClassifier
 
     // kor-drafter judges by its OWN lines, at their start: a check's words quoted inside a line ("  PASS no dimension text ...: DIMTEXT
     // FAIL: 2 finding(s) ... stated", 31218 on 28 Dec) are not its verdict. PASS needs the line it ends on (run: "done: <log>"; check-plot:
-    // "CHECK-PLOT 0 of N gate(s) failed"): a stop on stderr after some PASS lines, with no exit code seen, is unknown, never a pass.
-    private static readonly Regex KdFail = new(@"^  FAIL |^RUN FAILED:", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+    // "CHECK-PLOT 0 of N gate(s) failed"): another stop on stderr after some PASS lines (SAMPLE-FIRST STOP), with no exit code seen, is
+    // unknown, never a pass. "<verb> refused before writing anything" and "<verb> REFUSED:" (also "RUN REFUSED:") are refusals, as virtual_drafter's.
+    private static readonly Regex KdRefused = new(@"^(?i:run|check-plot|check|promote) (?:refused before writing anything|REFUSED:)", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+    private static readonly Regex KdFail = new(@"^  FAIL |^(?:RUN|STEP|GATE) FAILED:|^preflight failed", RegexOptions.CultureInvariant | RegexOptions.Multiline);
     private static readonly Regex KdPass = new(@"^done: |^CHECK-PLOT 0 of ", RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
     internal static string KorDrafterOutcome(string o, int? exit) =>
-        KdFail.IsMatch(o) || exit is > 0 or < 0 ? "fail" : KdPass.IsMatch(o) ? "pass" : "unknown";
+        KdRefused.IsMatch(o) ? "refused" : KdFail.IsMatch(o) || exit is > 0 or < 0 ? "fail" : KdPass.IsMatch(o) ? "pass" : "unknown";
 
     /// <summary>A gate line: the PASS/FAIL/STOPPED names a pipeline prints (row 1393: "its gate lines").</summary>
     private static readonly Regex GateLine = new(@"\b(?:PASS(?:ED)?|FAIL(?:ED|S)?|STOPPED|REFUSED|PENDING_V3|INVALID)\b|stage_gate:|^== \w", RegexOptions.CultureInvariant | RegexOptions.Multiline);
@@ -332,7 +334,7 @@ public static class ToolClassifier
     private static readonly Regex GateSummary = new(@"stage_gate:|\[\d+/\d+\]", O);
     private static readonly Regex PipelineSummary = new(@"GATE FAILED|STEP FAILED|preflight failed|refused before writing|^done: |Traceback", RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
-    private static readonly Regex KorDrafterSummary = new(@"^RUN FAILED:|^GATE FAILED|^STEP FAILED|^CHECK-PLOT \d|^preflight failed|refused before writing|^done: ", RegexOptions.CultureInvariant | RegexOptions.Multiline);
+    private static readonly Regex KorDrafterSummary = new(@"^RUN FAILED:|^GATE FAILED|^STEP FAILED|^CHECK-PLOT \d|^preflight failed|refused before writing|^[\w-]+ REFUSED:|^done: ", RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
     /// <summary>At most this many gate lines are kept on a pipeline event (first ones and every FAIL line first).</summary>
     public const int MaxGateLines = 60;

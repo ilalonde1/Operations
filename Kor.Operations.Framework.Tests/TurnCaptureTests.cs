@@ -120,7 +120,7 @@ public class TurnCaptureTests
     [InlineData("kor-drafter check-plot j.json", "  FAIL plan text: 3 tags\nCHECK-PLOT 1 of 9 gate(s) failed ['plan text']; 40 tiles in d", null, "kor-drafter check-plot j.json", "fail")]
     [InlineData("kor-drafter check j.json", "preflight: 0 missing field(s) []", null, "kor-drafter check j.json", "unknown")]
     [InlineData("kor-drafter promote j.json", "promote refused: x", 1, "kor-drafter promote j.json", "fail")]
-    [InlineData("kor-drafter run j.json", "  PASS read gate: ok\nSTEP FAILED: x (exit 1) - see run.json", null, "kor-drafter run j.json", "unknown")]   // stopped before its end: never a pass
+    [InlineData("kor-drafter run j.json", "  PASS read gate: ok\nSAMPLE-FIRST STOP (row 2014, #132764): this full run may not enter Revit", null, "kor-drafter run j.json", "unknown")]   // stopped before its end: never a pass
     [InlineData("dotnet run --project src/KOR.Drafter.Pipeline/KOR.Drafter.Pipeline.csproj -c Release -- run j.json", "RUN FAILED: 1 fault(s), all of them:", null, "kor-drafter run j.json", "fail")]
     [InlineData("dotnet run -c Release --project \"C:/VIsual Studio Projects/KOR.Drafter/src/KOR.Drafter.Pipeline\" -- check-plot j.json", "", 1, "kor-drafter check-plot j.json", "fail")]
     public void AKorDrafterRunIsTheSameGateEvent(string command, string output, int? exit, string reference, string outcome)
@@ -130,6 +130,22 @@ public class TurnCaptureTests
         using var d = JsonDocument.Parse(e.Detail);
         Assert.Equal(string.Join(' ', reference.Split(' ').Take(2)), d.RootElement.GetProperty("pipeline").GetString());
         if (output.Contains("  FAIL ")) Assert.StartsWith("FAIL ", d.RootElement.GetProperty("gates")[0].GetString());   // not the PASS line that quotes a FAIL
+    }
+
+    /// <summary>A stop (STEP / GATE FAILED, preflight failed) is a fail with or without an exit code; a refusal is refused, as
+    /// virtual_drafter's are. No ']' and no comment among these cases: kor_review's red measure does not read a theory that holds one.</summary>
+    [Theory]
+    [InlineData("kor-drafter run j.json", "  PASS read gate: ok\nSTEP FAILED: x (exit 1) - see run.json", null, "kor-drafter run j.json", "fail")]
+    [InlineData("kor-drafter check-plot j.json", "  PASS cover: ok\nGATE FAILED: plan text", null, "kor-drafter check-plot j.json", "fail")]
+    [InlineData("kor-drafter run j.json", "preflight failed - nothing run", null, "kor-drafter run j.json", "fail")]
+    [InlineData("kor-drafter run j.json", "run refused before writing anything - 1 reason(s):\n  promoted", 1, "kor-drafter run j.json", "refused")]
+    [InlineData("kor-drafter promote j.json", "promote refused before writing anything - 1 reason(s):\n  x", null, "kor-drafter promote j.json", "refused")]
+    [InlineData("kor-drafter check-plot", "check-plot REFUSED: it needs a job.json", 2, "kor-drafter check-plot", "refused")]
+    [InlineData("kor-drafter run j.json", "RUN REFUSED: the etabs stage is not given to the frame", 1, "kor-drafter run j.json", "refused")]
+    public void AKorDrafterStopIsAFailAndARefusalIsRefused(string command, string output, int? exit, string reference, string outcome)
+    {
+        var e = ToolClassifier.Classify(command, output, exit)!;
+        Assert.Equal(("gate", reference, outcome), (e.Kind, e.Ref, e.Outcome));
     }
 
     [Theory]
@@ -156,6 +172,10 @@ public class TurnCaptureTests
             string? Cited(string cmd) => SourceResolver.Resolve(cmd, "bash", root, ToolClassifier.Classify(cmd, "", null)!, SourceResolver.Probe.Real).Path;
             Assert.Equal(Path.Combine(root, "KOR.Drafter.Pipeline.csproj"), Cited("dotnet run --project ./KOR.Drafter.Pipeline.csproj -- run j.json"));
             Assert.Null(Cited("kor-drafter run j.json"));
+            var exe = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "bin")).FullName, "kor-drafter.exe");
+            File.WriteAllText(exe, "");
+            Assert.Equal(exe, Cited("bin/kor-drafter.exe run j.json"));
+            Assert.Equal(exe, Cited($"\"{exe.Replace('\\', '/')}\" run j.json"));
         }
         finally { Directory.Delete(root, true); }
     }
