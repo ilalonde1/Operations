@@ -1,30 +1,29 @@
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
-using Kor.Operations.Framework.Enforce;
 
 namespace Kor.Operations.Framework.Loop;
 
 /// <summary>
-/// kor loop: the verbs. Each gathers the facts of its step (the score by running it, Codex's word by the push door's own reading of the
+/// kor loop: the verbs. Each gathers the facts of its step (the score by running it, Codex's word off the first line of its
 /// answer) and hands them to <see cref="LoopMachine.Refuses"/>, which alone decides; a step it refuses is not kept, but for a try that
 /// scored lower, which is on record as undone.
 /// WHO RULES IS NOT PROVED: rule goes by the role on record for the session (kor role), and a session can set its own role.
-/// DOES NOT COVER: work done without the verbs. Nothing here stops a push. THE SEAM FOR THE PUSH DOOR is the last step itself:
-/// brain.Event Ref 'loop:ID', Outcome 'in', with the commit that went in (<see cref="In"/>).
+/// DOES NOT COVER: work done without the verbs. Nothing here stops a push. THE SEAM for a push check is the last step
+/// itself: brain.Event Ref 'loop:ID', Outcome 'in', with the commit that went in.
 /// </summary>
-public sealed class LoopCommand(ILoopStore store, CommitProofGuard.GoPlaces? places = null)
+public sealed class LoopCommand(ILoopStore store)
 {
     public const string Help = """
         kor loop show   [--module M] [--id ID]
         kor loop open   --id ID --kind "ONE kind of mistake" --command "score's command" --jobs A,B --pass 95% --set-aside SHA256 [--score-file F] [--module M] [--dir D]
         kor loop attack --id ID --answer CODEX-X-RESPONSE.md [--case "..."]...   (what the score would miss)
         kor loop try    --id ID --changed "one thing" [--undone] [--score-changed "why"] [--dir D]   (runs the score; kept unless it is lower or you say --undone)
-        kor loop codex  --id ID --answer CODEX-X-RESPONSE.md [--case "..."]...   (GO or HOLD is read from the file)
+        kor loop codex  --id ID --answer CODEX-X-RESPONSE.md [--case "..."]...   (advice: GO or HOLD is read from the file, its cases join the score)
         kor loop places --id ID --test-name NAME   (the test over every place this kind can happen)
         kor loop whole  --id ID [--because "..."]   (a round of whole runs, before it is started)
         kor loop prove  --id ID --file PATH --command "score's command for it"   (the job set aside, once)
         kor loop rule   --id ID --in|--stop --because "..."   (the Framework lead)
-        kor loop in     --id ID [--test-name NAME] [--score-changed "why"] [--dir D]
+        kor loop in     --id ID --doubt "what | where it is marked"...|--no-doubt [--score-changed "why"] [--dir D]
         The score's command prints one line "SCORE X of Y" and names each job and case. It has 5 minutes: give the call 6.
         Exit 0: on record or shown; 1: refused; 2: wrong use.
         """;
@@ -36,9 +35,9 @@ public sealed class LoopCommand(ILoopStore store, CommitProofGuard.GoPlaces? pla
         ["attack"] = new[] { "--id", "--answer", "--case" }, ["codex"] = new[] { "--id", "--answer", "--case" },
         ["try"] = new[] { "--id", "--changed", "--undone", "--score-changed", "--dir" }, ["places"] = new[] { "--id", "--test-name" },
         ["whole"] = new[] { "--id", "--because" }, ["prove"] = new[] { "--id", "--file", "--command", "--dir" },
-        ["rule"] = new[] { "--id", "--in", "--stop", "--because" }, ["in"] = new[] { "--id", "--test-name", "--score-changed", "--dir" },
+        ["rule"] = new[] { "--id", "--in", "--stop", "--because" }, ["in"] = new[] { "--id", "--doubt", "--no-doubt", "--score-changed", "--dir" },
     };
-    private static readonly string[] Flags = { "--undone", "--in", "--stop" };
+    private static readonly string[] Flags = { "--undone", "--in", "--stop", "--no-doubt" };
 
     private sealed class Refused(string why) : Exception(why);
 
@@ -63,12 +62,19 @@ public sealed class LoopCommand(ILoopStore store, CommitProofGuard.GoPlaces? pla
             var key = args[i];
             if (key == "--score") throw new Refused("a score is never typed in: the tool runs the score's command and reads \"SCORE X of Y\" off its output");
             if (!allowed.Contains(key)) throw new ArgumentException($"{args[0]} takes no {key}");
-            if (given.ContainsKey(key) && key != "--case") throw new ArgumentException($"{key} is given twice");
+            if (given.ContainsKey(key) && key is not ("--case" or "--doubt")) throw new ArgumentException($"{key} is given twice");
             var value = Flags.Contains(key) ? "" : ++i < args.Length && !args[i].StartsWith("--", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(args[i])
                 ? args[i].Trim() : throw new ArgumentException($"{key} needs a value");
             (given.TryGetValue(key, out var l) ? l : given[key] = new()).Add(value);
         }
         return given;
+    }
+
+    /// <summary>What the answer's first line says: GO, HOLD (NO is one), or its words when it is neither.</summary>
+    private static string Says(string file)
+    {
+        var first = Regex.Replace(File.ReadLines(file).FirstOrDefault() ?? "", @"\A[\s#*]+|[\s*.]+\z", "");
+        return first == "NO" ? "HOLD" : first.Length > 40 ? first[..40] + "..." : first;
     }
 
     private string Take(string verb, Dictionary<string, List<string>> given, string? session, string cwd)
@@ -114,8 +120,8 @@ public sealed class LoopCommand(ILoopStore store, CommitProofGuard.GoPlaces? pla
             case "codex":
                 Judge(LoopMachine.Codex, new() { Says = "GO" });
                 step = Answer();
-                var (says, pin) = CommitProofGuard.ReadAnswer(step.Answer!, places);
-                return Keep(LoopMachine.Codex, step with { Says = says, Pin = pin }, $"Codex says {says}");
+                var says = Says(step.Answer!);
+                return Keep(LoopMachine.Codex, step with { Says = says }, $"Codex says {says}");
             case "places": return Keep(LoopMachine.Places, new() { TestName = Get("--test-name") }, "the test over every place is on record");
             case "whole": return Keep(LoopMachine.Whole, new() { Because = Get("--because") }, "a round of whole runs is on record");
             case "prove":
@@ -130,7 +136,8 @@ public sealed class LoopCommand(ILoopStore store, CommitProofGuard.GoPlaces? pla
                 return Keep(given.ContainsKey("--in") ? LoopMachine.RuleIn : LoopMachine.RuleStop, new() { Because = Get("--because"), Role = store.RoleOf(session) },
                     "ruled, by a session on record as coordinator (that it is the Framework lead is not proved)");
             default:
-                step = Now(new() { TestName = Get("--test-name") });
+                if (given.ContainsKey("--doubt") && given.ContainsKey("--no-doubt")) throw new ArgumentException("in is --doubt or --no-doubt");
+                step = Now(new() { Doubts = given.TryGetValue("--doubt", out var doubts) ? doubts.ToArray() : given.ContainsKey("--no-doubt") ? Array.Empty<string>() : null });
                 Judge(LoopMachine.In, step);
                 step = Scored(step, s!.Opened.Command!, Array.Empty<string>());
                 return Keep(LoopMachine.In, step with { Commit = BrainStore.Sha(Git.Run(dir, "rev-parse", "HEAD")) }, $"loop {id} went in: SCORE {step.Score}, {s.Tries} tries, {s.WholeRuns} whole runs");

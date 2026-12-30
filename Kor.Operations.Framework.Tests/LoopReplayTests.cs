@@ -12,7 +12,7 @@ namespace Kor.Operations.Framework.Tests;
 /// the last count: the score of the clip's mends after 13:24; all of part B's, which had none; the minutes of the whole runs.
 /// A rule is not loosened to let an old loop pass. DOES NOT COVER: tries nobody wrote down.
 /// </summary>
-public class LoopReplayTests
+public class LoopReplayTests(Xunit.Abstractions.ITestOutputHelper said)
 {
     private sealed record Real(string At, string Verb, LoopStep Step, string? Stop = null, string? Judged = null, params (string Verb, LoopStep Step)[] Cure);
     private const string H = "score";
@@ -77,7 +77,7 @@ public class LoopReplayTests
         new("18:10", M.Codex, Hold("reuse")),
         new("18:12", M.RuleIn, Lead),
         new("18:41", M.Kept, Try("reuse is refused", 10, 10)),
-        new("18:42", M.In, new() { Score = new(10, 10), ScoreHash = H }),   // ruled in at 18:12; the minute it went in is not known
+        new("18:42", M.In, new() { Doubts = new[] { "reuse is refused | the refusal's own words" }, Score = new(10, 10), ScoreHash = H }),   // ruled in at 18:12; the minute it went in is not known
     };
 
     private static List<string> Replay(Real[] loop)
@@ -100,5 +100,25 @@ public class LoopReplayTests
     }
 
     [Fact] public void TheClipLoopIsStoppedNineTimes() => Assert.Equal(9, Replay(Clip).Count);
+    /// <summary>What kor loop show prints for the clip loop as it stood after its last try of the night, its stops cured.</summary>
+    [Fact]
+    public void ShowPrintsTheClipLoop()
+    {
+        var store = new MemoryLoops();
+        foreach (var r in Clip.TakeWhile(r => r.Verb != M.Prove))
+            foreach (var (verb, step) in r.Stop is null ? new[] { (r.Verb, r.Step) } : r.Cure)
+            {
+                store.Now = At(r.At);
+                Assert.Null(store.Take("clip", "KOR.Drafter", verb, step));
+            }
+        store.Now = At("02:10");
+        var (o, e) = (new StringWriter(), new StringWriter());
+        Assert.Equal(0, new LoopCommand(store).Run(new[] { "show" }, o, e, null, "."));
+        said.WriteLine(o.ToString());
+        Assert.Contains("score: 180 of 193; pass mark 95%, that is 184\n", o.ToString());
+        Assert.Contains("10 tries, 4 kept", o.ToString());
+        Assert.Contains("time left: 3 h 09 min", o.ToString());
+    }
+
     [Fact] public void PartBIsStoppedThreeTimes() => Assert.Equal(3, Replay(PartB).Count);
 }

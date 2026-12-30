@@ -29,9 +29,10 @@ public sealed record LoopStep
     public string? Changed { get; init; }
     public string? Answer { get; init; }
     public string? Says { get; init; }
-    public string? Pin { get; init; }
     public string[]? Cases { get; init; }
     public string? TestName { get; init; }
+    /// <summary>What is still in doubt, each "what | where its reader sees it marked"; empty = said to be none; null = not said.</summary>
+    public string[]? Doubts { get; init; }
     public string? Because { get; init; }
     public string? Role { get; init; }
     public string? Commit { get; init; }
@@ -62,9 +63,8 @@ public sealed record LoopState(string Id, string Module)
     public string[] Owed { get; init; } = Array.Empty<string>();
     public int Tries { get; init; }
     public int Kept { get; init; }
-    /// <summary>GO or HOLD, Codex's last answer; <see cref="KeptSince"/> = a try was kept after it, so a GO is stale.</summary>
+    /// <summary>GO or HOLD, Codex's last answer: advice. Its cases join the score; it never holds a loop back from going in.</summary>
     public string? Codex { get; init; }
-    public bool KeptSince { get; init; }
     public int Holds { get; init; }
     public string? EveryPlaceTest { get; init; }
     public int WholeRuns { get; init; }
@@ -86,10 +86,11 @@ public sealed record LoopState(string Id, string Module)
 /// it), besides the parts of open and in: a try before Codex attacked the score; a try with a case of Codex's not in the score; keeping
 /// a lower score; a try after a second HOLD with no test over every place; a second round of whole runs with no reason; opening the
 /// job set aside before the pass mark or twice; everything but a ruling at the clock's limit.
+/// Codex's word is advice: a HOLD does not refuse in.
 ///
 /// DOES NOT SEE: whether the kind is really one kind; whether the cases named are all of Codex's; whether a case the score prints is
 /// truly tested; cases that leave the score, or a changed score made easier (its reason is kept, not judged); tries with no gain; whether
-/// Codex's GO is on this very code (the push door compares that); work done with no verb called.
+/// every doubt was said, or is marked where it is said to be; work done with no verb called.
 /// SAME-CLASS FAULT IT WOULD MISS: a kept try that mends two cases and breaks one scores higher and passes.
 /// </summary>
 public static class LoopMachine
@@ -163,11 +164,11 @@ public static class LoopMachine
             if (!s.PassMet) return $"the score is {s.Score} and the pass mark {s.Pass}; it goes in at the mark or on the lead's ruling";
             if (s.Proof is null) return $"the job set aside has no result yet: kor loop prove --id {s.Id} --file PATH --command \"...\"";
             if (!Meets(s.Proof, s.Pass)) return $"the job set aside scored {s.Proof}, under the pass mark {s.Pass}; only the lead's ruling takes it in";
-            if (s.Codex is null) return $"Codex has not answered: kor loop codex --id {s.Id} --answer CODEX-...-RESPONSE.md";
-            if (s.Codex != "GO") return "Codex's last answer is HOLD";
-            if (s.KeptSince) return "Codex's GO is stale: a try was kept after it";
-            if (None(step.TestName)) return "name the test that fails without the fix: --test-name NAME";
         }
+        if (step.Doubts is null) return "say every doubt that is left and where its reader sees it marked: --doubt \"what | where\", or --no-doubt";
+        if (step.Doubts.FirstOrDefault(d => d.Split('|') is not [var what, var where] || None(what) || None(where)) is { } bad) return $"a doubt says what and where it is marked, \"what | where\"; this one does not: \"{bad}\"";
+        if (step.Doubts.Length == 0 && (s.Score.Right < s.Score.Of || s.Proof is { } p && p.Right < p.Of || s.Owed.Length > 0))
+            return $"there is doubt left: the score is {s.Score}{(s.Proof is null ? "" : $", the job set aside {s.Proof}")}{(s.Owed.Length == 0 ? "" : $", and the score does not carry {Quoted(s.Owed)}")}; say it: --doubt \"what | where\"";
         return ScoreChanged(s, step) ?? (step.Score is { } got && got.Right < s.Score.Right ? $"the score dropped: {Lower(got, s.Score)}" : null);
     }
 
@@ -181,9 +182,9 @@ public static class LoopMachine
         {
             Open => s with { Opened = d, ScoreHash = d.ScoreHash, Score = d.Score ?? s.Score },
             Attack => s with { Attacked = true, Owed = Join(s.Owed, d.Cases) },
-            Kept => s with { FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, Kept = s.Kept + 1, KeptSince = true, Score = d.Score ?? s.Score, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
+            Kept => s with { FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, Kept = s.Kept + 1, Score = d.Score ?? s.Score, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
             Undone => s with { FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
-            Codex => s with { Codex = d.Says, KeptSince = false, Holds = s.Holds + (d.Says == "HOLD" ? 1 : 0), Owed = Join(s.Owed, d.Cases) },
+            Codex => s with { Codex = d.Says, Holds = s.Holds + (d.Says == "HOLD" ? 1 : 0), Owed = Join(s.Owed, d.Cases) },
             Places => s with { EveryPlaceTest = d.TestName },
             Whole => s with { WholeRuns = s.WholeRuns + 1 },
             Prove => s with { Proof = d.Score },
@@ -202,14 +203,13 @@ public static class LoopMachine
         var owed = s.Owed.Length == 0 ? "" : $"put {Quoted(s.Owed)} in the score, ";
         return s.Closed is not null ? ("over", "nothing")
             : PastLimit(s, now) ? ("the clock ran out", "the Framework lead rules: " + Do("rule", "--in|--stop --because \"...\""))
-            : s.RuledIn ? ("ruled in by the lead", Do("in"))
+            : s.RuledIn ? ("ruled in by the lead", Do("in", "--doubt \"what | where it is marked\"|--no-doubt"))
             : !s.Attacked ? ("the score", "Codex attacks the score (what could a wrong fix do that it would miss?), then " + Do("attack", "--answer FILE --case \"...\""))
             : s.Holds >= 2 && s.EveryPlaceTest is null ? ("held twice", "one test over every place it can happen, then " + Do("places", "--test-name NAME"))
-            : !s.PassMet || s.Owed.Length > 0 || s.Codex == "HOLD" && !s.KeptSince ? ("quick tries", owed + "change one thing, then " + Do("try", "--changed \"...\""))
+            : !s.PassMet || s.Owed.Length > 0 ? ("quick tries", owed + "change one thing, then " + Do("try", "--changed \"...\""))
             : s.Proof is null ? ("the proof", "open the job set aside, once: " + Do("prove", "--file PATH --command \"...\""))
             : !Meets(s.Proof, s.Pass) ? ("the proof failed", "the Framework lead rules: " + Do("rule", "--in|--stop --because \"...\""))
-            : s.Codex == "GO" && !s.KeptSince ? ("GO", Do("in", "--test-name NAME"))
-            : ("whole runs and Codex", "whole runs, once (" + Do("whole") + "); Codex tries to break it, then " + Do("codex", "--answer FILE"));
+            : ("ready", (s.WholeRuns == 0 ? "whole runs, once (" + Do("whole") + "), then " : "") + Do("in", "--doubt \"what | where it is marked\"|--no-doubt"));
     }
 
     /// <summary>A loop in five lines: its kind, the score and the pass mark, the step it is on, the time left, what comes next.</summary>
@@ -220,7 +220,7 @@ public static class LoopMachine
             : PastLimit(s, now) ? $"none, it ran out at {Clock(first + Limit)}" : $"{Span(first + Limit - now)} (first try {Clock(first)})";
         return $"LOOP {s.Id} ({s.Module}): {s.Opened.Kind?.ReplaceLineEndings(" ")}\n"
             + $"  score: {s.Score}; pass mark {s.Pass}, that is {Needs(s.Score.Of, s.Pass)}{(s.PassMet ? ", met" : "")}\n"
-            + $"  step: {step}; {s.Tries} tries, {s.Kept} kept, {s.WholeRuns} whole runs, Codex {(s.Codex is null ? "not asked" : $"{s.Codex}{(s.KeptSince ? " before the last kept try" : "")}, {s.Holds} HOLDs")}\n"
+            + $"  step: {step}; {s.Tries} tries, {s.Kept} kept, {s.WholeRuns} whole runs, Codex {(s.Codex is null ? "not asked" : $"{s.Codex}, {s.Holds} HOLDs")}\n"
             + $"  time left: {time}\n"
             + $"  next: {next}";
     }

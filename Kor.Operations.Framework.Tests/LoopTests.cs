@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Kor.Operations.Framework.Capture;
-using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Loop;
 using Kor.Operations.Framework.Start;
 using Xunit;
@@ -39,7 +38,7 @@ public class LoopTests
     private static LoopStep Tried(int right, int of = 20) => new() { Changed = "the sign of a note", ScoreHash = "h1", Score = new(right, of) };
     private static readonly LoopStep Go = new() { Says = "GO" }, Hold = new() { Says = "HOLD", Cases = new[] { "two notes on one bill" } }, Because = new() { Because = "the first ran on old inputs" };
     private static readonly LoopStep Ruling = new() { Role = "coordinator", Because = "nothing left in it could mislead anyone" }, Proof = new() { SetAside = Aside, Score = new(5, 5) };
-    private static readonly LoopStep GoesIn = new() { TestName = "ACreditNoteIsTakenOff", Score = new(20, 20), ScoreHash = "h1" };
+    private static readonly LoopStep GoesIn = new() { Doubts = Array.Empty<string>(), Score = new(20, 20), ScoreHash = "h1" };
 
     /// <summary>Steps a minute apart, each of which must be let through, and the state after them.</summary>
     private static (LoopState? State, DateTimeOffset Now) Walk((string Verb, LoopStep Step)[] steps)
@@ -134,24 +133,37 @@ public class LoopTests
     [Fact] public void TheJobSetAsideIsOpenedOnce() => RefusedAfter("opened once", M.Prove, Proof, Passed(), Ready((M.Kept, Tried(20))));
     [Fact] public void TheJobSetAsideWaitsForThePassMark() => RefusedAfter("stays unopened", M.Prove, Proof, Ready((M.Kept, Tried(18))), Ready((M.Kept, Tried(19))));
 
-    [Fact] public void InNeedsAnAnswer() => RefusedAfter("Codex has not answered", M.In, GoesIn, Passed(), Passed((M.Codex, Go)));
-    [Fact] public void AHoldDoesNotGoIn() => RefusedAfter("is HOLD", M.In, GoesIn, Passed((M.Codex, Go), (M.Codex, Hold)), Passed((M.Codex, Go)));
-    [Fact] public void ATryKeptAfterAGoMakesItStale() => RefusedAfter("stale", M.In, GoesIn, Passed((M.Codex, Go), (M.Kept, Tried(20))), Passed((M.Codex, Go), (M.Undone, Tried(20))));
-    [Fact] public void InNeedsThePassMark() => RefusedAfter("it goes in at the mark", M.In, GoesIn, Ready((M.Kept, Tried(18)), (M.Codex, Go)), Passed((M.Codex, Go)));
-    [Fact] public void InNeedsTheJobSetAsidesResult() => RefusedAfter("has no result yet", M.In, GoesIn, Ready((M.Kept, Tried(20)), (M.Codex, Go)), Passed((M.Codex, Go)));
-    [Fact] public void AFailedProofDoesNotGoIn() => RefusedAfter("under the pass mark", M.In, GoesIn, Ready((M.Kept, Tried(20)), (M.Prove, Proof with { Score = new(3, 5) }), (M.Codex, Go)), Passed((M.Codex, Go)));
-    [Fact] public void InNamesTheTest() => Refused("fails without the fix", M.In, GoesIn with { TestName = null }, GoesIn, Passed((M.Codex, Go)));
-    [Fact] public void ADroppedScoreDoesNotGoIn() => Refused("the score dropped", M.In, GoesIn with { Score = new(19, 20) }, GoesIn, Passed((M.Codex, Go)));
-    [Fact] public void ARulingTakesItInWithoutTheRestButNeverWithADroppedScore() => Refused("the score dropped", M.In, new() { Score = new(17, 20), ScoreHash = "h1" },
-        new() { Score = new(18, 20), ScoreHash = "h1" }, Ready((M.Kept, Tried(18)), (M.Codex, Hold), (M.RuleIn, Ruling)));
+    [Fact] public void CodexsWordIsAdviceAndNeverHoldsIn()
+    {
+        foreach (var past in new[] { Passed(), Passed((M.Codex, Go)), Passed((M.Codex, Hold), (M.Kept, Tried(20))), Passed((M.Codex, Hold), (M.Kept, Tried(20)), (M.Codex, Hold), (M.Kept, Tried(20)))[..^1] })
+        {
+            var (s, now) = Walk(past);
+            Assert.Null(M.Refuses(s, M.In, GoesIn with { Doubts = new[] { "two notes on one bill | the bill's last line" } }, now));
+        }
+    }
+    [Fact] public void InListsItsDoubts()
+    {
+        var marked = new[] { "one bill of 20 is wrong | the bill's last line" };
+        Refused("say every doubt", M.In, GoesIn with { Doubts = null }, GoesIn, Passed());
+        Refused("where it is marked", M.In, GoesIn with { Doubts = new[] { "one bill is wrong" } }, GoesIn with { Doubts = marked }, Passed());
+        Refused("the score is 19 of 20", M.In, GoesIn, GoesIn with { Doubts = marked }, Ready((M.Kept, Tried(19)), (M.Prove, Proof)));
+        Refused("does not carry \"two notes on one bill\"", M.In, GoesIn, GoesIn with { Doubts = marked }, Passed((M.Codex, Hold)));
+    }
+    [Fact] public void InNeedsThePassMark() => RefusedAfter("it goes in at the mark", M.In, GoesIn, Ready((M.Kept, Tried(18))), Passed());
+    [Fact] public void InNeedsTheJobSetAsidesResult() => RefusedAfter("has no result yet", M.In, GoesIn, Ready((M.Kept, Tried(20))), Passed());
+    [Fact] public void AFailedProofDoesNotGoIn() => RefusedAfter("under the pass mark", M.In, GoesIn, Ready((M.Kept, Tried(20)), (M.Prove, Proof with { Score = new(3, 5) })), Passed());
+    [Fact] public void ADroppedScoreDoesNotGoIn() => Refused("the score dropped", M.In, GoesIn with { Score = new(19, 20) }, GoesIn, Passed());
+    [Fact] public void ARulingTakesItInWithoutTheRestButNeverWithADroppedScore() => Refused("the score dropped", M.In,
+        GoesIn with { Score = new(17, 20), Doubts = new[] { "two are wrong | the last line" } }, GoesIn with { Score = new(18, 20), Doubts = new[] { "two are wrong | the last line" } }, Ready((M.Kept, Tried(18)), (M.Codex, Hold), (M.RuleIn, Ruling)));
 
     /// <summary>What comes next is never a step the loop would refuse: from open to in by the next line alone, through two HOLDs.</summary>
     [Fact]
     public void WhatComesNextIsLetThrough()
     {
-        var steps = Passed((M.Whole, new()), (M.Codex, Hold), (M.Kept, Tried(21, 21)), (M.Codex, Hold), (M.Places, new() { TestName = "EveryBill" }), (M.Kept, Tried(22, 22)), (M.Codex, Go), (M.In, GoesIn with { Score = new(22, 22) }));
+        var steps = Passed((M.Whole, new()), (M.Codex, Hold), (M.Kept, Tried(21, 21)), (M.Codex, Hold), (M.Places, new() { TestName = "EveryBill" }), (M.Kept, Tried(22, 22)), (M.In, GoesIn with { Score = new(22, 22) }));
         for (var i = 1; i < steps.Length; i++)
         {
+            if (steps[i].Item1 == M.Codex) continue;   // advice: it may come at any time and is never next
             var (s, now) = Walk(steps.Take(i).ToArray());
             Assert.Contains("kor loop " + (steps[i].Item1 == M.Kept ? "try" : steps[i].Item1) + " --id credit", M.Next(s!, now).Next);
         }
@@ -211,7 +223,7 @@ public sealed class LoopVerbTests : IDisposable
     private (int Exit, string Said) Do(string line)
     {
         var (o, e) = (new StringWriter(), new StringWriter());
-        var exit = new LoopCommand(_loops, new CommitProofGuard.GoPlaces(_dir, _dir)).Run(Enroll.EnrollCheck.SplitArgs(line).ToArray(), o, e, "s", _dir);
+        var exit = new LoopCommand(_loops).Run(Enroll.EnrollCheck.SplitArgs(line).ToArray(), o, e, "s", _dir);
         return (exit, o.ToString() + e);
     }
     private string Ok(string line) { var (exit, said) = Do(line); Assert.True(exit == 0, line + ": " + said); return said; }
@@ -240,12 +252,13 @@ public sealed class LoopVerbTests : IDisposable
         Assert.Contains("scored 5 of 5", Ok("prove --id credit --file april.txt --command april.cmd"));
         Ok("whole --id credit");
         No("whole --id credit", "needs its reason");
-        Put("CODEX-B-RESPONSE.md", "GO\n\nReviewed at " + Git("rev-parse", "HEAD"));
-        No("in --id credit --test-name ANoteIsTakenOff", "Codex has not answered");
-        Assert.Contains("Codex says GO", Ok("codex --id credit --answer CODEX-B-RESPONSE.md"));
+        Put("CODEX-B-RESPONSE.md", "# NO\n\nTax is rounded twice.");
+        Assert.Contains("Codex says HOLD", Ok("codex --id credit --answer CODEX-B-RESPONSE.md --case \"tax rounded twice\""));
+        No("in --id credit --no-doubt", "does not carry");
+        No("in --id credit", "say every doubt");
         var block = Ok("show --module KOR.Financials");
-        Assert.Contains("next: kor loop in --id credit", block);
-        Assert.Contains("went in: SCORE 21 of 21, 3 tries, 1 whole runs", Ok("in --id credit --test-name ANoteIsTakenOff"));
+        Assert.Contains("Codex HOLD, 1 HOLDs", block);
+        Assert.Contains("went in: SCORE 21 of 21, 3 tries, 1 whole runs", Ok("in --id credit --doubt \"tax rounded twice | the bill's last line\""));
         Assert.Contains("no open loop", Ok("show"));
         No("try --id credit --changed more", "is over (it went in)");
     }
@@ -290,7 +303,7 @@ public sealed class LoopVerbTests : IDisposable
         No("rule --id credit --in --because \"what is left misleads nobody\"", "only the Framework lead");
         _loops.Role = "coordinator";
         Assert.Contains("is not proved", Ok("rule --id credit --in --because \"what is left misleads nobody\""));
-        Ok("in --id credit");
+        Ok("in --id credit --doubt \"half are wrong | the bill's last line\"");
     }
 
     /// <summary>A loop is the same for any app: nothing the tool says names one, or what one of them reads.</summary>
@@ -298,7 +311,7 @@ public sealed class LoopVerbTests : IDisposable
     public void NoWordNamesAnApp()
     {
         var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Source())!, "..", "Kor.Operations.Framework", "Loop"));
-        var words = string.Join("\n", Directory.GetFiles(root, "*.cs").SelectMany(File.ReadAllLines).Where(l => !l.TrimStart().StartsWith("///")));
+        var words = string.Join("\n", Directory.GetFiles(root, "*.cs").SelectMany(File.ReadAllLines));
         Assert.Contains("kor loop", words);
         words = words.Replace("System.ComponentModel", "");
         foreach (var w in new[] { "draft", "drawing", "engineer", "model", "revit", "etabs", "slab", "building" }) Assert.DoesNotContain(w, words, StringComparison.OrdinalIgnoreCase);
