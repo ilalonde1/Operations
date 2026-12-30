@@ -297,7 +297,7 @@ public static class SessionCapture
                       (age.NeverSaved ? $"never saved, session started {minutes} min ago" : $"was last saved {minutes} min ago") +
                       $" - save it: C:/KOR-Operations/kor/kor.exe state --module \"{module ?? "<module>"}\" --file <file>");
         }
-        if (commits.Count == 0) return string.Join("\n", lines);
+        if (commits.Count == 0) return Asked();
         lines.Add($"kor capture-check: {commits.Count} commit(s) since you last recorded - record what each one taught you before you stop (asked once).");
         foreach (var c in commits)
         {
@@ -311,8 +311,16 @@ public static class SessionCapture
         lines.Add($"  C:/KOR-Operations/kor/kor.exe record --session {session} --module {first.Module} --kind finding|decision|dead-end|lesson " +
                   $"--name <short-slug> --says \"<what it taught>\" --source git:{path}@{Short(first.Commit, 10)} --dir <the {first.Repo ?? first.Module} checkout>");
         lines.Add("A lesson names its check (--check row:N|check:N|<hook or test path>, row 1997); an issue is written with `kor issue` (it needs its check). If the commit taught nothing new, stopping again is allowed.");
-        return string.Join("\n", lines);
+        return Asked();
+
+        string Asked() => lines.Count == 0 ? "" : string.Join("\n", lines) + "\n" + MethodAsk(session);
     }
+
+    /// <summary>Ian's plan page piece 7 (#168033): the one sentence on methods. It joins an ask that is made anyway and never
+    /// makes one: <see cref="Check"/> decides to stop a turn before any text is built.</summary>
+    public static string MethodAsk(string session) =>
+        "Did you have to work out how to do something others will need? Record it: C:/KOR-Operations/kor/kor.exe record " +
+        $"--session {session} --module Office --kind reference --name how-to-<what> --says \"<how it is done>\" --source run:<event id>|git:<path>@<sha>";
 
     private static (string Subject, List<string> Paths) SubjectAndPaths(StoredEvent c)
     {

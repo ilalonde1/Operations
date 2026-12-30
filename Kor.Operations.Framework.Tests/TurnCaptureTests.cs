@@ -423,6 +423,9 @@ public class TurnAskLiveTests
         var reason = Block(Stop(db, s, t).Out)!;
         Assert.Contains("record what it found (kor record ...), or say in one line why there is nothing", reason);
         Assert.Contains("- a failed run: gate fail: plot_dim_text_check.py a.pdf", reason);
+        Assert.EndsWith("\n" + SessionCapture.MethodAsk(s), reason);   // the method: once, last, in an ask that is made anyway
+        Assert.Equal(2, reason.Split("Did you have to work out how").Length);
+        Assert.Equal("", SessionCapture.Reason(Array.Empty<StoredEvent>(), s));   // it makes no ask of its own
         var ask = Assert.Single(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
         Assert.Contains("\"failed-run\"", ask.Detail);
         Assert.Equal("", Stop(db, s, t).Out);                 // asked already in this turn: allowed, whatever else holds
