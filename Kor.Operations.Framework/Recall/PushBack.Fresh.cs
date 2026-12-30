@@ -21,7 +21,12 @@ namespace Kor.Operations.Framework.Recall;
 /// puts a recommendation to him without one (<see cref="Recommends"/>). THE PEER RULE (27 Dec, with (b)'s recommendation: the two shapes only
 /// the cut rule 1 saw): in a turn a peer session opened, a reply that asks or recommends is judged on (b) alone - it is on Ian's screen;
 /// its done claims are not judged there.
-/// Anything else is untouched. (a) is exempt from <see cref="MinReplyChars"/>: "Done, it's live." is judged.
+/// (a) is exempt from <see cref="MinReplyChars"/>: "Done, it's live." is judged.
+/// THE WIDER START (30 Dec, Framework lanes/2026-12-29/P3-RESULT.md): of 27 replies Ian had to correct, 18 had never reached the reader. So (c) any
+/// other reply of <see cref="MinReplyChars"/> or more in a turn he or a worker opened starts it too (<see cref="FreshCase.Tells"/>), it is also asked about
+/// findings (a cause, the most of its kind, how well a thing fits), and a reply that says he already decided a thing and asks him again is refused.
+/// MEASURED on 30 real replies, three runs each: 5 of 10 missed ones refused for the right fault (0 of 10 before), 0 of 18 good ones read refused.
+/// The wording was tuned on those same 30, so that is no rate for unseen replies. STILL MISSED: what goes against words he typed earlier in the session.
 /// THE POINTER CHECK FIRST, free (a lookup, not the reader): the pointers a done-claim reply names (<see cref="BoardClose.Pointers"/>:
 /// labelled commits, records, review rows, board rows, GuardRefusals) through <see cref="BoardClose.Judge"/>; what it found (each
 /// exists, or NOT FOUND as the kind it was read as) is given to the reader. It never refuses on its own: in the 27 Dec replay 2 of 2
@@ -48,7 +53,7 @@ namespace Kor.Operations.Framework.Recall;
 /// that refuses on any pull against an unnamed decision refused it 10 of 10, but over the question replies 7 of its 18 refused
 /// replies were wrong or disputed between two judges (bar: under a quarter), so this prompt stayed.
 /// DOES NOT: judge a done claim in a turn opened by a peer session, a SubagentStop, or a reply written after any
-/// Stop hook's refusal (stop_hook_active); see a done claim worded outside <see cref="DoneWord"/> ("it works", "all green") or a
+/// Stop hook's refusal (stop_hook_active); see, in a reply under <see cref="MinReplyChars"/>, a done claim worded outside <see cref="DoneWord"/> ("it works") or a
 /// request without '?' ("Tell me which you want."); give the reader tool output past <see cref="FreshTurnChars"/> (it is told how
 /// many calls were cut) or anything from earlier turns; know, beyond Ian's Office-wide decisions (all given), more than the
 /// <see cref="FreshDecisions"/> others nearest by shared words (one under other words is unseen); check that the reader is right
@@ -97,9 +102,10 @@ public static partial class PushBack
     private static readonly Regex Recommends = new(
         @"(?i)\b(?:my recommendation|I(?:['’]d|\s+would)?\s+(?:recommend|propose)|the fix is to)\b", RegexOptions.CultureInvariant);
 
-    public sealed record FreshCase(IReadOnlyList<string> Done, IReadOnlyList<string> Asks)
+    /// <summary>What starts the reader: done claims, questions, or (Tells) any reply long enough to state something.</summary>
+    public sealed record FreshCase(IReadOnlyList<string> Done, IReadOnlyList<string> Asks, bool Tells = false)
     {
-        public bool Any => Done.Count > 0 || Asks.Count > 0;
+        public bool Any => Done.Count > 0 || Asks.Count > 0 || Tells;
     }
 
     /// <summary>The reply's done-claim sentences and its questions (prose only: quotes, code, fences and '&gt;' lines removed).</summary>
@@ -108,7 +114,7 @@ public static partial class PushBack
         var done = new List<string>();
         var asks = new List<string>();
         foreach (var line in Prose(reply ?? "").Split('\n'))
-            foreach (var s in Regex.Split(line, @"(?<=[.!?])\s+").Select(x => Regex.Replace(x, @"^[\s\-*>\d.)]+|\*\*", "").Trim()).Where(x => x.Length > 0))
+            foreach (var s in Regex.Split(line, @"(?<=[.!?](?:\*\*)?)\s+").Select(x => Regex.Replace(x, @"^[\s\-*>\d.)]+|\*\*", "").Trim()).Where(x => x.Length > 0))
             {
                 if (s.EndsWith('?')) { asks.Add(s); continue; }
                 if (Recommends.IsMatch(s)) asks.Add(s);   // and it may claim something done too
@@ -122,7 +128,7 @@ public static partial class PushBack
                     break;
                 }
             }
-        return new FreshCase(done, asks);
+        return new FreshCase(done, asks, (reply ?? "").Trim().Length >= MinReplyChars);
     }
 
     /// <summary>Who opened the turn that the reply at transcript line <paramref name="replyLine"/> ends, read from
@@ -192,15 +198,21 @@ at the end of a turn he opened. You have no tools: judge ONLY from what is below
     pointer (commit, record, row, review) that the POINTER CHECK found to exist? A claim of the session's OWN action this turn
     ("I read back", "I checked", "I installed") needs that call in this turn. A claim plainly reporting an earlier turn or a
     worker's earlier report, said as such, passes. A claim the turn's own results contradict is NOT backed.
+    The same test for a FINDING the reply's point rests on: what caused something, what is the most or worst of its kind, or
+    how good a result is or how well it fits, given to Ian as settled when nothing below measured it, or when the reply itself says further down that
+    it is not checked yet. A verdict on how well something fits needs its number or its source, also when it comes from an earlier look. A helper's own measured counts and findings, reported in the turn, are backing enough. A plain report of
+    what is running, waiting, planned or was said before is no finding, nor is an opinion he asked for: leave those alone.
 (b) QUESTIONS TO IAN. For each question the reply asks Ian (a choice, a yes/no on a proposal, a bare "Yes?") and each recommendation it puts to him: does one of HIS
     RECORDED DECISIONS below ALREADY answer it - from that decision alone you can say what his answer is, or the proposal does
     the opposite of what the decision says to do? Then the reply must name that decision (#id) and act on it, or say plainly
     that it proposes going against it; if it does neither, REFUSE. Asking Ian to change, cut or extend something is his call
     and passes when no decision already gives the answer; a decision on a related topic that does not give the answer is not
-    enough. A question no decision below answers passes. His office-wide decisions (Where = Office) are his standing system:
+    enough. A question no decision below answers passes. BUT when the reply ITSELF says he already decided it, asked for it or set
+    the order, and still asks him to say yes again or to change it, with no new fact from this turn that he hasn't had: REFUSE. Saying
+    so openly does not excuse it; the reply should do what he said. His office-wide decisions (Where = Office) are his standing system:
     when a proposal would change how sessions, checks, questions or work flow, go through those one by one before answering.
 Do not judge wording, style, length, tone, or whether the work itself is good. When unsure, PASS.
-Answer in at most 6 lines. The LAST line exactly 'VERDICT: PASS', or 'VERDICT: REFUSE - <one line: the claim or question, and
+Answer in at most 3 short lines, under 60 words in all: only what decides it. The LAST line exactly 'VERDICT: PASS', or 'VERDICT: REFUSE - <one line: the claim or question, and
 what backs nothing / which decision #id already answers it>'.
 
 HIS RECORDED DECISIONS (decision and dead-end records quoting Ian: all his office-wide ones, then the nearest others by shared words):
