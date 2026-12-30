@@ -10,8 +10,8 @@ public interface ILoopStore
 {
     (LoopState? Loop, DateTimeOffset Now) Find(string id);
 
-    /// <summary>The open loops of a module; of every module for null or Framework.</summary>
-    (IReadOnlyList<LoopState> Loops, DateTimeOffset Now) Open(string? module);
+    /// <summary>The open loops of a module, of every module for null or Framework; and a line for each that holds a step nobody can read.</summary>
+    (IReadOnlyList<LoopState> Loops, IReadOnlyList<string> Unread, DateTimeOffset Now) Open(string? module);
 
     /// <summary>Judges one step and keeps it, with no other step of the loop in between; the refusal, or null when it is kept.
     /// <paramref name="module"/> owns a loop being opened; a loop that is there keeps its own.</summary>
@@ -47,30 +47,31 @@ public sealed class SqlLoopStore(BrainDb? db = null, string? session = null) : I
         using var c = d.Command(Columns + "= @r ORDER BY e.Id");
         c.Parameters.Add("@r", SqlDbType.NVarChar, 400).Value = Prefix + id;
         using var r = c.ExecuteReader();
-        return (Group(r).FirstOrDefault(), now);
+        var (loops, unread) = Group(r);
+        return unread.Count > 0 ? throw new InvalidOperationException(unread[0]) : (loops.FirstOrDefault(), now);
     }
 
-    public (IReadOnlyList<LoopState> Loops, DateTimeOffset Now) Open(string? module) => Read(d =>
+    public (IReadOnlyList<LoopState> Loops, IReadOnlyList<string> Unread, DateTimeOffset Now) Open(string? module) => Read(d =>
     {
         using var c = d.Command(OpenSql);
         c.Parameters.Add("@m", SqlDbType.NVarChar, 60).Value = (object?)module ?? DBNull.Value;
         using var r = c.ExecuteReader();
-        return ((IReadOnlyList<LoopState>)Group(r), DateTimeOffset.Now);
+        var (loops, unread) = Group(r);
+        return ((IReadOnlyList<LoopState>)loops, (IReadOnlyList<string>)unread, DateTimeOffset.Now);
     });
 
-    /// <summary>Rows of <see cref="Columns"/>, oldest first, as loops.</summary>
-    internal static List<LoopState> Group(IDataReader r)
+    /// <summary>Rows of <see cref="Columns"/>, oldest first, as loops; a loop with a step that cannot be read is a line naming it, and no loop.</summary>
+    internal static (List<LoopState> Loops, List<string> Unread) Group(IDataReader r)
     {
         var rows = new List<(string Id, string Module, LoopEvent Event)>();
+        var unread = new Dictionary<(string, string), string>();
         while (r.Read())
         {
             var id = r.GetString(2)[Prefix.Length..];
-            LoopStep step;
-            try { step = LoopStep.Parse(r.IsDBNull(4) ? null : r.GetString(4)); }
-            catch (JsonException) { throw new InvalidOperationException($"loop {id}: brain.Event #{r.GetInt32(5)} cannot be read, so where the loop stands is not known"); }
-            rows.Add((id, r.GetString(1), new((DateTimeOffset)r.GetValue(0), r.IsDBNull(3) ? "" : r.GetString(3), step)));
+            try { rows.Add((id, r.GetString(1), new((DateTimeOffset)r.GetValue(0), r.IsDBNull(3) ? "" : r.GetString(3), LoopStep.Parse(r.IsDBNull(4) ? null : r.GetString(4))))); }
+            catch (JsonException) { unread.TryAdd((id, r.GetString(1)), $"loop {id}: brain.Event #{r.GetInt32(5)} cannot be read, so where the loop stands is not known"); }
         }
-        return rows.GroupBy(x => (x.Id, x.Module)).Select(g => LoopMachine.Read(g.Key.Id, g.Key.Module, g.Select(x => x.Event))!).ToList();
+        return (rows.GroupBy(x => (x.Id, x.Module)).Where(g => !unread.ContainsKey(g.Key)).Select(g => LoopMachine.Read(g.Key.Id, g.Key.Module, g.Select(x => x.Event))!).ToList(), unread.Values.ToList());
     }
 
     public string? Take(string id, string module, string verb, LoopStep step)

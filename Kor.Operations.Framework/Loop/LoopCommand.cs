@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Records;
 
 namespace Kor.Operations.Framework.Loop;
 
@@ -22,6 +23,7 @@ public sealed class LoopCommand(ILoopStore store)
         kor loop places --id ID --test-name NAME   (the test over every place this kind can happen)
         kor loop whole  --id ID [--because "..."]   (a round of whole runs, before it is started)
         kor loop prove  --id ID --file PATH --command "score's command for it"   (the job set aside, once)
+        kor loop set-aside --id ID --hash SHA256   (another job, when a try was kept after the last one was opened)
         kor loop rule   --id ID --in|--stop --because "..."   (the Framework lead)
         kor loop in     --id ID --doubt "what | where it is marked"...|--no-doubt [--score-changed "why"] [--dir D]
         The score's command prints one line "SCORE X of Y" and names each job and case. It has 5 minutes: give the call 6.
@@ -35,6 +37,7 @@ public sealed class LoopCommand(ILoopStore store)
         ["attack"] = new[] { "--id", "--answer", "--case" }, ["codex"] = new[] { "--id", "--answer", "--case" },
         ["try"] = new[] { "--id", "--changed", "--undone", "--score-changed", "--dir" }, ["places"] = new[] { "--id", "--test-name" },
         ["whole"] = new[] { "--id", "--because" }, ["prove"] = new[] { "--id", "--file", "--command", "--dir" },
+        ["set-aside"] = new[] { "--id", "--hash" },
         ["rule"] = new[] { "--id", "--in", "--stop", "--because" }, ["in"] = new[] { "--id", "--doubt", "--no-doubt", "--score-changed", "--dir" },
     };
     private static readonly string[] Flags = { "--undone", "--in", "--stop", "--no-doubt" };
@@ -85,7 +88,7 @@ public sealed class LoopCommand(ILoopStore store)
         if (verb == "show" && Get("--id") is null)
         {
             var open = store.Open(Get("--module"));
-            return open.Loops.Count == 0 ? "no open loop" : string.Join("\n", open.Loops.Select(l => LoopMachine.Block(l, open.Now)));
+            return open.Loops.Count + open.Unread.Count == 0 ? "no open loop" : string.Join("\n", open.Loops.Select(l => LoopMachine.Block(l, open.Now)).Concat(open.Unread));
         }
         var id = Need("--id");
         if (!Regex.IsMatch(id, @"\A[a-z0-9][a-z0-9-]{1,39}\z")) throw new ArgumentException("--id is 2 to 40 small letters, digits and hyphens");
@@ -116,7 +119,7 @@ public sealed class LoopCommand(ILoopStore store)
                 var lower = step.Score!.Right < s.Score.Right;
                 Keep(lower || Get("--undone") is not null ? LoopMachine.Undone : LoopMachine.Kept, step, "");
                 return lower && Get("--undone") is null ? throw new Refused(LoopMachine.Lower(step.Score, s.Score) + ": undo it in the code. The try is on record as undone")
-                    : Said($"SCORE {step.Score}, it was {s.Score}: {(Get("--undone") is null ? "kept" : "undone")}");
+                    : Said($"SCORE {step.Score}, it was {LoopMachine.Over(s.Score, step.Score)}: {(Get("--undone") is null ? "kept" : "undone")}");
             case "codex":
                 Judge(LoopMachine.Codex, new() { Says = "GO" });
                 step = Answer();
@@ -124,9 +127,10 @@ public sealed class LoopCommand(ILoopStore store)
                 return Keep(LoopMachine.Codex, step with { Says = says }, $"Codex says {says}");
             case "places": return Keep(LoopMachine.Places, new() { TestName = Get("--test-name") }, "the test over every place is on record");
             case "whole": return Keep(LoopMachine.Whole, new() { Because = Get("--because") }, "a round of whole runs is on record");
+            case "set-aside": return Keep(LoopMachine.SetAside, new() { SetAside = Need("--hash").ToLowerInvariant() }, "another job is set aside, unopened");
             case "prove":
                 var file = Path.GetFullPath(Need("--file"), cwd);
-                step = new() { SetAside = File.Exists(file) ? LoopScore.FileHash(file) : throw new ArgumentException("--file is not there") };
+                step = new() { SetAside = File.Exists(file) ? Freshness.FileSha256(file) : throw new ArgumentException("--file is not there") };
                 Judge(LoopMachine.Prove, step);
                 ScoreFile(Need("--command"), null);
                 step = Scored(step, Need("--command"), Array.Empty<string>());   // neither its name nor its command is kept

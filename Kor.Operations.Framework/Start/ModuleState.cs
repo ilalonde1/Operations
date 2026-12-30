@@ -83,8 +83,8 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
     /// <summary>The module's open loops (all modules' for Framework), as <see cref="Loop.LoopMachine"/> reads their steps.</summary>
     public IReadOnlyList<Loop.LoopState> Loops { get; init; } = Array.Empty<Loop.LoopState>();
 
-    /// <summary>Why the loops could not be read; the rest of the page stands without them.</summary>
-    public string? LoopsUnread { get; init; }
+    /// <summary>A line for each loop that holds a step nobody can read; the others are in <see cref="Loops"/>.</summary>
+    public IReadOnlyList<string> LoopsUnread { get; init; } = Array.Empty<string>();
 
     /// <summary>Resolutions <see cref="Record"/> wrote at this start (after the read: not among <see cref="Records"/>).</summary>
     public int ResolvedAtStart { get; init; }
@@ -193,10 +193,7 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
             jobs.Add(Jobs.JobStore.Line(r.GetInt32(0), r.GetString(1), r.GetString(2),
                 r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4), r.GetString(5), r.GetString(6)));
         r.NextResult();
-        IReadOnlyList<Loop.LoopState> loops = Array.Empty<Loop.LoopState>();
-        string? loopsUnread = null;
-        try { loops = Loop.SqlLoopStore.Group(r); }
-        catch (InvalidOperationException e) { loopsUnread = e.Message; }
+        var (loops, loopsUnread) = Loop.SqlLoopStore.Group(r);
         StartTrace.Mark("batch read");
         var verdicts = fresh.Rows.Where(x => x.Verdict != Verdict.Unverifiable)
                             .ToDictionary(x => x.Id, x => x.Verdict == Verdict.Current ? "current" : "stale");

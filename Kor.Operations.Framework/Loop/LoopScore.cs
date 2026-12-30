@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Kor.Operations.Framework.Records;
 
 namespace Kor.Operations.Framework.Loop;
 
@@ -10,7 +11,7 @@ namespace Kor.Operations.Framework.Loop;
 /// runs in the loop's folder, exits 0 inside <see cref="Most"/> and prints one line "SCORE X of Y". The hash kept is of the file that
 /// holds the score's rules: the command's own file, or the one --score-file names; for a project, its .cs and .csproj files.
 /// DOES NOT SEE: a script that prints a fixed line; the files a script calls or reads; what a built .exe or .dll was built from (name
-/// its source with --score-file). A score over <see cref="Most"/> is refused, not left running: a score takes about a minute.
+/// its source with --score-file). The command is split by IssueCheck.SplitArgs: "" is handed on as an empty argument, and names no file. A score over <see cref="Most"/> is refused, not left running: a score takes about a minute.
 /// </summary>
 public static class LoopScore
 {
@@ -22,13 +23,10 @@ public static class LoopScore
 
     public sealed record Ran(Score? Score, string? Why, string Output);
 
-    /// <summary>The command's words: "double quotes" hold a word together, a backslash is a backslash.</summary>
-    private static List<string> Words(string command) => Regex.Matches(command, @"(?:""[^""]*""|[^\s""])+", RegexOptions.None, T).Select(m => m.Value.Replace("\"", "", StringComparison.Ordinal)).ToList();
-
     /// <summary>The file the command runs, or null when it names none that is there.</summary>
     public static string? FileOf(string command, string dir)
     {
-        var words = Words(command);
+        var words = IssueCheck.SplitArgs(command);
         if (words.Count == 0) return null;
         var hosted = Hosts.Contains(Path.GetFileNameWithoutExtension(words[0]).ToLowerInvariant());
         foreach (var w in hosted ? words.Skip(1).TakeWhile(w => !Inline.IsMatch(w)) : words.Take(1))
@@ -45,45 +43,38 @@ public static class LoopScore
         var files = folder is null ? new[] { file } : Directory.EnumerateFiles(folder, "*.cs*", SearchOption.AllDirectories)
             .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".cs" or ".csproj" && !Path.GetRelativePath(folder, f).Split('\\', '/').Any(p => p is "bin" or "obj")).Order(StringComparer.Ordinal).ToArray();
         using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var f in files) using (var s = File.OpenRead(f)) h.AppendData(SHA256.HashData(s));
+        foreach (var f in files) h.AppendData(Encoding.ASCII.GetBytes(Freshness.FileSha256(f)));
         return Convert.ToHexString(h.GetHashAndReset()).ToLowerInvariant();
-    }
-
-    /// <summary>The SHA-256 of a file's bytes, as Get-FileHash gives it.</summary>
-    public static string FileHash(string file)
-    {
-        using var s = File.OpenRead(file);
-        return Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant();
     }
 
     public static Ran Run(string command, string dir, TimeSpan? most = null)
     {
-        var words = Words(command);
+        var words = IssueCheck.SplitArgs(command);
         var start = new ProcessStartInfo(File.Exists(Path.GetFullPath(words[0], dir)) ? Path.GetFullPath(words[0], dir) : words[0])
             { WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (var w in words.Skip(1)) start.ArgumentList.Add(w);
-        var text = new StringBuilder();
-        void Keep(string? line) { if (line is not null) lock (text) text.AppendLine(line); }
+        var limit = most ?? Most;
+        string output;
         int exit;
         try
         {
             using var p = Process.Start(start)!;
             p.StandardInput.Close();
-            p.OutputDataReceived += (_, e) => Keep(e.Data);
-            p.ErrorDataReceived += (_, e) => Keep(e.Data);
-            p.BeginOutputReadLine();
-            p.BeginErrorReadLine();
-            if (!p.WaitForExit((int)(most ?? Most).TotalMilliseconds))
+            var streams = new[] { p.StandardOutput.ReadToEndAsync(), p.StandardError.ReadToEndAsync() };
+            var clock = Stopwatch.StartNew();
+            if (!p.WaitForExit((int)limit.TotalMilliseconds))
             {
                 p.Kill(entireProcessTree: true);
-                return new(null, $"the score did not end in {(most ?? Most).TotalMinutes:0.#} minutes and was stopped; a score takes about a minute, over saved inputs", "");
+                return new(null, $"the score did not end in {limit.TotalMinutes:0.#} minutes and was stopped; a score takes about a minute, over saved inputs", "");
             }
-            p.WaitForExit();
+            // a program it started can hold its output open after it ended: that wait has the same limit, and two seconds at least
+            var left = limit - clock.Elapsed;
+            if (!Task.WaitAll(streams, left < TimeSpan.FromSeconds(2) ? TimeSpan.FromSeconds(2) : left))
+                return new(null, "the score's command ended, but a program it started still holds its output, so it cannot be read whole", "");
+            output = streams[0].Result + "\n" + streams[1].Result;
             exit = p.ExitCode;
         }
         catch (System.ComponentModel.Win32Exception e) { return new(null, "the score's command could not start: " + e.Message, ""); }
-        string output;
-        lock (text) output = text.ToString();
         var tail = output.Trim() is { Length: > 0 } t ? (t.Length > 300 ? "..." + t[^300..] : t).ReplaceLineEndings(" ") : "it printed nothing";
         if (exit != 0) return new(null, $"the score's command failed (exit {exit}): {tail}", output);
         var found = Line.Matches(output);

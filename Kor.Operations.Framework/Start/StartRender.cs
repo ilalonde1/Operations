@@ -650,10 +650,10 @@ public static partial class StartRender
     /// short. No open loop: nothing printed, the page is byte for byte the one before.</summary>
     private static string Loops(ModuleState s, int level)
     {
-        if (s.LoopsUnread is not null) return "OPEN LOOPS: NOT READ - " + s.LoopsUnread;
-        if (s.Loops.Count == 0) return "";
+        if (s.Loops.Count + s.LoopsUnread.Count == 0) return "";
         return string.Join("\n", s.Loops.Select(l => level == 0 ? Loop.LoopMachine.Block(l, s.ReadAt) : $"LOOP {l.Id} ({l.Module}): {l.Score}, pass mark {l.Pass}; next: {Loop.LoopMachine.Next(l, s.ReadAt).Next}")
-            .Prepend($"OPEN LOOPS ({s.Loops.Count}) - one kind of mistake each, worked only through kor loop:"));
+            .Concat(s.LoopsUnread.Select(l => "NOT READ - " + l))
+            .Prepend($"OPEN LOOPS ({s.Loops.Count + s.LoopsUnread.Count}) - one kind of mistake each, worked only through kor loop:"));
     }
 
     /// <summary>A JobStore.Line without its trailing "  (input ...; owner ...)" tail: the name and command stay whole.</summary>

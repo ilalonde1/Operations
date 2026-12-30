@@ -52,7 +52,7 @@ public sealed record LoopEvent(DateTimeOffset At, string Verb, LoopStep Step);
 /// <summary>Where a loop stands, worked out from its events alone (<see cref="LoopMachine.Read"/>). Nothing here is stored.</summary>
 public sealed record LoopState(string Id, string Module)
 {
-    /// <summary>The opening step; its command, folder, jobs, pass mark and the hash of the job set aside never change.</summary>
+    /// <summary>The opening step; its command, folder, jobs and pass mark never change.</summary>
     public LoopStep Opened { get; init; } = new();
     public string? ScoreHash { get; init; }
     /// <summary>The score of the code as it is kept.</summary>
@@ -68,7 +68,12 @@ public sealed record LoopState(string Id, string Module)
     public int Holds { get; init; }
     public string? EveryPlaceTest { get; init; }
     public int WholeRuns { get; init; }
+    /// <summary>The hash of the job set aside now, and of each one opened: none is opened twice.</summary>
+    public string? SetAside { get; init; }
+    public string[] JobsOpened { get; init; } = Array.Empty<string>();
+    /// <summary>What the job set aside scored, null while it is unopened; <see cref="ProofStale"/> = a try was kept after it.</summary>
     public Score? Proof { get; init; }
+    public bool ProofStale { get; init; }
     public bool RuledIn { get; init; }
     /// <summary>"in" or "rule-stop" once the loop is over.</summary>
     public string? Closed { get; init; }
@@ -85,7 +90,7 @@ public sealed record LoopState(string Id, string Module)
 /// WHAT IT REFUSES, each because it would have stopped a real waste or fault in one of two loops of 29 Dec 2026 (LoopReplayTests names
 /// it), besides the parts of open and in: a try before Codex attacked the score; a try with a case of Codex's not in the score; keeping
 /// a lower score; a try after a second HOLD with no test over every place; a second round of whole runs with no reason; opening the
-/// job set aside before the pass mark or twice; everything but a ruling at the clock's limit.
+/// job set aside before the pass mark or twice, or standing on its result after a later try was kept; everything but a ruling at the clock's limit.
 /// Codex's word is advice: a HOLD does not refuse in.
 ///
 /// DOES NOT SEE: whether the kind is really one kind; whether the cases named are all of Codex's; whether a case the score prints is
@@ -98,7 +103,7 @@ public static class LoopMachine
     /// <summary>Half a working day, from the first try.</summary>
     public static readonly TimeSpan Limit = new(4, 30, 0);
     public const string Open = "open", Attack = "attack", Kept = "kept", Undone = "undone", Codex = "codex", Places = "places", Whole = "whole",
-        Prove = "prove", RuleIn = "rule-in", RuleStop = "rule-stop", In = "in";
+        Prove = "prove", SetAside = "set-aside", RuleIn = "rule-in", RuleStop = "rule-stop", In = "in";
 
     /// <summary>"95%" or "34 of 34" as a share, or null when it is neither.</summary>
     private static (decimal Right, decimal Of)? Mark(string? pass)
@@ -137,15 +142,23 @@ public static class LoopMachine
                 : step.Says == "HOLD" && step.Cases is null ? "a HOLD's cases join the score: name each as the score will print it, --case \"...\"" : null,
             Places => None(step.TestName) ? "name the test over every place this kind can happen: --test-name NAME" : null,
             Whole => s.WholeRuns > 0 && None(step.Because) ? $"whole runs are made once, at the end, and this loop has had {s.WholeRuns}; another round needs its reason: --because \"...\"" : null,
-            Prove => s.Proof is not null ? $"the job set aside was opened already and scored {s.Proof}; it is opened once"
-                : step.SetAside != s.Opened.SetAside ? "this is not the job that was set aside: its hash is another"
+            SetAside => !IsHash(step.SetAside) ? "give the job's SHA-256, never its name: --hash HASH"
+                : s.JobsOpened.Contains(step.SetAside) ? "this job was opened before; set aside one that never was"
+                : s.Proof is null || !s.ProofStale ? "the job set aside still stands: another is set aside only when a try was kept after it was opened" : null,
+            Prove => s.JobsOpened.Contains(step.SetAside) ? "this job was opened already; a job is opened once"
+                : step.SetAside != s.SetAside ? "this is not the job that was set aside: its hash is another"
                 : !s.PassMet && !s.RuledIn ? $"the score is {s.Score} and the pass mark {s.Pass}; the job set aside stays unopened until the mark is met" : null,
             In => RefusesIn(s, step),
             _ => null,
         };
     }
 
-    public static string Lower(Score got, Score best) => $"it scored {got} and what is kept scored {best}";
+    /// <summary>What is kept, counted over the cases a later run had: a case that joined since counts as not right yet.</summary>
+    public static Score Over(Score kept, Score? run) => run is not null && run.Of >= kept.Right ? kept with { Of = run.Of } : kept;
+
+    public static string Lower(Score got, Score best) => $"it scored {got} and what is kept scored {Over(best, got)}";
+
+    private static bool IsHash(string? s) => s is { Length: 64 } && s.All(char.IsAsciiHexDigit);
 
     private static string? ScoreChanged(LoopState s, LoopStep step) => step.ScoreHash == s.ScoreHash || !None(step.ScoreWhy) ? null
         : "the score's file is not the one it was; say why it changed: --score-changed \"...\"";
@@ -154,22 +167,27 @@ public static class LoopMachine
         None(o.Kind) ? "name the ONE kind of mistake: --kind \"...\""
         : (o.Jobs ?? Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase).Count() < 2 ? "a score is over at least 2 jobs: --jobs A,B"
         : Mark(o.Pass) is null ? "fix the pass mark before the first try: --pass 95% or --pass \"34 of 34\""
-        : o.SetAside is not { Length: 64 } hash || !hash.All(char.IsAsciiHexDigit) ? "set one job aside unopened and give its SHA-256, never its name: --set-aside HASH"
+        : !IsHash(o.SetAside) ? "set one job aside unopened and give its SHA-256, never its name: --set-aside HASH"
         : o.Missing is { Length: > 0 } m ? $"the score's output does not name the job(s) {Quoted(m)}, so it is not shown to be over them" : null;
 
+    /// <summary>The pass mark, the drop and --no-doubt go by the score that was just run; what goes by it waits for that run.</summary>
     private static string? RefusesIn(LoopState s, LoopStep step)
     {
+        var score = step.Score;
         if (!s.RuledIn)
         {
-            if (!s.PassMet) return $"the score is {s.Score} and the pass mark {s.Pass}; it goes in at the mark or on the lead's ruling";
+            if (score is not null && !Meets(score, s.Pass)) return $"the score is {score} and the pass mark {s.Pass}; it goes in at the mark or on the lead's ruling";
             if (s.Proof is null) return $"the job set aside has no result yet: kor loop prove --id {s.Id} --file PATH --command \"...\"";
+            if (s.ProofStale) return $"the job set aside was opened before the last kept try, so its result is of other code: set another aside, kor loop set-aside --id {s.Id} --hash SHA256";
             if (!Meets(s.Proof, s.Pass)) return $"the job set aside scored {s.Proof}, under the pass mark {s.Pass}; only the lead's ruling takes it in";
         }
+        if (ScoreChanged(s, step) is { } changed) return changed;
+        if (score is not null && score.Right < s.Score.Right) return $"the score dropped: {Lower(score, s.Score)}";
         if (step.Doubts is null) return "say every doubt that is left and where its reader sees it marked: --doubt \"what | where\", or --no-doubt";
         if (step.Doubts.FirstOrDefault(d => d.Split('|') is not [var what, var where] || None(what) || None(where)) is { } bad) return $"a doubt says what and where it is marked, \"what | where\"; this one does not: \"{bad}\"";
-        if (step.Doubts.Length == 0 && (s.Score.Right < s.Score.Of || s.Proof is { } p && p.Right < p.Of || s.Owed.Length > 0))
-            return $"there is doubt left: the score is {s.Score}{(s.Proof is null ? "" : $", the job set aside {s.Proof}")}{(s.Owed.Length == 0 ? "" : $", and the score does not carry {Quoted(s.Owed)}")}; say it: --doubt \"what | where\"";
-        return ScoreChanged(s, step) ?? (step.Score is { } got && got.Right < s.Score.Right ? $"the score dropped: {Lower(got, s.Score)}" : null);
+        if (score is not null && step.Doubts.Length == 0 && (score.Right < score.Of || s.Proof is { } p && p.Right < p.Of || s.Owed.Length > 0))
+            return $"there is doubt left: the score is {score}{(s.Proof is null ? "" : $", the job set aside {s.Proof}")}{(s.Owed.Length == 0 ? "" : $", and the score does not carry {Quoted(s.Owed)}")}; say it: --doubt \"what | where\"";
+        return null;
     }
 
     public static LoopState? Read(string id, string module, IEnumerable<LoopEvent> events) => events.Aggregate((LoopState?)null, (s, e) => After(s, id, module, e));
@@ -180,14 +198,15 @@ public static class LoopMachine
         var (s, d) = (before ?? new LoopState(id, module), e.Step);
         return e.Verb switch
         {
-            Open => s with { Opened = d, ScoreHash = d.ScoreHash, Score = d.Score ?? s.Score },
+            Open => s with { Opened = d, ScoreHash = d.ScoreHash, Score = d.Score ?? s.Score, SetAside = d.SetAside },
             Attack => s with { Attacked = true, Owed = Join(s.Owed, d.Cases) },
-            Kept => s with { FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, Kept = s.Kept + 1, Score = d.Score ?? s.Score, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
-            Undone => s with { FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
+            Kept => s with { FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, Kept = s.Kept + 1, Score = d.Score ?? s.Score, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>(), ProofStale = s.Proof is not null },
+            Undone => s with { Score = Over(s.Score, d.Score), FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
             Codex => s with { Codex = d.Says, Holds = s.Holds + (d.Says == "HOLD" ? 1 : 0), Owed = Join(s.Owed, d.Cases) },
             Places => s with { EveryPlaceTest = d.TestName },
             Whole => s with { WholeRuns = s.WholeRuns + 1 },
-            Prove => s with { Proof = d.Score },
+            Prove => s with { Proof = d.Score, ProofStale = false, JobsOpened = Join(s.JobsOpened, d.SetAside is null ? null : new[] { d.SetAside }) },
+            SetAside => s with { SetAside = d.SetAside, Proof = null, ProofStale = false },
             RuleIn => s with { RuledIn = true },
             RuleStop or In => s with { Closed = e.Verb },
             _ => s,
@@ -208,6 +227,7 @@ public static class LoopMachine
             : s.Holds >= 2 && s.EveryPlaceTest is null ? ("held twice", "one test over every place it can happen, then " + Do("places", "--test-name NAME"))
             : !s.PassMet || s.Owed.Length > 0 ? ("quick tries", owed + "change one thing, then " + Do("try", "--changed \"...\""))
             : s.Proof is null ? ("the proof", "open the job set aside, once: " + Do("prove", "--file PATH --command \"...\""))
+            : s.ProofStale ? ("the proof is stale", "set another job aside, unopened: " + Do("set-aside", "--hash SHA256"))
             : !Meets(s.Proof, s.Pass) ? ("the proof failed", "the Framework lead rules: " + Do("rule", "--in|--stop --because \"...\""))
             : ("ready", (s.WholeRuns == 0 ? "whole runs, once (" + Do("whole") + "), then " : "") + Do("in", "--doubt \"what | where it is marked\"|--no-doubt"));
     }
@@ -220,7 +240,7 @@ public static class LoopMachine
             : PastLimit(s, now) ? $"none, it ran out at {Clock(first + Limit)}" : $"{Span(first + Limit - now)} (first try {Clock(first)})";
         return $"LOOP {s.Id} ({s.Module}): {s.Opened.Kind?.ReplaceLineEndings(" ")}\n"
             + $"  score: {s.Score}; pass mark {s.Pass}, that is {Needs(s.Score.Of, s.Pass)}{(s.PassMet ? ", met" : "")}\n"
-            + $"  step: {step}; {s.Tries} tries, {s.Kept} kept, {s.WholeRuns} whole runs, Codex {(s.Codex is null ? "not asked" : $"{s.Codex}, {s.Holds} HOLDs")}\n"
+            + $"  step: {step}; {s.Tries} tries, {s.Kept} kept, {s.WholeRuns} whole runs, Codex {(s.Codex is null ? "not asked" : $"{s.Codex}, {s.Holds} HOLDs")}; job set aside {(s.Proof is null ? "unopened" + (s.JobsOpened.Length == 0 ? "" : $" (job {s.JobsOpened.Length + 1})") : $"scored {s.Proof}{(s.ProofStale ? ", STALE: a try was kept after it" : "")}")}\n"
             + $"  time left: {time}\n"
             + $"  next: {next}";
     }
