@@ -79,7 +79,8 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     a program reads, measures or judges something, to cure a KIND of mistake. It must name four things: its SCORE (a count, X of
     Y, taken before the change), its PASS MARK (fixed before the first try), the JOB SET ASIDE (not opened until the end) and the
     OUTSIDE CHECK (Codex, or a person who did not make the fix). Named means it is in the text, or in a file the text points to
-    for it. If one is missing, the verdict is 'VERDICT: CHANGE - loop: name <what is missing>', naming each one missing. It passes
+    for it. If one is missing, the verdict is 'VERDICT: CHANGE - loop: name <what is missing>', naming each one missing, and says
+    that the way on is `kor loop open` (kor loop --help). It passes
     without them when it says in one line why the loop does not fit: a typo, a crash with one cause, or a mend whose tests come
     from a finished review, which it names. Never ask this of a text that only reads, counts, looks, runs, installs, moves or
     writes documents, nor of a new feature that cures no mistake;
