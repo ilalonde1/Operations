@@ -95,6 +95,7 @@ public sealed class PushBackLogTests : IDisposable
     [InlineData("did:ABCD", "RULE 3 did")]
     [InlineData("searched:ABCD", "RULE 4 searched")]
     [InlineData("routed:ABCD", "RULE 7 routed")]
+    [InlineData("handover:ABCD", "RULE 9 handover text")]
     [InlineData("other", "push-back other")]
     [InlineData(null, "push-back (no key)")]
     public void EachRuleIsNamedByItsKey(string? key, string rule) => Assert.Equal(rule, PushBack.RuleOf(key));

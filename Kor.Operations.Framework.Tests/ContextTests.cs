@@ -723,7 +723,7 @@ public class ContextTests
         Assert.True(d.Deny, d.Why);
         Assert.Contains(ContextGuard.StopMarker, d.Say);
         Assert.Contains("kor state --module Operations", d.Say);
-        Assert.Contains("Tell Ian in one plain line", d.Say);
+        Assert.Contains("give him the text to paste into the fresh session, whole, in the same message", d.Say);
     }
 
     [Theory]
@@ -770,7 +770,7 @@ public class ContextTests
         Assert.True(work.Deny);
         Assert.Contains("Report to your lead now with SendMessage", work.Say);
         Assert.DoesNotContain("Tell Ian", work.Say);
-        Assert.Contains("Tell Ian in one plain line that this session has stopped for a fresh start", AtStop("Bash", "dotnet build").Say);
+        Assert.Contains("Tell Ian that this session has stopped for a fresh start", AtStop("Bash", "dotnet build").Say);
     }
 
     [Fact]

@@ -229,8 +229,14 @@ public static partial class Program
     /// row under <paramref name="guard"/> - not with --no-log, as kor enforce's guards; the block stands whether or not it is logged.</summary>
     private static void BlockStop(Options o, PushBack.Verdict v, string guard, string? session, string? cwd, TextWriter output, BrainDb? board, string hookErrorLog)
     {
-        AddLedger(session, "refuse ", new[] { v.Key! });
         output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = v.Reason }, RecallJson));
+        LogStop(o, v, guard, session, cwd, board, hookErrorLog);
+    }
+
+    /// <summary>The ledger line and the GuardRefusal row of one Stop refusal, without its block.</summary>
+    private static void LogStop(Options o, PushBack.Verdict v, string guard, string? session, string? cwd, BrainDb? board, string hookErrorLog)
+    {
+        AddLedger(session, "refuse ", new[] { v.Key! });
         if (o.Get("--no-log") is not null) return;
         try
         {

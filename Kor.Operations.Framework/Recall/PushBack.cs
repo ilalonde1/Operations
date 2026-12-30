@@ -43,7 +43,7 @@ public static partial class PushBack
     public const string GuardName = "kor-push-back";
 
     /// <summary>The GuardRefusal Rule of a refusal, from its key's prefix: "RULE 1 decided", "RULE 2 seen", "RULE 3 did", "RULE 4
-    /// searched", "RULE 7 routed"; a key of no known shape is named as itself.</summary>
+    /// searched", "RULE 7 routed", "RULE 8 fresh reader", "RULE 9 handover text"; a key of no known shape is named as itself.</summary>
     public static string RuleOf(string? key) => (key ?? "").Split(':')[0] switch
     {
         "record" => "RULE 1 decided (" + key + ")",
@@ -52,6 +52,7 @@ public static partial class PushBack
         "searched" => "RULE 4 searched",
         "routed" => "RULE 7 routed",
         "fresh" => "RULE 8 fresh reader",
+        "handover" => "RULE 9 handover text",
         _ => "push-back " + (key ?? "(no key)"),
     };
 

@@ -231,8 +231,8 @@ public static class ContextGuard
         var m = string.IsNullOrWhiteSpace(module) ? "<module>" : module;
         if (handoverWritten)
             return head + "The handover is written (kor state and the HANDOVER.md edit are on record). Commit it if not yet committed " +
-                   "(git add docs/HANDOVER.md && git commit docs/HANDOVER.md -m ...; no push), then tell Ian in one plain line that this session has stopped for a fresh " +
-                   "start, with its handover written. Ian or the lead starts the fresh session.";
+                   "(git add docs/HANDOVER.md && git commit docs/HANDOVER.md -m ...; no push), then tell Ian that this session has stopped for a fresh start " +
+                   "and give him the text to paste into the fresh session, whole, in the same message. Ian or the lead starts the fresh session.";
         return head + "Write the handover now, and nothing else: " +
                "1. Read docs/HANDOVER.md (or the repo's *HANDOVER*.md) and Edit its STATE NOW block, with times from `date`: FIRST anything LIVE " +
                "(a run, a process, a copy left open, a freeze half-done) with the exact command that finishes it, then what is done, " +
@@ -240,7 +240,7 @@ public static class ContextGuard
                $"2. Write the same block to STATE-NOW.md in your scratchpad and run `kor state --module {m} --file <that file>`. " +
                "3. `kor record` any finding not yet recorded. " +
                "4. `git add docs/HANDOVER.md && git commit docs/HANDOVER.md -m \"handover: ...\"` (no push: the fresh session reviews and pushes). " +
-               "5. Tell Ian in one plain line that this session has stopped for a fresh start, with its handover written, naming anything LIVE. Ian or the lead " +
+               "5. Tell Ian that this session has stopped for a fresh start, naming anything LIVE, and give him the text to paste into the fresh session, whole, in the same message. Ian or the lead " +
                "starts the fresh session - or, for a session that holds a role, run the handover command, which starts and holds for the successor itself: " +
                $"{HandoverCommand} --role <role> --module {m} --state-file <that file> --brief-file <the role's brief> (row 2059). " +
                "Allowed now: Read/Edit/Write of a *HANDOVER*.md or *RESUME*.md (either counts as the handover); Read/Write of STATE-NOW.md in the scratchpad; kor state; kor record; date; " +
