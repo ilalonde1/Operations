@@ -57,7 +57,7 @@ public sealed record LoopState(string Id, string Module)
     public string? ScoreHash { get; init; }
     /// <summary>The score of the code as it is kept.</summary>
     public Score Score { get; init; } = new(0, 0);
-    public DateTimeOffset? FirstTry { get; init; }
+    public DateTimeOffset OpenedAt { get; init; }
     public bool Attacked { get; init; }
     /// <summary>Codex's cases the score has not printed yet.</summary>
     public string[] Owed { get; init; } = Array.Empty<string>();
@@ -100,8 +100,9 @@ public sealed record LoopState(string Id, string Module)
 /// </summary>
 public static class LoopMachine
 {
-    /// <summary>Half a working day, from the first try.</summary>
-    public static readonly TimeSpan Limit = new(4, 30, 0);
+    /// <summary>From open: preparation counts too.</summary>
+    public static readonly TimeSpan Limit = TimeSpan.FromHours(1);
+    public const string LimitSaid = "1 hour from now, preparation included; start with the cases you have; if it doesn't fit, make it smaller";
     public const string Open = "open", Attack = "attack", Kept = "kept", Undone = "undone", Codex = "codex", Places = "places", Whole = "whole",
         Prove = "prove", SetAside = "set-aside", RuleIn = "rule-in", RuleStop = "rule-stop", In = "in";
 
@@ -130,7 +131,7 @@ public static class LoopMachine
         if (verb is RuleIn or RuleStop)
             return step.Role != "coordinator" ? $"only the Framework lead rules; this session's role is {step.Role ?? "not recorded"}" : None(step.Because) ? "a ruling says why: --because \"...\"" : null;
         if (PastLimit(s, now))
-            return $"the clock ran out at {Clock(s.FirstTry!.Value + Limit)}, {Span(Limit)} after the first try. The Framework lead rules first: kor loop rule --id {s.Id} --in|--stop --because \"...\"";
+            return $"no time is left: the clock ran out at {Clock(s.OpenedAt + Limit)}, {Span(Limit)} after the loop was opened. The Framework lead rules first: kor loop rule --id {s.Id} --in|--stop --because \"...\"";
         return verb switch
         {
             Kept or Undone => !s.Attacked ? $"Codex attacks the score before the first try: kor loop attack --id {s.Id} --answer FILE"
@@ -198,10 +199,10 @@ public static class LoopMachine
         var (s, d) = (before ?? new LoopState(id, module), e.Step);
         return e.Verb switch
         {
-            Open => s with { Opened = d, ScoreHash = d.ScoreHash, Score = d.Score ?? s.Score, SetAside = d.SetAside },
+            Open => s with { Opened = d, ScoreHash = d.ScoreHash, Score = d.Score ?? s.Score, SetAside = d.SetAside, OpenedAt = e.At },
             Attack => s with { Attacked = true, Owed = Join(s.Owed, d.Cases) },
-            Kept => s with { FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, Kept = s.Kept + 1, Score = d.Score ?? s.Score, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>(), ProofStale = s.Proof is not null },
-            Undone => s with { Score = Over(s.Score, d.Score), FirstTry = s.FirstTry ?? e.At, Tries = s.Tries + 1, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
+            Kept => s with { Tries = s.Tries + 1, Kept = s.Kept + 1, Score = d.Score ?? s.Score, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>(), ProofStale = s.Proof is not null },
+            Undone => s with { Score = Over(s.Score, d.Score), Tries = s.Tries + 1, ScoreHash = d.ScoreHash, Owed = Array.Empty<string>() },
             Codex => s with { Codex = d.Says, Holds = s.Holds + (d.Says == "HOLD" ? 1 : 0), Owed = Join(s.Owed, d.Cases) },
             Places => s with { EveryPlaceTest = d.TestName },
             Whole => s with { WholeRuns = s.WholeRuns + 1 },
@@ -213,7 +214,7 @@ public static class LoopMachine
         };
     }
 
-    public static bool PastLimit(LoopState s, DateTimeOffset now) => !s.RuledIn && s.FirstTry is { } first && now - first >= Limit;
+    public static bool PastLimit(LoopState s, DateTimeOffset now) => !s.RuledIn && now - s.OpenedAt >= Limit;
 
     /// <summary>The step it is on, in words, and the command that comes next.</summary>
     public static (string Step, string Next) Next(LoopState s, DateTimeOffset now)
@@ -236,8 +237,8 @@ public static class LoopMachine
     public static string Block(LoopState s, DateTimeOffset now)
     {
         var (step, next) = Next(s, now);
-        var time = s.RuledIn ? "the lead ruled" : s.FirstTry is not { } first ? $"{Span(Limit)}, from the first try"
-            : PastLimit(s, now) ? $"none, it ran out at {Clock(first + Limit)}" : $"{Span(first + Limit - now)} (first try {Clock(first)})";
+        var time = s.RuledIn ? "the lead ruled" : PastLimit(s, now) ? $"none, it ran out at {Clock(s.OpenedAt + Limit)}"
+            : $"{Span(s.OpenedAt + Limit - now)} of {Span(Limit)} (opened {Clock(s.OpenedAt)})";
         return $"LOOP {s.Id} ({s.Module}): {s.Opened.Kind?.ReplaceLineEndings(" ")}\n"
             + $"  score: {s.Score}; pass mark {s.Pass}, that is {Needs(s.Score.Of, s.Pass)}{(s.PassMet ? ", met" : "")}\n"
             + $"  step: {step}; {s.Tries} tries, {s.Kept} kept, {s.WholeRuns} whole runs, Codex {(s.Codex is null ? "not asked" : $"{s.Codex}, {s.Holds} HOLDs")}; job set aside {(s.Proof is null ? "unopened" + (s.JobsOpened.Length == 0 ? "" : $" (job {s.JobsOpened.Length + 1})") : $"scored {s.Proof}{(s.ProofStale ? ", STALE: a try was kept after it" : "")}")}\n"

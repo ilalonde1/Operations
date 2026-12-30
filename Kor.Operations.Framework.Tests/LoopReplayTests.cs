@@ -39,12 +39,11 @@ public class LoopReplayTests(Xunit.Abstractions.ITestOutputHelper said)
             "RIGHT: half of the failed try 5 was left in, so the code stood six under its best until 01:11", (M.Undone, Try("6", 170, 193))),
         new("01:08", M.Undone, Try("7: a ring that is a column", 170, 193)),
         new("01:11", M.Kept, Try("8: each pier linked to its own ring", 179, 193)),
-        new("01:58", M.Undone, Try("9: a wall ring as its true rectangle", 174, 193)),
+        new("01:58", M.Undone, Try("9: a wall ring as its true rectangle", 174, 193), "the clock ran out",
+            "RIGHT by the limit: 1 h 11 min after it was opened. It costs a ruling: try 10, four minutes later, was a good one", (M.RuleIn, Lead), (M.Undone, Try("9: a wall ring as its true rectangle", 174, 193))),
         new("02:02", M.Kept, Try("10: a rectangle to the middle of each mitred end", 180, 193)),
-        new("02:36", M.Prove, new() { SetAside = new string('a', 64), Score = new(5, 5) }, "stays unopened until the mark is met",
-            "RIGHT: 180 of 193 is under 95%, and the code went on changing until 19:10 with no unopened job left to prove it on"),
-        new("13:24", M.Codex, Hold("ended clip", "W and W*", "dogleg", "wood walls"), "the clock ran out",
-            "RIGHT: 12 h 35 min after the first try; the lead ruled only at 18:51", (M.RuleIn, Lead), (M.Codex, Hold("ended clip", "W and W*", "dogleg", "wood walls"))),
+        new("02:36", M.Prove, new() { SetAside = new string('a', 64), Score = new(5, 5) }),   // under the mark, which the ruling lifts
+        new("13:24", M.Codex, Hold("ended clip", "W and W*", "dogleg", "wood walls")),
         new("15:18", M.Kept, Try("the mends of 13:42 to 15:18", 180, 193) with { Missing = new[] { "dogleg" } }, "are not in the score",
             "RIGHT: Codex's second round, 26 min, found the dogleg of its first still neither mended nor marked", (M.Kept, Try("the mends", 180, 193))),
         new("16:30", M.Codex, Hold("437 sq ft on L4", "painted opening", "overlapping rings", "95% overlap")),
@@ -67,7 +66,8 @@ public class LoopReplayTests(Xunit.Abstractions.ITestOutputHelper said)
             "RIGHT: Codex's first round found F02 to F05 still silent by inputs nobody had asked for before the mend", (M.Attack, Attack), (M.Kept, Try("F01, F09", 2, 10))),
         new("15:31", M.Kept, Try("F02", 3, 10)), new("15:33", M.Kept, Try("F03", 4, 10)), new("15:34", M.Kept, Try("F04", 5, 10)), new("15:35", M.Kept, Try("F05", 6, 10)),
         new("15:36", M.Kept, Try("F10", 7, 10)), new("15:39", M.Kept, Try("F11, F14", 9, 10)), new("15:53", M.Kept, Try("F08", 10, 10)),
-        new("16:30", M.Codex, Hold("F02", "F03", "F04", "F05")),
+        new("16:30", M.Codex, Hold("F02", "F03", "F04", "F05"), "the clock ran out",
+            "RIGHT: 1 h 09 min after it was opened; three more rounds of Codex followed, and the lead ruled only at 18:12", (M.RuleIn, Lead), (M.Codex, Hold("F02", "F03", "F04", "F05"))),
         new("16:51", M.Kept, Try("the kind and not the case", 10, 10)),
         new("17:08", M.Codex, Hold("F03 wrong document", "F03 later read", "F05 two runs")),
         new("17:16", M.Kept, Try("F03 to F05 again, by kind", 10, 10), "no more case by case",
@@ -99,26 +99,26 @@ public class LoopReplayTests(Xunit.Abstractions.ITestOutputHelper said)
         return stops;
     }
 
-    [Fact] public void TheClipLoopIsStoppedNineTimes() => Assert.Equal(9, Replay(Clip).Count);
-    /// <summary>What kor loop show prints for the clip loop as it stood after its last try of the night, its stops cured.</summary>
+    [Fact] public void TheClipLoopIsStoppedEightTimes() => Assert.Equal(8, Replay(Clip).Count);
+    /// <summary>What kor loop show prints for the clip loop as it stood after its eighth try, its stops cured.</summary>
     [Fact]
     public void ShowPrintsTheClipLoop()
     {
         var store = new MemoryLoops();
-        foreach (var r in Clip.TakeWhile(r => r.Verb != M.Prove))
+        foreach (var r in Clip.TakeWhile(r => r.At != "01:58"))
             foreach (var (verb, step) in r.Stop is null ? new[] { (r.Verb, r.Step) } : r.Cure)
             {
                 store.Now = At(r.At);
                 Assert.Null(store.Take("clip", "KOR.Drafter", verb, step));
             }
-        store.Now = At("02:10");
+        store.Now = At("01:15");
         var (o, e) = (new StringWriter(), new StringWriter());
         Assert.Equal(0, new LoopCommand(store).Run(new[] { "show" }, o, e, null, "."));
         said.WriteLine(o.ToString());
-        Assert.Contains("score: 180 of 193; pass mark 95%, that is 184\n", o.ToString());
-        Assert.Contains("10 tries, 4 kept", o.ToString());
-        Assert.Contains("time left: 3 h 09 min", o.ToString());
+        Assert.Contains("score: 179 of 193; pass mark 95%, that is 184\n", o.ToString());
+        Assert.Contains("8 tries, 3 kept", o.ToString());
+        Assert.Contains("time left: 0 h 32 min", o.ToString());
     }
 
-    [Fact] public void PartBIsStoppedThreeTimes() => Assert.Equal(3, Replay(PartB).Count);
+    [Fact] public void PartBIsStoppedFourTimes() => Assert.Equal(4, Replay(PartB).Count);
 }

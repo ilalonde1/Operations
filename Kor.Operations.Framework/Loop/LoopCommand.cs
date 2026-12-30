@@ -107,7 +107,7 @@ public sealed class LoopCommand(ILoopStore store)
                 };
                 Judge(LoopMachine.Open, step);
                 step = Scored(step with { ScoreFile = ScoreFile(step.Command, Get("--score-file")) }, step.Command, step.Jobs!);
-                return Keep(LoopMachine.Open, step, $"loop {id} is open: SCORE {step.Score}, pass mark {step.Pass}");
+                return Keep(LoopMachine.Open, step, $"loop {id} is open: SCORE {step.Score}, pass mark {step.Pass}") + "\n" + LoopMachine.LimitSaid;
             case "attack":
                 Judge(LoopMachine.Attack, new());
                 return Keep(LoopMachine.Attack, Answer(anyName: true), "the attack is on record");

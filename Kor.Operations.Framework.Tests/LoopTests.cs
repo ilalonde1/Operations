@@ -112,17 +112,18 @@ public class LoopTests
     public void AtTheLimitOnlyARulingWorks()
     {
         var (s, _) = Walk(Passed((M.Codex, Go)));
-        var limit = s!.FirstTry!.Value + new TimeSpan(4, 30, 0);
+        var limit = T0 + TimeSpan.FromHours(1);   // from open, whenever the first try was
         var steps = new (string Verb, LoopStep Step)[] { (M.Attack, new()), (M.Kept, Tried(20)), (M.Undone, Tried(20)), (M.Codex, Go), (M.Places, new() { TestName = "T" }), (M.Whole, new()), (M.In, GoesIn) };
         foreach (var (verb, step) in steps)
         {
             Assert.Null(M.Refuses(s, verb, step, limit.AddSeconds(-1)));
-            Assert.Contains("the clock ran out", M.Refuses(s, verb, step, limit) ?? verb);
+            Assert.Contains("no time is left: the clock ran out", M.Refuses(s, verb, step, limit) ?? verb);
         }
         Assert.Null(M.Refuses(s, M.RuleIn, Ruling, limit));
         s = M.After(s, "credit", "x", new(limit, M.RuleIn, Ruling));
         foreach (var (verb, step) in steps) Assert.Null(M.Refuses(s, verb, step, limit.AddHours(9)));
-        Assert.Null(M.Refuses(Walk(Ready()).State, M.Kept, Tried(12), T0.AddDays(3)));   // it starts at the first try
+        // preparation counts: a loop with no try yet is past it too
+        Assert.Contains("the clock ran out", M.Refuses(Walk(new[] { (M.Open, Opening) }).State, M.Attack, new(), limit));
     }
     [Theory] [InlineData("worker")] [InlineData(null)]
     public void OnlyTheLeadRules(string? role) => Refused("only the Framework lead", M.RuleIn, Ruling with { Role = role }, Ruling, Ready());
@@ -217,13 +218,13 @@ public class LoopTests
     public void TheStartPageShowsAnOpenLoopInFiveLinesAndIsUnchangedWithoutOne()
     {
         var (s, now) = Walk(Ready((M.Kept, Tried(12))));
-        now = now.AddHours(1);
+        now = now.AddMinutes(30);
         var block = M.Block(s!, now).Split('\n');
         Assert.Equal(5, block.Length);
         Assert.Contains("a credit note is added to the total", block[0]);
         Assert.Contains("12 of 20; pass mark 95%, that is 19", block[1]);
         Assert.Contains("quick tries; 1 tries, 1 kept", block[2]);
-        Assert.Contains("3 h 29 min", block[3]);
+        Assert.Contains("time left: 0 h 27 min of 1 h 00 min (opened ", block[3]);
         Assert.Contains("kor loop try --id credit --changed", block[4]);
         Assert.Contains("it ran out at", M.Block(s!, now.AddHours(5)));
 
@@ -279,7 +280,9 @@ public sealed class LoopVerbTests : IDisposable
     [Fact]
     public void ALoopOfAnAppThatReadsNoDrawingsRunsFromOpenToIn()
     {
-        Assert.Contains("SCORE 10 of 20", Ok(Opening));
+        var opened = Ok(Opening);
+        Assert.Contains("SCORE 10 of 20", opened);
+        Assert.Contains("\n1 hour from now, preparation included; start with the cases you have; if it doesn't fit, make it smaller", opened);
         Put("CODEX-A-RESPONSE.md", "Two notes on one bill would pass.");
         Ok("attack --id credit --answer CODEX-A-RESPONSE.md --case \"two notes\"");
         Put("score.txt", "SCORE 12 of 21\r\n");
