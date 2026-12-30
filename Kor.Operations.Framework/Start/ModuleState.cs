@@ -80,6 +80,12 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
     /// <summary>Row 1793: one line per live brain.Job of the module, then of Office (JobStore.Line), read in the batch.</summary>
     public IReadOnlyList<string> JobLines { get; init; } = Array.Empty<string>();
 
+    /// <summary>The module's open loops (all modules' for Framework), as <see cref="Loop.LoopMachine"/> reads their steps.</summary>
+    public IReadOnlyList<Loop.LoopState> Loops { get; init; } = Array.Empty<Loop.LoopState>();
+
+    /// <summary>Why the loops could not be read; the rest of the page stands without them.</summary>
+    public string? LoopsUnread { get; init; }
+
     /// <summary>Resolutions <see cref="Record"/> wrote at this start (after the read: not among <see cref="Records"/>).</summary>
     public int ResolvedAtStart { get; init; }
 
@@ -186,6 +192,11 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         while (r.Read())
             jobs.Add(Jobs.JobStore.Line(r.GetInt32(0), r.GetString(1), r.GetString(2),
                 r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetInt32(4), r.GetString(5), r.GetString(6)));
+        r.NextResult();
+        IReadOnlyList<Loop.LoopState> loops = Array.Empty<Loop.LoopState>();
+        string? loopsUnread = null;
+        try { loops = Loop.SqlLoopStore.Group(r); }
+        catch (InvalidOperationException e) { loopsUnread = e.Message; }
         StartTrace.Mark("batch read");
         var verdicts = fresh.Rows.Where(x => x.Verdict != Verdict.Unverifiable)
                             .ToDictionary(x => x.Id, x => x.Verdict == Verdict.Current ? "current" : "stale");
@@ -200,6 +211,8 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
             Handover = handover,
             PendingChecks = pending,
             JobLines = jobs,
+            Loops = loops,
+            LoopsUnread = loopsUnread,
         };
     }
 
@@ -423,7 +436,7 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
     private const string ResumeBatch = ResumeSql +
         $"SELECT TOP (1) {EventColumns} FROM brain.Event WHERE Module = @m AND Kind = N'session-end' ORDER BY Id DESC; ";
 
-    /// <summary>One round trip, seven result sets (see <see cref="Load"/>).</summary>
+    /// <summary>One round trip, eight result sets (see <see cref="Load"/>).</summary>
     internal const string Batch =
         // 1. live records of the lane (not issues: those come from vw_OpenIssues), as kor_brain lists them: Kind, Name
         $"SELECT {RecordColumns} FROM brain.vw_ModuleState WHERE Module = @m AND Kind <> N'issue' ORDER BY Kind, Name; " +
@@ -439,7 +452,9 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
         // 7. row 1793: the live repeatable jobs of the module and of Office (brain.Job, migration 196) - in this batch, so
         // the start page gains no process and no round trip (StartLiveTests' budget)
         "SELECT Id, Module, Name, Command, OwedRow, InputKind, Owner FROM brain.Job WHERE RetiredAtUtc IS NULL " +
-        "AND Module IN (@m, @office) ORDER BY CASE WHEN Module = @m THEN 0 ELSE 1 END, Name;";
+        "AND Module IN (@m, @office) ORDER BY CASE WHEN Module = @m THEN 0 ELSE 1 END, Name; " +
+        // 8. the open loops, whole (row 9103): in this batch for the same reason
+        Loop.SqlLoopStore.OpenSql;
 
     private static List<StartRecord> ReadRecords(SqlDataReader r, bool issues)
     {

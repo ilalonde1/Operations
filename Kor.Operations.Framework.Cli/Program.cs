@@ -47,7 +47,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "budget" or "board" or "baseline" or "testrun" or "lane" or "machine" or "ephemeral-reads")
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "budget" or "board" or "baseline" or "testrun" or "lane" or "loop" or "machine" or "ephemeral-reads")
             && !(o.Positional.FirstOrDefault() == "testdiff" && o.Get("--line") is not null);
         try
         {
@@ -104,6 +104,7 @@ public static partial class Program
                 "budget" => BudgetVerb(o, output, board ?? db),
                 "board" => BoardVerb(args, output, error, board),
                 "lane" => LaneVerb(args, output, error, board),
+                "loop" => LoopVerb(args, output, error, db),
                 "statusline" => StatusLineVerb(o, stdin, output, db, hookErrorLog),
                 "release-gate" => ReleaseGateVerb(args, output, error),
                 "mcp-deploy" => McpDeployVerb(args, output, error),
@@ -704,6 +705,7 @@ public static partial class Program
         error.WriteLine("       kor testdiff --line R:L <new.trx> [--project P] | --line R:L --sha S --project P   (reviewed baseline; see testdiff --help)");
         error.WriteLine("       kor testrun record <file.trx> --repo R --sha S --project P [--filter F] [--sequence blame.xml] | landed --repo R --line L   (see testrun --help)");
         error.WriteLine("       kor lane start|exit|show   (lane lifecycle in brain.Event and board Evidence; see lane --help)");
+        error.WriteLine("       kor loop show|open|attack|try|codex|places|whole|prove|rule|in   (one kind of mistake, cured by a scored loop; see kor loop --help)");
         error.WriteLine("       kor baseline add --repo R --line L --project P --test NAME --row N --reason TEXT | review ID | retire ID --because TEXT | list --repo R --line L   (see baseline --help)");
         error.WriteLine("       kor machine take|free|show   (database machine ownership; see kor machine --help)");
         error.WriteLine("       kor jobs add|list|show|retire   (row 1793: a module's repeatable jobs, each a C# command, in brain.Job; see kor jobs --help)");

@@ -71,6 +71,7 @@ public static partial class StartRender
         {
             new("header", 0, _ => Header(s, exe)),
             new("five", 2, l => FiveQuestions(five, staleIds, l, exe)),
+            new("loops", 1, l => Loops(s, l)),
             split ? new("state", 0, _ => PartsLine(m, resumePart))
                   : new("state", 2, l => StateNow(s.Handover, m, s.Records, l, whole: budget is null)),
             split && resumePart ? new("resume", 0, _ => ResumeLine(s.Resume, m))
@@ -643,6 +644,16 @@ public static partial class StartRender
                 .Concat(jobs.Select(j => "- " + Short(j))));
         return string.Join("\n", new[] { $"JOBS ({jobs.Count}) - a repeatable job is run by its command, never rebuilt (row 1793, brain.Job; {how}):" }
             .Concat(jobs.Select(j => "- " + j)));
+    }
+
+    /// <summary>Row 9103: each open loop in five lines, so nobody has to know that a page about loops exists; one line each when room is
+    /// short. No open loop: nothing printed, the page is byte for byte the one before.</summary>
+    private static string Loops(ModuleState s, int level)
+    {
+        if (s.LoopsUnread is not null) return "OPEN LOOPS: NOT READ - " + s.LoopsUnread;
+        if (s.Loops.Count == 0) return "";
+        return string.Join("\n", s.Loops.Select(l => level == 0 ? Loop.LoopMachine.Block(l, s.ReadAt) : $"LOOP {l.Id} ({l.Module}): {l.Score}, pass mark {l.Pass}; next: {Loop.LoopMachine.Next(l, s.ReadAt).Next}")
+            .Prepend($"OPEN LOOPS ({s.Loops.Count}) - one kind of mistake each, worked only through kor loop:"));
     }
 
     /// <summary>A JobStore.Line without its trailing "  (input ...; owner ...)" tail: the name and command stay whole.</summary>

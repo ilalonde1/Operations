@@ -1,0 +1,345 @@
+using System.Diagnostics;
+using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Enforce;
+using Kor.Operations.Framework.Loop;
+using Kor.Operations.Framework.Start;
+using Xunit;
+using M = Kor.Operations.Framework.Loop.LoopMachine;
+
+namespace Kor.Operations.Framework.Tests;
+
+/// <summary>The loops in memory, with a clock and a role the test sets. Nothing reaches brain.Event.</summary>
+internal sealed class MemoryLoops : ILoopStore
+{
+    public DateTimeOffset Now = new(2030, 5, 6, 8, 0, 0, TimeSpan.Zero);
+    public string? Role = "coordinator";
+    private readonly Dictionary<string, (string Module, List<LoopEvent> Events)> _loops = new();
+    public (LoopState? Loop, DateTimeOffset Now) Find(string id) => (_loops.TryGetValue(id, out var l) ? M.Read(id, l.Module, l.Events) : null, Now);
+    public (IReadOnlyList<LoopState> Loops, DateTimeOffset Now) Open(string? module) =>
+        (_loops.Keys.Select(id => Find(id).Loop!).Where(l => l.Closed is null && (module is null or "Framework" || l.Module == module)).ToList(), Now);
+    public string? Take(string id, string module, string verb, LoopStep step)
+    {
+        if (M.Refuses(Find(id).Loop, verb, step, Now) is { } why) return why;
+        if (!_loops.TryGetValue(id, out var l)) _loops[id] = l = (module, new());
+        l.Events.Add(new(Now, verb, LoopStep.Parse(step.ToJson())));   // through the JSON, as brain.Event keeps it
+        return null;
+    }
+    public string? RoleOf(string? session) => Role;
+}
+
+/// <summary>
+/// Every refusal, each beside the same step without the fault, which is let through: a rule that refuses nothing fails here, and so
+/// does one that refuses too much. DOES NOT COVER: files, git and scores (LoopVerbTests), whether a rule is wise (LoopReplayTests).
+/// </summary>
+public class LoopTests
+{
+    private static readonly DateTimeOffset T0 = new(2030, 5, 6, 8, 0, 0, TimeSpan.Zero);
+    private static readonly string Aside = new('a', 64);
+    private static readonly LoopStep Opening = new() { Kind = "a credit note is added to the total", Command = "score.cmd", ScoreHash = "h1", Score = new(10, 20), Jobs = new[] { "May", "June" }, Pass = "95%", SetAside = Aside };
+    private static LoopStep Tried(int right, int of = 20) => new() { Changed = "the sign of a note", ScoreHash = "h1", Score = new(right, of) };
+    private static readonly LoopStep Go = new() { Says = "GO" }, Hold = new() { Says = "HOLD", Cases = new[] { "two notes on one bill" } }, Because = new() { Because = "the first ran on old inputs" };
+    private static readonly LoopStep Ruling = new() { Role = "coordinator", Because = "nothing left in it could mislead anyone" }, Proof = new() { SetAside = Aside, Score = new(5, 5) };
+    private static readonly LoopStep GoesIn = new() { TestName = "ACreditNoteIsTakenOff", Score = new(20, 20), ScoreHash = "h1" };
+
+    /// <summary>Steps a minute apart, each of which must be let through, and the state after them.</summary>
+    private static (LoopState? State, DateTimeOffset Now) Walk((string Verb, LoopStep Step)[] steps)
+    {
+        LoopState? s = null;
+        var now = T0;
+        foreach (var (verb, step) in steps)
+        {
+            Assert.True(M.Refuses(s, verb, step, now) is null, $"{verb}: {M.Refuses(s, verb, step, now)}");
+            s = M.After(s, "credit", "KOR.Financials", new(now, verb, step));
+            now += TimeSpan.FromMinutes(1);
+        }
+        return (s, now);
+    }
+    private static (string, LoopStep)[] Ready(params (string, LoopStep)[] more) => more.Prepend((M.Attack, new LoopStep { Answer = "A" })).Prepend((M.Open, Opening)).ToArray();
+    private static (string, LoopStep)[] Passed(params (string, LoopStep)[] more) => Ready(more.Prepend((M.Prove, Proof)).Prepend((M.Kept, Tried(20))).ToArray());
+
+    private static void Refused(string says, string verb, LoopStep bad, LoopStep good, params (string, LoopStep)[] before)
+    {
+        var (s, now) = Walk(before);
+        Assert.Contains(says, M.Refuses(s, verb, bad, now) ?? "(let through)");
+        Assert.Null(M.Refuses(s, verb, good, now));
+    }
+
+    /// <summary>The same step after two pasts: refused after the first, let through after the second.</summary>
+    private static void RefusedAfter(string says, string verb, LoopStep step, (string, LoopStep)[] bad, (string, LoopStep)[] good)
+    {
+        var (s, now) = Walk(bad);
+        Assert.Contains(says, M.Refuses(s, verb, step, now) ?? "(let through)");
+        (s, now) = Walk(good);
+        Assert.Null(M.Refuses(s, verb, step, now));
+    }
+
+    [Fact] public void OpenNeedsTheKind() => Refused("ONE kind", M.Open, Opening with { Kind = null }, Opening);
+    [Fact] public void OpenNeedsTwoJobs() => Refused("at least 2 jobs", M.Open, Opening with { Jobs = new[] { "May", "may" } }, Opening);
+    [Fact] public void OpenNeedsTheJobsInTheOutput() => Refused("does not name the job", M.Open, Opening with { Missing = new[] { "June" } }, Opening);
+    [Theory] [InlineData(null)] [InlineData("good enough")] [InlineData("0%")] [InlineData("120%")] [InlineData("21 of 20")]
+    public void OpenNeedsAPassMark(string? pass) => Refused("pass mark", M.Open, Opening with { Pass = pass }, Opening with { Pass = "20 of 20" });
+    [Theory] [InlineData(null)] [InlineData("April 2030.xlsx")]
+    public void OpenNeedsAJobSetAsideByItsHash(string? aside) => Refused("never its name", M.Open, Opening with { SetAside = aside }, Opening);
+    [Fact] public void OneIdIsOneLoop() => RefusedAfter("there already", M.Open, Opening, Ready(), Array.Empty<(string, LoopStep)>());
+
+    [Fact] public void NoTryBeforeCodexAttacksTheScore() => RefusedAfter("Codex attacks the score before", M.Kept, Tried(12), new[] { (M.Open, Opening) }, Ready());
+    [Fact] public void ATrySaysWhatChanged() => Refused("say what changed", M.Kept, Tried(12) with { Changed = null }, Tried(12), Ready());
+    [Fact] public void ALowerScoreIsNotKept()
+    {
+        Refused("it scored 9 of 20 and what is kept scored 10 of 20", M.Kept, Tried(9), Tried(10), Ready());
+        Assert.Null(M.Refuses(Walk(Ready()).State, M.Undone, Tried(9), T0));
+    }
+    [Fact] public void AChangedScoreSaysWhy() => Refused("say why it changed", M.Kept, Tried(12) with { ScoreHash = "h2" }, Tried(12) with { ScoreHash = "h2", ScoreWhy = "a case of Codex's" }, Ready());
+
+    [Fact] public void AnAnswerIsGoOrHold() => Refused("begins GO or HOLD", M.Codex, new() { Says = "GO, but" }, Go, Passed());
+    [Fact] public void AHoldNamesItsCases() => Refused("cases join the score", M.Codex, Hold with { Cases = null }, Hold, Passed());
+    [Fact] public void AHoldsCasesAreInTheScoreBeforeATryCounts()
+    {
+        Refused("are not in the score", M.Kept, Tried(20, 21) with { Missing = Hold.Cases }, Tried(20, 21), Passed((M.Codex, Hold)));
+        Assert.Equal(Hold.Cases, Walk(Passed((M.Codex, Hold))).State!.Owed);
+        Assert.Empty(Walk(Passed((M.Codex, Hold), (M.Undone, Tried(20, 21)))).State!.Owed);
+    }
+    [Fact] public void TheSecondHoldAsksForTheTestOverEveryPlace()
+    {
+        var once = Passed((M.Codex, Hold));
+        var twice = Passed((M.Codex, Hold), (M.Kept, Tried(20)), (M.Codex, Hold));
+        RefusedAfter("no more case by case", M.Kept, Tried(20), twice, once);
+        RefusedAfter("no more case by case", M.Kept, Tried(20), twice, twice.Append((M.Places, new LoopStep { TestName = "EveryBill" })).ToArray());
+        Refused("name the test", M.Places, new(), new() { TestName = "EveryBill" }, twice);
+    }
+    [Fact] public void ASecondWholeRoundNeedsAReason() => Refused("needs its reason", M.Whole, new(), Because, Passed((M.Whole, new())));
+
+    [Fact]
+    public void AtTheLimitOnlyARulingWorks()
+    {
+        var (s, _) = Walk(Passed((M.Codex, Go)));
+        var limit = s!.FirstTry!.Value + new TimeSpan(4, 30, 0);
+        var steps = new (string Verb, LoopStep Step)[] { (M.Attack, new()), (M.Kept, Tried(20)), (M.Undone, Tried(20)), (M.Codex, Go), (M.Places, new() { TestName = "T" }), (M.Whole, new()), (M.In, GoesIn) };
+        foreach (var (verb, step) in steps)
+        {
+            Assert.Null(M.Refuses(s, verb, step, limit.AddSeconds(-1)));
+            Assert.Contains("the clock ran out", M.Refuses(s, verb, step, limit) ?? verb);
+        }
+        Assert.Null(M.Refuses(s, M.RuleIn, Ruling, limit));
+        s = M.After(s, "credit", "x", new(limit, M.RuleIn, Ruling));
+        foreach (var (verb, step) in steps) Assert.Null(M.Refuses(s, verb, step, limit.AddHours(9)));
+        Assert.Null(M.Refuses(Walk(Ready()).State, M.Kept, Tried(12), T0.AddDays(3)));   // it starts at the first try
+    }
+    [Theory] [InlineData("worker")] [InlineData(null)]
+    public void OnlyTheLeadRules(string? role) => Refused("only the Framework lead", M.RuleIn, Ruling with { Role = role }, Ruling, Ready());
+    [Fact] public void ARulingSaysWhy() => Refused("a ruling says why", M.RuleStop, Ruling with { Because = null }, Ruling, Ready());
+    [Fact] public void AStoppedLoopIsOver() => RefusedAfter("the lead stopped it", M.Kept, Tried(12), Ready((M.RuleStop, Ruling)), Ready());
+
+    [Fact] public void OnlyTheJobSetAsideProves() => Refused("not the job that was set aside", M.Prove, Proof with { SetAside = new string('b', 64) }, Proof, Ready((M.Kept, Tried(20))));
+    [Fact] public void TheJobSetAsideIsOpenedOnce() => RefusedAfter("opened once", M.Prove, Proof, Passed(), Ready((M.Kept, Tried(20))));
+    [Fact] public void TheJobSetAsideWaitsForThePassMark() => RefusedAfter("stays unopened", M.Prove, Proof, Ready((M.Kept, Tried(18))), Ready((M.Kept, Tried(19))));
+
+    [Fact] public void InNeedsAnAnswer() => RefusedAfter("Codex has not answered", M.In, GoesIn, Passed(), Passed((M.Codex, Go)));
+    [Fact] public void AHoldDoesNotGoIn() => RefusedAfter("is HOLD", M.In, GoesIn, Passed((M.Codex, Go), (M.Codex, Hold)), Passed((M.Codex, Go)));
+    [Fact] public void ATryKeptAfterAGoMakesItStale() => RefusedAfter("stale", M.In, GoesIn, Passed((M.Codex, Go), (M.Kept, Tried(20))), Passed((M.Codex, Go), (M.Undone, Tried(20))));
+    [Fact] public void InNeedsThePassMark() => RefusedAfter("it goes in at the mark", M.In, GoesIn, Ready((M.Kept, Tried(18)), (M.Codex, Go)), Passed((M.Codex, Go)));
+    [Fact] public void InNeedsTheJobSetAsidesResult() => RefusedAfter("has no result yet", M.In, GoesIn, Ready((M.Kept, Tried(20)), (M.Codex, Go)), Passed((M.Codex, Go)));
+    [Fact] public void AFailedProofDoesNotGoIn() => RefusedAfter("under the pass mark", M.In, GoesIn, Ready((M.Kept, Tried(20)), (M.Prove, Proof with { Score = new(3, 5) }), (M.Codex, Go)), Passed((M.Codex, Go)));
+    [Fact] public void InNamesTheTest() => Refused("fails without the fix", M.In, GoesIn with { TestName = null }, GoesIn, Passed((M.Codex, Go)));
+    [Fact] public void ADroppedScoreDoesNotGoIn() => Refused("the score dropped", M.In, GoesIn with { Score = new(19, 20) }, GoesIn, Passed((M.Codex, Go)));
+    [Fact] public void ARulingTakesItInWithoutTheRestButNeverWithADroppedScore() => Refused("the score dropped", M.In, new() { Score = new(17, 20), ScoreHash = "h1" },
+        new() { Score = new(18, 20), ScoreHash = "h1" }, Ready((M.Kept, Tried(18)), (M.Codex, Hold), (M.RuleIn, Ruling)));
+
+    /// <summary>What comes next is never a step the loop would refuse: from open to in by the next line alone, through two HOLDs.</summary>
+    [Fact]
+    public void WhatComesNextIsLetThrough()
+    {
+        var steps = Passed((M.Whole, new()), (M.Codex, Hold), (M.Kept, Tried(21, 21)), (M.Codex, Hold), (M.Places, new() { TestName = "EveryBill" }), (M.Kept, Tried(22, 22)), (M.Codex, Go), (M.In, GoesIn with { Score = new(22, 22) }));
+        for (var i = 1; i < steps.Length; i++)
+        {
+            var (s, now) = Walk(steps.Take(i).ToArray());
+            Assert.Contains("kor loop " + (steps[i].Item1 == M.Kept ? "try" : steps[i].Item1) + " --id credit", M.Next(s!, now).Next);
+        }
+    }
+
+    [Fact]
+    public void TheStartPageShowsAnOpenLoopInFiveLinesAndIsUnchangedWithoutOne()
+    {
+        var (s, now) = Walk(Ready((M.Kept, Tried(12))));
+        now = now.AddHours(1);
+        var block = M.Block(s!, now).Split('\n');
+        Assert.Equal(5, block.Length);
+        Assert.Contains("a credit note is added to the total", block[0]);
+        Assert.Contains("12 of 20; pass mark 95%, that is 19", block[1]);
+        Assert.Contains("quick tries; 1 tries, 1 kept", block[2]);
+        Assert.Contains("3 h 29 min", block[3]);
+        Assert.Contains("kor loop try --id credit --changed", block[4]);
+        Assert.Contains("it ran out at", M.Block(s!, now.AddHours(5)));
+
+        var state = new ModuleState("KOR.Financials", now, new Records.FreshnessReport(Array.Empty<Records.Checked>(), new Dictionary<string, string?>(), false), Array.Empty<StartRecord>(),
+            Array.Empty<StartRecord>(), Array.Empty<StartRecord>(), new ResumeChoice(null, "none", Array.Empty<ResumeRow>()), null, Array.Empty<StoredEvent>(), Array.Empty<string>());
+        string Page(ModuleState x) => StartRender.Record(x, StartRender.HookBudget, true, "kor.exe", true);
+        var with = Page(state with { Loops = new[] { s! } });
+        Assert.Contains("\n" + string.Join('\n', block) + "\n", with);
+        Assert.Equal(Page(state), string.Join('\n', with.Split('\n').Where(l => !l.StartsWith("OPEN LOOPS") && !block.Contains(l))));
+        Assert.Contains("NOT READ - loop x", Page(state with { LoopsUnread = "loop x: broken" }));
+        var many = Page(state with { Loops = Enumerable.Range(0, 25).Select(i => s! with { Id = $"loop-{i:00}" }).ToArray() });
+        Assert.True(many.Length <= StartRender.HookBudget);
+        Assert.Equal(25, many.Split('\n').Count(l => l.StartsWith("LOOP loop-")));
+    }
+}
+
+/// <summary>
+/// The verbs with real files, a real git checkout and a real score: a loop of an app that adds up bills, from open to in. The program is a
+/// word in a file, the score a script that reads it. The store is in memory. DOES NOT COVER: brain.Event (LoopLiveTests); the installed kor.exe.
+/// </summary>
+public sealed class LoopVerbTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("kor-loop-").FullName;
+    private readonly MemoryLoops _loops = new();
+    public LoopVerbTests()
+    {
+        Git("init", "-q"); Git("config", "user.email", "t@example.com"); Git("config", "user.name", "t");
+        Put("score.cmd", "@echo May bill, June bill\r\n@type score.txt\r\n");
+        Put("score.txt", "SCORE 10 of 20\r\n");
+        Put("april.txt", "the job set aside"); Put("april.cmd", "@echo SCORE 5 of 5\r\n");
+        Commit();
+    }
+    public void Dispose()
+    {
+        foreach (var f in Directory.EnumerateFiles(_dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(_dir, true);
+    }
+    private string Git(params string[] args) => Capture.Git.Run(_dir, args)!.Trim();
+    private void Put(string name, string text) => File.WriteAllText(Path.Combine(_dir, name), text);
+    private void Commit() { Git("add", "-A"); Git("commit", "-q", "-m", "x"); }
+    private (int Exit, string Said) Do(string line)
+    {
+        var (o, e) = (new StringWriter(), new StringWriter());
+        var exit = new LoopCommand(_loops, new CommitProofGuard.GoPlaces(_dir, _dir)).Run(Enroll.EnrollCheck.SplitArgs(line).ToArray(), o, e, "s", _dir);
+        return (exit, o.ToString() + e);
+    }
+    private string Ok(string line) { var (exit, said) = Do(line); Assert.True(exit == 0, line + ": " + said); return said; }
+    private void No(string line, string says) { var (exit, said) = Do(line); Assert.Equal(1, exit); Assert.Contains(says, said); }
+    private string Aside => LoopScore.FileHash(Path.Combine(_dir, "april.txt"));
+    private string Opening => $"open --id credit --kind \"a credit note is added to the total\" --command score.cmd --jobs May,June --pass 95% --set-aside {Aside} --module KOR.Financials";
+
+    [Fact]
+    public void ALoopOfAnAppThatReadsNoDrawingsRunsFromOpenToIn()
+    {
+        Assert.Contains("SCORE 10 of 20", Ok(Opening));
+        Put("CODEX-A-RESPONSE.md", "Two notes on one bill would pass.");
+        Ok("attack --id credit --answer CODEX-A-RESPONSE.md --case \"two notes\"");
+        Put("score.txt", "SCORE 12 of 21\r\n");
+        No("try --id credit --changed \"a note is taken off\"", "\"two notes\" are not in the score");
+        Put("score.cmd", "@echo May bill, June bill, two notes\r\n@type score.txt\r\n");
+        No("try --id credit --changed \"a note is taken off\"", "say why it changed");
+        Assert.Contains("SCORE 12 of 21, it was 10 of 20: kept", Ok("try --id credit --changed \"a note is taken off\" --score-changed \"Codex's case\""));
+        Put("score.txt", "SCORE 11 of 21\r\n");
+        No("try --id credit --changed \"tax first\"", "11 of 21 and what is kept scored 12 of 21: undo it in the code. The try is on record as undone");
+        Assert.Equal((2, 1), (_loops.Find("credit").Loop!.Tries, _loops.Find("credit").Loop!.Kept));
+        Put("score.txt", "SCORE 21 of 21\r\n");
+        Ok("try --id credit --changed \"a note carries its own sign\"");
+        Commit();
+        No("prove --id credit --file score.txt --command april.cmd", "not the job that was set aside");
+        Assert.Contains("scored 5 of 5", Ok("prove --id credit --file april.txt --command april.cmd"));
+        Ok("whole --id credit");
+        No("whole --id credit", "needs its reason");
+        Put("CODEX-B-RESPONSE.md", "GO\n\nReviewed at " + Git("rev-parse", "HEAD"));
+        No("in --id credit --test-name ANoteIsTakenOff", "Codex has not answered");
+        Assert.Contains("Codex says GO", Ok("codex --id credit --answer CODEX-B-RESPONSE.md"));
+        var block = Ok("show --module KOR.Financials");
+        Assert.Contains("next: kor loop in --id credit", block);
+        Assert.Contains("went in: SCORE 21 of 21, 3 tries, 1 whole runs", Ok("in --id credit --test-name ANoteIsTakenOff"));
+        Assert.Contains("no open loop", Ok("show"));
+        No("try --id credit --changed more", "is over (it went in)");
+    }
+
+    [Theory]
+    [InlineData("cmd /c echo SCORE 20 of 20", "names no file")]
+    [InlineData("pwsh -Command SCORE score.cmd", "names no file")]
+    [InlineData("none.cmd", "names no file")]
+    [InlineData("fails.cmd", "failed (exit 3)")]
+    [InlineData("silent.cmd", "it printed 0")]
+    [InlineData("twice.cmd", "it printed 2")]
+    [InlineData("over.cmd", "is not a score")]
+    public void TheToolRunsTheScoreItself(string command, string says)
+    {
+        Put("fails.cmd", "@echo SCORE 20 of 20\r\n@exit /b 3\r\n"); Put("silent.cmd", "@echo May June all good\r\n");
+        Put("twice.cmd", "@echo SCORE 1 of 2\r\n@echo SCORE 2 of 2\r\n"); Put("over.cmd", "@echo SCORE 3 of 2\r\n");
+        No(Opening + " --score \"20 of 20\"", "never typed in");
+        No(Opening.Replace("score.cmd", $"\"{command}\""), says);
+        Assert.Contains("no open loop", Ok("show"));   // and nothing was kept
+    }
+
+    [Fact]
+    public void AScoreThatTakesTooLongIsStopped()
+    {
+        Put("slow.cmd", "@ping -n 30 127.0.0.1 >nul\r\n@echo SCORE 1 of 1\r\n");
+        var clock = Stopwatch.StartNew();
+        Assert.Contains("was stopped", LoopScore.Run("slow.cmd", _dir, TimeSpan.FromSeconds(1)).Why);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public void ALoopIsToldWhereItStandsPastItsClockAndOnlyTheLeadLetsItGoOn()
+    {
+        Ok(Opening);
+        Put("CODEX-A-RESPONSE.md", "Nothing.");
+        Ok("attack --id credit --answer CODEX-A-RESPONSE.md");
+        Ok("try --id credit --changed \"a note is taken off\"");
+        _loops.Now += TimeSpan.FromHours(5);
+        No("try --id credit --changed \"tax first\"", "the clock ran out");
+        Assert.Contains("it ran out at", Ok("show --id credit"));
+        _loops.Role = "worker";
+        No("rule --id credit --in --because \"what is left misleads nobody\"", "only the Framework lead");
+        _loops.Role = "coordinator";
+        Assert.Contains("is not proved", Ok("rule --id credit --in --because \"what is left misleads nobody\""));
+        Ok("in --id credit");
+    }
+
+    /// <summary>A loop is the same for any app: nothing the tool says names one, or what one of them reads.</summary>
+    [Fact]
+    public void NoWordNamesAnApp()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Source())!, "..", "Kor.Operations.Framework", "Loop"));
+        var words = string.Join("\n", Directory.GetFiles(root, "*.cs").SelectMany(File.ReadAllLines).Where(l => !l.TrimStart().StartsWith("///")));
+        Assert.Contains("kor loop", words);
+        words = words.Replace("System.ComponentModel", "");
+        foreach (var w in new[] { "draft", "drawing", "engineer", "model", "revit", "etabs", "slab", "building" }) Assert.DoesNotContain(w, words, StringComparison.OrdinalIgnoreCase);
+        static string Source([System.Runtime.CompilerServices.CallerFilePath] string p = "") => p;
+    }
+}
+
+/// <summary>brain.Event as the loop's store, inside a transaction that is always rolled back: no row is left.</summary>
+[Collection(LiveDb.Name)]
+public class LoopLiveTests
+{
+    [Fact]
+    public void AnOldOpenLoopIsReadByItsRefAndIsOnTheStartPageOfItsModuleAndOfFramework()
+    {
+        using var db = BrainDb.OpenRolledBack();
+        var (module, id) = ("zz-loop-" + Guid.NewGuid().ToString("N")[..8], "zz-" + Guid.NewGuid().ToString("N")[..8]);
+        var store = new SqlLoopStore(db, "loop-test");
+        var open = new LoopStep { Kind = "a credit note is added to the total", Command = "score.cmd", ScoreHash = new string('c', 64), Score = new(10, 20), Jobs = new[] { "May", "June" }, Pass = "95%", SetAside = new string('a', 64) };
+        Assert.Null(store.Take(id, module, M.Open, open));
+        using (var c = db.Command("INSERT brain.Event (Module, Kind, Actor) SELECT TOP (1100) @m, N'gate', N'loop test' FROM sys.all_objects"))
+        {
+            c.Parameters.AddWithValue("@m", module);
+            Assert.Equal(1100, c.ExecuteNonQuery());
+        }
+        Assert.Contains("there already", store.Take(id, "other", M.Open, open));
+        Assert.Contains("Codex attacks", store.Take(id, "other", M.Kept, new() { Changed = "x" }));
+        Assert.Contains("password", store.Take(id, module, M.Attack, new() { Answer = "Password=hunter2hunter2" }));
+        Assert.Null(store.Take(id, "other", M.Attack, new() { Answer = "A" }));
+        var (s, now) = store.Find(id);
+        Assert.Equal((module, true, 10), (s!.Module, s.Attacked, s.Score.Right));
+        Assert.True((now - DateTimeOffset.Now).Duration() < TimeSpan.FromMinutes(5));
+
+        Assert.Equal(id, Assert.Single(store.Open(module).Loops).Id);
+        var clock = Stopwatch.StartNew();
+        Assert.Contains(store.Open("Framework").Loops, l => l.Id == id);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"every module's open loops took {clock.Elapsed.TotalSeconds:0.0} s");
+        var page = ModuleState.Load(db, module, new ModuleState.Start(null, "startup"));
+        Assert.Equal(id, Assert.Single(page.Loops).Id);
+
+        Assert.Null(store.Take(id, module, M.RuleStop, new() { Role = "coordinator", Because = "the test is over" }));
+        Assert.Empty(store.Open(module).Loops);
+        Assert.Equal("rule-stop", store.Find(id).Loop!.Closed);
+    }
+}
