@@ -173,7 +173,7 @@ public static partial class Program
             if (dry)
             {
                 output.WriteLine(JsonSerializer.Serialize(new { transcript = Path.GetFileName(c.Path), line = c.Line, time = c.Time, done = c.Shape.Done.Count,
-                    asks = c.Shape.Asks.Count, first = BrainRecall.FirstSentence(c.Shape.Done.FirstOrDefault() ?? c.Shape.Asks.FirstOrDefault() ?? c.Text, 200) }, RecallJson));
+                    asks = c.Shape.Asks.Count, first = BrainRecall.FirstSentence(c.Shape.Done.FirstOrDefault() ?? c.Shape.Asks[0], 200) }, RecallJson));
                 continue;
             }
             var decisions = c.Shape.Asks.Count > 0 ? PushBack.Decisions(ix!, BrainRecall.Rank(c.Text, ix!), c.Time) : new List<BrainRecall.Doc>();
@@ -194,7 +194,7 @@ public static partial class Program
                     new UTF8Encoding(false));
             output.WriteLine(JsonSerializer.Serialize(new { id, transcript = Path.GetFileName(c.Path), line = c.Line, time = c.Time, refuse = o8.Verdict.Refuse,
                 reason = o8.Verdict.Reason, ms = a?.Ms, cost = a?.CostUsd, done = c.Shape.Done.Count, asks = c.Shape.Asks.Count,
-                first = BrainRecall.FirstSentence(c.Shape.Done.FirstOrDefault() ?? c.Shape.Asks.FirstOrDefault() ?? c.Text, 200) }, RecallJson));
+                first = BrainRecall.FirstSentence(c.Shape.Done.FirstOrDefault() ?? c.Shape.Asks[0], 200) }, RecallJson));
         }
         var judged = dry ? 0 : picked.Count;
         output.WriteLine(JsonSerializer.Serialize(new { transcripts = files.Count, replies, candidates = candidates.Count, judged, seed, sample = o.Int("--sample"),

@@ -28,7 +28,7 @@ internal static class FreshReaderOff
 /// child only. DOES NOT COVER: the real claude reader's
 /// judgement (measured by the replay, lanes/2026-12-27/PROGRESS-RULE2.md); the live BoardCloseResolver (BoardClose's tests);
 /// the GuardRefusal row write (PushBackLogTests covers BlockStop's log path, shared). SAME-CLASS MISS: a done claim in words
-/// outside DoneWord ("all green now") in a reply under MinReplyChars is never judged, and no test here would notice.
+/// outside DoneWord ("all green now") is never judged, and no test here would notice.
 /// </summary>
 public sealed class PushBackFreshTests : IDisposable
 {
@@ -62,33 +62,6 @@ public sealed class PushBackFreshTests : IDisposable
         var s = PushBack.FreshShape(reply);
         Assert.Equal(done, s.Done.Count);
         Assert.Equal(asks, s.Asks.Count);
-    }
-
-    /// <summary>30 Dec: 18 of 27 replies Ian had to correct never reached the reader. A real one (f2a4e4df L2918, 29 Dec) with no done word and
-    /// no question starts it now, in his turn and a worker's, not in a peer's; the same words under MinReplyChars do not.</summary>
-    [Fact]
-    public void ALongReplyStartsTheReaderWithNoDoneWordAndNoQuestion()
-    {
-        const string finding = "The biggest drain I can see is this window. It's now huge, and every message sends the whole thing through again.";
-        var s = PushBack.FreshShape(finding);
-        Assert.Equal((0, 0, true), (s.Done.Count, s.Asks.Count, s.Tells));
-        Assert.True(PushBack.Judged("human", s).Any && PushBack.Judged("task-notification", s).Any);
-        Assert.False(PushBack.Judged("peer", s).Any || PushBack.Judged("stop-hook", s).Any || PushBack.FreshShape("The biggest drain is this window.").Any);
-        var v = PushBack.FreshRefusal(finding, "IAN'S PROMPT: x", Decided, new HashSet<string>(), null, _ => new PushBack.FreshAnswer("VERDICT: REFUSE - not measured", 0, 1, null));
-        Assert.True(v.Verdict.Refuse);
-    }
-
-    /// <summary>A real one (e663aa0f L3102): the bold marks after '?' hid the question, so his decisions were never given for it.</summary>
-    [Fact]
-    public void AQuestionInBoldMidLineIsSeen() =>
-        Assert.Equal(new[] { "Do you want them changed?" }, PushBack.FreshShape("The safe choice is to change them. **Do you want them changed?** If so, I'll list which ones.").Asks);
-
-    /// <summary>The measured wording is in the prompt: findings, and asking again what he decided. Whether the reader obeys is the replay's to say.</summary>
-    [Fact]
-    public void ThePromptAsksAboutFindingsAndAboutAskingHimAgain()
-    {
-        Assert.Contains("The same test for a FINDING", PushBack.FreshPromptText);
-        Assert.Contains("when the reply ITSELF says he already decided it", PushBack.FreshPromptText);
     }
 
     private static string User(string content, string? origin = null, bool meta = false) => JsonSerializer.Serialize(new Dictionary<string, object?>
@@ -225,7 +198,7 @@ public sealed class PushBackFreshTests : IDisposable
         PushBack.FreshRefusal("Done, it's live.", "x", Decided, new HashSet<string>(), null, p => { seen = p; return new PushBack.FreshAnswer("VERDICT: PASS", 0, 1, null); });
         Assert.Contains("(none given: the reply asks no question)", seen);
         Assert.DoesNotContain("#132943", seen);
-        var none = PushBack.FreshRefusal("Nothing to report yet.", "x", Decided, new HashSet<string>(), null,
+        var none = PushBack.FreshRefusal("Here is a plain list of what is left, with no claim and no question in it.", "x", Decided, new HashSet<string>(), null,
             _ => throw new InvalidOperationException("no reader without a trigger"));
         Assert.False(none.Verdict.Refuse);
         Assert.Null(none.Answer);
