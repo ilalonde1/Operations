@@ -336,7 +336,9 @@ public sealed class LoopVerbTests : IDisposable
     {
         Put("slow.cmd", "@ping -n 30 127.0.0.1 >nul\r\n@echo SCORE 1 of 1\r\n");
         var clock = Stopwatch.StartNew();
-        Assert.Contains("was stopped", LoopScore.Run("slow.cmd", _dir, TimeSpan.FromSeconds(1)).Why);
+        var slow = LoopScore.Run("slow.cmd", _dir, TimeSpan.FromSeconds(1)).Why;
+        foreach (var say in new[] { "was stopped", "saved pieces", "side by side", "fewer cases for each try and the full set once at the end", "more than one kind of mistake" })
+            Assert.Contains(say, slow);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
     }
 
