@@ -133,7 +133,7 @@ public static class LoopMachine
             return $"the clock ran out at {Clock(s.FirstTry!.Value + Limit)}, {Span(Limit)} after the first try. The Framework lead rules first: kor loop rule --id {s.Id} --in|--stop --because \"...\"";
         return verb switch
         {
-            Kept or Undone => !s.Attacked ? $"Codex attacks the score before the first try: kor loop attack --id {s.Id} --answer CODEX-...-RESPONSE.md"
+            Kept or Undone => !s.Attacked ? $"Codex attacks the score before the first try: kor loop attack --id {s.Id} --answer FILE"
                 : s.Holds >= 2 && s.EveryPlaceTest is null ? $"Codex held it {s.Holds} times: no more case by case. First one test over every place this kind can happen: kor loop places --id {s.Id} --test-name NAME"
                 : None(step.Changed) ? "say what changed, one thing: --changed \"...\""
                 : ScoreChanged(s, step) ?? (step.Missing is { Length: > 0 } m ? $"Codex's case(s) {Quoted(m)} are not in the score: it does not print them. Put each in, under that name, then try"

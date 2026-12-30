@@ -17,7 +17,7 @@ public sealed class LoopCommand(ILoopStore store)
     public const string Help = """
         kor loop show   [--module M] [--id ID]
         kor loop open   --id ID --kind "ONE kind of mistake" --command "score's command" --jobs A,B --pass 95% --set-aside SHA256 [--score-file F] [--module M] [--dir D]
-        kor loop attack --id ID --answer CODEX-X-RESPONSE.md [--case "..."]...   (what the score would miss)
+        kor loop attack --id ID --answer FILE [--case "..."]...   (what the score would miss, by Codex or any other outside reader)
         kor loop try    --id ID --changed "one thing" [--undone] [--score-changed "why"] [--dir D]   (runs the score; kept unless it is lower or you say --undone)
         kor loop codex  --id ID --answer CODEX-X-RESPONSE.md [--case "..."]...   (advice: GO or HOLD is read from the file, its cases join the score)
         kor loop places --id ID --test-name NAME   (the test over every place this kind can happen)
@@ -110,7 +110,7 @@ public sealed class LoopCommand(ILoopStore store)
                 return Keep(LoopMachine.Open, step, $"loop {id} is open: SCORE {step.Score}, pass mark {step.Pass}");
             case "attack":
                 Judge(LoopMachine.Attack, new());
-                return Keep(LoopMachine.Attack, Answer(), "Codex's attack is on record");
+                return Keep(LoopMachine.Attack, Answer(anyName: true), "the attack is on record");
             case "try":
                 step = Now(new() { Changed = Get("--changed") });
                 Judge(LoopMachine.Undone, step);
@@ -184,12 +184,14 @@ public sealed class LoopCommand(ILoopStore store)
             return d with { Score = ran.Score, ScoreHash = d.ScoreHash ?? (d.ScoreFile is null ? null : LoopScore.Hash(d.ScoreFile)), Missing = missing.Length == 0 ? null : missing };
         }
 
-        LoopStep Answer()
+        // an attack is any outside reader's; the word GO or HOLD is Codex's, so its answer keeps Codex's file name
+        LoopStep Answer(bool anyName = false)
         {
             var file = Path.GetFullPath(Need("--answer"), cwd);
             if (!File.Exists(file)) throw new ArgumentException($"{file} is not there");
-            return Regex.IsMatch(Path.GetFileName(file), @"\ACODEX-.+-RESPONSE\.md\z", RegexOptions.IgnoreCase) && new FileInfo(file).Length > 0
-                ? new() { Answer = file, Cases = given.TryGetValue("--case", out var c) ? c.ToArray() : null } : throw new Refused("Codex's answer is a file called CODEX-...-RESPONSE.md, with something in it");
+            if (new FileInfo(file).Length == 0 || !anyName && !Regex.IsMatch(Path.GetFileName(file), @"\ACODEX-.+-RESPONSE\.md\z", RegexOptions.IgnoreCase))
+                throw new Refused(anyName ? "the attack's answer is a file with something in it" : "Codex's answer is a file called CODEX-...-RESPONSE.md, with something in it");
+            return new() { Answer = file, Cases = given.TryGetValue("--case", out var c) ? c.ToArray() : null };
         }
     }
 }

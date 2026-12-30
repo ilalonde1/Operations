@@ -342,6 +342,20 @@ public sealed class LoopVerbTests : IDisposable
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
     }
 
+    /// <summary>The attack is any outside reader's (a real loop of 29 Dec could not put its own on record); GO or HOLD is still read only from Codex's file.</summary>
+    [Fact]
+    public void AnAttackIsTakenFromAnyFileThatIsThere()
+    {
+        Ok(Opening);
+        Put("P3-SCORE-ATTACK.md", "Two notes on one bill would pass.");
+        Put("empty.md", "");
+        No("attack --id credit --answer empty.md", "with something in it");
+        Assert.Equal(2, Do("attack --id credit --answer none.md").Item1);
+        Assert.Contains("the attack is on record", Ok("attack --id credit --answer P3-SCORE-ATTACK.md"));
+        No("codex --id credit --answer P3-SCORE-ATTACK.md", "CODEX-...-RESPONSE.md");
+        Ok("try --id credit --changed \"a note is taken off\"");
+    }
+
     /// <summary>The program ended, and one it started holds its output open: the wait for that ends too.</summary>
     [Fact]
     public void AScoreWhoseOutputIsHeldOpenIsNotWaitedForForEver()
