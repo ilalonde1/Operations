@@ -66,7 +66,7 @@ public static class LoopScore
             {
                 p.Kill(entireProcessTree: true);
                 return new(null, $"the score did not end in {limit.TotalMinutes:0.#} minutes and was stopped; a score takes about a minute. Cut it down: "
-                    + "use saved pieces, run the checks side by side, fewer cases for each try and the full set once at the end; still too long means more than one kind of mistake", "");
+                    + "use saved pieces, run the checks side by side, open the loop on a smaller set and run the full set once, at prove; still too long means more than one kind of mistake", "");
             }
             // a program it started can hold its output open after it ended: that wait has the same limit, and two seconds at least
             var left = limit - clock.Elapsed;
