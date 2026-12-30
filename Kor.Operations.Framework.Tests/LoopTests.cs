@@ -337,7 +337,7 @@ public sealed class LoopVerbTests : IDisposable
         Put("slow.cmd", "@ping -n 30 127.0.0.1 >nul\r\n@echo SCORE 1 of 1\r\n");
         var clock = Stopwatch.StartNew();
         var slow = LoopScore.Run("slow.cmd", _dir, TimeSpan.FromSeconds(1)).Why;
-        foreach (var say in new[] { "was stopped", "saved pieces", "side by side", "open the loop on a smaller set and run the full set once, at prove", "more than one kind of mistake" })
+        foreach (var say in new[] { "was stopped", "saved pieces", "side by side", "open a loop, with its own --id, on a smaller set and run the full set once, at the end", "more than one kind of mistake" })
             Assert.Contains(say, slow);
         Assert.DoesNotContain("each try", slow);   // a try with fewer cases would be counted as a drop
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
