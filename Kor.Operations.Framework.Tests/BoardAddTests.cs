@@ -10,8 +10,8 @@ using Xunit.Abstractions;
 
 namespace Kor.Operations.Framework.Tests;
 
-// Checks the CLI's review boundary, parsing, validation and SQL read-back as Board, always rolled back.
-// Does not judge a plan or exercise production commits. A reviewer approving a bad plan is still missed.
+// Checks the CLI's parsing, validation and SQL read-back as Board, always rolled back. A row needs no review (31 Dec, #168665).
+// Does not exercise production commits.
 [Collection(LiveDb.Name)]
 public sealed class BoardAddTests : IDisposable
 {
@@ -24,16 +24,13 @@ public sealed class BoardAddTests : IDisposable
     }
 
     private readonly string _root = Path.Combine(BoardAddTests.Repo(), "obj", "board-add", Guid.NewGuid().ToString("N"));
-    private readonly string? _oldReview = Environment.GetEnvironmentVariable("PLAN_REVIEW_DIR");
     private readonly ITestOutputHelper _log;
-    private string ReviewDir => Path.Combine(_root, "reviews");
     private readonly string _marker = "board-add-test-" + Guid.NewGuid().ToString("N");
 
     public BoardAddTests(ITestOutputHelper log)
     {
         _log = log;
-        Directory.CreateDirectory(ReviewDir);
-        Environment.SetEnvironmentVariable("PLAN_REVIEW_DIR", ReviewDir);
+        Directory.CreateDirectory(_root);
     }
 
     private Dictionary<string, string> Fields() => new()
@@ -55,12 +52,6 @@ public sealed class BoardAddTests : IDisposable
     {
         var path = Path.Combine(_root, Guid.NewGuid().ToString("N") + ".txt");
         File.WriteAllText(path, text, new UTF8Encoding(bom));
-        return path;
-    }
-    private string Review(string text, string verdict = "VERDICT: GO")
-    {
-        var path = Path.Combine(ReviewDir, BoardTestSupport.Call("TextSha", text) + ".txt");
-        File.WriteAllText(path, verdict, new UTF8Encoding(false));
         return path;
     }
     private (int Code, string Text) Run(BrainDb db, params string[] args)
@@ -102,11 +93,10 @@ public sealed class BoardAddTests : IDisposable
     }
 
     [Fact]
-    public void FlagsWithGoInsertOnceAndReadBackEveryField()
+    public void FlagsInsertOnceAndReadBackEveryField()
     {
         using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var fields = Fields();
-        Review(Canonical(fields));
         var result = Run(db, Args(fields));
         Assert.Equal(0, result.Code);
         Assert.Equal(1, Count(db));
@@ -115,65 +105,19 @@ public sealed class BoardAddTests : IDisposable
     }
 
     [Fact]
-    public void FileMultilineWhatHashesOriginalTextIncludingUnknownWordColon()
+    public void FileMultilineWhatKeepsAnUnknownWordColon()
     {
         using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var fields = Fields();
         fields["What"] += "\nDetails: café / exact continuation\n  indented text";
         var text = Canonical(fields) + "\n";
-        Review(text);
         var result = Run(db, "board", "add", "--file", FileText(text));
         Assert.Equal(0, result.Code);
         AssertRow(db, result.Text, fields);
     }
 
     [Fact]
-    public void NoReviewExportsCanonicalFlagsThenFileRoundTripsWithSameSha()
-    {
-        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
-        var fields = Fields();
-        fields["What"] += "\nDetails: round trip";
-        var first = Run(db, Args(fields));
-        Assert.Equal(3, first.Code);
-        Assert.Equal(0, Count(db));
-        var match = Regex.Match(first.Text, "kor board add --file \"([^\"]+)\"");
-        Assert.True(match.Success, first.Text);
-        var path = match.Groups[1].Value;
-        try
-        {
-            var text = File.ReadAllText(path);
-            Assert.Equal(Canonical(fields), text);
-            var sha = BoardTestSupport.Call("TextSha", text);
-            Assert.Contains("kor-board-add-" + sha[..12], path);
-            Assert.Equal(sha, BoardTestSupport.Call("TextSha", text));
-            Assert.Contains("kor plan-review review \"", first.Text);
-            Review(text);
-            var second = Run(db, "board", "add", "--file", path);
-            Assert.Equal(0, second.Code);
-            AssertRow(db, second.Text, fields);
-            _log.WriteLine("Unreviewed flags (exit 3):\n" + first.Text);
-            _log.WriteLine("Reviewed file (exit 0, transaction rolled back):\n" + second.Text);
-        }
-        finally { File.Delete(path); }
-    }
-
-    [Theory]
-    [InlineData("VERDICT: CHANGE - fix it")]
-    [InlineData("VERDICT: GO\nnotes\nVERDICT: CHANGE - later wins")]
-    [InlineData("prose says VERDICT: GO but is not a verdict")]
-    public void NonGoRefusesAndNamesReviewFile(string verdict)
-    {
-        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
-        var fields = Fields();
-        var path = Review(Canonical(fields), verdict);
-        var result = Run(db, Args(fields));
-        Assert.Equal(3, result.Code);
-        Assert.Contains(path, result.Text);
-        Assert.Equal(0, Count(db));
-    }
-
-    [Fact]
-    public void ExactColumnLimitsAndTrailingValueNewlineSurviveFileRoundTrip()
+    public void ExactColumnLimitsAndATrailingValueNewlineAreKept()
     {
         using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var fields = Fields();
@@ -184,18 +128,10 @@ public sealed class BoardAddTests : IDisposable
         fields["What"] += new string('w', 600);
         fields["DoneWhen"] = new string('d', 600);
         fields["Evidence"] = new string('e', 600);
-        var first = Run(db, Args(fields));
-        Assert.Equal(3, first.Code);
-        var path = Regex.Match(first.Text, "kor board add --file \"([^\"]+)\"").Groups[1].Value;
-        try
-        {
-            Review(File.ReadAllText(path));
-            var added = Run(db, "board", "add", "--file", path);
-            Assert.Equal(0, added.Code);
-            AssertRow(db, added.Text, fields);
-            Assert.EndsWith(fields["What"][..120] + Environment.NewLine, added.Text);
-        }
-        finally { File.Delete(path); }
+        var added = Run(db, Args(fields));
+        Assert.Equal(0, added.Code);
+        AssertRow(db, added.Text, fields);
+        Assert.EndsWith(fields["What"][..120] + Environment.NewLine, added.Text);
     }
 
     [Theory]
@@ -219,12 +155,11 @@ public sealed class BoardAddTests : IDisposable
     [InlineData("RecordedBy", 100)]
     [InlineData("BlockedOn", 400)]
     [InlineData("Budget", 400)]
-    public void ColumnLimitRefusesBeforeReviewOrSizedParameterTruncation(string key, int limit)
+    public void ColumnLimitRefusesBeforeSizedParameterTruncation(string key, int limit)
     {
         using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var fields = Fields();
         fields[key] = new string('x', limit + 1);
-        Review(Canonical(fields));
         var result = Run(db, Args(fields));
         Assert.Equal(2, result.Code);
         Assert.Contains(key, result.Text);
@@ -240,7 +175,6 @@ public sealed class BoardAddTests : IDisposable
         var fields = Fields();
         fields["State"] = "blocked";
         if (!supplied) fields.Remove("BlockedOn");
-        Review(Canonical(fields));
         var result = Run(db, Args(fields));
         Assert.Equal(supplied ? 0 : 2, result.Code);
         Assert.Equal(supplied ? 1 : 0, Count(db));
@@ -266,25 +200,11 @@ public sealed class BoardAddTests : IDisposable
     }
 
     [Fact]
-    public void FlagValueStartingKnownKeyCannotChangeFieldsOnFileReplay()
-    {
-        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
-        var fields = Fields();
-        fields["What"] += "\nState: blocked";
-        var result = Run(db, Args(fields));
-        Assert.Equal(2, result.Code);
-        Assert.Contains("What", result.Text);
-        Assert.Contains("line 2", result.Text);
-        Assert.Equal(0, Count(db));
-    }
-
-    [Fact]
-    public void ReviewedFileCannotBeOverriddenByUnreviewedFlags()
+    public void AFileCannotBeOverriddenByFlags()
     {
         using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var text = Canonical(Fields());
-        Review(text);
-        var result = Run(db, "board", "add", "--file", FileText(text), "--what", "unreviewed replacement");
+        var result = Run(db, "board", "add", "--file", FileText(text), "--what", "a replacement");
         Assert.Equal(2, result.Code);
         Assert.Contains("--file", result.Text);
         Assert.Equal(0, Count(db));
@@ -295,7 +215,6 @@ public sealed class BoardAddTests : IDisposable
     {
         using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var fields = Fields();
-        Review(Canonical(fields));
         db.Cn.Close();
         var result = Run(db, Args(fields).Append("--hook").ToArray());
         Assert.Equal(1, result.Code);
@@ -305,7 +224,7 @@ public sealed class BoardAddTests : IDisposable
     }
 
     [Fact]
-    public void DefaultStateAndRecordedByAreFrozenInExportedFlags()
+    public void StateAndRecordedByHaveDefaults()
     {
         using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
         var fields = Fields();
@@ -315,16 +234,11 @@ public sealed class BoardAddTests : IDisposable
         try
         {
             var result = Run(db, Args(fields));
-            Assert.Equal(3, result.Code);
-            var path = Regex.Match(result.Text, "kor board add --file \"([^\"]+)\"").Groups[1].Value;
-            var text = File.ReadAllText(path);
-            Assert.Contains("State: open", text);
-            Assert.Contains(" session 12345678", text);
-            Review(text);
-            var added = Run(db, "board", "add", "--file", path);
-            Assert.Equal(0, added.Code);
-            AssertRow(db, added.Text, fields);
-            File.Delete(path);
+            Assert.Equal(0, result.Code);
+            AssertRow(db, result.Text, fields);
+            using var c = db.Command("SELECT RecordedBy FROM oversight.Commitment WHERE What=@what");
+            c.Parameters.Add("@what", SqlDbType.NVarChar, -1).Value = _marker;
+            Assert.EndsWith(" session 12345678", (string)c.ExecuteScalar()!);
         }
         finally { Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", oldSession); }
     }
@@ -341,7 +255,6 @@ public sealed class BoardAddTests : IDisposable
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable("PLAN_REVIEW_DIR", _oldReview);
         Directory.Delete(_root, recursive: true);
     }
 }

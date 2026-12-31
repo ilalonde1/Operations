@@ -1,4 +1,3 @@
-using System.Text;
 using Kor.Operations.Framework.Board;
 using Kor.Operations.Framework.Start;
 
@@ -6,9 +5,8 @@ namespace Kor.Operations.Framework.Cli;
 
 public static partial class Program
 {
-    // Covers board add input, field limits, Python-compatible exact-text review, and atomic Board-login insert/read-back.
-    // Does not judge whether this is a good row (the reviewer does), or guard rows written through raw SQL.
-    // Same-class miss: an incorrect or forged GO in the shared review store still authorizes a bad row.
+    // Covers board add input, field limits and atomic Board-login insert/read-back. Does not judge whether this is a good row, or guard
+    // rows written through raw SQL.
     private const string BoardAddUsage = "kor board add --owner O --what W --done-when D --budget B [--state open|blocked] [--blocked-on X] [--evidence E] [--recorded-by R] [--file F]";
 
     private static int BoardVerb(string[] args, TextWriter output, TextWriter error, BrainDb? board)
@@ -20,7 +18,7 @@ public static partial class Program
             output.WriteLine("Use --file F instead of field flags for UTF-8 Key: value blocks (no BOM). Known keys: Owner, What, DoneWhen, Budget, State, BlockedOn, Evidence, RecordedBy.");
             output.WriteLine("Keys start at column 1, once each. Other Word: lines continue the value; value lines cannot start with known keys, even indented.");
             output.WriteLine("State defaults to open; RecordedBy defaults to <module-or-folder> session <first 8 of CLAUDE_CODE_SESSION_ID> (unknown if absent).");
-            output.WriteLine("Requires the last stored verdict for the exact text to be GO. Exit 0 added/help; 1 database/I/O error; 2 invalid input; 3 review needed.");
+            output.WriteLine("Exit 0 added/help; 1 database/I/O error; 2 invalid input.");
             return 0;
         }
         BoardAddRequest request;
@@ -33,17 +31,6 @@ public static partial class Program
         {
             error.WriteLine("kor board add: " + e.Message);
             return 2;
-        }
-        var verdict = BoardReview.StoredVerdict(request.CanonicalText);
-        if (verdict != "GO")
-        {
-            var sha = BoardReview.TextSha(request.CanonicalText);
-            var file = Path.Combine(BoardReview.TemporaryDirectory(), "kor-board-add-" + sha[..12] + ".txt");
-            File.WriteAllText(file, request.CanonicalText, new UTF8Encoding(false));
-            output.WriteLine($"kor board add: {(verdict == "CHANGE" ? "CHANGE" : "no GO review")}; review file: {BoardReview.ReviewPath(request.CanonicalText)}");
-            output.WriteLine($"kor plan-review review \"{file}\"");
-            output.WriteLine($"kor board add --file \"{file}\"");
-            return 3;
         }
         AddedBoardRow added;
         if (board is not null) added = BoardAddStore.Add(board, request);

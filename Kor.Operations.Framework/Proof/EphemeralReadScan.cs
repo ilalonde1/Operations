@@ -44,8 +44,6 @@ public static class EphemeralReadScan
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Start.cs", 3, 1, "support", "Session start recovers its own latest compact summary before capture finishes.", "compact summary"),
         new Allow("Operations", "Kor.Operations.Framework/Capture/ApprovalStore.cs", 3, 1, "support", "Ingests the calling session's own transcript into brain.Event before the approval query.", "capture/ingest"),
         new Allow("Operations", "Kor.Operations.Framework/Capture/ClaudeCapture.cs", 3, 2, "support", "Hook payload parsing supplies the transcript to database capture.", "capture/ingest"),
-        new Allow("Operations", "Kor.Operations.Framework/Capture/SessionCapture.cs", 3, 2, "support", "Session capture ingests the ending turn into durable records.", "capture/ingest"),
-        new Allow("Operations", "Kor.Operations.Framework/Capture/TurnCapture.cs", 3, 1, "support", "Turn capture ingests the current session's ending assistant turn.", "capture/ingest"),
         new Allow("Operations", "Kor.Operations.Framework/Recall/BrainRecall.cs", 1, 1, "support", "Search stop-word vocabulary contains both tokens; no file is read.", "lexical false positive"),
         new Allow("Operations", "Kor.Operations.Framework/Spend/SpendMeter.cs", 3, 2, "support", "Spend meter sums transcript usage and documents its local scope.", "spend meter"),
         new Allow("Operations", "Kor.Operations.Framework/Start/ModuleState.cs", 3, 3, "support", "Recognizes imported memory citations and reads the session's compact summary.", "capture/compact summary"),

@@ -3,8 +3,8 @@ using Kor.Operations.Framework.Capture;
 
 namespace Kor.Operations.Framework.Board;
 
-/// <summary>One board row and the exact text that must have been reviewed. No CLI overrides of file text.</summary>
-public sealed record BoardAddRequest(IReadOnlyDictionary<string, string> Fields, string CanonicalText)
+/// <summary>One board row, from field flags or from a file. No CLI overrides of file text.</summary>
+public sealed record BoardAddRequest(IReadOnlyDictionary<string, string> Fields)
 {
     internal static readonly string[] Keys = ["Owner", "What", "DoneWhen", "Budget", "State", "BlockedOn", "Evidence", "RecordedBy"];
     private static readonly string[] Flags = ["--owner", "--what", "--done-when", "--budget", "--state", "--blocked-on", "--evidence", "--recorded-by"];
@@ -33,7 +33,7 @@ public sealed record BoardAddRequest(IReadOnlyDictionary<string, string> Fields,
         }
         if (file is not null)
         {
-            if (fields.Count > 0) throw new ArgumentException("--file cannot be combined with field flags; review the complete file");
+            if (fields.Count > 0) throw new ArgumentException("--file cannot be combined with field flags; put every field in the file");
             var bytes = File.ReadAllBytes(file);
             if (bytes.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }))
                 throw new ArgumentException("--file starts with a UTF-8 BOM; save without a BOM");
@@ -43,22 +43,11 @@ public sealed record BoardAddRequest(IReadOnlyDictionary<string, string> Fields,
             fields = ParseFile(text);
             ApplyDefaults(fields);
             Validate(fields);
-            return new(fields, text);
+            return new(fields);
         }
         ApplyDefaults(fields);
         Validate(fields);
-        foreach (var pair in fields)
-        {
-            var lines = pair.Value.Split('\n');
-            for (var i = 1; i < lines.Length; i++)
-                if (KeyAtStart(lines[i].TrimStart()) is not null)
-                    throw new ArgumentException($"{pair.Key} value line {i + 1} starts with a known key; change that label so it is not a field name");
-        }
-        // Defaults are included so the exported file records the same attribution even in another session.
-        var canonical = string.Join("\n", Keys.Where(fields.ContainsKey).Select(key => key + ": " + fields[key]));
-        // The file grammar consumes one final line terminator. Keep a newline belonging to the final value.
-        if (canonical.EndsWith('\n')) canonical += "\n";
-        return new(fields, canonical);
+        return new(fields);
     }
 
     private static string Newlines(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
