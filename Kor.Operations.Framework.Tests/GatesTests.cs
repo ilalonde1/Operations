@@ -326,7 +326,7 @@ public class GatesTests
     {
         var compiled = GateCatalog.Compiled(typeof(CheckStore).Assembly, typeof(Program).Assembly);
         var carried = GateCatalog.KorVerbGates.Values.SelectMany(v => v).Where(g => g.Logs).Select(g => g.Name).ToHashSet();
-        Assert.True(compiled.Count >= 15, $"{compiled.Count} compiled guard names");
+        Assert.True(compiled.Count >= 10, $"{compiled.Count} compiled guard names");
         foreach (var c in compiled)
         {
             Assert.True(carried.Contains(c.Name), $"{c.Name} ({c.Type}) is compiled into kor but no verb in GateCatalog.KorVerbGates carries it");

@@ -171,7 +171,7 @@ public class HookListTests
     public void AnOldOrMissingCrashNoticeIsNamedAndNeverAFinding()
     {
         var own = PreToolEntry.Notice("PreToolUse", HookList.RepoOf("KOR.Drafter")!.Checks);
-        foreach (var (instead, said) in new[] { (PreToolEntry.Notice("PreToolUse"), "not this repo's own"), ("", "missing") })
+        foreach (var (instead, said) in new[] { (PreToolEntry.Notice("PreToolUse", new[] { "enforce" }), "not this repo's own"), ("", "missing") })
         {
             var root = JsonNode.Parse(Made("KOR.Drafter"))!;
             Say(HookOf(root, "PreToolUse", "pretool"), own, instead);

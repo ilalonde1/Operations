@@ -565,7 +565,7 @@ public class PreToolEntryTests
     [Fact]
     public void ChecksRunAtOnceNotOneAfterAnother()
     {
-        var checks = Enumerable.Range(0, 4).Select(i => C(PreToolEntry.Verbs[i], "*", 10)).ToArray();
+        var checks = Enumerable.Range(0, 4).Select(i => C(PreToolEntry.Verbs[i % PreToolEntry.Verbs.Count], "*", 10)).ToArray();
         var clock = System.Diagnostics.Stopwatch.StartNew();
         PreToolEntry.RunAll(checks, "Read", _ => { Thread.Sleep(600); return ("", ""); });
         Assert.True(clock.ElapsedMilliseconds < 1800, $"four 600 ms checks took {clock.ElapsedMilliseconds} ms");
