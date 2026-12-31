@@ -58,8 +58,18 @@ def exceptions(path):
 def git(*a):
     return subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout
 
-def owner(sha):
-    body = git("log", "-1", "--format=%B", sha)
+def owner(sha): return owner_in(git("log", "-1", "--format=%B", sha))
+
+def commits(rng):
+    """(sha, owner, subject) of every commit in rng, in rev-list's order, from ONE git process (one or two per commit until 30 Dec)."""
+    out = subprocess.run(["git", "log", "-z", "--format=%H%n%s%n%B", *rng], capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", check=True).stdout
+    for rec in out.split("\0"):
+        if not rec.strip(): continue
+        sha, subject, body = rec.split("\n", 2)
+        yield sha, owner_in(body), subject
+
+def owner_in(body):
     m = re.findall(r"^Claude-Session:\s*\S*?(session_[A-Za-z0-9]+)\s*$", body, re.M)
     return m[-1] if m else None
 
@@ -80,10 +90,9 @@ def main(stdin=sys.stdin, env=os.environ, exceptions_file=EXCEPTIONS_FILE):
                   "since your last fetch): git fetch, put your own commits on top of it, and push again.", file=sys.stderr)
             return 1
         rng = [lsha, "--not", "--remotes"] if rsha == ZERO else [f"{rsha}..{lsha}"]
-        for sha in git("rev-list", *rng).split():
+        for sha, who, subject in commits(rng):
             if any(sha.lower().startswith(o) for o in ok): continue
-            who = owner(sha)
-            if who != me: foreign.append((sha[:8], who or "no Claude-Session trailer", git("log", "-1", "--format=%s", sha).strip()[:70], rref))
+            if who != me: foreign.append((sha[:8], who or "no Claude-Session trailer", subject.strip()[:70], rref))
     if not foreign: return 0
     print("PUSH REFUSED - this push carries commits that are not this session's:", file=sys.stderr)
     for sha, who, subj, rref in foreign: print(f"  {sha}  {who}  -> {rref}  {subj}", file=sys.stderr)

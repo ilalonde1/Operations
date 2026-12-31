@@ -13,7 +13,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// Board row 1893. <c>kor recall --module M "task" [--budget tokens]</c>: the pilot, one module's whole sections (<see cref="MemoryRecall"/>).
 /// <c>kor recall "text" [--top N] [--as-of ISO-UTC] [--proposal] [--explain]</c>: the brain-wide ranking (<see cref="BrainRecall"/>) - every
-/// lane's live records and every owner's open board rows - with score and shared words, read fresh from the database.
+/// lane's live records and every owner's open board rows - with score and shared words, true to the database at that moment (<see cref="BrainRecall.Current"/>: unchanged records come from the index file).
 /// <c>kor recall --hook</c>: the moment-of-action hook. On UserPromptSubmit (the prompt) and PreToolUse (Bash, PowerShell, Write, Agent,
 /// SendMessage: <see cref="BrainRecall.MomentText"/>) it adds the top <c>--top</c> (default 3) results over the floor that its variant keeps
 /// (<see cref="RecallVariants.HookDefault"/>, specific since 26 Dec: 3+ rare shared words and, a record, written within a day of the moment;
@@ -57,7 +57,7 @@ public static partial class Program
         DateTime? asOf = o.Get("--as-of") is { } a ? DateTime.Parse(a, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal) : null;
         if (o.Get("--proposal") is not null) text = PushBack.ProposalText(text);
         var clock = Stopwatch.StartNew();
-        var ix = WithStores((b, w) => BrainRecall.Build(b, w, asOf), db, board, 15);
+        var ix = CurrentIndex(BrainRecall.QueryWords(text), asOf, db, board, out var read);
         var built = clock.ElapsedMilliseconds;
         var ranked = BrainRecall.Rank(text, ix);
         output.WriteLine($"KOR RECALL - every lane's live records ({ix.Docs.Count(d => !d.Board)}, copies kept once) + every owner's open board rows ({ix.Docs.Count(d => d.Board)}); " +
@@ -66,8 +66,18 @@ public static partial class Program
         output.WriteLine($"RESULTS: {ranked.Count} matched; top {Math.Min(top, ranked.Count)} below. The hook shows only score >= {BrainRecall.MinScore} on >= {BrainRecall.MinTermsHit} words, and by default (specific) only results sharing >= {RecallVariants.SpecificWords} rare words and, a record, written within {RecallVariants.SpecificAgeDays} day of the moment.");
         foreach (var r in ranked.Take(top))
             output.WriteLine($"{r.Score.ToString("0.0", CultureInfo.InvariantCulture)} [{string.Join(",", r.Hit.Take(10))}] {BrainRecall.Line(r, 600)[2..]}");
-        if (o.Get("--explain") is not null) output.WriteLine($"TIME: index built from the database {built} ms, ranked {clock.ElapsedMilliseconds - built} ms.");
+        if (o.Get("--explain") is not null) output.WriteLine($"TIME: index built from the database {built} ms ({(read is { } n ? $"{n} records read, the rest unchanged since the index file" : "every record read")}), ranked {clock.ElapsedMilliseconds - built} ms.");
         return 0;
+    }
+
+    /// <summary>The database at this moment, for <paramref name="terms"/> (<see cref="BrainRecall.Current"/>). A test that passes its own
+    /// database gets the whole build: its uncommitted rows must never reach the index file.</summary>
+    private static BrainRecall.Index CurrentIndex(IReadOnlySet<string> terms, DateTime? asOf, BrainDb? db, BrainDb? board, out int? read)
+    {
+        int? n = null;
+        var ix = WithStores((b, w) => db is not null || board is not null ? BrainRecall.Build(b, w, asOf) : BrainRecall.Current(b, w, terms, IndexPath, asOf, out n), db, board, 15);
+        read = n;
+        return ix;
     }
 
     private static T WithStores<T>(Func<BrainDb, BrainDb, T> work, BrainDb? db, BrainDb? board, int connectSeconds)
@@ -290,7 +300,7 @@ public static partial class Program
     private static int RecallJob(string job, TextWriter output, BrainDb? db, BrainDb? board)
     {
         if (JobAsks.Candidates(job) is not [var n] || n != job.Trim()) throw new ArgumentException($"--job takes a 5-digit job number (31218), not '{job}'");
-        var ix = WithStores((b, w) => BrainRecall.Build(b, w), db, board, 15);
+        var ix = CurrentIndex(JobAsks.TermsFor(new[] { n }), null, db, board, out _);
         if (JobAsks.JobsIn(n, ix).Count == 0) output.WriteLine($"NOTE: no open row names {n} as NNNNN-NN and fewer than two name it, so the hook would not take {n} as a job.");
         output.WriteLine(JobAsks.Text(JobAsks.For(n, ix)));
         return 0;

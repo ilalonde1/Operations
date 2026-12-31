@@ -25,7 +25,7 @@ namespace Kor.Operations.Framework.Recall;
 /// minutes old (Program.Recall). A high score is not relevance: the hook shows only
 /// results over <see cref="MinScore"/> matching at least <see cref="MinTermsHit"/> distinct words of the moment.
 /// </summary>
-public static class BrainRecall
+public static partial class BrainRecall
 {
     public const int MostTextChars = 4_000;
     public const int BodyChars = 20_000;
@@ -133,6 +133,8 @@ public static class BrainRecall
         public double AvgLen { get; init; }
         /// <summary>Term to (doc, tf) postings; after a partial <see cref="Load"/>, only the terms asked for.</summary>
         public Dictionary<string, List<(int Doc, int Tf)>> Postings { get; init; } = new(StringComparer.Ordinal);
+        /// <summary>Every live record, copies included, for <see cref="Current"/>. Null: an as-of index, or a file without a ROWS part.</summary>
+        public List<LiveRow>? Rows { get; init; }
     }
 
     /// <summary>Kept for the push-back's quote of Ian's words: decisions and dead ends only.</summary>
@@ -141,42 +143,27 @@ public static class BrainRecall
     /// <summary>Reads both stores and indexes them. Memory through the Brain login, the board through the Board login (korbrain_app cannot read
     /// oversight.Commitment, 10 Nov). <paramref name="asOfUtc"/>: only records and board rows written by then (a replay of a past moment must
     /// not be shown what was written after it); a board row's state is today's, so a row closed since is not in it.</summary>
-    public static Index Build(BrainDb brain, BrainDb board, DateTime? asOfUtc = null, int commandSeconds = 60)
+    public static Index Build(BrainDb brain, BrainDb board, DateTime? asOfUtc = null, int commandSeconds = 60) =>
+        Whole(ReadEntries(brain, null, asOfUtc, commandSeconds), ReadBoard(board, asOfUtc, commandSeconds), keepRows: asOfUtc is null);
+
+    /// <summary><see cref="Build"/> on rows already read: the live records newest id first, then the open board rows.</summary>
+    internal static Index Whole(IEnumerable<Entry> records, IEnumerable<(Doc Doc, string Text)> boardRows, bool keepRows)
     {
         var docs = new List<Doc>();
         var texts = new List<string>();
+        var rows = new List<LiveRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        using (var c = brain.Command(
-                   "SELECT Id, Kind, Lane, Name, Description, LEFT(Body, @bodyChars), COALESCE(UpdatedAtUtc, CreatedAtUtc) FROM brain.Memory " +
-                   "WHERE RetiredAtUtc IS NULL AND Status <> N'superseded' AND (@asOf IS NULL OR CreatedAtUtc <= @asOf) ORDER BY Id DESC;", commandSeconds))
+        foreach (var e in records)
         {
-            c.Parameters.Add("@bodyChars", SqlDbType.Int).Value = BodyChars;
-            c.Parameters.Add("@asOf", SqlDbType.DateTime2).Value = (object?)asOfUtc ?? DBNull.Value;
-            using var r = c.ExecuteReader();
-            string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
-            while (r.Read())
-            {
-                var (id, kind, name, desc, body) = (r.GetInt32(0), S(1), S(3), S(4), S(5));
-                if (!seen.Add(name + "\u0001" + desc)) continue;   // a copy in another lane: the newest id stands for it
-                var decided = kind is "decision" or "dead-end";
-                var whole = $"{desc}\n{body}";
-                docs.Add(new Doc($"#{id}", id, false, kind, S(2), name, FirstSentence(desc.Length > 0 ? desc : body, 600),
-                                 decided ? whole[..Math.Min(whole.Length, DecisionTextChars)] : "", r.IsDBNull(6) ? null : r.GetDateTimeOffset(6)));
-                texts.Add($"{name.Replace('-', ' ').Replace('_', ' ')}\n{whole}");
-            }
+            rows.Add(e.Row);
+            if (!seen.Add(e.Row.Key)) continue;   // a copy in another lane: the newest id stands for it
+            docs.Add(e.Doc);
+            texts.Add(e.Text);
         }
-        using (var c = board.Command(
-                   "SELECT Id, Owner, State, What, DoneWhen FROM oversight.Commitment WHERE State IN (N'open', N'doing', N'blocked') " +
-                   "AND (@asOf IS NULL OR RecordedAtUtc <= @asOf);", commandSeconds))
+        foreach (var (doc, text) in boardRows)
         {
-            c.Parameters.Add("@asOf", SqlDbType.DateTime2).Value = (object?)asOfUtc ?? DBNull.Value;
-            using var r = c.ExecuteReader();
-            string S(int i) => r.IsDBNull(i) ? "" : r.GetString(i);
-            while (r.Read())
-            {
-                docs.Add(new Doc($"board row {r.GetInt32(0)}", r.GetInt32(0), true, S(2), S(1), "", FirstSentence(S(3), 600), "", null));
-                texts.Add($"{S(3)}\n{S(4)}");
-            }
+            docs.Add(doc);
+            texts.Add(text);
         }
         var len = new int[docs.Count];
         var postings = new Dictionary<string, List<(int, int)>>(StringComparer.Ordinal);
@@ -190,13 +177,16 @@ public static class BrainRecall
                 list.Add((i, g.Count()));
             }
         }
-        return new Index { BuiltUtc = DateTime.UtcNow, Docs = docs, Len = len, AvgLen = Math.Max(1.0, len.DefaultIfEmpty(0).Average()), Postings = postings };
+        return new Index { BuiltUtc = DateTime.UtcNow, Docs = docs, Len = len, AvgLen = Average(len), Postings = postings, Rows = keepRows ? rows : null };
     }
 
-    private const string FileHead = "KOR-RECALL-INDEX 1";
+    private const string FileHead = "KOR-RECALL-INDEX 2";
+    /// <summary>The format before 30 Dec: the same docs and terms, no ROWS part. The hook still reads it.</summary>
+    private const string FileHead1 = "KOR-RECALL-INDEX 1";
     private static readonly JsonSerializerOptions FileJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    /// <summary>One text file: a head line, one JSON line per doc with its length, a TERMS line, one line per term ("term TAB doc:tf,doc:tf").
+    /// <summary>One text file: a head line, one JSON line per doc with its length, a TERMS line, one line per term ("term TAB doc:tf,doc:tf"),
+    /// then "ROWS TAB <see cref="Stamp"/>" and one line per live record ("id TAB hash TAB copy key") for <see cref="Current"/>.
     /// Written to a temporary name and moved into place, so a reader never sees half a file.</summary>
     public static void Save(Index ix, string path)
     {
@@ -210,6 +200,12 @@ public static class BrainRecall
             w.WriteLine("TERMS");
             foreach (var (term, list) in ix.Postings)
                 w.WriteLine(term + '\t' + string.Join(',', list.Select(p => p.Item1.ToString(CultureInfo.InvariantCulture) + ':' + p.Item2.ToString(CultureInfo.InvariantCulture))));
+            if (ix.Rows is not null)
+            {
+                w.WriteLine("ROWS\t" + Stamp);
+                foreach (var r in ix.Rows) w.WriteLine(r.Id.ToString(CultureInfo.InvariantCulture) + '\t' + r.Hash + '\t' + r.Key);
+                w.WriteLine("END");
+            }
         }
         try
         {
@@ -224,14 +220,15 @@ public static class BrainRecall
         finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
 
-    /// <summary>The file back, with the postings of <paramref name="terms"/> only (null: all). Null when the file is missing or not this format.</summary>
-    public static Index? Load(string path, IReadOnlySet<string>? terms)
+    /// <summary>The file back, with the postings of <paramref name="terms"/> only (null: all). Null when the file is missing or not this format.
+    /// <paramref name="rows"/>: the ROWS part too, null in the index when the file has none, another build wrote it, or it is cut short.</summary>
+    public static Index? Load(string path, IReadOnlySet<string>? terms, bool rows = false)
     {
         if (!File.Exists(path)) return null;
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var rd = new StreamReader(fs, Encoding.UTF8);
         var head = rd.ReadLine()?.Split('\t');
-        if (head is null || head.Length != 4 || head[0] != FileHead) return null;
+        if (head is null || head.Length != 4 || head[0] is not (FileHead or FileHead1)) return null;
         var n = int.Parse(head[2], CultureInfo.InvariantCulture);
         var docs = new List<Doc>(n);
         var len = new int[n];
@@ -245,8 +242,14 @@ public static class BrainRecall
         if (rd.ReadLine() != "TERMS") throw new InvalidDataException($"{path}: no TERMS line");
         var postings = new Dictionary<string, List<(int, int)>>(StringComparer.Ordinal);
         string? l;
+        List<LiveRow>? live = null;
         while ((l = rd.ReadLine()) is not null)
         {
+            if (l.StartsWith("ROWS\t", StringComparison.Ordinal))   // terms are lower case
+            {
+                if (rows && l[5..] == Stamp) live = LoadRows(rd);
+                break;
+            }
             var tab = l.IndexOf('\t');
             if (tab <= 0) continue;
             var term = l[..tab];
@@ -262,8 +265,21 @@ public static class BrainRecall
         return new Index
         {
             BuiltUtc = DateTime.Parse(head[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind), Docs = docs, Len = len,
-            AvgLen = double.Parse(head[3], CultureInfo.InvariantCulture), Postings = postings,
+            AvgLen = double.Parse(head[3], CultureInfo.InvariantCulture), Postings = postings, Rows = live,
         };
+    }
+
+    private static List<LiveRow>? LoadRows(StreamReader rd)
+    {
+        var list = new List<LiveRow>();
+        while (rd.ReadLine() is { } l)
+        {
+            if (l == "END") return list;
+            var p = l.Split('\t');
+            if (p.Length != 3) return null;
+            list.Add(new LiveRow(int.Parse(p[0], CultureInfo.InvariantCulture), p[1], p[2]));
+        }
+        return null;
     }
 
     /// <summary>A word holding a digit (150k, 31218, 1647, g5) counts this many times: in this record such words name the one thing a
