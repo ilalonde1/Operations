@@ -212,20 +212,12 @@ public class HookListTests
             var payload = System.Text.Json.JsonSerializer.Serialize(new { hook_event_name = "PreToolUse", session_id = Guid.NewGuid().ToString(), cwd = dir, tool_name = "Agent",
                                                                          tool_input = new { subagent_type = "general-purpose", description = "zz", prompt = Brief } });
             var (o, e, log) = (new StringWriter(), new StringWriter(), Path.Combine(parent, "hook.log"));
-            Assert.Equal(0, Cli.Program.Run(new[] { "plan-review", "--hook", "--no-log", "--project-dir", dir, "--cache-dir", parent }, () => payload, o, e, log));
+            Assert.Equal(0, Cli.Program.Run(new[] { "plan-review", "--hook", "--no-log", "--cache-dir", parent }, () => payload, o, e, log));
             Assert.Contains("has not been reviewed by a fresh second reader", o.ToString());
             Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");   // no rule faulted on a file that is not there
             using var doc = System.Text.Json.JsonDocument.Parse(payload);
             Assert.Null(PlanReview.PlanReviewGate.Decide(doc.RootElement, new PlanReview.PlanReviewGate.Lookups { Verdict = _ => "GO", Ledger = false }).Reason);
         }
         finally { try { Directory.Delete(parent, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
-    }
-
-    /// <summary>The plan step judges Framework's sessions alone: no other repo's folder is its root.</summary>
-    [Fact]
-    public void ThePlanStepIsFrameworksAlone()
-    {
-        foreach (var r in HookList.Repos.Where(r => Directory.Exists(Path.Combine(@"C:\VIsual Studio Projects", r.Module))))
-            Assert.Equal(r.Module == "Framework", Plan.PlanStepGate.FrameworkRoot(Path.Combine(@"C:\VIsual Studio Projects", r.Module)) is not null);
     }
 }

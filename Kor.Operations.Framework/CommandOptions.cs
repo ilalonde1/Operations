@@ -20,7 +20,6 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--machine", "--holder", "--purpose", "--wait-seconds",
         "--input", "--owed-row", "--card", "--id", "--superseded-by",   // kor jobs (row 1793)
         "--judged",                                                      // kor recall --replay --logged (row 9680)
-        "--emit-hook", "--project-dir",                                  // kor plan-review plan-step (row 9657)
         "--role", "--only",                                              // kor plan-review (IAN'S PLAN step 6)
         "--emit-bash-replay",                       // kor enforce bash guard replay (IAN'S PLAN step 6)
         "--now",                                                         // a replay clock
@@ -31,9 +30,9 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
-    private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
+    private static readonly string[] Repeated = { "--refuse", "--allow", "--doc" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--oq", "--logged", "--fresh", "--handover", "--alone", "--timing", "--gaps", "--write", "--docs-read" };
+    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--logged", "--fresh", "--handover", "--alone", "--timing", "--gaps", "--write", "--docs-read" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();

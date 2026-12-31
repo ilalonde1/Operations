@@ -58,7 +58,6 @@ public static partial class Program
         StartTrace.Mark("begin");
         var module = o.Get("--module")!;
         var part = o.Get("--part") ?? "all";
-        var plans = o.All("--plan");
         var index = o.Get("--index") is not null;
         var pages = o.Int("--pages") ?? 1;
         var page = o.Int("--page") ?? 1;
@@ -185,17 +184,14 @@ public static partial class Program
                 {
                     // the board is only READ: SNAPSHOT (READ COMMITTED if refused), never committed
                     var state = readBoard is not null ? readBoard() : BrainDb.Read(KorStandardsConnection.Login.Board, b =>
-                    {
-                        var loaded = tagOnly ? BoardState.LoadTagged(b, tag!, WaitRemaining, dir)
-                            : BoardState.Load(b, owners, withHelpers: !noHelpers, WaitRemaining, dir);
-                        return plans.Count == 0 ? loaded : loaded with { PlanLines = PlanSteps.Load(plans, dir, ids => PlanSteps.ExistingRows(b, ids)) };
-                    });
+                        tagOnly ? BoardState.LoadTagged(b, tag!, WaitRemaining, dir)
+                            : BoardState.Load(b, owners, withHelpers: !noHelpers, WaitRemaining, dir));
                     if (tag is not null && !tagOnly) state = state.FilterByTag(tag);
                     return (BoardRender.Render(state, DateTime.Now, budget, command, paged ? page : null, pages, warn: hook && paged),
                         (IReadOnlyList<string>)Array.Empty<string>());
                 },
                 // review row 311: a tag-only board has its own cache and its own by-hand line (never the whole vw_Board)
-                StartCache.PathFor(cacheDir, module, BoardRender.CachePart(tag, tagOnly, plans, paged ? page : null, pages), hook), budget, deadline,
+                StartCache.PathFor(cacheDir, module, BoardRender.CachePart(tag, tagOnly, paged ? page : null, pages), hook), budget, deadline,
                 BoardRender.ByHand(tag, tagOnly, command), () => DateTime.Now, Log);
             texts.Add(SecretGuard.Mask(r.Text)!);   // mistake 138: a page from the cache, written before the guard, is masked too
         }

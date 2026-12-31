@@ -110,8 +110,7 @@ public class StartHookFailureTests
             "--part board --ownr Framework", "--part board --owner", "--part board --owner --ownr",
             "--part board --owner A --owner B", "--part board --owner --index", "--part board --module --ownr",
             "--part board --module First --module Last", "--part board --part memory --page 2 --pages 2",
-            "--part board --plan p --tag T", "--part board --plan p --tag T --owner O", "--part memory --plan p",
-            "--part board --plan --ownr", "--part board --plan", "--part board --plan a --plan b",
+            "--part board --plan p", "--part board --plan", "--part memory --plan p",
             "--part board --text", "--part board --text --hook", "--part board --bogus --page bad",
             "--part memory --page 2 --pages 1", "--part memory --page 0", "--part memory --pages -1",
             "--part memory --page 1.0", "--part memory --pages 2147483648", "--part memory --page +1",
@@ -135,7 +134,7 @@ public class StartHookFailureTests
             "--auto-compact-model", "--ceiling", "--spend-root", "--budget", "--top", "--as-of", "--floor", "--job", "--base-sequence", "--new-sequence",
             "--root", "--pick", "--row", "--projects-dir"
         };
-        foreach (var name in names.Concat(new[] { "--owner", "--refuse", "--allow", "--doc", "--plan" }))
+        foreach (var name in names.Concat(new[] { "--owner", "--refuse", "--allow", "--doc" }))
             yield return new[] { "--module", "M", "--part", "board", name, "--ownr" };
     }
 
@@ -149,10 +148,6 @@ public class StartHookFailureTests
         var part = o.Get("--part") ?? "all";
         if (part is not ("record" or "state" or "memory" or "records" or "board" or "all"))
             return $"--part is record, state, memory, records, board or all, not '{part}'";
-        var plans = o.All("--plan");
-        if (plans.Count > 0 && part is not ("board" or "all")) return "--plan belongs to --part board or all";
-        if (plans.Count > 0 && o.Get("--tag") is not null && o.Owners.Count == 0)
-            return "--plan needs --owner on a tagged board: plan titles are not filtered by tag";
         if (o.Get("--index") is not null && part != "memory") return "--index belongs to --part memory";
         if (hook && o.Get("--text") is not null)
             return "--hook prints the SessionStart JSON and --text prints plain text: give one (review row 194)";
@@ -185,7 +180,7 @@ public class StartHookFailureTests
         };
 
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
-        private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
+        private static readonly string[] Repeated = { "--refuse", "--allow", "--doc" };   // --plan is cut (31 Dec, #168665): an unknown option in both
 
         private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
 

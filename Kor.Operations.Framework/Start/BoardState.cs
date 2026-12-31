@@ -24,8 +24,6 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
 
     public int OpenBeforeTag { get; init; }
 
-    public IReadOnlyList<string> PlanLines { get; init; } = Array.Empty<string>();
-
     /// <summary>Null on historical render-only snapshots; live board reads always evaluate their BlockedOn waits.</summary>
     public IReadOnlyList<BoardWait>? Waits { get; init; }
 
@@ -178,7 +176,7 @@ public sealed record BoardState(IReadOnlyList<string> Owners, IReadOnlyList<Boar
 /// command in COMPACT. Historical snapshots without Waits retain that golden text. Live reads add the two wait blocks
 /// immediately below the board's source header; their full/compact forms participate in the existing width ladder.
 /// The 9,900 budget, "None" for a missing value and hours in Python's <c>:g</c> remain board_render's.
-/// Explicit pages pack whole rows before narrowing, with the prefix first and owed/guards/plans last. Unpaged calls
+/// Explicit pages pack whole rows before narrowing, with the prefix first and owed/guards last. Unpaged calls
 /// keep their old text. Does not prove hook wiring or SQL completeness. A single full row longer than a page cannot
 /// stay whole at that width: it forces COMPACT; even width-zero rows or an oversized tail can exceed all wired pages.
 /// </summary>
@@ -200,18 +198,9 @@ public static class BoardRender
     /// shows, so a tag-only board keeps a cache of its own - one keyed on "board" alone would serve the last owner-filtered
     /// render, owner names and all, through the confidentiality wall. The untagged board keeps "board" (unchanged).
     /// </summary>
-    public static string CachePart(string? tag, bool tagOnly, IReadOnlyList<string>? plans = null) =>
-        CachePart(tag, tagOnly, plans, null, 1);
-
-    public static string CachePart(string? tag, bool tagOnly, IReadOnlyList<string>? plans, int? page, int pages)
+    public static string CachePart(string? tag, bool tagOnly, int? page = null, int pages = 1)
     {
         var part = tag is null ? "board" : tagOnly ? $"board-tagonly-{tag}" : $"board-owners-tag-{tag}";
-        if (plans is { Count: > 0 })
-        {
-            // JSON preserves order and boundaries; the digest survives StartCache's filename sanitizing intact.
-            var bytes = System.Text.Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(plans));
-            part += "-plans-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-        }
         return page is null ? part : part + $"-page{page}of{pages}";
     }
 
@@ -225,7 +214,7 @@ public static class BoardRender
               $"FROM oversight.vw_Board WHERE What LIKE N'[[]was {tag.Replace("'", "''")}]%' OR CHARINDEX(N'[{tag.Replace("'", "''")}]', What) > 0"
             : "read the board by hand (Operations tools/SqlQuery/oq.py: oversight.vw_Board)";
 
-    /// <summary>The whole board part: wait blocks and rows, then the owed/guards/plan tail, which keeps its room.</summary>
+    /// <summary>The whole board part: wait blocks and rows, then the owed/guards tail, which keeps its room.</summary>
     public static string Render(BoardState s, DateTime now, int? budget, string fullBoardCommand, int? page = null, int pages = 1,
                                 bool warn = false)
     {
@@ -236,8 +225,6 @@ public static class BoardRender
             var g = GuardsLine(s.Guards, s.GuardsStatus);
             tail = g is not null ? tail + "\n" + g : tail;
         }
-        if (s.PlanLines.Count > 0)
-            tail = (tail is null ? "" : tail + "\n") + string.Join("\n", s.PlanLines);
         var text = Rows(s.Owners, s.Rows, "live", budget, tail, now, fullBoardCommand, s.Tag, s.OpenBeforeTag, s.Waits, page, pages);
         return warn ? StartRender.NearFull(text, "board", page ?? 1, pages, budget,
             text.Contains("\nCOMPACT (", StringComparison.Ordinal) || text.Contains("board continues past page", StringComparison.Ordinal)) : text;

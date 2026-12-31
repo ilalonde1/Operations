@@ -99,7 +99,7 @@ public sealed class PlanReviewPortTests : IDisposable
         {
             var o = new StringWriter();
             var log = Path.Combine(Path.GetTempPath(), "kor-test-planreview-" + Guid.NewGuid().ToString("N") + ".log");
-            Assert.Equal(0, Program.Run(new[] { "plan-review", "--hook", "--no-log", "--only", "review" }, () => json, o, new StringWriter(), log));
+            Assert.Equal(0, Program.Run(new[] { "plan-review", "--hook", "--no-log" }, () => json, o, new StringWriter(), log));
             var text = o.ToString().Trim();
             if (text.Length == 0) return null;
             using var d = JsonDocument.Parse(text);
@@ -867,15 +867,6 @@ public sealed class PlanReviewPortTests : IDisposable
         Check("29m its twin that orders the fix is still refused", WholeCheck.Missing("Job 60077-01: do not touch Program.cs. Fix the slab edges of 60077 in the e2k.") is { Job: "60077" });
         Check("29h the logged rule text carries 'Rule C'", ReviewRules.WholeReason(("31097", "fix", "it has no 'Whole check:' line")).Split(':')[0].Contains("Rule C"));
         Done("26-29");
-    }
-
-    /// <summary>Item 6 note (i)'s live lookup (brain.Memory, the LiveDb collection): #151626 and #151649 read as Ian's decision
-    /// records, #150953 (a lesson) does not.</summary>
-    [Fact]
-    public void TheIanDecisionLookupReadsBrainMemory()
-    {
-        var found = Program.IanDecisions(new[] { 151626, 151649, 150953 });
-        Assert.Equal(new[] { 151626, 151649 }, found.Order().ToArray());
     }
 
     // ---- step 3b ----------------------------------------------------------------------------------------------------

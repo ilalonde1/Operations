@@ -254,14 +254,15 @@ public class BoardWaitTests
     public void TopAndTailAreBothDeductedWhenRowsJustExceedTheBudget()
     {
         var s = Check(State(Row(1000, "human decision") with { What = new string('w', 300) }, Row(1001, "row 1390")),
-            new Dictionary<int, (string, string?)> { [1390] = ("done", "2026-11-28") }) with { PlanLines = new[] { "PLAN " + new string('p', 300) } };
+            new Dictionary<int, (string, string?)> { [1390] = ("done", "2026-11-28") }) with
+            { OwedApplies = true, Owed = new[] { new OwedRow(901, "owed sample", "open", 2, null) }, OwedStatus = "live", Guards = new[] { new GuardRow("guard " + new string('p', 300), 2, 1) }, GuardsStatus = "live" };
         var budget = PyText.Len(Render(s)) - 1;
         var text = Render(s, budget);
         Assert.True(PyText.Len(text) <= budget);
         Assert.Contains("COMPACT", text);
         Assert.Contains("- row 1000 ", text);
         Assert.Contains("- row 1001 ", text);
-        Assert.EndsWith(s.PlanLines[0], text);
+        Assert.EndsWith(BoardRender.GuardsLine(s.Guards, s.GuardsStatus)!, text);
     }
 }
 

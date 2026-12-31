@@ -14,12 +14,8 @@ namespace Kor.Operations.Framework.Cli;
 ///   kor plan-review accept &lt;file&gt; --because "..."            certify reviewed or edited text (8+ words)
 ///   kor plan-review replay &lt;transcripts|list.txt&gt; [--role R] [--full]   the Python's dry-run table, reads only
 ///   kor plan-review decide &lt;hook.jsonl&gt; [--role R]          decide() per emitted hook payload (no ledger, no log): the port's diff
-///   kor plan-review --emit-hook &lt;transcripts|list.txt&gt; [--since ISO] [--oq]   hook JSON per Agent/Task/SendMessage call
-///                                                           (and with --oq each Bash/PowerShell call naming oq.py)
 /// Its OWN hook (not inside kor enforce) because enforce's matcher has no Agent/SendMessage (plan review note (a), 14 Dec).
-/// Item 6's plan-step rule (row 9657, <see cref="Plan.PlanStepGate"/>) runs inside it for Framework-started sessions, after
-/// Rules A-C and before the review, so a brief is edited once, then reviewed. --only plan-step|review runs one of the two
-/// (tests); --no-log writes no oversight.GuardRefusal row; --project-dir stands in for CLAUDE_PROJECT_DIR.
+/// --no-log writes no oversight.GuardRefusal row.
 /// A refusal is logged as the Python's guard_log did: Guard 'plan_review', Rule = the reason up to its first ':', Repo = the
 /// cwd's repo folder name; nothing is written for a personal repo (its CLAUDE.md imports PersonalFramework/RULES.md).
 /// Hook mode never fails the session: a fault in deciding is logged to the hook error log and allows.
@@ -30,7 +26,6 @@ public static partial class Program
 
     private static int PlanReviewVerb(Options o, Func<string?> stdin, TextWriter output, TextWriter error, bool hook, BrainDb? board, string hookErrorLog)
     {
-        if (o.Get("--emit-hook") is { } emit) return EmitHook(emit, o.Get("--since"), output, error, o.Get("--oq") is not null);
         var verb = o.Positional.ElementAtOrDefault(1);
         switch (verb)
         {
@@ -55,7 +50,7 @@ public static partial class Program
             case null when hook || o.Get("--dry-run") is not null:
                 return PlanReviewHook(o, stdin, output, hook, board, hookErrorLog);
             default:
-                throw new ArgumentException("plan-review takes --hook, review <file> [--module M], accept <file> --because \"...\", replay <transcripts>, decide <hook.jsonl> or --emit-hook <transcripts>");
+                throw new ArgumentException("plan-review takes --hook, review <file> [--module M], accept <file> --because \"...\", replay <transcripts> or decide <hook.jsonl>");
         }
     }
 
@@ -70,7 +65,6 @@ public static partial class Program
         var cwd = Str(payload, "cwd");
         var hookSession = Str(payload, "session_id");
         var me = Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID") is { Length: > 0 } s ? s : null;
-        var only = o.Get("--only");
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         PlanReviewGate.Decision d;
         try
@@ -78,15 +72,8 @@ public static partial class Program
             var look = new PlanReviewGate.Lookups
             {
                 RoleOf = () => me is null ? null : RoleShow(me).Role,
-                PlanStep = (tool, input) => only == "review" ? null : PlanStepRefusal(o, tool, input, cwd, hookSession, board, Log),
             };
-            if (only == "plan-step")
-            {
-                var tool = Str(payload, "tool_name") ?? "";
-                var input = payload.TryGetProperty("tool_input", out var ti) ? ti : default;
-                d = new PlanReviewGate.Decision(tool is "Agent" or "Task" or "SendMessage" ? PlanStepRefusal(o, tool, input, cwd, hookSession, board, Log) : null);
-            }
-            else d = PlanReviewGate.Decide(payload, look);
+            d = PlanReviewGate.Decide(payload, look);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -96,8 +83,7 @@ public static partial class Program
         }
         if (d.Reason is not null)
         {
-            // a plan-step refusal is logged by PlanStepRefusal under its own guard name
-            if (o.Get("--no-log") is null && !d.Reason.StartsWith("kor plan-review plan-step", StringComparison.Ordinal))
+            if (o.Get("--no-log") is null)
                 LogPlanReviewRefusal(d.Reason, hookSession, cwd, board, Log);
             output.WriteLine(hook
                 ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = d.Reason } })

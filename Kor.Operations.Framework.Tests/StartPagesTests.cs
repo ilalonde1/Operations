@@ -165,7 +165,10 @@ public class StartPagesTests
         Enumerable.Range(1, count).Select(i => new BoardRow(i, i % 2 == 0 ? "Synthetic" : "Synthetic helper", "open", null,
             $"task-{i} " + new string('t', width), $"finish-{i} " + new string('d', 250), "2031-02-10", $"dependency-{i}", $"budget-{i}")).ToArray(),
         true, new[] { new OwedRow(901, "owed sample", "open", 2, null) }, "live", new[] { new GuardRow("sample guard", 2, 1) }, "live")
-        { PlanLines = new[] { "PLAN STEPS: synthetic tail" }, Waits = Array.Empty<BoardWait>() };
+        { Waits = Array.Empty<BoardWait>() };
+
+    /// <summary>The board's last line, whatever the page: the guards line of <see cref="Board"/>.</summary>
+    private static readonly string Tail = BoardRender.GuardsLine(new[] { new GuardRow("sample guard", 2, 1) }, "live")!;
 
     private static string BoardPage(BoardState s, int page, int pages, string status = "live")
     {
@@ -173,9 +176,19 @@ public class StartPagesTests
             typeof(string), typeof(int?), typeof(string), typeof(DateTime), typeof(string), typeof(string), typeof(int),
             typeof(IReadOnlyList<BoardWait>), typeof(int?), typeof(int) });
         Assert.NotNull(method);
-        var tail = BoardRender.OwedBlock(s.Owed, s.OwedStatus) + "\n" + BoardRender.GuardsLine(s.Guards, s.GuardsStatus) + "\n" + string.Join("\n", s.PlanLines);
+        var tail = BoardRender.OwedBlock(s.Owed, s.OwedStatus) + "\n" + BoardRender.GuardsLine(s.Guards, s.GuardsStatus);
         return (string)method!.Invoke(null, new object?[] { s.Owners, s.Rows, status, StartRender.HookBudget, tail, Now, "cmd",
             s.Tag, s.OpenBeforeTag, s.Waits, page, pages })!;
+    }
+
+    [Fact]
+    public void ABoardOfOneRowIsByteIdenticalToTheBaseRenderer()
+    {
+        const string golden = "THE BOARD (source of truth) - KorStandards oversight.vw_Board, Owner 'Sample', read 2026-01-02 03:04\n" +
+            "1 open row(s). THE GOAL IS NONE (Ian, 2 Nov): this is YOUR board - add every new item as a row, cross a row off (done, with evidence) the moment it is finished, and change a row on the board, never only in chat. A new row needs What (goal), DoneWhen and Budget (time, runs, what it may read) - the board refuses one without a Budget (F2, 2 Nov).\n" +
+            "- row 7 [open] sample work\n    done when: sample proof\n    budget: 1 hour";
+        Assert.Equal(golden, BoardRender.Render(new BoardState(new[] { "Sample" }, new[] { new BoardRow(7, "Sample", "open", null, "sample work", "sample proof", null, null, "1 hour") }, false, Array.Empty<OwedRow>(), "live", Array.Empty<GuardRow>(), "live"),
+            new DateTime(2026, 1, 2, 3, 4, 0), null, "cmd"));
     }
 
     [Fact]
@@ -190,7 +203,7 @@ public class StartPagesTests
         Assert.DoesNotContain("THE BOARD (source of truth)", two);
         Assert.Contains("'Synthetic'", two.Split('\n')[0]);
         Assert.DoesNotContain("IAN-CAUGHT MISTAKES OWED", one);
-        Assert.EndsWith("PLAN STEPS: synthetic tail", two);
+        Assert.EndsWith(Tail, two);
         Assert.Contains("GUARDS (7 days)", two);
         Assert.Contains("WAIT", one);
         Assert.DoesNotContain("THE GOAL IS NONE", two);
@@ -231,7 +244,7 @@ public class StartPagesTests
         Assert.Contains("COMPACT", pages[0]);
         Assert.All(pages, p => Assert.InRange(p.Length, 1, StartRender.HookBudget));
         foreach (var row in s.Rows) Assert.Single(pages.SelectMany(p => p.Split('\n')), l => l.StartsWith($"- row {row.Id} ["));
-        Assert.EndsWith("PLAN STEPS: synthetic tail", pages.Last(p => p.Length > 0));
+        Assert.EndsWith(Tail, pages.Last(p => p.Length > 0));
     }
 
     [Fact]
@@ -267,7 +280,7 @@ public class StartPagesTests
         Assert.Contains("COMPACT", one);
         Assert.Equal("", BoardPage(s, 2, 2));
         Assert.Single(one.Split('\n'), l => l.StartsWith("- row 1 ["));
-        Assert.EndsWith("PLAN STEPS: synthetic tail", one);
+        Assert.EndsWith(Tail, one);
         Assert.InRange(one.Length, 1, StartRender.HookBudget);
     }
 
@@ -457,7 +470,7 @@ public class StartPagesTests
             var boardArgs = new[] { "--part", "board", "--page", "2", "--pages", "2" };
             var board = Cli(cache, boardArgs, board: () => Board(70));
             Assert.StartsWith("!! START PART NEAR FULL: board", board.Split('\n')[^1]);
-            Assert.Contains("PLAN STEPS: synthetic tail", board);
+            Assert.Contains(Tail, board);
             Assert.InRange(board.Length, 1, StartRender.HookBudget);
             Assert.DoesNotContain("START PART NEAR FULL", Cli(cache, boardArgs, board: () => Board(70), hook: false));
         }

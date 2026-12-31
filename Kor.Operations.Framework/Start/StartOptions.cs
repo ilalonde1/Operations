@@ -21,10 +21,6 @@ public static class StartOptions
         if (part is not ("record" or "resume" or "state" or "memory" or "records" or "board" or "all"))
             return $"--part is record, resume, state, memory, records, board or all, not '{part}'";
         if (o.Get("--resume-part") is not null && part != "record") return "--resume-part belongs to --part record";
-        var plans = o.All("--plan");
-        if (plans.Count > 0 && part is not ("board" or "all")) return "--plan belongs to --part board or all";
-        if (plans.Count > 0 && o.Get("--tag") is not null && o.Owners.Count == 0)
-            return "--plan needs --owner on a tagged board: plan titles are not filtered by tag";
         if (o.Get("--index") is not null && part != "memory") return "--index belongs to --part memory";
         if (hook && o.Get("--text") is not null)
             return "--hook prints the SessionStart JSON and --text prints plain text: give one (review row 194)";

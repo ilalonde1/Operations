@@ -68,9 +68,8 @@ public static class GateCatalog
         // push-back (RULE 2-4, RULE 7, row 2318, RULE 8, RULE 9 and RULE 10; rule 1 cut 27 Dec) refuses once per key; since D9 W8.3 each refusal is logged (record #151939 had it logging nothing)
         ["kor recall --push-back"] = new[] { new GateName(PushBack.GuardName, true), new GateName(PushBack.FreshGuardName, true), new GateName(PushBack.HandoverGuardName, true), new GateName(PushBack.SaidGuardName, true) },
         ["kor launch"] = new[] { new GateName(LaunchMenu.GuardName, true) },
-        // IAN'S PLAN step 6: the plan review hook (the port of plan_review_guard.py, which logged as plan_review) and item 6's
-        // plan step (row 9657) inside it
-        ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true), new GateName(Plan.PlanStepGate.GuardName, true) },
+        // IAN'S PLAN step 6: the plan review hook (the port of plan_review_guard.py, which logged as plan_review)
+        ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true) },
     };
 
     /// <summary>Carriers no hook runs: shown as "not a hook" when only a compiled constant names their gate.</summary>

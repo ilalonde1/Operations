@@ -45,10 +45,10 @@ public static class HookList
     public static readonly IReadOnlyList<RepoHooks> Repos = new[]
     {
         new RepoHooks("Framework",
-            new[] { "--owner", "Framework", "--plan", "docs/RESET-PLAN.md#Steps, in order", "--plan", "docs/HANDOVER.md#IAN'S PLAN" },
+            new[] { "--owner", "Framework" },
             new[] { "docs/HANDOVER.md#IAN'S PLAN", "docs/HANDOVER.md#STATE NOW", "docs/HANDOVER.md#Five questions", "docs/BUILD-PLAN.md" },
             FiveChecks, new[] { "Bash", "PowerShell" }, Nothing,
-            "its board pages carry the plan's steps, and its docs are the plan and BUILD-PLAN.md too: IAN'S PLAN is kept in this repo",
+            "its docs are the plan and BUILD-PLAN.md too: IAN'S PLAN is kept in this repo (its board pages carried the plan's steps until 31 Dec, #168665)",
             "capture-tool is two lines, Bash and PowerShell, as first wired on 3 Nov: the same calls, one process a call"),
         new RepoHooks("Operations", new[] { "--owner", "Operations" }, HandoverDocs,
             new[] { "plan-review", "enforce", "context", "start-docs", "recall" }, BothShells, Nothing,

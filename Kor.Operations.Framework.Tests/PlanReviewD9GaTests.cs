@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Board;
-using Kor.Operations.Framework.Plan;
 using Kor.Operations.Framework.PlanReview;
 using Xunit;
 
@@ -53,16 +52,12 @@ public sealed class PlanReviewD9GaTests : IDisposable
         return path;
     }
 
-    private static readonly PlanStepGate.PlanText Plan =
-        PlanStepGate.ReadPlan(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "plan-step", "handover-14dec.md")))!;
-
     /// <summary>plan-review's decision with plan-step on (as a Framework session's hook runs it), against the fixture plan.</summary>
     private string? Why(string prompt) =>
         PlanReviewGate.Decide(J(new { tool_name = "Agent", tool_input = new { description = "ga", prompt, subagent_type = "general-purpose" }, cwd = _dir }),
             new PlanReviewGate.Lookups
             {
                 Ledger = false,
-                PlanStep = (tool, input) => PlanStepGate.Judge(tool, input, () => null) is { } j ? PlanStepGate.Decide(j, Plan)?.Reason : null,
             }).Reason;
 
     private const string Bounds = "Cost: 1) 90 minutes at most (an estimate, not measured); 2) 0 Revit runs; 3) 1 kor_review (about $0.3-0.6).\n" +
@@ -85,24 +80,6 @@ public sealed class PlanReviewD9GaTests : IDisposable
         Go(Py.ReadText(fresh));
         Assert.Null(Why($"Your brief is {fresh} (plan review GO); background: {old}."));
         Assert.Null(Why($"Your brief is {old}."));
-    }
-
-    [Fact]
-    public void Item1_PlanStepReadsTheNamedBriefsServesLine()
-    {
-        // install probe (d): a bare hand-over of a GO'd brief with a Serves: line was refused by plan-step (prompt only)
-        var install = Brief("BRIEF-D9-INSTALL.md", "# BRIEF - install\nServes: IAN'S PLAN item 6 (row 9657).\n" + Bounds);
-        Assert.Null(Why("Your brief is BRIEF-D9-INSTALL.md"));
-        Assert.Null(Why($"Your brief is {install}. Read it whole and carry it out exactly."));
-        // MustRefuse: the brief names no plan step - plan-step refuses the hand-over
-        var none = Brief("BRIEF-NO-STEP.md", "# BRIEF - no step\n" + Bounds);
-        var why = Why($"Your brief is {none}.") ?? "";
-        Assert.StartsWith("kor plan-review plan-step", why);
-        // MustRefuse: a wrapper that adds work of its own is judged on its own text (no Serves: of its own here)
-        why = Why($"Your brief is {install}. Then push the branch and deploy the app.") ?? "";
-        Assert.StartsWith("kor plan-review plan-step", why);
-        // a GO'd brief named without the pointer lends neither its GO nor its Serves: line
-        Assert.NotNull(Why($"See {install}."));
     }
 
     [Fact]

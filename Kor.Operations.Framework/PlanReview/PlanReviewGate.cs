@@ -12,14 +12,13 @@ namespace Kor.Operations.Framework.PlanReview;
 /// WHAT IT BLOCKS:
 ///  * Agent (not Explore / claude-code-guide / statusline-setup): a numbered Cost:/Budget: line and row 9648's time,
 ///    counted scope and progress (<see cref="ReviewRules.BriefShapeReason"/>); then Rule A (FIX ONCE), Rule B (FRESH
-///    HELPER, per-session job ledger), Rule C (WHOLE CHECK FIRST); then item 6's plan step (Framework sessions only, the
-///    caller's <c>planStep</c>); then PRODUCT RUN's Proves:/Cheaper proof:; then a VERDICT: GO stored for THIS EXACT TEXT -
+///    HELPER, per-session job ledger), Rule C (WHOLE CHECK FIRST); then PRODUCT RUN's Proves:/Cheaper proof:; then a VERDICT: GO stored for THIS EXACT TEXT -
 ///    or (D9 F1.1, 26 Dec) a hand-over: the prompt says 'your brief is &lt;file&gt;' for a .md/.txt file whose current text holds
 ///    a GO (that ONE file, <see cref="ReviewStore.DesignatedBrief"/>, D9 GA 27 Dec: no other GO'd file it names lends its GO),
-///    its shape and its plan step read from prompt and brief together (the brief's Serves: line counts), and it adds no work of its
+///    its shape read from prompt and brief together, and it adds no work of its
 ///    own (<see cref="ReviewRules.WrapperAddsWork"/>: it names the brief before any boundary line of its own, no time above
 ///    the brief's, no run count the brief lacks, no work word, board row or product run).
-///  * SendMessage: Rule C on a long order; item 6's plan step; a long (&gt;400 chars) order that STARTS work owes a GO review - unless it is a FOLLOW-UP
+///  * SendMessage: Rule C on a long order; a long (&gt;400 chars) order that STARTS work owes a GO review - unless it is a FOLLOW-UP
 ///    inside a job whose brief already holds a GO (row 10368, Ian #157387: to a helper this session launched on a GO'd
 ///    prompt, or naming a brief file whose text holds a GO; at most 2000 chars; no Cost:/Budget: number; no new board
 ///    row); a short order or a follow-up naming a product run owes Proves:/Cheaper proof:.
@@ -42,8 +41,6 @@ public static class PlanReviewGate
     {
         /// <summary>session_role(): this session's role, or null (fails open).</summary>
         public Func<string?> RoleOf { get; init; } = () => null;
-        /// <summary>item 6's plan-step refusal for this call, or null (not a Framework session, or it names its step).</summary>
-        public Func<string, JsonElement, string?> PlanStep { get; init; } = (_, _) => null;
         /// <summary>false: no job ledger read or written (replay).</summary>
         public bool Ledger { get; init; } = true;
         /// <summary>stored_verdict(text); replay may pass "no verdicts".</summary>
@@ -99,9 +96,6 @@ public static class PlanReviewGate
                 return new(ReviewRules.FreshReason(fresh));
             if (WholeCheck.Missing(prompt) is { } whole) return new(ReviewRules.WholeReason(whole));
             var adds = brief is null ? null : ReviewRules.WrapperAddsWork(prompt, brief.Text);
-            // D9 GA item 1 (install probe (d)): a hand-over that adds no work is judged by plan-step with its brief's text, so
-            // the brief's own Serves: line names the step ('Your brief is BRIEF-X.md' alone was refused for no Serves: line)
-            if (look.PlanStep(tool, brief is not null && adds is null ? WithPrompt(inp, prompt + "\n\n" + brief.Text) : inp) is { } step) return new(step);
             // a hand-over that adds no work rides on the brief's GO (WrapperAddsWork has already refused a product run in it)
             if ((brief is null || adds is not null) && Needs(prompt, "helper brief", look.Verdict) is { } reason)
                 return new(adds is null ? reason : reason + $" (The brief it names, {brief!.Path}, holds a GO, but this prompt adds work of its own: {adds}. " +
@@ -118,7 +112,6 @@ public static class PlanReviewGate
             var peer = to != "main" && !OrderText.HelperId.IsMatch(to);
             var role = peer ? look.RoleOf() : null;
             if (SendWholeCheck(msg, to, role) is { } wholeSend) return new(wholeSend);
-            if (look.PlanStep(tool, inp) is { } step) return new(step);
             if (ReviewRules.SendDecision(msg, to, role) is { } decision)
             {
                 string? reason;
@@ -155,14 +148,6 @@ public static class PlanReviewGate
     }
 
     private static string BoardReviewSha(string text) => Kor.Operations.Framework.Board.BoardReview.TextSha(text);
-
-    /// <summary>The tool input with its prompt replaced (the other fields kept), for plan-step's read of a hand-over.</summary>
-    private static JsonElement WithPrompt(JsonElement input, string prompt)
-    {
-        var node = input.ValueKind == JsonValueKind.Object ? System.Text.Json.Nodes.JsonNode.Parse(input.GetRawText())!.AsObject() : new System.Text.Json.Nodes.JsonObject();
-        node["prompt"] = prompt;
-        return JsonSerializer.SerializeToElement(node);
-    }
 
     // D9 F1.6: an accept and the oq.py run in ONE call can never pass - this hook reads the stored verdict before the command
     // (and so the accept) runs. Part A's 21006, 21461, 22206, 23679 stay refused by design; the refusal now names the route.
