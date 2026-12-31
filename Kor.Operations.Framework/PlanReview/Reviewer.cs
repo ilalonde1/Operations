@@ -90,6 +90,7 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     is saved; or makes a full copy where a commit or a saved file would do. A second look on purpose, blind or by an outside reader,
     is no repeat, nor is the one run a new thing needs;
     STOP: are its cost, scope and done-when clear enough to stop on? CHANGE only if a helper could not tell when to stop;
+    FOLDERS: a lead's own plan, not a helper's brief, with no line that starts 'Folders:' and names what it will change gets a NOTE asking for it;
     RUN: does each product run it orders (Revit, ETABS, SAFE) prove something nothing cheaper does? If not, CHANGE, naming that;
 (4) the last line exactly 'VERDICT: GO' if it is sound enough to act on (list smaller improvements above as NOTES - they
 do not block), or 'VERDICT: CHANGE - <the change>' ONLY for a fault that would duplicate existing work, waste a run, ship a

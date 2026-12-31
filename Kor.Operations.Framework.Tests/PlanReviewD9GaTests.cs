@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Board;
+using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.PlanReview;
 using Xunit;
 
@@ -139,7 +140,10 @@ public sealed class PlanReviewLeadTests : IDisposable
     [InlineData("Bash", "sed -i 's/a/b/' docs/a.md")]
     [InlineData("Bash", "sed -Ei -e 's/a/b/' docs/a.md")]
     [InlineData("Bash", "grep -rl x docs | xargs sed -i 's/a/b/'")]
+    [InlineData("Bash", "sed -bi 's/a/b/' docs/a.md")]
     [InlineData("Bash", "perl -0pi -e 's/a/b/' docs/a.md")]
+    [InlineData("Bash", "perl -gpi -e 's/a/b/' docs/a.md")]
+    [InlineData("PowerShell", "Git commit -m x")]
     [InlineData("Bash", "cat > docs/a.md <<'EOF'\nx\nEOF")]
     [InlineData("Bash", "echo x >> \"docs/a.md\"")]
     [InlineData("Bash", "ls | tee -a docs/a.md")]
@@ -234,16 +238,49 @@ public sealed class PlanReviewLeadTests : IDisposable
     }
 
     [Theory]
-    [InlineData("change Enforce/Rules/ only")]
-    [InlineData("Folders: App/Enforce/Rules.")]
-    [InlineData("the file One.cs")]
-    [InlineData(@"all of C:\VIsual Studio Projects\Operations")]
+    [InlineData("Folders: Enforce/Rules/ only")]
+    [InlineData("folders changed: App/Enforce/Rules.")]
+    [InlineData("**Folders:** Enforce")]
+    [InlineData("- **Folders:** Enforce/\n- Progress: docs/")]
+    [InlineData("- Folders:\n  - Enforce/\n- docs/")]
+    [InlineData("Folders:\n+ Enforce/")]
+    [InlineData("Scope: its line in Rules/One.cs")]
+    [InlineData("Folders: Operations/Enforce, ./App")]
+    [InlineData(@"Folders: C:\VIsual Studio Projects\Operations\Enforce\Rules")]
+    [InlineData("Scope: the file One.cs")]
+    [InlineData("x\r\nFolders:\r\n- docs2\r\n  Enforce\\Rules\r\ny")]
+    [InlineData(@"Scope: all of C:\VIsual Studio Projects\Operations")]
     public void AnOlderPlanHoldsForTheFileOrFolderItNames(string plan)
     {
         var file = plan.Contains("App/") ? "App/Enforce/Rules/One.cs" : "Enforce/Rules/One.cs";
         Assert.False(Refused("Edit", file, plan: plan));
         if (!plan.Contains("all of")) Assert.True(Refused("Edit", "docs/a.md", plan: plan));
-        Assert.True(Refused("Edit", file, plan: "the file OtherOne.cs in Enforce/RulesOld/"));
+        Assert.True(Refused("Edit", file, plan: "Folders: the file OtherOne.cs in Enforce/RulesOld/"));
+        Assert.True(Refused("Edit", file, plan: "Folders: Old/App/Enforce/Rules/, Old/One.cs"));   // Codex, 31 Dec: the end of another path
+    }
+
+    [Theory]
+    [InlineData("the smallest change is in docs/a.md")]
+    [InlineData("The Scope: docs/")]
+    [InlineData("Folders: App\ndocs/")]
+    [InlineData("Folders: App\n\n- docs/")]
+    [InlineData("Folders: App\n- App/x\nWHAT WE HAVE: docs/\n- docs/")]
+    public void AMentionOutsideTheFoldersLineOpensNothing(string plan)
+    {
+        Assert.True(Refused("Edit", "docs/a.md", plan: plan));
+        Assert.False(Refused("Edit", "docs/a.md", plan: plan + "\nFolders: docs"));
+    }
+
+    /// <summary>The live try of 31 Dec 15:29: BRIEF-WASTE.md opened Framework tools/ because its reviewer's text named it.</summary>
+    [Fact]
+    public void WhatAPlansReviewMentionsIsNotOpened()
+    {
+        const string plan = "Serves: Ian\nCost: 90 min, one helper\nScope: 4 kinds of leftovers, counted; one part added to what already runs at a session's end (kor capture-end) in Operations Kor.Operations.Framework; its tests. No new verb.\n" +
+            "Progress: one line per step\nFROM THE REVIEW, held to:\n(1) EXISTS: I found no general sweep in `Kor.Operations.Framework`, Operations `tools/`, Framework `tools/`.\n- `tools\\install-kor.ps1:7,48` only sets files aside.";
+        Assert.True(Refused("Edit", "tools/kor_review.py", plan: plan));
+        Assert.True(Refused("Edit", "tools/install-kor.ps1", plan: plan));
+        Assert.False(Refused("Edit", "Kor.Operations.Framework/Capture/Sweep.cs", plan: plan));
+        Assert.True(Refused("Edit", "Kor.Operations.Framework.Cli/Program.cs", plan: plan));
     }
 
     [Fact]
@@ -256,8 +293,8 @@ public sealed class PlanReviewLeadTests : IDisposable
     [Fact]
     public void AFileWithNoDotIsNamedByItsName()
     {
-        Assert.False(Refused("Edit", "Dockerfile", plan: "Update Dockerfile"));
-        Assert.True(Refused("Edit", "Dockerfile", plan: "Update the Dockerfiles"));
+        Assert.False(Refused("Edit", "Dockerfile", plan: "Folders: Dockerfile"));
+        Assert.True(Refused("Edit", "Dockerfile", plan: "Folders: the Dockerfiles"));
     }
 
     [Fact]
@@ -291,7 +328,7 @@ public sealed class PlanReviewLeadTests : IDisposable
         Assert.True(Refused("Bash", "git ls-files -m | xargs git add && git commit -m x", staged: []));
         Assert.True(Refused("Bash", "git reset --soft HEAD~2; git commit -m x", staged: []));
         Assert.False(Refused("Bash", "git add \"\" lanes/n.md && git commit -m x", staged: []));
-        Assert.False(Refused("Bash", "git commit -m x", staged: ["docs/a.md"], plan: "docs/ only"));
+        Assert.False(Refused("Bash", "git commit -m x", staged: ["docs/a.md"], plan: "Folders: docs/ only"));
         Assert.False(Refused("Bash", "echo 'git commit -m x'; git log --grep commit; git commit --dry-run"));
     }
 
@@ -304,10 +341,10 @@ public sealed class PlanReviewLeadTests : IDisposable
         return d;
     }
 
-    private string Hook(string transcript, string file)
+    private string Hook(string transcript, string what, string tool = "Edit")
     {
         var o = new StringWriter();
-        var payload = JsonSerializer.Serialize(new { hook_event_name = "PreToolUse", session_id = "lead", transcript_path = transcript, cwd = Here(), tool_name = "Edit", tool_input = new { file_path = file } });
+        var payload = JsonSerializer.Serialize(new { hook_event_name = "PreToolUse", session_id = "lead", transcript_path = transcript, cwd = Here(), tool_name = tool, tool_input = tool == "Edit" ? (object)new { file_path = what } : new { command = what } });
         Assert.Equal(0, Cli.Program.Run(["plan-review", "--hook", "--no-log", "--cache-dir", _dir], () => payload, o, new StringWriter(), Path.Combine(_dir, "errors.log")));
         return o.ToString();
     }
@@ -338,6 +375,27 @@ public sealed class PlanReviewLeadTests : IDisposable
         Assert.Equal("", Hook(t, "docs/a.md"));
         File.WriteAllText(plan, "other lines, read by nobody");
         Assert.Contains("\"deny\"", Hook(t, "docs/a.md"));
+    }
+
+    [Fact]
+    public void WhenGitFailsTheCallIsAllowedAndSaidToBeNotChecked()
+    {
+        if (PlanReviewGate.Checkout(Path.Combine(Here(), "docs", "a.md")) is null) return;
+        var t = Transcript();
+        Assert.Contains("\"deny\"", Hook(t, "docs/a.md"));
+        foreach (var (verb, tool, what) in new[] { ("check-ignore", "Edit", "docs/a.md"), ("diff", "Bash", "git commit -m x") })
+        {
+            var asked = false;
+            Git.TestRunner.Value = (_, _, args) => args.Contains(verb) && (asked = true) ? new Git.Result(128, "", false) : null;
+            try
+            {
+                var said = Hook(t, what, tool);
+                Assert.True(asked, verb);
+                Assert.DoesNotContain("\"deny\"", said);
+                Assert.Contains("NOT checked", said);
+            }
+            finally { Git.TestRunner.Value = null; }
+        }
     }
 
     [Fact]

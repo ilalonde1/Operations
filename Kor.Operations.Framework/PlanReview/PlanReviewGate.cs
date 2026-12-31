@@ -70,12 +70,14 @@ public static class PlanReviewGate
 
     /// <summary>
     /// IN A LEAD'S OWN SESSION the first call that writes a file in one of the KOR repos (<see cref="Reviewer.SearchRepos"/>) is refused,
-    /// unless a plan passed in this session (GO or accept) is newer than Ian's last typed message, or names that file or its folder.
+    /// unless a plan passed in this session (GO or accept) is newer than Ian's last typed message, or names that file or its folder
+    /// in its Folders: or Scope: line (<see cref="Places"/>): a mention anywhere else opens nothing.
     /// A call that writes: Edit, Write, MultiEdit, NotebookEdit; the shell forms of <see cref="ShellWrites"/>; git commit, the backstop.
     /// FREE: a brief (lanes/**/BRIEF-*.md, docs/codex); the lead's own notes (.md and .txt under lanes/); a HANDOVER or STATE file, there or
     /// anywhere, only when his last typed message asks for a handover; what git ignores; everything outside the repos; a helper's call (the payload's agent_id; its brief has passed).
     /// DOES NOT COVER: a shell form not listed, until its commit; git merge, rebase, cherry-pick and commit-tree, which move commits already made; a script or program that writes when run; a path built at run time; a
     /// session in which he typed nothing (a headless one); a transcript that cannot be read (allowed, and said); whether the work follows the plan.
+    /// A folder that a Scope line names as out of bounds still opens, and so does a word there that is also a folder's name (docs), in each repo that has one.
     /// A helper's brief passed since his last message opens the lead's own work too. SAME-CLASS MISS: a commit made by a script.
     /// </summary>
     public static string? DecideLead(JsonElement payload, Facts facts)
@@ -132,33 +134,44 @@ public static class PlanReviewGate
 
     private static string Refusal(string root, string rel) =>
         $"PLAN REVIEW: no plan for this job has been passed by a fresh reader, and this call changes {Path.GetFileName(root)} ({rel}). " +
-        "Write five lines (what will be usable, what we already have, the smallest change, which folders, who else checks it) to lanes/<date>/BRIEF-<NAME>.md and run kor plan-review review <file>.";
+        "Write five lines (what will be usable, what we already have, the smallest change, a line Folders: with what you will change, who else checks it) to lanes/<date>/BRIEF-<NAME>.md and run kor plan-review review <file>.";
 
     private static bool Free(string rel, string lastTyped) =>
         PlanFile.IsMatch(rel) || (HandoverFile.IsMatch(rel[(rel.LastIndexOf('/') + 1)..]) ? AsksHandover.IsMatch(lastTyped) : Note.IsMatch(rel));
 
-    /// <summary>The plan names the file (its name) or a folder it is in: the folder's path in the repo, whole, with a slash in it or after it; or the checkout's full path.</summary>
+    // where a plan says what it will change: the line that starts with it, and the bullet or indented lines directly under it
+    // (when it is a bullet itself, only the lines indented deeper: the next bullet is another subject)
+    private const string PlacesLabel = @"(?:\*\*)?(?:Folders(?: changed)?|Scope)(?:\*\*)?:[^\n]*";
+    private static readonly Regex Places = new(@"^(?:" + PlacesLabel + @"(?:\n(?:[ \t]+\S|[-*+•][ \t])[^\n]*)*|(?<in>[ \t]*)[-*+•][ \t]+" + PlacesLabel + @"(?:\n\k<in>[ \t]+\S[^\n]*)*)", I | RegexOptions.Multiline, Rx);
+
+    /// <summary>The plan names, among its <see cref="Places"/>, the file (its name, alone or with the folders before it) or a folder it is in (the folder's
+    /// whole path in the repo, a repo's name before it allowed); or the checkout's full path. App/docs does not name docs, nor src/One.cs other/One.cs.</summary>
     internal static bool Names(string plan, string root, string rel)
     {
-        var text = plan.Replace('\\', '/');
-        bool Has(string s, bool slash) => Regex.IsMatch(text, @"(?<![A-Za-z0-9_.\-])" + Regex.Escape(s) + (slash ? "/" : "/?") + @"(?![A-Za-z0-9_\-/]|\.[A-Za-z0-9])", I, Rx);
-        if (rel != "." && Has(rel[(rel.LastIndexOf('/') + 1)..], Directory.Exists(Path.Combine(root, rel)))) return true;
+        var text = string.Join('\n', Places.Matches(plan).Select(m => m.Value)).Replace('\\', '/');
+        var before = @"(?:(?<![A-Za-z0-9_.\-/])|(?<=(?:" + string.Join('|', Reviewer.SearchRepos.Append(Path.GetFileName(root)).Select(Regex.Escape)) + @"|(?<![A-Za-z0-9_.\-/])\.)/))";
+        bool Has(string s) => Regex.IsMatch(text, before + Regex.Escape(s) + @"/?(?![A-Za-z0-9_\-/]|\.[A-Za-z0-9])", I, Rx);
+        for (var end = rel; rel != "."; end = end[(end.IndexOf('/') + 1)..])
+        {
+            if (Has(end)) return true;
+            if (!end.Contains('/')) break;
+        }
         for (var d = rel; d.LastIndexOf('/') is > 0 and var at;)
-            if (Has(d = d[..at], !d.Contains('/'))) return true;
-        return Has(root.Replace('\\', '/'), false);
+            if (Has(d = d[..at])) return true;
+        return Has(root.Replace('\\', '/'));
     }
 
     /// <summary>One path a call writes. For a git commit: its folder, and in <paramref name="Added"/> what the same command stages first or names
     /// in the commit itself ("*" = not known by name); <paramref name="Only"/> = it names its files, so what else is staged stays out of it.</summary>
     internal sealed record Written(string Path, IReadOnlyList<string>? Added, bool Only = false);
 
-    private static readonly Regex GitCall = new(@"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+)|\s+-c\s+(?:""[^""]*""|'[^']*'|\S+)|\s+--no-pager)*\s+(?<v>apply|commit|add|rm|mv|reset|stash|merge|cherry-pick)(?=\s|\z)(?<rest>[\s\S]*)\z", RegexOptions.CultureInvariant, Rx);   // -C is a folder, -c a setting
+    private static readonly Regex GitCall = new(@"\A(?i:git)(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+)|\s+-c\s+(?:""[^""]*""|'[^']*'|\S+)|\s+--no-pager)*\s+(?<v>apply|commit|add|rm|mv|reset|stash|merge|cherry-pick)(?=\s|\z)(?<rest>[\s\S]*)\z", RegexOptions.CultureInvariant, Rx);   // -C is a folder, -c a setting
     private static readonly Regex MayWrite = new(@">|\b(?:sed|perl|tee|cp|mv|apply|commit|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item)\b", I, Rx);
     // git commit's options that take the next word
     private static readonly Regex CommitValue = new(@"\A(?:-[A-Za-z]*[mFCct]|--(?:message|file|author|date|template|reuse-message|reedit-message|fixup|squash|trailer|cleanup))\z", RegexOptions.CultureInvariant, Rx);
     // -i among the flags, never in the program text
-    private static readonly Regex SedInPlace = new(@"\A(?:-[nErsuz]*i|--in-place(?:=|\z))", RegexOptions.CultureInvariant, Rx);
-    private static readonly Regex PerlInPlace = new(@"\A-[0-9aclnpsStTuUwW]*i", RegexOptions.CultureInvariant, Rx);
+    private static readonly Regex SedInPlace = new(@"\A(?:-[bnErsuz]*i|--in-place(?:=|\z))", RegexOptions.CultureInvariant, Rx);
+    private static readonly Regex PerlInPlace = new(@"\A-[0-9acfglnpsStTuUvwWX]*i", RegexOptions.CultureInvariant, Rx);
     private static readonly Regex Lister = new(@"\A(?:xargs(?:\s+-[InPLsd]\s*\S+|\s+-\S+)*|find\s[\s\S]*?\s-exec(?:dir)?)\s+", RegexOptions.CultureInvariant, Rx);
 
     /// <summary>
