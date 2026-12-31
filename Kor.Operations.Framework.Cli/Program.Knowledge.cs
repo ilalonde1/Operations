@@ -38,19 +38,11 @@ public static partial class Program
         return 0;
     }
 
-    private static readonly JsonSerializerOptions ReplayJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
-    private static string Head(string s, int n)
-    {
-        var t = s.ReplaceLineEndings(" ").Trim();
-        return SecretGuard.Mask(t.Length <= n ? t : t[..(n - 3)] + "...")!;
-    }
-
     // ---- K4: kor record / kor memory --------------------------------------------------------------------------------
     /// <summary>
     /// kor record --module M --kind finding|decision|dead-end|lesson|reference --name N --says D --source git:path[@rev] | run:&lt;event id&gt;
     /// | query:[brain:|board:]SELECT ... [--session S] [--body-file F] [--dir D]. The same live name is superseded. Writes a
-    /// 'record' event (the K4 marker) in the same unit of work. Issues and resolutions are refused: they need a check.
+    /// 'record' event in the same unit of work. Issues and resolutions are refused: they need a check.
     /// </summary>
     private static int Record(Options o, TextWriter output, TextWriter error, BrainDb? db, BrainDb? board)
     {
@@ -207,7 +199,7 @@ public static partial class Program
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
     }
 
-    /// <summary>The 'record' event: the K4 marker (capture-check asks only about commits after it).</summary>
+    /// <summary>The 'record' event: a record was written, by which session.</summary>
     private static int RecordEvent(BrainDb db, string lane, int memoryId, string what, string? session, string by) =>
         BrainStore.Insert(new BrainEvent(lane, "record", null, null, BrainStore.Clip($"brain.Memory #{memoryId} {what}", 400), "recorded",
                                          JsonSerializer.Serialize(new { memory = memoryId }), by, session), db);

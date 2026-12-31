@@ -8,7 +8,7 @@ namespace Kor.Operations.Framework.Tests;
 /// <summary>
 /// G6 (board row 1559), the spend line. COVERS: the week's start; one count per message id, its largest total; only new bytes
 /// read; a line not yet ended left unread; a new week from nothing; the deadline leaving a partial count that says so; the
-/// range from a reading; the throttle; the line carried by kor context with no permissionDecision; a slow or throwing reading
+/// range from a reading; the status line's throttle; the line carried by kor context with no permissionDecision; a slow or throwing reading
 /// failing to "could not be read"; a slow or throwing line left out and logged; an old temp file cleared.
 /// DOES NOT COVER: that the raw count tracks Ian's screen (no test can: only his screen shows it); the read of the reading from
 /// brain.Memory (a test's root skips it; the live probe shows it, docs/G6-SPEND-LINE.md); a percentage reaching the hook (a test's
@@ -201,7 +201,7 @@ public class SpendTests : IDisposable
     public void KorContextCarriesTheLineAndNeverRefusesForIt()
     {
         var transcript = Path.Combine(_root, "session.jsonl");
-        // a session under WARN and a week of 900,000M raw. A test's root gives no reading, so no percentage is computed here: this
+        // a small session and a week of 900,000M raw. A test's root gives no reading, so no percentage is computed here: this
         // shows the line goes with no permissionDecision whatever the raw count, not what a real percentage would do
         File.WriteAllText(transcript, Line("big", DateTimeOffset.Now.AddMinutes(-1), 5_000) + "\n");
         File.AppendAllText(Path.Combine(_root, "other.jsonl"), Line("week", DateTimeOffset.Now.AddMinutes(-1), 900_000_000_000) + "\n");
@@ -219,5 +219,15 @@ public class SpendTests : IDisposable
         Assert.Equal("", Hook("PreToolUse", "Bash").Trim());                  // a tool call never (31 Dec, #168665)
         // a session's first prompt: no transcript exists yet, and the line is still said
         Assert.Contains(SpendMeter.Marker, Hook("UserPromptSubmit", null, "zz-g6-first", Path.Combine(_root, "not-yet.jsonl")));
+    }
+
+    [Fact]
+    public void ACacheFolderThatCannotBeMadeStillLetsAPromptSpeak()
+    {
+        File.WriteAllText(CacheDir, "a file where the cache folder goes");
+        var input = JsonSerializer.Serialize(new { session_id = "zz-g6-disk", transcript_path = Path.Combine(_root, "none.jsonl"), hook_event_name = "UserPromptSubmit" });
+        var output = new StringWriter();
+        Assert.Equal(0, Program.Run(new[] { "context", "--spend-root", _root, "--hook" }, () => input, output, new StringWriter(), Path.Combine(_root, "log")));
+        Assert.Contains(SpendMeter.Marker, output.ToString());
     }
 }

@@ -199,6 +199,18 @@ public sealed class BoardAddTests : IDisposable
         Assert.Equal(0, Count(db));
     }
 
+    /// <summary>A flag's value is its own: a line in it that begins as a field does sets no field. (In a --file it is still refused.)</summary>
+    [Fact]
+    public void AFlagValueLineStartingAsAFieldIsKeptWhole()
+    {
+        using var db = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var fields = Fields();
+        fields["What"] += "\nState: blocked";
+        var result = Run(db, Args(fields));
+        Assert.Equal(0, result.Code);
+        AssertRow(db, result.Text, fields);
+    }
+
     [Fact]
     public void AFileCannotBeOverriddenByFlags()
     {

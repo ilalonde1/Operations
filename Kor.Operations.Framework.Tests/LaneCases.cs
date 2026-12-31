@@ -3,7 +3,6 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Enforce;
-using Kor.Operations.Framework.Whole;
 using Xunit;
 
 namespace Kor.Operations.Framework.Tests;

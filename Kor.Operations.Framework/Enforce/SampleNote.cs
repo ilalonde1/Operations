@@ -5,8 +5,7 @@ using Kor.Operations.Framework.Capture;
 
 namespace Kor.Operations.Framework.Enforce;
 
-/// <summary>The ways a shell command cuts its output, and what each is called in the note.
-/// </summary>
+/// <summary>The ways a shell command cuts its output, and what each is called in the note.</summary>
 internal static class OutputCuts
 {
     internal static readonly (string Pattern, string How)[] All =

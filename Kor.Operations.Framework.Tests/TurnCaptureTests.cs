@@ -251,7 +251,17 @@ public class TurnCaptureTests
         Assert.Equal(new[] { ("a1", 0), ("a2", 2) }, turns[2].Notifications.Select(n => (n.TaskId, n.ExitCode ?? -1)));
     }
 
-    // ---- part 2: what a turn produced ------------------------------------------------------------------------------------
+    // ---- part 2: a refused command, and the line reader --------------------------------------------------------------------
+    [Fact]
+    public void TranscriptReadLinesAllowsAnOpenWriterAndPreservesWholeLines()
+    {
+        var transcript = Write();
+        using var writer = new FileStream(transcript, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        writer.Write(System.Text.Encoding.UTF8.GetBytes("first\r\nsecond\nlast"));
+        writer.Flush();
+        Assert.Equal(new[] { "first", "second", "last" }, Whole.WholeTranscript.ReadLines(transcript));
+    }
+
     [Fact]
     public void ACommandAHookRefusedIsNoRun()
     {
@@ -267,7 +277,6 @@ public class TurnCaptureTests
         Assert.Equal("pass", ToolClassifier.Classify("dotnet build x.csproj -v q; grep foo bar", "    0 Warning(s)\n    0 Error(s)", 1)!.Outcome);
     }
 
-    // ---- part 3: Ian's decisions -----------------------------------------------------------------------------------------
 }
 
 /// <summary>Row 1393, live: the whole Stop verb on a real transcript file, against KorStandards in a rolled-back transaction.</summary>

@@ -9,8 +9,8 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// Folder-derived module/lane identity must name the main checkout; source identity must keep the worktree.
-/// Covers real git worktrees, capture/Stop asks, compact, start/end, explicit-record refusal (including deleted
-/// names), new-Python refusal module identity, and the nine refusal-log conversion sites. SQL is rolled back, with post-disposal checks.
+/// Covers real git worktrees, git capture, compact, start/end, explicit-record refusal (including deleted
+/// names), new-Python refusal module identity, and kor enforce's two refusal-log conversion sites. SQL is rolled back, with post-disposal checks.
 /// Does not cover hook installation, historical-row migration, Python writers, or arbitrary explicit module overrides.
 /// Same-class miss: an external writer can still insert a worktree lane directly into SQL.
 /// </summary>

@@ -35,7 +35,7 @@ public static class WholeTranscript
 
     public static List<WholeEv> ReadAll(string path) => Parse(ReadLines(path).ToList(), 1);
 
-    /// <param name="firstLineNo">the 1-based number of lines[0]; negative = unknown, lines are numbered -N from the end.</param>
+    /// <param name="firstLineNo">the 1-based number of lines[0].</param>
     public static List<WholeEv> Parse(IReadOnlyList<string> lines, int firstLineNo)
     {
         var evs = new List<WholeEv>();
@@ -46,7 +46,7 @@ public static class WholeTranscript
             var raw = lines[i];
             if (raw.Length == 0) continue;
             if (!raw.Contains("\"type\":\"assistant\"", StringComparison.Ordinal) && !raw.Contains("\"type\":\"user\"", StringComparison.Ordinal)) continue;
-            var no = firstLineNo > 0 ? firstLineNo + i : i - lines.Count;
+            var no = firstLineNo + i;
             JsonDocument doc;
             try { doc = JsonDocument.Parse(raw); } catch (JsonException) { continue; }
             using (doc)

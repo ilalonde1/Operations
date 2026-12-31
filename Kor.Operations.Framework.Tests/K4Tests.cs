@@ -47,10 +47,10 @@ public class K4Tests
         session_id = session, transcript_path = "C:/x/k4.jsonl", cwd = RepoDir(), hook_event_name = "SessionStart", source = "startup",
     });
 
-    private static string StopJson(string session, bool active = false, string? reply = null) => JsonSerializer.Serialize(new
+    private static string StopJson(string session, bool active = false) => JsonSerializer.Serialize(new
     {
         session_id = session, transcript_path = "C:/x/k4.jsonl", cwd = RepoDir(), hook_event_name = "Stop",
-        stop_hook_active = active, last_assistant_message = reply ?? "done",
+        stop_hook_active = active, last_assistant_message = "done",
     });
 
     private static void Start(BrainDb db, string session, string? module = null)
@@ -83,6 +83,8 @@ public class K4Tests
         var id = int.Parse(Regex.Match(o, @"brain\.Memory #(\d+)").Groups[1].Value);
         var r = RecordStore.Get(db, id)!;
         Assert.Equal(("git", "Framework", "docs/KNOWLEDGE-IDE.md"), (r.SourceKind, r.SourceRepo, r.SourcePath));
+        Assert.Contains("record event #", o);
+        Assert.Single(BrainStore.Last(Module, 50, "record", db), x => x.Ref == $"brain.Memory #{id} finding k4-git");
         Assert.Equal(source.Commit, r.SourceCommit);
         Assert.Equal(source.Blob, r.SourceBlob);
     }
