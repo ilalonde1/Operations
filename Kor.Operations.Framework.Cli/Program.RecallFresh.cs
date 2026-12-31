@@ -7,6 +7,7 @@ using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Context;
 using Kor.Operations.Framework.PlanReview;
 using Kor.Operations.Framework.Recall;
+using Kor.Operations.Framework.Spend;
 using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Cli;
@@ -19,13 +20,14 @@ namespace Kor.Operations.Framework.Cli;
 /// Every outcome - refused, passed, skipped for time, failed open - is one line in <see cref="FreshLogName"/> beside the hook error
 /// log (time, session, outcome, ms, cost), so live timeouts and spend are a count. A refusal is one oversight.GuardRefusal row
 /// under <see cref="PushBack.FreshGuardName"/> (not with --no-log).
-/// RULE 9, HANDOVER TEXT (<see cref="PushBack.HandoverRefusal"/>, 30 Dec): in the same call, a reader of its own beside rule 8's, on a
-/// reply that names a handover. When both refuse there is one block with both reasons, and a row and a log line for each.
-/// <c>kor recall --replay &lt;transcript.jsonl | folder[;folder]&gt; --fresh [--since yyyy-MM-dd] [--handover] [--from yyyy-MM-dd] [--until yyyy-MM-dd] [--dry-run] [--sample N --seed S]
+/// RULES 9 AND 10 (<see cref="PushBack.OneQuestionRules"/>, 30 Dec): in the same call, each on its own readers and its own time limit beside
+/// rule 8's, on a reply its trigger matches. When several refuse there is one block with every reason, and a row and a log line for each.
+/// <c>kor recall --replay &lt;transcript.jsonl | folder[;folder]&gt; --fresh [--since yyyy-MM-dd] [--handover | --rule KEY [--alone]] [--cases SESSION:LINE,...] [--from yyyy-MM-dd] [--until yyyy-MM-dd] [--dry-run] [--sample N --seed S]
 /// [--line L] [--timeout SECONDS] [--out DIR]</c>: the same rule over real transcripts (a folder: every *.jsonl written on or
-/// after --since). Each turn-final reply of a turn Ian opened, with a done claim, a question or a handover named, is a candidate (Y);
-/// --handover keeps those that name a handover, --from and --until (its day left out) those sent between two local days; --dry-run
-/// lists them and starts no reader; --sample N picks N of them with a seeded shuffle (stated in the output); --line runs one;
+/// after --since). Each turn-final reply of a turn Ian opened, with a done claim, a question or a trigger of rules 9 and 10, is a candidate (Y);
+/// --rule KEY keeps those that rule's trigger matches, in interactive sessions only (not claude -p's); --alone then runs that rule and no
+/// other; --handover keeps those that name a handover; --from and --until (its day left out) those sent between two local days; --dry-run
+/// lists them and starts no reader; --cases keeps the replies named by a session's first letters and a line; --sample N picks N of them with a seeded shuffle (stated in the output); --line runs one;
 /// --out writes each reader prompt and answer there. Decisions are the index built now, filtered to records written before the
 /// reply; pointers are checked as they are now. One JSON line per judged reply, then a summary line.
 /// </summary>
@@ -44,26 +46,27 @@ public static partial class Program
         env(ReadGuard.ReviewerEnv) == "1"
         || string.Equals(env(FreshOffEnv), "off", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The Stop hook's rules 8 and 9. Never throws: any fault is logged and the reply passes.</summary>
+    /// <summary>The Stop hook's rules 8, 9 and 10. Never throws: any fault is logged and the reply passes.</summary>
     internal static void FreshStop(Options o, string text, string? session, string? transcript, string? cwd, TextWriter output, BrainDb? db,
-                                   BrainDb? board, string hookErrorLog, Reviewer.RunProcess run, Stopwatch hookClock, BoardClose.IResolver? resolver = null)
+                                   BrainDb? board, string hookErrorLog, Reviewer.RunProcess run, Stopwatch hookClock, BoardClose.IResolver? resolver = null,
+                                   Func<DateTimeOffset, IReadOnlyList<TypedLines.Line>>? hisLines = null)
     {
         PushBack.FreshOutcome? o8 = null;
-        PushBack.Verdict? v8 = null, v9 = null;
-        PushBack.FreshAnswer? a9 = null;
-        Task<(PushBack.Verdict Verdict, PushBack.FreshAnswer? Answer)>? handover = null;
-        PushBack.FreshAnswer Ask(string prompt, string[] args)
+        PushBack.Verdict? v8 = null;
+        var asked = new List<(PushBack.OneQuestion Rule, Task<(PushBack.Verdict Verdict, IReadOnlyList<PushBack.FreshAnswer> Answers)> Run)>();
+        var judged = new List<(PushBack.OneQuestion Rule, PushBack.Verdict Verdict, IReadOnlyList<PushBack.FreshAnswer> Answers)>();
+        PushBack.FreshAnswer Ask(string prompt, string[] args, TimeSpan deadline)
         {
-            var left = PushBack.FreshDeadline - hookClock.Elapsed;
+            var left = deadline - hookClock.Elapsed;
             return left < FreshMinReaderTime
-                ? new PushBack.FreshAnswer(null, null, 0, $"timeout: only {left.TotalSeconds:0.0} s left of the hook's {PushBack.FreshDeadline.TotalSeconds:0} s before the reader")
+                ? new PushBack.FreshAnswer(null, null, 0, $"timeout: only {left.TotalSeconds:0.0} s left of the hook's {deadline.TotalSeconds:0} s before the reader")
                 : PushBack.AskReader(prompt, run, left, args: args);
         }
         try
         {
             var shape = PushBack.FreshShape(text);
-            var named = PushBack.HandoverNamed(text);
-            if ((!shape.Any && !named) || string.IsNullOrEmpty(transcript) || !File.Exists(transcript)) return;
+            var named = PushBack.OneQuestionRules.All.Where(r => r.Named(text)).ToList();
+            if ((!shape.Any && named.Count == 0) || string.IsNullOrEmpty(transcript) || !File.Exists(transcript)) return;
             var history = WholeTranscript.ReadAll(transcript);
             var turns = TurnCapture.Turns(transcript);
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
@@ -72,10 +75,10 @@ public static partial class Program
             var opener = PushBack.OpenerOf(turns, replyLine);
             shape = PushBack.Judged(opener.Kind, shape);
             var refusedBefore = ReadLedger(session, "refuse ");
-            if (named && PushBack.JudgedOpener(opener.Kind))   // started first: it runs beside rule 8's lookups and reader
+            if (named.Count > 0 && PushBack.JudgedOpener(opener.Kind))   // started first: they run beside rule 8's lookups and reader
             {
-                var before = PushBack.MessageBefore(history);
-                handover = Task.Run(() => PushBack.HandoverRefusal(text, before, refusedBefore, p => Ask(p, PushBack.HandoverArgs)));
+                var input = new PushBack.RuleInput(text, PushBack.MessageBefore(history), session ?? "", () => (hisLines ?? HisLinesNow)(DateTimeOffset.Now));
+                foreach (var rule in named) asked.Add((rule, Task.Run(() => rule.Judge(input, refusedBefore, (p, args) => Ask(p, args, rule.Deadline)))));
             }
             if (shape.Any)
             {
@@ -87,7 +90,7 @@ public static partial class Program
                 }
                 resolver = new SqlBound(resolver ?? new BoardCloseResolver(localDeadline: TimeSpan.FromSeconds(2), fs01Deadline: TimeSpan.FromSeconds(2)), FreshSqlTime);
                 var turn = PushBack.TurnText(opener.Kind, opener.Text, opener.Line, history);
-                o8 = PushBack.FreshRefusal(text, turn, decisions, refusedBefore, r => PushBack.ReplyPointers(r, resolver), p => Ask(p, PushBack.FreshArgs), shape);
+                o8 = PushBack.FreshRefusal(text, turn, decisions, refusedBefore, r => PushBack.ReplyPointers(r, resolver), p => Ask(p, PushBack.FreshArgs, PushBack.FreshDeadline), shape);
                 v8 = o8.Verdict;
             }
         }
@@ -96,41 +99,55 @@ public static partial class Program
             LogHookError(hookErrorLog, o, e);
             v8 = new PushBack.Verdict(false, null, "fail open: " + e.GetType().Name);
         }
-        if (handover is not null)
+        foreach (var (rule, task) in asked)
         {
-            try { (v9, a9) = handover.GetAwaiter().GetResult(); }
+            try
+            {
+                var (v, answers) = task.GetAwaiter().GetResult();
+                judged.Add((rule, v, answers));
+            }
             catch (Exception e)
             {
                 LogHookError(hookErrorLog, o, e);
-                v9 = new PushBack.Verdict(false, null, "fail open: " + e.GetType().Name);
+                judged.Add((rule, new PushBack.Verdict(false, null, "fail open: " + e.GetType().Name), Array.Empty<PushBack.FreshAnswer>()));
             }
         }
         try
         {
-            if (v8 is { Refuse: true } && v9 is { Refuse: true })   // one block with both reasons; each keeps its own row
+            var refusals = judged.Where(x => x.Verdict.Refuse).Select(x => (x.Verdict, x.Rule.Guard)).ToList();
+            if (v8 is { Refuse: true }) refusals.Insert(0, (v8, PushBack.FreshGuardName));
+            if (refusals.Count > 0)   // one block with every reason; each refusal keeps its own row
             {
-                BlockStop(o, v8 with { Reason = v8.Reason + "\n\nAND: " + v9.Reason }, PushBack.FreshGuardName, session, cwd, output, board, hookErrorLog);
-                LogStop(o, v9, PushBack.HandoverGuardName, session, cwd, board, hookErrorLog);
+                var (first, guard) = refusals[0];
+                BlockStop(o, first with { Reason = string.Join("\n\nAND: ", refusals.Select(r => r.Verdict.Reason)) }, guard, session, cwd, output, board, hookErrorLog);
+                foreach (var (v, g) in refusals.Skip(1)) LogStop(o, v, g, session, cwd, board, hookErrorLog);
             }
-            else if (v8 is { Refuse: true }) BlockStop(o, v8, PushBack.FreshGuardName, session, cwd, output, board, hookErrorLog);
-            else if (v9 is { Refuse: true }) BlockStop(o, v9, PushBack.HandoverGuardName, session, cwd, output, board, hookErrorLog);
         }
         catch (Exception e) { LogHookError(hookErrorLog, o, e); }
-        if (v8 is not null) LogFresh("", v8, o8?.Answer);
-        if (v9 is not null) LogFresh("HANDOVER ", v9, a9);
+        if (v8 is not null) LogFresh("", v8, o8?.Answer?.Ms, o8?.Answer?.CostUsd);
+        foreach (var (rule, v, answers) in judged) LogFresh(rule.Key.ToUpperInvariant() + " ", v, Ms(answers), Cost(answers));
 
-        void LogFresh(string rule, PushBack.Verdict v, PushBack.FreshAnswer? a)
+        void LogFresh(string rule, PushBack.Verdict v, long? readerMs, double? cost)
         {
             var outcome = v.Refuse ? "REFUSED " : v.Reason.StartsWith("fail open", StringComparison.Ordinal) ? "FAILOPEN " : "PASS ";
             try
             {
                 File.AppendAllText(Path.Combine(Path.GetDirectoryName(hookErrorLog) ?? Path.GetTempPath(), FreshLogName),
-                    $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} session={session} ms={hookClock.ElapsedMilliseconds} reader_ms={a?.Ms.ToString(CultureInfo.InvariantCulture) ?? "-"} " +
-                    $"cost={a?.CostUsd?.ToString("0.0000", CultureInfo.InvariantCulture) ?? "-"} {rule}{outcome}{OneLine(v.Reason)}{Environment.NewLine}");
+                    $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} session={session} ms={hookClock.ElapsedMilliseconds} reader_ms={readerMs?.ToString(CultureInfo.InvariantCulture) ?? "-"} " +
+                    $"cost={cost?.ToString("0.0000", CultureInfo.InvariantCulture) ?? "-"} {rule}{outcome}{OneLine(v.Reason)}{Environment.NewLine}");
             }
             catch { /* a hook never fails on its own log */ }
         }
     }
+
+    /// <summary>What Ian typed in the days before, from the file kept beside the recall index.</summary>
+    private static IReadOnlyList<TypedLines.Line> HisLinesNow(DateTimeOffset now) =>
+        TypedLines.Before(TypedLines.Read(SpendMeter.DefaultProjectsRoot, now.AddDays(-TypedLines.Days), now, Path.Combine(Path.GetDirectoryName(IndexPath)!, "ian-typed.json")), now);
+
+    /// <summary>The wall time of a rule's readers, asked one after the other; null when none was started.</summary>
+    private static long? Ms(IReadOnlyList<PushBack.FreshAnswer> answers) => answers.Count == 0 ? null : answers.Sum(a => a.Ms);
+
+    private static double? Cost(IReadOnlyList<PushBack.FreshAnswer> answers) => answers.Any(a => a.CostUsd is not null) ? answers.Sum(a => a.CostUsd ?? 0) : null;
 
     /// <summary>A resolver whose database lookups share one time budget: BoardCloseResolver allows each 3 s to connect and 10 s to
     /// read, up to four in a row, which would outlast the 15 s hook line. A lookup still running when the budget ends is left behind
@@ -155,11 +172,24 @@ public static partial class Program
         public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> rows) => Within(() => inner.StoredEvidence(rows));
     }
 
-    /// <param name="Before">the message before it, for rule 9; null when rule 9 does not judge this reply.</param>
-    private sealed record FreshCandidate(string Path, int Line, DateTimeOffset? Time, string Text, PushBack.FreshCase Shape, string Turn, string? Before)
+    /// <param name="Rules">the one-question rules that judge this reply.</param>
+    /// <param name="Before">the message before it, for those rules.</param>
+    private sealed record FreshCandidate(string Path, int Line, DateTimeOffset? Time, string Text, PushBack.FreshCase Shape, string Turn,
+        IReadOnlyList<PushBack.OneQuestion> Rules, string Before)
     {
         public string First => BrainRecall.FirstSentence(Shape.Done.FirstOrDefault() ?? Shape.Asks.FirstOrDefault() ?? Text, 200);
     }
+
+    /// <summary>A transcript of a claude -p session: its first line that names an entrypoint says so.</summary>
+    private static bool Headless(string path) =>
+        Start.StartGate.ReadLines(path).Take(50).FirstOrDefault(l => l.Contains("\"entrypoint\":\"", StringComparison.Ordinal))?.Contains("\"entrypoint\":\"sdk", StringComparison.Ordinal) == true;
+
+    private static Dictionary<int, DateTimeOffset> TimesOf(string path, IReadOnlySet<int> lines) =>
+        Start.StartGate.ReadLines(path).Select((text, i) => (text, Line: i + 1)).Where(l => lines.Contains(l.Line)).ToDictionary(l => l.Line, l =>
+        {
+            using var d = JsonDocument.Parse(l.text);
+            return DateTimeOffset.Parse(d.RootElement.GetProperty("timestamp").GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+        });
 
     private static int RecallFreshReplay(string target, Options o, TextWriter output, BrainDb? db, BrainDb? board)
     {
@@ -173,14 +203,21 @@ public static partial class Program
         var outDir = o.Get("--out");
         if (outDir is not null) Directory.CreateDirectory(outDir);
         var timeout = TimeSpan.FromSeconds(o.Int("--timeout") ?? (int)PushBack.FreshDeadline.TotalSeconds);
-        var handoverOnly = o.Get("--handover") is not null;
+        var key = o.Get("--rule") ?? (o.Get("--handover") is not null ? PushBack.OneQuestionRules.Handover.Key : null);
+        var only = key is null ? null : PushBack.OneQuestionRules.All.FirstOrDefault(r => r.Key == key)
+            ?? throw new ArgumentException($"no one-question rule '{key}': {string.Join(", ", PushBack.OneQuestionRules.All.Select(r => r.Key))}");
+        var alone = o.Get("--alone") is not null && only is not null;
+        var cases = o.Get("--cases")?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        bool Asked(string f, int at) => cases is null || cases.Any(c => c.Split(':') is [var s, var l] && Path.GetFileName(f).StartsWith(s, StringComparison.Ordinal) && l == at.ToString(CultureInfo.InvariantCulture));
+        if (cases is not null) files = files.Where(f => cases.Any(c => Path.GetFileName(f).StartsWith(c.Split(':')[0], StringComparison.Ordinal))).ToList();
         DateTime? Day(string flag) => o.Get(flag) is { } d ? DateTime.Parse(d, CultureInfo.InvariantCulture) : null;
         var (from, to) = (Day("--from"), Day("--until"));
         var none = new PushBack.FreshCase(Array.Empty<string>(), Array.Empty<string>());
         var candidates = new List<FreshCandidate>();
-        var replies = 0;
+        int replies = 0, headless = 0;
         foreach (var f in files)
         {
+            if (o.Get("--rule") is not null && Headless(f)) { headless++; continue; }   // a script's prompt, never Ian's
             var evs = WholeTranscript.ReadAll(f);
             var turns = TurnCapture.Turns(f);
             for (var i = 0; i < turns.Count; i++)
@@ -193,17 +230,18 @@ public static partial class Program
                 if (at < 0 || evs[at].Line <= t.Start.Line || evs[at].Kind != WholeKind.Text) continue;
                 var text = evs[at].Input;
                 replies++;
-                if (line is not null && evs[at].Line != line) continue;
+                if (line is not null && evs[at].Line != line || !Asked(f, evs[at].Line)) continue;
                 var time = t.FirstStopAt ?? t.EndAt;
                 if ((from is not null && !(time?.LocalDateTime >= from)) || (to is not null && !(time?.LocalDateTime < to))) continue;
                 var opener = PushBack.OpenerOf(turns, evs[at].Line);
                 var shape = PushBack.Judged(opener.Kind, PushBack.FreshShape(text));
                 if (shape.Done.Count == 0 && text.Length < PushBack.MinReplyChars) shape = none;
-                var named = PushBack.HandoverNamed(text) && PushBack.JudgedOpener(opener.Kind);
-                if (!named && (handoverOnly || !shape.Any)) continue;
+                var named = PushBack.JudgedOpener(opener.Kind) ? PushBack.OneQuestionRules.All.Where(r => r.Named(text)).ToList() : new List<PushBack.OneQuestion>();
+                if (only is null ? named.Count == 0 && !shape.Any : !named.Contains(only)) continue;
+                if (alone) (shape, named) = (none, new List<PushBack.OneQuestion> { only! });
                 var history = evs.GetRange(0, at);
                 candidates.Add(new FreshCandidate(f, evs[at].Line, time, text, shape, PushBack.TurnText(opener.Kind, opener.Text, opener.Line, history),
-                    named ? PushBack.MessageBefore(history) : null));
+                    named, PushBack.MessageBefore(history)));
             }
         }
         var seed = o.Int("--seed") ?? 20261227;
@@ -213,53 +251,69 @@ public static partial class Program
             var rng = new Random(seed);
             picked = candidates.OrderBy(_ => rng.Next()).Take(n).OrderBy(c => c.Path, StringComparer.Ordinal).ThenBy(c => c.Line).ToList();
         }
-        BrainRecall.Index? ix = dry ? null : WithStores((b, w) => BrainRecall.Build(b, w), db, board, 15);
+        BrainRecall.Index? ix = dry || alone ? null : WithStores((b, w) => BrainRecall.Build(b, w), db, board, 15);
         var resolver = new BoardCloseResolver();
-        int refused = 0, passed = 0, failed = 0, timeouts = 0, refused9 = 0, passed9 = 0, failed9 = 0;
+        int refused = 0, passed = 0, failed = 0, timeouts = 0;
+        var tally = PushBack.OneQuestionRules.All.ToDictionary(r => r.Key, _ => new int[3]);   // refused, passed, failed open
         double cost = 0;
         long ms = 0;
+        // his lines as they stood before each reply: read once for the whole span, and only what was typed before the reply itself is used
+        var saidAt = picked.GroupBy(c => c.Path).ToDictionary(g => g.Key, g => TimesOf(g.Key, g.Select(c => c.Line).ToHashSet()));
+        DateTimeOffset SaidAt(FreshCandidate c) => saidAt[c.Path][c.Line];
+        var his = new Lazy<IReadOnlyList<TypedLines.Line>>(() => TypedLines.Read(SpendMeter.DefaultProjectsRoot,
+            picked.Min(SaidAt).AddDays(-TypedLines.Days), DateTimeOffset.Now, null));
+        if (!dry && picked.Any(c => c.Rules.Contains(PushBack.OneQuestionRules.Said))) _ = his.Value;   // before the first clock starts
         foreach (var c in picked)
         {
             if (dry)
             {
                 output.WriteLine(JsonSerializer.Serialize(new { transcript = Path.GetFileName(c.Path), line = c.Line, time = c.Time, done = c.Shape.Done.Count,
-                    asks = c.Shape.Asks.Count, handover = c.Before is not null, first = c.First }, RecallJson));
+                    asks = c.Shape.Asks.Count, rules = c.Rules.Select(r => r.Key), first = c.First }, RecallJson));
                 continue;
             }
             var decisions = c.Shape.Asks.Count > 0 ? PushBack.Decisions(ix!, BrainRecall.Rank(c.Text, ix!), c.Time) : new List<BrainRecall.Doc>();
-            string? prompt = null, prompt9 = null;
-            var clock = Stopwatch.StartNew();   // both rules, side by side as in the hook
-            var handover = c.Before is null ? null : Task.Run(() => PushBack.HandoverRefusal(c.Text, c.Before, new HashSet<string>(),
-                p => { prompt9 = p; return PushBack.AskReader(p, PushBack.FreshRun, timeout, args: PushBack.HandoverArgs); }));
+            string? prompt = null;
+            var clock = Stopwatch.StartNew();   // every rule side by side, as in the hook; a rule's readers share one time limit
+            var runs = c.Rules.Select(rule =>
+            {
+                var prompts = new List<string>();
+                return (Rule: rule, Prompts: prompts, Task: Task.Run(() => rule.Judge(new PushBack.RuleInput(c.Text, c.Before, Path.GetFileNameWithoutExtension(c.Path), () => TypedLines.Before(his.Value, SaidAt(c))), new HashSet<string>(), (p, args) =>
+                {
+                    prompts.Add(p);
+                    var left = (o.Get("--timeout") is null ? rule.Deadline : timeout) - clock.Elapsed;
+                    return left < FreshMinReaderTime ? new PushBack.FreshAnswer(null, null, 0, $"timeout: only {left.TotalSeconds:0.0} s left before the reader")
+                        : PushBack.AskReader(p, PushBack.FreshRun, left, args: args);
+                })));
+            }).ToList();
             var o8 = PushBack.FreshRefusal(c.Text, c.Turn, decisions, new HashSet<string>(), r => PushBack.ReplyPointers(r, resolver),
                 p => { prompt = p; return PushBack.AskReader(p, PushBack.FreshRun, timeout); }, c.Shape);
-            var (v9, a9) = handover?.GetAwaiter().GetResult() ?? (null, null);
+            var ruled = runs.Select(r => (r.Rule, r.Prompts, r.Task.GetAwaiter().GetResult().Verdict, r.Task.Result.Answers)).ToList();
             clock.Stop();
             var a = o8.Answer;
-            if (v9 is null) { }
-            else if (v9.Refuse) refused9++;
-            else if (v9.Reason.StartsWith("fail open", StringComparison.Ordinal)) failed9++;
-            else passed9++;
-            if (!c.Shape.Any) { }   // rule 9 alone judged it
+            foreach (var r in ruled)
+                tally[r.Rule.Key][r.Verdict.Refuse ? 0 : r.Verdict.Reason.StartsWith("fail open", StringComparison.Ordinal) ? 2 : 1]++;
+            if (!c.Shape.Any) { }   // a one-question rule alone judged it
             else if (o8.Verdict.Refuse) refused++;
             else if (o8.Verdict.Reason.StartsWith("fail open", StringComparison.Ordinal)) { failed++; if (a?.Fault?.StartsWith("timeout", StringComparison.Ordinal) == true) timeouts++; }
             else passed++;
-            cost += (a?.CostUsd ?? 0) + (a9?.CostUsd ?? 0);
+            cost += (a?.CostUsd ?? 0) + ruled.Sum(r => Cost(r.Answers) ?? 0);
             ms += a?.Ms ?? 0;
             var name = Path.GetFileNameWithoutExtension(c.Path);
             var id = $"{name[..Math.Min(8, name.Length)]}-L{c.Line}";
             if (outDir is not null)
                 File.WriteAllText(Path.Combine(outDir, $"rule2-{id}.txt"),
                     $"VERDICT: {(o8.Verdict.Refuse ? "REFUSE" : "PASS")} ({o8.Verdict.Reason})\n\n=== READER ANSWER ===\n{a?.Text}\n\n=== PROMPT ===\n{prompt ?? "(no reader: " + o8.Verdict.Reason + ")"}\n" +
-                    (v9 is null ? "" : $"\n=== RULE 9 ===\nVERDICT: {(v9.Refuse ? "REFUSE" : "PASS")} ({v9.Reason})\n{a9?.Text}\n\n=== RULE 9 PROMPT ===\n{prompt9}\n"),
+                    string.Concat(ruled.Select(r => $"\n=== RULE {r.Rule.Key} ===\nVERDICT: {(r.Verdict.Refuse ? "REFUSE" : "PASS")} ({r.Verdict.Reason})\n" +
+                        string.Concat(r.Prompts.Select((p, n) => $"\n=== {r.Rule.Key} READER {n + 1} ANSWER ===\n{r.Answers[n].Text}\n\n=== {r.Rule.Key} READER {n + 1} PROMPT ===\n{p}\n")))),
                     new UTF8Encoding(false));
             output.WriteLine(JsonSerializer.Serialize(new { id, transcript = Path.GetFileName(c.Path), line = c.Line, time = c.Time, refuse = o8.Verdict.Refuse,
-                reason = o8.Verdict.Reason, ms = a?.Ms, cost = a?.CostUsd, handover_refuse = v9?.Refuse, handover_reason = v9?.Reason, handover_ms = a9?.Ms,
-                handover_cost = a9?.CostUsd, both_ms = clock.ElapsedMilliseconds, done = c.Shape.Done.Count, asks = c.Shape.Asks.Count, first = c.First }, RecallJson));
+                reason = o8.Verdict.Reason, ms = a?.Ms, cost = a?.CostUsd, rules = ruled.ToDictionary(r => r.Rule.Key, r => new { refuse = r.Verdict.Refuse,
+                    reason = r.Verdict.Reason, readers = r.Answers.Count, ms = Ms(r.Answers), cost = Cost(r.Answers) }),
+                all_ms = clock.ElapsedMilliseconds, done = c.Shape.Done.Count, asks = c.Shape.Asks.Count, first = c.First }, RecallJson));
         }
         var judged = dry ? 0 : picked.Count;
-        output.WriteLine(JsonSerializer.Serialize(new { transcripts = files.Count, replies, candidates = candidates.Count, judged, seed, sample = o.Int("--sample"),
-            refused, passed, failopen = failed, timeouts, handover_refused = refused9, handover_passed = passed9, handover_failopen = failed9,
+        output.WriteLine(JsonSerializer.Serialize(new { transcripts = files.Count, replies, headless_transcripts_left_out = headless, candidates = candidates.Count, judged, seed, sample = o.Int("--sample"),
+            refused, passed, failopen = failed, timeouts, rules = tally.ToDictionary(t => t.Key, t => new { refused = t.Value[0], passed = t.Value[1], failopen = t.Value[2] }),
             cost_usd = Math.Round(cost, 4), mean_cost_usd = judged == 0 ? 0 : Math.Round(cost / judged, 4),
             mean_reader_ms = judged == 0 ? 0 : ms / judged, timeout_s = timeout.TotalSeconds }, RecallJson));
         return 0;
