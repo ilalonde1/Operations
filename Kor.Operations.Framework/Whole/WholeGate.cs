@@ -543,7 +543,7 @@ public static class WholeGate
     private static readonly Regex Variable = new(@"\$(?:\{(?<name>[A-Za-z_][A-Za-z0-9_]*)\}|(?<name>[A-Za-z_][A-Za-z0-9_]*))", RegexOptions.CultureInvariant);
 
     /// <summary>$NAME / ${NAME} from a dictionary of literals, single-quoted text kept literal, unknown variables left as
-    /// written. Shared: DrafterPythonGuard (D9 W9.5) calls this one, not a copy.</summary>
+    /// written.</summary>
     internal static string Expand(string text, Dictionary<string, string> vars)
     {
         // Single-quoted arguments are literal in both shells. Preserve unknown variables so path identity cannot guess.

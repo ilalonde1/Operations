@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
 
@@ -8,7 +9,7 @@ namespace Kor.Operations.Framework.Enforce;
 /// Operations app zip (V&lt;N&gt;.zip on \\KOR-FS01\Library\11 IT\_Applications\Newerforma\New) is Ian's call, never a
 /// session's. A call that BUILDS or SENDS one is refused unless Ian typed <see cref="Approval"/> V&lt;N&gt; for THAT version,
 /// as the first word of a line, in this session, within <see cref="Window"/>. One approval lifts one version: a consent
-/// for V35 does not lift V36. It runs inside kor enforce in every enrolled repo, beside <see cref="DrafterPythonGuard"/>.
+/// for V35 does not lift V36. It runs inside kor enforce in every enrolled repo.
 ///
 /// COVERS (Bash and PowerShell, on the segments kor enforce reads, so also inside bash -c, pwsh -Command and a script the
 /// command runs): tools/deploy-newerforma-app.ps1 run in command position - by its path, after &amp;, dot-sourced, or as
@@ -67,7 +68,7 @@ public static class AppZipGuard
                     && new FileInfo(seg.Origin[7..]) is { Exists: true } f && f.Length <= CommandSegments.MaxScriptBytes
                     && CreateFromDirectory(File.ReadAllText(f.FullName), seg.Shell) is { } inScript)
                     return inScript;
-                var (words, _) = DrafterPythonGuard.Parse(seg.Text, seg.Shell);
+                var (words, _) = Parse(seg.Text, seg.Shell);
                 // dot-sourcing ('. .\tools\deploy-newerforma-app.ps1') runs the script too (review 4582). A leading '&'
                 // never reaches here: ShellText splits a PowerShell segment at it.
                 if (words.Count > 1 && words[0] == ".") words.RemoveAt(0);
@@ -146,7 +147,7 @@ public static class AppZipGuard
     public static bool Approved(Refusal r, string? session, DateTimeOffset now, BrainDb? db = null, string? transcript = null,
         string? cacheDir = null, Action<Exception>? log = null)
     {
-        if (r.Version is not { } v || !SessionRoles.ValidSession(session) || session == "unknown") return false;
+        if (r.Version is not { } v || !BrainStore.ValidSession(session) || session == "unknown") return false;
         try
         {
             return ApprovalStore.Find(Phrase(v), now - Window, session, db, now, session, transcript, cacheDir) is not null;
@@ -318,5 +319,56 @@ public static class AppZipGuard
     {
         var one = s.Split('\n')[0];
         return one.Length <= 160 ? one : one[..157] + "...";
+    }
+
+    /// <summary>A segment's words with quotes removed, and the targets of its redirects (a '>' outside quotes). A 2> or *> is a
+    /// redirect like any other; what it names is judged the same way.</summary>
+    private static (List<string> Words, List<string> Redirects) Parse(string seg, Shell shell)
+    {
+        var words = new List<string>();
+        var redirects = new List<string>();
+        var cur = new StringBuilder();
+        var any = false;
+        var nextIsRedirect = false;
+        char q = '\0';
+        void Flush()
+        {
+            if (!any && cur.Length == 0) return;
+            if (nextIsRedirect) { redirects.Add(cur.ToString()); nextIsRedirect = false; }
+            else words.Add(cur.ToString());
+            cur.Clear();
+            any = false;
+        }
+        for (var i = 0; i < seg.Length; i++)
+        {
+            var ch = seg[i];
+            var next = i + 1 < seg.Length ? seg[i + 1] : '\0';
+            if (q != '\0')
+            {
+                if (ch == q) { q = '\0'; continue; }
+                if (q == '"' && shell == Shell.Bash && ch == '\\' && next == '"') { cur.Append('"'); i++; continue; }
+                if (q == '"' && shell == Shell.PowerShell && ch == '`' && next != '\0') { cur.Append(next); i++; continue; }
+                cur.Append(ch);
+                continue;
+            }
+            // a comment runs to the end of the segment: a # at the start of a word, outside quotes, in bash or PowerShell
+            if (ch == '#' && shell != Shell.Cmd && cur.Length == 0 && !any) break;
+            if (ch is '"' or '\'' && !(ch == '\'' && shell == Shell.Cmd)) { q = ch; any = true; continue; }
+            if (shell == Shell.Bash && ch == '\\' && next == ' ') { cur.Append(' '); i++; continue; }
+            if (shell == Shell.PowerShell && ch == '`' && next != '\0') { cur.Append(next); i++; continue; }
+            if (ch == '>')
+            {
+                // the stream number or * in front of it is part of the operator
+                if (cur.Length > 0 && !any && cur.ToString().All(c => char.IsDigit(c) || c == '*')) cur.Clear();
+                else Flush();
+                if (next == '>') i++;
+                nextIsRedirect = true;
+                continue;
+            }
+            if (char.IsWhiteSpace(ch)) { Flush(); continue; }
+            cur.Append(ch);
+        }
+        Flush();
+        return (words, redirects);
     }
 }

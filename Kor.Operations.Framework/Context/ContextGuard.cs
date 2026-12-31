@@ -47,7 +47,7 @@ public sealed record ContextDecision(ContextLevel Level, bool Deny, string? Say,
 /// cache_creation_input_tokens is what the request sent; output_tokens is added because the next request re-sends it.
 /// A compact_boundary after that line resets the reading to its compactMetadata.postTokens. A "Prompt is too long" after
 /// it means the session is OVER the cliff: STOP, whatever the number says. A main transcript's sidechain lines are
-/// skipped. A subagent is read from its own transcript (agent_id, through StallTranscript.PathFor), because a subagent
+/// skipped. A subagent is read from its own transcript (agent_id, through Context.ContextTranscript.PathFor), because a subagent
 /// has a context of its own.
 ///
 /// THE WINDOW comes from the model id on that same line, never assumed (the lead, 3 Nov). It is 1,000,000 for the models
@@ -139,13 +139,13 @@ public static class ContextGuard
     /// the corpus's 149 auto preTokens (an estimate for any other window until one is seen).</summary>
     public const long TriggerMargin = 33_247;
 
-    /// <summary>What G5 reads of a call: the file path for the file tools (Read included), else StallTranscript's text.</summary>
+    /// <summary>What G5 reads of a call: the file path for the file tools (Read included), else <see cref="ContextTranscript.TextOf"/>'s.</summary>
     public static string TextOf(string tool, System.Text.Json.JsonElement input)
     {
         if (tool is "Read" or "Edit" or "Write" or "MultiEdit" && input.ValueKind == System.Text.Json.JsonValueKind.Object
             && input.TryGetProperty("file_path", out var fp) && fp.ValueKind == System.Text.Json.JsonValueKind.String)
             return fp.GetString() ?? "";
-        return Stall.StallTranscript.TextOf(tool, input);
+        return ContextTranscript.TextOf(tool, input);
     }
 
     public const string WarnMarker = "[kor context] WARN at ";
@@ -249,7 +249,7 @@ public static class ContextGuard
     }
 
     /// <summary>The PreToolUse decision for one call.</summary>
-    /// <param name="text">the call's text as StallTranscript.TextOf gives it (a command, or a file path).</param>
+    /// <param name="text">the call's text as ContextTranscript.TextOf gives it (a command, or a file path).</param>
     public static ContextDecision Decide(ContextReading r, string tool, string text, string? scratchpad, bool subagent, string? module, CompactSettings cs)
     {
         var level = LevelOf(r, cs);

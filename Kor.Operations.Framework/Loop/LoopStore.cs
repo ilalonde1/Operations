@@ -98,6 +98,6 @@ public sealed class SqlLoopStore(BrainDb? db = null, string? session = null) : I
         }
     }
 
-    public string? RoleOf(string? who) => !SessionRoles.ValidSession(who) ? null
-        : Read(d => SessionRoles.Read(d, who!)?.Name ?? SessionRoles.DefaultRole(SessionRoles.Origin(d, who!)));
+    public string? RoleOf(string? who) => !BrainStore.ValidSession(who) ? null
+        : Read(d => BrainStore.RoleOf(d, who!)?.Name ?? BrainStore.DefaultRole(BrainStore.StartFolder(d, who!)));
 }

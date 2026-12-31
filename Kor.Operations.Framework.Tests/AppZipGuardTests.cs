@@ -10,7 +10,7 @@ namespace Kor.Operations.Framework.Tests;
 /// (deploy-newerforma-app.ps1 -StageOnly / -SkipPublish, pwsh -File, a Copy-Item of V&lt;N&gt;.zip to the share) refuse,
 /// each with its version; near-misses (reading the share, a provenance file, other zips, other publish scripts, mentions)
 /// pass. Approved: Ian's typed IAN-APPROVED-APP-ZIP V&lt;N&gt; lifts THAT version only, through ApprovalStore on an
-/// uncommittable BrainDb (the DrafterPythonApprovalTests pattern).
+/// uncommittable BrainDb.
 /// DOES NOT COVER: a zip sent by a program the session runs (python shutil.copy in a heredoc). Same-class miss: the share
 /// path in a variable ($new) - see <see cref="AShareHeldInAVariablePassesKnownMiss"/>.
 /// </summary>

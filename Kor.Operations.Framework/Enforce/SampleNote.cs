@@ -157,7 +157,7 @@ public static class SampleNote
             var program = words.Count > 0 ? BashGuard.Program(words[0]) : "";
             return Searches.Contains(program)
                 || (program == "kor" || program.StartsWith('$')) && words.ElementAtOrDefault(1) is "recall" or "events" or "memory" or "start"
-                || program == "git" && (KorInstallGuard.GitVerb(words.Skip(1).ToList()) is "grep" or "log" or "ls-files" or "status" or "diff" or "branch"
+                || program == "git" && (GitVerb(words.Skip(1).ToList()) is "grep" or "log" or "ls-files" or "status" or "diff" or "branch"
                     || words.Contains("worktree") && words.Contains("list") || words.Contains("show") && words.Any(w => w.StartsWith("--stat", StringComparison.Ordinal)));
         });
 
@@ -288,5 +288,15 @@ public static class SampleNote
                 : null;
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return null; }
+    }
+
+    private static string? GitVerb(List<string> rest)
+    {
+        for (var i = 0; i < rest.Count; i++)
+        {
+            if (rest[i] is "-C" or "-c" or "--git-dir" or "--work-tree" or "--namespace") { i++; continue; }
+            if (!rest[i].StartsWith('-')) return rest[i];
+        }
+        return null;
     }
 }

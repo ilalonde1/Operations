@@ -24,13 +24,13 @@ public sealed record WholeEv(int Line, WholeKind Kind, string Tool, string Input
 
 /// <summary>
 /// Board row 2139: the session's moments for <see cref="WholeGate"/>. It walks the transcript the way
-/// <see cref="Stall.StallTranscript.Parse"/> does (only the transcript's own chain - a main file's sidechain lines are skipped; a
+/// Claude Code writes it (only the transcript's own chain - a main file's sidechain lines are skipped; a
 /// prompt's origin read by <see cref="Capture.TurnCapture.PromptOrigin"/>; a tool_use id kept once) and keeps, beside the calls, the
-/// assistant text blocks and each call's whole input - the two things StallTranscript does not hold and this gate judges.
+/// assistant text blocks and each call's whole input, which this gate judges.
 /// </summary>
 public static class WholeTranscript
 {
-    public const long TailBytes = Stall.StallTranscript.TailBytes;
+    public const long TailBytes = 8L << 20;
     public const long MostCountedBytes = 200L << 20;
 
     public static List<WholeEv> ReadTail(string? path, long bytes = TailBytes)
@@ -46,7 +46,7 @@ public static class WholeTranscript
         // review 2583: number the tail's lines as the FILE numbers them (a refusal citing "line -523" cannot be found), counting the
         // newlines before the tail - a byte scan, no JSON parse
         // measured 20 Nov: 290-552 ms for a whole Stop judgement on a 15.6 MB transcript; transcripts reach 789 MB (#122190), so past
-        // MostCountedBytes the count is skipped and lines are numbered back from the end (-1 = the last), as StallTranscript does
+        // MostCountedBytes the count is skipped and lines are numbered back from the end (-1 = the last)
         var counted = whole || len - take <= MostCountedBytes;
         var before = whole ? 0 : counted ? NewlinesBefore(fs, len - take) : 0;
         var lines = Encoding.UTF8.GetString(buf).Split('\n').ToList();

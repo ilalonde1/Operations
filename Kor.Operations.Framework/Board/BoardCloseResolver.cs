@@ -117,7 +117,7 @@ public sealed class BoardCloseResolver : BoardClose.IResolver
         try
         {
             using var db = BrainDb.OpenRead(login, snapshot: false, connectTimeoutSeconds: 3);
-            return BoardTimeGuard.ReadRows(db, select, 10);
+            return BoardEvidenceStore.ReadRows(db, select);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {

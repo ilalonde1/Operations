@@ -13,7 +13,7 @@ public static partial class Program
         if (!double.TryParse(o.Get("--since-hours"), NumberStyles.Float, CultureInfo.InvariantCulture, out var hours)
             || !double.IsFinite(hours) || hours <= 0) throw new ArgumentException("approval find needs positive --since-hours H");
         var session = o.Get("--session");
-        if (session is not null && (!SessionRoles.ValidSession(session) || session == "unknown")) throw new ArgumentException("approval find: invalid --session ID");
+        if (session is not null && (!BrainStore.ValidSession(session) || session == "unknown")) throw new ArgumentException("approval find: invalid --session ID");
         var now = DateTimeOffset.UtcNow;
         try
         {

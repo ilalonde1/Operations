@@ -274,6 +274,39 @@ public static class ContextTranscript
     private static DateTimeOffset? Ts(JsonElement d) =>
         DateTimeOffset.TryParse(S(d, "timestamp"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var t) ? t : null;
 
+    /// <summary>
+    /// The transcript a PreToolUse hook should read: with agent_id (a subagent's call) the subagent's own file,
+    /// &lt;dir&gt;/&lt;session&gt;/subagents/agent-&lt;id&gt;.jsonl, when it exists; else <paramref name="transcriptPath"/>. A subagent whose own
+    /// file is not found is judged on nothing (null): its calls are not in the parent's transcript.
+    /// </summary>
+    public static string? PathFor(string? transcriptPath, string? sessionId, string? agentId)
+    {
+        if (string.IsNullOrWhiteSpace(transcriptPath)) return null;
+        if (string.IsNullOrWhiteSpace(agentId)) return transcriptPath;
+        var name = $"agent-{agentId}.jsonl";
+        if (Path.GetFileName(transcriptPath).Equals(name, StringComparison.OrdinalIgnoreCase)) return transcriptPath;
+        var dir = Path.GetDirectoryName(transcriptPath);
+        var session = sessionId ?? Path.GetFileNameWithoutExtension(transcriptPath);
+        if (dir is null) return null;
+        var own = Path.Combine(dir, session, "subagents", name);
+        return File.Exists(own) ? own : null;
+    }
+
+    /// <summary>What a gate reads of a call's input: the command (Bash, PowerShell), the url (WebFetch), the file path (file
+    /// tools), else the input as JSON (an MCP tool's host, device, script ...).</summary>
+    public static string TextOf(string tool, JsonElement input)
+    {
+        if (input.ValueKind != JsonValueKind.Object) return "";
+        return tool switch
+        {
+            "Bash" or "PowerShell" => S(input, "command") ?? "",
+            "WebFetch" => S(input, "url") ?? "",
+            "Write" or "Edit" or "MultiEdit" => S(input, "file_path") ?? "",
+            "NotebookEdit" => S(input, "notebook_path") ?? "",
+            _ => input.GetRawText(),
+        };
+    }
+
     private static string? S(JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

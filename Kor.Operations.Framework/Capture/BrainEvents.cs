@@ -280,6 +280,64 @@ public static class BrainStore
         if (s.Length == 0) return null;
         return s.Length <= max ? s : s[..(max - 3)] + "...";
     }
+
+    /// <summary>1 to 64 ASCII letters, digits, underscores or hyphens: a session id, safe as a key and a file name.</summary>
+    public static bool ValidSession(string? s)
+    {
+        // Same ASCII predicate, used on every capture call; no cold regex initialization for an offset lookup.
+        if (s is null || s.Length is < 1 or > 64) return false;
+        foreach (var c in s)
+            if (c is not (>= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-')) return false;
+        return true;
+    }
+
+    /// <summary>A session's role on record and where it is read from.</summary>
+    public sealed record Role(string Name, string Source);
+
+    public static string? DefaultRole(string? startFolder) => startFolder is not null
+        && Regex.IsMatch(startFolder.Replace('\\', '/').TrimEnd('/'), @"/Framework(?:/.*)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+        ? "coordinator" : null;
+
+    /// <summary>The newest role in brain.Event: a handover's opened event, or a role event of before 31 Dec 2026. A free-form role
+    /// is not guessed into worker.</summary>
+    public static Role? RoleOf(BrainDb db, string session)
+    {
+        if (!ValidSession(session)) return null;
+        using var command = db.Command("""
+            SELECT TOP (1) Id, Ref, JSON_VALUE(CASE WHEN ISJSON(Detail)=1 THEN Detail ELSE N'{}' END, '$.role') AS Role
+            FROM brain.Event
+            WHERE Kind=N'gate'
+              AND (Session=@s OR JSON_VALUE(CASE WHEN ISJSON(Detail)=1 THEN Detail ELSE N'{}' END, '$.session')=@s)
+              AND (Ref IN (N'role:worker', N'role:coordinator')
+                OR (Outcome=N'opened' AND Ref LIKE N'handover %'
+                  AND COALESCE(JSON_VALUE(CASE WHEN ISJSON(Detail)=1 THEN Detail ELSE N'{}' END, '$.test'), N'false') <> N'true'
+                  AND LOWER(JSON_VALUE(CASE WHEN ISJSON(Detail)=1 THEN Detail ELSE N'{}' END, '$.role')) IN (N'worker',N'coordinator',N'framework coordinator')))
+            ORDER BY AtUtc DESC, Id DESC;
+            """, 5);
+        command.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = session;
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var reference = reader.GetString(1);
+        var set = reference.StartsWith("role:", StringComparison.Ordinal);
+        var role = set ? reference[5..] : reader.GetString(2).ToLowerInvariant();
+        return new Role(role == "framework coordinator" ? "coordinator" : role, $"brain.Event #{reader.GetInt32(0)} ({(set ? reference : "handover opened")})");
+    }
+
+    /// <summary>Row 2092 item 3: the folder a session STARTED in, from its OLDEST session-start brain.Event (Detail.cwd,
+    /// written by capture at SessionStart), instead of the first line of a transcript on this PC. Null when the session
+    /// has no such event (its capture hook was not installed) - callers then fall back to the hook's own cwd.
+    /// DOES NOT COVER a session whose start event was never written. Same-class miss: a session resumed from another
+    /// folder keeps the folder it first started in, as the transcript reader did.</summary>
+    public static string? StartFolder(BrainDb db, string session)
+    {
+        if (!ValidSession(session)) return null;
+        using var command = db.Command("""
+            SELECT TOP (1) JSON_VALUE(CASE WHEN ISJSON(Detail)=1 THEN Detail END, '$.cwd')
+            FROM brain.Event WHERE Session=@s AND Kind=N'session-start' ORDER BY Id
+            """, 5);
+        command.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = session;
+        return command.ExecuteScalar() as string;
+    }
 }
 
 /// <summary>

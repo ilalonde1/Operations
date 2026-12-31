@@ -13,8 +13,8 @@ namespace Kor.Operations.Framework.PlanReview;
 /// (<see cref="BoardClose.Judge"/>) FIRST and spends no reviewer when it refuses (exit 5); then a fresh claude -p reader gets
 /// the rows' What and DoneWhen and one question: does the Evidence prove the row's DoneWhen (a drop: why, on whose word).
 /// The GO, a CHANGE and accept are the plan review's own (one store, one ledger, <see cref="ReviewStore"/>).
-/// DOES NOT COVER: a close run inline (oq.py -q "UPDATE ..."), through lane_row.py --state done or kor_task.py accept (the
-/// pointer check reads those; kor_task's own judge reads the last); a reader that says GO on weak evidence; rows its WHERE
+/// DOES NOT COVER: a close run inline (oq.py -q "UPDATE ..."), through lane_row.py --state done or kor_task.py accept
+/// (kor_task's own judge reads the last); a reader that says GO on weak evidence; rows its WHERE
 /// does not pin by Id (the reader is told none could be read). SAME-CLASS MISS: the same close typed inline instead of
 /// saved to a file is never reviewed.
 /// </summary>
@@ -65,7 +65,7 @@ THE CLOSE:
 """;
 
     /// <summary>The rows' Id, State, What and DoneWhen as text for the prompt; a read fault is said in the text.</summary>
-    public static string Rows(IEnumerable<BoardClose.Close> closes, BoardTimeGuard.BoardReader board)
+    public static string Rows(IEnumerable<BoardClose.Close> closes, BoardEvidenceStore.BoardReader board)
     {
         var ids = closes.SelectMany(c => c.Rows).Distinct().ToList();
         if (ids.Count == 0) return "(the close pins no row by Id, so no row could be read - judge the Evidence against the WHERE as written)";
@@ -88,7 +88,7 @@ THE CLOSE:
     /// <summary>review() for a close file: 5 when the pointer check refuses (no reviewer started), else the review's own exits
     /// (0 GO, 3 CHANGE, 2 no verdict).</summary>
     public static int Review(string path, string text, List<BoardClose.Close> closes, TextWriter output, Reviewer.RunProcess run,
-                             BoardClose.IResolver resolve, BoardTimeGuard.BoardReader board)
+                             BoardClose.IResolver resolve, BoardEvidenceStore.BoardReader board)
     {
         var refusals = closes.Select(c => BoardClose.Judge(c, resolve, output.WriteLine)).Where(r => r is not null).ToList();
         if (refusals.Count > 0)

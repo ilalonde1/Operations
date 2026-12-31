@@ -43,8 +43,8 @@ public static class ToolClassifier
     // An optional folder before the tool: a quoted one may hold spaces ("C:/VIsual Studio Projects/..."), a bare one not.
     private const string PathPrefix = @"(?:[""'][^""'\n]*?[\\/]|[""']|[^""'\s;&|]*[\\/])?";
 
-    // What may stand in front of the program itself: NAME=value (the run gate's KOR_RUN_BECAUSE="...", 27 Dec: without this a run that
-    // states its question was no test event), and timeout N. Quoted text is blanked on the neutral copy, its quotes stay.
+    // What may stand in front of the program itself: NAME=value (27 Dec: without this a run that
+    // sets one was no test event), and timeout N. Quoted text is blanked on the neutral copy, its quotes stay.
     private const string InFront = @"(?:[A-Za-z_]\w*=(?:""[^""\n]*""|'[^'\n]*'|[^\s;&|""']*)[ \t]+)*(?:timeout[ \t]+(?:-\S+[ \t]+)*\S+[ \t]+)?";
     private static readonly Regex DotnetTest = new(Pos + InFront + PathPrefix + @"dotnet(?:\.exe)?[""']?\s+test\b(?<args>[^\n]*)", O);
     private static readonly Regex DotnetBuild = new(Pos + InFront + PathPrefix + @"dotnet(?:\.exe)?[""']?\s+build\b(?<args>[^\n]*)", O);

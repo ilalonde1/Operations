@@ -12,7 +12,7 @@ namespace Kor.Operations.Framework.Plan;
 /// D9 (26 Dec): web-fetch is a read-only type (its tool list is WebFetch only); an example after an optional clause
 /// ("your workers can cut the waste by hand: run ...") is advice, not an order (<see cref="AdvisoryExample"/>).
 /// NOT PORTED: send_decision()'s 400-character floor - that floor decides whether an order owes a GO REVIEW; an order of
-/// any length owes the step it serves. Nor the Python's role lookup (kor role): the caller gives the sender's role.
+/// any length owes the step it serves. Nor the Python's role lookup: the caller gives the sender's role.
 /// </summary>
 public static class OrderText
 {

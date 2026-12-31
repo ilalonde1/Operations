@@ -8,7 +8,7 @@ namespace Kor.Operations.Framework.Loop;
 /// kor loop: the verbs. Each gathers the facts of its step (the score by running it, Codex's word off the first line of its
 /// answer) and hands them to <see cref="LoopMachine.Refuses"/>, which alone decides; a step it refuses is not kept, but for a try that
 /// scored lower, which is on record as undone.
-/// WHO RULES IS NOT PROVED: rule goes by the role on record for the session (kor role), and a session can set its own role.
+/// WHO RULES IS NOT PROVED: rule goes by the role on record for the session (a handover's event, else its start folder), which a session can write itself.
 /// DOES NOT COVER: work done without the verbs. Nothing here stops a push. THE SEAM for a push check is the last step
 /// itself: brain.Event Ref 'loop:ID', Outcome 'in', with the commit that went in.
 /// </summary>
