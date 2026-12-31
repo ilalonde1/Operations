@@ -520,12 +520,29 @@ public static partial class Program
         return 0;
     }
 
+    /// <summary>Test seam: the folders the sweep reads (null = the live ones).</summary>
+    internal static readonly AsyncLocal<SweepPlaces?> TestSweepPlaces = new();
+
+    /// <summary>SessionEnd: the event first, then the sweep of leftovers, in a process of its own (the hook has 10 s). By hand:
+    /// --dry-run lists what the sweep would take and changes nothing; --sweep is that process. Neither reads stdin or writes an event.</summary>
     private static int CaptureEnd(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
     {
+        if (o.Get("--dry-run") is not null || o.Get("--sweep") is not null)
+        {
+            var dry = o.Get("--dry-run") is not null;
+            if (!dry && !Sweep.Live) { output.WriteLine("the sweep is switched off (Sweep.Live): nothing was looked at or removed"); return 0; }
+            var sweep = new Sweep(TestSweepPlaces.Value ?? SweepPlaces.Live());
+            output.Write(Sweep.Report(sweep.Go(remove: !dry)));
+            if (sweep.Late) output.WriteLine($"NOT WHOLE: stopped at its limit of {Sweep.Deadline.TotalMinutes:0} minutes.");
+            return 0;
+        }
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-end reads the hook JSON on stdin"));
         var e = ClaudeCapture.End(h, o.Get("--module"));
         var id = BrainStore.Insert(e, db);
         if (!hook) output.WriteLine($"recorded brain.Event {id}: {e.Module} {e.Kind}");
+        // as the recall rebuild is started: only by the installed kor.exe, and without this hook's handles
+        if (Sweep.Live && db is null && Environment.ProcessPath is { } exe && string.Equals(Path.GetFileName(exe), "kor.exe", StringComparison.OrdinalIgnoreCase))
+            using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "capture-end --sweep --hook") { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden })) { }
         return 0;
     }
 
@@ -611,6 +628,7 @@ public static partial class Program
         error.WriteLine("usage: kor --version | kor ping [--hook]");
         error.WriteLine("       kor capture-git <post-commit|post-merge|post-checkout|pre-push> [git's hook args] [--result N] [--module M] [--dir D] [--hook]");
         error.WriteLine("       kor capture-tool|capture-compact|capture-end [--module M] [--hook]   (hook JSON on stdin; capture-tool --only sample: the cut-output note alone)");
+        error.WriteLine("       kor capture-end --dry-run   (what sessions left on the disk, by kind: what would go, what stays and why; changes nothing)");
         error.WriteLine("       kor approval find --pattern REGEX --since-hours H [--session ID]");
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
         error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");
