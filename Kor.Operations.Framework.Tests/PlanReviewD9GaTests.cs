@@ -257,6 +257,9 @@ public sealed class PlanReviewLeadTests : IDisposable
         if (!plan.Contains("all of")) Assert.True(Refused("Edit", "docs/a.md", plan: plan));
         Assert.True(Refused("Edit", file, plan: "Folders: the file OtherOne.cs in Enforce/RulesOld/"));
         Assert.True(Refused("Edit", file, plan: "Folders: Old/App/Enforce/Rules/, Old/One.cs"));   // Codex, 31 Dec: the end of another path
+        // review 7970: a folder that ends in a repo's name, and another repo's path
+        Assert.True(Refused("Edit", file, plan: "Folders: Kor.Operations/One.cs, Kor.Operations/App, Kor.Operations/Enforce"));
+        Assert.True(Refused("Edit", file, plan: @"Folders: Framework/App, C:\VIsual Studio Projects\Framework\Enforce, Framework/One.cs"));
     }
 
     [Theory]

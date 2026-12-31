@@ -145,11 +145,13 @@ public static class PlanReviewGate
     private static readonly Regex Places = new(@"^(?:" + PlacesLabel + @"(?:\n(?:[ \t]+\S|[-*+•][ \t])[^\n]*)*|(?<in>[ \t]*)[-*+•][ \t]+" + PlacesLabel + @"(?:\n\k<in>[ \t]+\S[^\n]*)*)", I | RegexOptions.Multiline, Rx);
 
     /// <summary>The plan names, among its <see cref="Places"/>, the file (its name, alone or with the folders before it) or a folder it is in (the folder's
-    /// whole path in the repo, a repo's name before it allowed); or the checkout's full path. App/docs does not name docs, nor src/One.cs other/One.cs.</summary>
+    /// whole path in the repo, that repo's name before it allowed); or the checkout's full path. App/docs does not name docs, nor src/One.cs other/One.cs.</summary>
     internal static bool Names(string plan, string root, string rel)
     {
         var text = string.Join('\n', Places.Matches(plan).Select(m => m.Value)).Replace('\\', '/');
-        var before = @"(?:(?<![A-Za-z0-9_.\-/])|(?<=(?:" + string.Join('|', Reviewer.SearchRepos.Append(Path.GetFileName(root)).Select(Regex.Escape)) + @"|(?<![A-Za-z0-9_.\-/])\.)/))";
+        var folder = Path.GetFileName(root);   // the repo's name, or its worktree's (Operations-x); a worktree with a name of its own may be any repo's
+        var own = Reviewer.SearchRepos.Where(r => (folder + "-").StartsWith(r + "-", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var before = @"(?:(?<![A-Za-z0-9_.\-/])|(?<=(?<![A-Za-z0-9_.\-])(?:" + string.Join('|', (own.Length > 0 ? own : Reviewer.SearchRepos).Append(folder).Select(Regex.Escape)) + @"|(?<!/)\.)/))";
         bool Has(string s) => Regex.IsMatch(text, before + Regex.Escape(s) + @"/?(?![A-Za-z0-9_\-/]|\.[A-Za-z0-9])", I, Rx);
         for (var end = rel; rel != "."; end = end[(end.IndexOf('/') + 1)..])
         {
