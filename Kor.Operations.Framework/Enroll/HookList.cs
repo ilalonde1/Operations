@@ -32,7 +32,7 @@ public static class HookList
 
     private const string Edits = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
     private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief): row 9679 had wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
-        "Enforce came off SendMessage there with it; since 31 Dec plan-review reads a helper's launch alone (#168665), so no message is read";
+        "Enforce came off SendMessage there with it; since 31 Dec plan-review reads a helper's launch and a lead's own changes (#168665), so no message is read";
 
     private static readonly string[] BothShells = { "Bash|PowerShell" };
     private static readonly string[] ThreeChecks = { "enforce", "plan-review", "recall" };
@@ -122,9 +122,9 @@ public static class HookList
         // the per-call checks, each repo's in its own order (RepoHooks.Checks)
         new Hook("PreToolUse (Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor enforce", PreToolEntry.ToolEvent, "enforce", Any,
                  PerCall("enforce", 15, _ => Edits, Module), "", Edits.Split('|')),
-        // a helper's launch alone since 31 Dec (Ian, #168665: one plan review by a fresh reader before work starts)
-        new Hook("PreToolUse (Agent) kor plan-review", PreToolEntry.ToolEvent, "plan-review", Any,
-                 PerCall("plan-review", 20, _ => "Agent", _ => Array.Empty<string>()), "", new[] { "Agent" }),
+        // one plan review by a fresh reader before work starts (Ian, 31 Dec, #168665): a helper's launch, and since 31 Dec 14:16 a lead's own first change
+        new Hook("PreToolUse (Agent|Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor plan-review", PreToolEntry.ToolEvent, "plan-review", Any,
+                 PerCall("plan-review", 20, _ => "Agent|" + Edits, _ => Array.Empty<string>()), "", ("Agent|" + Edits).Split('|')),
         // row 1893 (the brain): the records nearest the act, before it
         new Hook("PreToolUse (Bash|PowerShell|Write|Agent|SendMessage) kor recall (row 1893)", PreToolEntry.ToolEvent, "recall", c => !c.Has("--push-back"),
                  PerCall("recall", 15, _ => "Bash|PowerShell|Write|Agent|SendMessage", _ => Array.Empty<string>()), "",

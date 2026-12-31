@@ -163,13 +163,13 @@ public static class CommandSegments
         @"\A(?:[A-Za-z_][A-Za-z0-9_]*=(?:""[^""]*""|'[^']*'|\S*)\s+|(?:sudo|time|nohup|exec|env|command|builtin|xargs|then|else|do|!)\s+|\{\s+)+",
         RegexOptions.CultureInvariant);
 
-    private static readonly Regex SubShell = new(
+    internal static readonly Regex SubShell = new(
         @"\A[""']?(?:[^\s""';&|]*[\\/])?(?<sh>bash|sh|zsh|pwsh|powershell|cmd)(?:\.exe)?[""']?" +
         @"(?<opts>(?:\s+-{1,2}(?!c\b|Command\b|EncodedCommand\b|enc\b|e\b)[A-Za-z]\w*(?:\s+(?![-/])[^\s""']+)?)*)" +
         @"\s+(?<flag>-c|-Command|-EncodedCommand|-enc|-e|/c|/k)\s+(?<arg>[\s\S]+)\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    private static readonly Regex ChangeDir = new(@"\A(?:cd|Set-Location|sl|pushd|chdir)(?:\s+-(?:Path|LiteralPath))?\s+(?<d>.+)\z",
+    internal static readonly Regex ChangeDir = new(@"\A(?:cd|Set-Location|sl|pushd|chdir)(?:\s+-(?:Path|LiteralPath))?\s+(?<d>.+)\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly string[] ScriptExt = { ".ps1", ".psm1", ".sh", ".bash", ".cmd", ".bat" };
@@ -253,7 +253,7 @@ public static class CommandSegments
         }
     }
 
-    private static Shell ShellOf(string sh) => sh.ToLowerInvariant() switch
+    internal static Shell ShellOf(string sh) => sh.ToLowerInvariant() switch
     {
         "pwsh" or "powershell" => Shell.PowerShell,
         "cmd" => Shell.Cmd,
