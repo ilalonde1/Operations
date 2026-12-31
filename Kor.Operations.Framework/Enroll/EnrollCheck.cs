@@ -5,9 +5,9 @@ using Kor.Operations.Framework.Start;
 
 namespace Kor.Operations.Framework.Enroll;
 
-/// <summary>A KOR repo the framework enrols: its folder (beside the others), its brain module (= the folder's leaf, as
-/// ClaudeCapture.ModuleOf names it) and the pre-push guard scripts its pre-push shim must keep running.</summary>
-public sealed record KorRepo(string Folder, string[] PrePushGuards)
+/// <summary>A KOR repo the framework enrols: its folder (beside the others) and its brain module (= the folder's leaf, as
+/// ClaudeCapture.ModuleOf names it).</summary>
+public sealed record KorRepo(string Folder)
 {
     public string Module => Folder;
 }
@@ -22,8 +22,9 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// a start option kor start would refuse, a page or half of a pair missing, a separate line beside the one entry), then every other
 /// difference from the list. No start is ever run. A crash notice that is missing or old is a note (<see cref="HookList.Notes"/>).</item>
 /// <item>The git hooks (git's own hooks path, so core.hooksPath is honoured): post-commit, post-merge and post-checkout
-/// each call <c>kor capture-git &lt;that hook&gt;</c>; pre-push calls <c>capture-git pre-push</c>, still runs each of the
-/// repo's guards and exits with their result (<c>exit $rc</c>). Comment lines never count.</item>
+/// each call <c>kor capture-git &lt;that hook&gt;</c>, and so does pre-push. A push meets ONE review gate (Ian, 30 Dec 2026), found
+/// from the remotes: a server on a file path (fs01) runs it in its own pre-receive hook, and the local pre-push only records; any
+/// other remote (GitHub), or no remote, needs it in the local pre-push, which exits with its result. Comment lines never count.</item>
 /// <item>brain.Event: a module where a session RAN in the last N days (a session-end or compact event with a session id:
 /// both are written by lane-level hooks, so the session was in this repo) but no session-start was written in those days
 /// fails - capture-start is not reaching the DB there. N = 7 by default: the measure on 3 Nov was 46 of 46 Framework
@@ -33,29 +34,26 @@ public sealed record KorRepo(string Folder, string[] PrePushGuards)
 /// What it does NOT check: that kor.exe at the hook's path is the installed version, or that a hook actually ran (only
 /// the session check reads what was BUILT, and only for session-start); hooks that are not kor's (the Python
 /// guards); settings.local.json or user settings, which could add or shadow a hook; a guard line that runs but whose
-/// exit code is thrown away by something other than the shim's last line. Same-class fault it would miss: a hook switched off by a
-/// field no one compares ("if"). A database read failing at start is reported only then.
+/// exit code is thrown away by something other than the shim's last line; a push to an address that is no remote of the repo
+/// (from an fs01 repo it meets no gate); a server whose core.hooksPath points away from the hook read here. Same-class fault it
+/// would miss: a hook switched off by a field no one compares ("if"). A database read failing at start is reported only then.
 /// </summary>
 public static class EnrollCheck
 {
     public const int DefaultDays = 7;
 
     private const string ReviewGuard = "Framework/tools/git_hooks/pre_push_review.py";
-    private const string OwnershipGuard = "Operations/tools/git_hooks/pre_push.py";
+    private const string ServerGate = "Framework/tools/git_hooks/pre_receive_review.py";
 
-    /// <summary>The eight KOR repos (KOR Website added 9 Nov 2026, row 1980; StandardDetails 20 Dec 2026, Ian #157544; as Framework tools/framework_selftest.py FOLDERS), with their pre-push guards as wired on
-    /// 3 Nov: the review guard everywhere (F3), the ownership guard where a repo had it before F3.</summary>
+    /// <summary>The time a server gets to show its pre-receive hook: the session start hook has 30 s for everything.</summary>
+    private static readonly TimeSpan ServerLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>The eight KOR repos (KOR Website added 9 Nov 2026, row 1980; StandardDetails 20 Dec 2026, Ian #157544; as Framework
+    /// tools/framework_selftest.py FOLDERS).</summary>
     public static readonly IReadOnlyList<KorRepo> Repos = new[]
     {
-        new KorRepo("Framework", new[] { ReviewGuard }),
-        new KorRepo("Operations", new[] { OwnershipGuard, ReviewGuard }),
-        new KorRepo("KOR.Drafter", new[] { OwnershipGuard, ReviewGuard }),
-        new KorRepo("KOR.RevitTools", new[] { ReviewGuard }),
-        new KorRepo("NetworkOps", new[] { ReviewGuard }),
-        new KorRepo("KOR Inspections Bookings", new[] { ReviewGuard }),
-        new KorRepo("KOR Website", new[] { ReviewGuard }),   // split from Operations 9 Nov 2026 (board row 1980)
-        new KorRepo("StandardDetails", new[] { ReviewGuard }),   // start folder 20 Dec 2026 (Ian #157544), guards as NetworkOps'
-    };
+        "Framework", "Operations", "KOR.Drafter", "KOR.RevitTools", "NetworkOps", "KOR Inspections Bookings", "KOR Website", "StandardDetails",
+    }.Select(f => new KorRepo(f)).ToList();
 
     /// <summary>
     /// A record's explicit module may not split an enrolled module into worktree lanes. Exact enrollment wins;
@@ -301,8 +299,11 @@ public static class EnrollCheck
         lines.Any(l => KorProgram.Match(l) is { Success: true } m && SplitArgs(m.Groups[1].Value) is var a
                        && a.Count >= 2 && a[0] == "capture-git" && a[1] == hook && a.Contains("--hook"));
 
-    /// <summary>What is wrong with a repo's git hooks in <paramref name="hooksDir"/>; [] = all there.</summary>
-    public static List<string> GitHookFindings(string? hooksDir, KorRepo repo)
+    private static bool Runs(IEnumerable<string> lines, string script) =>
+        lines.Any(l => l.Replace('\\', '/').Contains(script, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What is wrong with a repo's git hooks in <paramref name="hooksDir"/>, given where it pushes; [] = all there.</summary>
+    public static List<string> GitHookFindings(string? hooksDir, IReadOnlyList<string> pushUrls)
     {
         if (hooksDir is null || !Directory.Exists(hooksDir)) return new List<string> { $"no git hooks folder ({hooksDir ?? "not a git repo"})" };
         var findings = new List<string>();
@@ -313,13 +314,44 @@ public static class EnrollCheck
             var lines = CodeLines(File.ReadAllText(path));
             if (!CallsCaptureGit(lines, hook)) findings.Add($".git/hooks/{hook} does not call kor capture-git {hook} --hook");
             if (hook != "pre-push") continue;
-            foreach (var guard in repo.PrePushGuards)
-                if (!lines.Any(l => l.Replace('\\', '/').Contains(guard, StringComparison.OrdinalIgnoreCase)))
-                    findings.Add($".git/hooks/pre-push no longer runs its guard {guard}");
+            var servers = pushUrls.Where(Path.IsPathRooted).ToList();
+            findings.AddRange(servers.Select(ServerGateFinding).OfType<string>());
+            var recordsOnly = servers.Count > 0 && servers.Count == pushUrls.Count;
+            if (recordsOnly && lines.FirstOrDefault(l => l.Contains(".py") || l.Contains("--result")) is { } more)
+                findings.Add($".git/hooks/pre-push does more than record, and the server is the gate: {more}");
+            if (!recordsOnly && !Runs(lines, ReviewGuard)) findings.Add($".git/hooks/pre-push no longer runs its guard {ReviewGuard}");
             // its LAST code line (review row 285: "contains" let `exit $rc` then `exit 0` through)
-            if (lines.LastOrDefault() != "exit $rc") findings.Add(".git/hooks/pre-push does not end with its guards' result (exit $rc)");
+            var end = recordsOnly ? "exit 0" : "exit $rc";
+            if (lines.LastOrDefault() != end) findings.Add($".git/hooks/pre-push does not end with {end}");
         }
         return findings;
+    }
+
+    /// <summary>What is wrong with the review gate of the bare repo at <paramref name="bare"/>; null = it is there. A server that
+    /// does not answer is "could not check", never "missing".</summary>
+    private static string? ServerGateFinding(string bare)
+    {
+        var path = Path.Combine(bare, "hooks", "pre-receive");
+        try
+        {
+            var read = Task.Run(() => File.ReadAllText(path));
+            if (!read.Wait(ServerLimit)) return $"could not check the server's gate {path}: no answer in {ServerLimit.TotalSeconds:0} s";
+            return Runs(CodeLines(read.Result), ServerGate) ? null : $"the server's gate {path} does not run {ServerGate}";
+        }
+        catch (AggregateException e)
+        {
+            return e.InnerException is FileNotFoundException or DirectoryNotFoundException
+                ? $"the server's gate is missing: {path}" : $"could not check the server's gate {path}: {e.InnerException?.Message}";
+        }
+    }
+
+    /// <summary>Every address the repo's remotes push to, as git resolves them.</summary>
+    public static List<string> PushUrls(string repoDir)
+    {
+        var result = Git.Exec(repoDir, Git.DefaultTimeout, "remote", "-v");
+        if (Git.NotARepository(result)) return new List<string>();
+        if (!result.Ok) throw Git.CouldNotCheck(repoDir, "remotes", "HEAD", result, Git.DefaultTimeout);
+        return Regex.Matches(result.Stdout ?? "", @"^[^\t]+\t(.+) \(push\)\r?$", RegexOptions.Multiline).Select(m => m.Groups[1].Value).ToList();
     }
 
     /// <summary>The repo's git hooks folder (core.hooksPath honoured); null for a non-repo, refusal when git cannot check.</summary>
@@ -361,7 +393,7 @@ public static class EnrollCheck
     {
         var settings = Path.Combine(repoDir, ".claude", "settings.json");
         var findings = SettingsFindings(File.Exists(settings) ? File.ReadAllText(settings) : null, repo.Module);
-        findings.AddRange(GitHookFindings(HooksDir(repoDir), repo));
+        findings.AddRange(GitHookFindings(HooksDir(repoDir), PushUrls(repoDir)));
         var (ran, started) = sessions(repo.Module);
         if (SessionFinding(ran, started, days) is { } s) findings.Add(s);
         return findings;

@@ -110,7 +110,7 @@ public class GitTopLevelTests
         using var folder = new NonRepoFolder();
         Assert.Null(EnrollCheck.HooksDir(folder.Dir));
         Assert.Equal(new[] { "no git hooks folder (not a git repo)" },
-            EnrollCheck.GitHookFindings(EnrollCheck.HooksDir(folder.Dir), new KorRepo("test", Array.Empty<string>())));
+            EnrollCheck.GitHookFindings(EnrollCheck.HooksDir(folder.Dir), Array.Empty<string>()));
     }
 
     [Theory]

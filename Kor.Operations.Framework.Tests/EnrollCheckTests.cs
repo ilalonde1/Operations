@@ -12,8 +12,8 @@ namespace Kor.Operations.Framework.Tests;
 /// of the real settings - each of them, enumerated from the file, not a list written here - fails, and the finding names
 /// that hook (event, verb, and the start part or its memory or records page); a board entry with --tag in place of
 /// --owner passes and one with neither fails; a narrowed matcher, a dropped --hook and a wrong --module
-/// each fail naming it; a git hook file deleted, its capture-git line removed or commented out, a pre-push guard line
-/// removed, or pre-push no longer exiting with its guards' result each fail naming it; the session rule (ran, none
+/// each fail naming it; a git hook file deleted, its capture-git line removed or commented out each fail naming it;
+/// a push that would meet no review gate, or two, fails, and a server that does not answer is "could not check"; the session rule (ran, none
 /// started) fails and the other three cases pass; the live session counts read brain.Event; the verb's hook mode prints
 /// ONE line and exits 0 on a failing repo, and its plain mode exits 1.
 /// Does NOT cover: settings.local.json or user settings; that kor.exe at the hook path is the installed build; a hook
@@ -382,7 +382,7 @@ public class EnrollCheckTests
     public void TheRealGitHooksPass()
     {
         var dir = CopyRealHooks();
-        try { Assert.Empty(EnrollCheck.GitHookFindings(dir, This)); }
+        try { Assert.Empty(EnrollCheck.GitHookFindings(dir, EnrollCheck.PushUrls(RepoRoot()))); }
         finally { Directory.Delete(dir, true); }
     }
 
@@ -400,7 +400,7 @@ public class EnrollCheckTests
                 if (how == "deleted") File.Delete(Path.Combine(dir, hook));
                 else if (how == "line removed") Rewrite(dir, hook, l => l.Contains("capture-git"));
                 else Rewrite(dir, hook, _ => false, l => l.Contains("capture-git") && !l.TrimStart().StartsWith('#') ? "# " + l : l);
-                var findings = EnrollCheck.GitHookFindings(dir, This);
+                var findings = EnrollCheck.GitHookFindings(dir, EnrollCheck.PushUrls(RepoRoot()));
                 Assert.True(findings.Any(f => f.Contains($"hooks/{hook}")), $"{hook} {how}: {string.Join(" | ", findings)}");
                 Assert.DoesNotContain(findings, f => EnrollCheck.GitCaptureHooks.Append("pre-push").Where(h => h != hook).Any(o => f.Contains($"hooks/{o} ")));
             }
@@ -408,44 +408,38 @@ public class EnrollCheckTests
         }
     }
 
-    [Fact]
-    public void APrePushThatDropsAGuardFailsNamingIt()
-    {
-        Assert.NotEmpty(This.PrePushGuards);
-        foreach (var guard in This.PrePushGuards)
-        {
-            var dir = CopyRealHooks();
-            try
-            {
-                var script = Path.GetFileName(guard);
-                Rewrite(dir, "pre-push", l => !l.TrimStart().StartsWith('#') && l.Contains(script));
-                Assert.Contains(EnrollCheck.GitHookFindings(dir, This), f => f.Contains($"no longer runs its guard {guard}"));
-            }
-            finally { Directory.Delete(dir, true); }
-        }
-    }
+    private const string GitHub = "git@github.com:x/y.git";
+    private const string Local = "python -I \"C:/VIsual Studio Projects/Framework/tools/git_hooks/pre_push_review.py\"\nrc=$?\nkor.exe capture-git pre-push --result \"$rc\" --hook\nexit $rc\n";
+    private const string Records = "kor.exe capture-git pre-push --hook\nexit 0\n";
+    private const string Gate = "exec python -I \"C:/VIsual Studio Projects/Framework/tools/git_hooks/pre_receive_review.py\"\n";
 
-    [Fact]
-    public void APrePushThatNoLongerExitsWithItsGuardsResultFails()
+    /// <summary>One gate a push: the shim, the server's pre-receive (null = none there), the remotes ("server" = a bare repo folder,
+    /// "down" = a host that is not there) and what the findings say, one each (null = no finding).</summary>
+    [Theory]
+    [InlineData(Local, null, GitHub, null)]
+    [InlineData(Records, null, GitHub, "no longer runs its guard|does not end with exit $rc")]
+    [InlineData(Local + "exit 0\n", null, GitHub, "does not end with exit $rc")]   // review row 285
+    [InlineData(Records, null, "", "no longer runs its guard|does not end with exit $rc")]
+    [InlineData(Records, Gate, "server", null)]
+    [InlineData(Records, null, "server", "gate is missing")]
+    [InlineData(Records, "# " + Gate, "server", "does not run")]
+    [InlineData(Records, null, "down", "could not check")]
+    [InlineData(Local, Gate, "server", "does more than record|does not end with exit 0")]
+    [InlineData(Records, Gate, "server " + GitHub, "no longer runs its guard|does not end with exit $rc")]
+    [InlineData(Local, Gate, "server " + GitHub, null)]
+    public void APushMeetsOneGate(string shim, string? gate, string remotes, string? says)
     {
         var dir = CopyRealHooks();
         try
         {
-            Rewrite(dir, "pre-push", l => l.Trim() == "exit $rc");
-            Assert.Contains(EnrollCheck.GitHookFindings(dir, This), f => f.Contains("exit $rc"));
-        }
-        finally { Directory.Delete(dir, true); }
-    }
-
-    [Fact]
-    public void APrePushThatThrowsAwayItsGuardsResultAfterExitRcFails()
-    {
-        // review row 285: `exit $rc` still in the file, but an `exit 0` after it decides
-        var dir = CopyRealHooks();
-        try
-        {
-            File.AppendAllText(Path.Combine(dir, "pre-push"), "exit 0\n");
-            Assert.Contains(EnrollCheck.GitHookFindings(dir, This), f => f.Contains("does not end with its guards' result"));
+            File.WriteAllText(Path.Combine(dir, "pre-push"), shim);
+            var server = Directory.CreateDirectory(Path.Combine(dir, "bare.git", "hooks")).Parent!.FullName;
+            if (gate is not null) File.WriteAllText(Path.Combine(server, "hooks", "pre-receive"), gate);
+            var urls = remotes.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(r => r == "server" ? server : r == "down" ? "//kor-no-such-host.invalid/git/x.git" : r).ToArray();
+            var findings = EnrollCheck.GitHookFindings(dir, urls);
+            var want = says?.Split('|') ?? Array.Empty<string>();
+            Assert.True(findings.Count == want.Length && want.All(w => findings.Any(f => f.Contains(w))), string.Join(" | ", findings));
         }
         finally { Directory.Delete(dir, true); }
     }

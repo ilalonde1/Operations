@@ -52,7 +52,7 @@ public class GitCallerTimeoutTests(ITestOutputHelper output)
         using var fault = new GitFault(a => a.Contains("--git-path"));
         var error = Record.Exception(() =>
         {
-            var findings = EnrollCheck.GitHookFindings(EnrollCheck.HooksDir(repo.Dir), new KorRepo("test", Array.Empty<string>()));
+            var findings = EnrollCheck.GitHookFindings(EnrollCheck.HooksDir(repo.Dir), Array.Empty<string>());
             output.WriteLine(string.Join("; ", findings));
         });
         GitFault.AssertUnknown(error);

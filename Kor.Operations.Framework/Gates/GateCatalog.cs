@@ -39,8 +39,8 @@ public sealed record CompiledGuard(string Name, string Type, string File);
 /// </list>
 /// DOES NOT: run a hook, or prove one fires (a matcher can be wired and never match); read settings.local.json or the user
 /// settings (0 hooks on 3 Dec per GATES-INVENTORY.md, not re-checked here) or the statusLine; read a script's name from
-/// anything but a literal (guard_log.record(name) with a variable, or a name built at run time, is not seen); see the
-/// fs01 bare repos' pre-receive hooks (not readable from a session).
+/// anything but a literal (guard_log.record(name) with a variable, or a name built at run time, is not seen); list the
+/// fs01 bare repos' pre-receive hooks (kor enroll-check reads those).
 /// SAME-CLASS FAULT IT WOULD MISS: a new kor verb that logs a refusal under a new constant but is left out of
 /// <see cref="KorVerbGates"/> shows as compiled with no carrier (GatesTests fails on that), while a new verb logging under
 /// an EXISTING constant would be mapped to the old verb only.
