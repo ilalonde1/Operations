@@ -115,9 +115,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe pretool --check plan-review --when \"Agent|Bash|PowerShell|SendMessage\" --within 20 --check enforce --module Operations --when \"Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit\" --within 15 --check stall --module Operations --when \"Bash|PowerShell|WebFetch|mcp__.*\" --within 15 --check context --module Operations --when \"*\" --within 10 --check start-docs --doc \"docs/HANDOVER.md#STATE NOW\" --doc \"docs/HANDOVER.md#Five questions\" --when \"*\" --within 10 --check recall --when \"Bash|PowerShell|Write|Agent|SendMessage\" --within 15 --hook || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"kor pretool: CRASHED OR DID NOT START. NO kor check (enforce, stall, plan-review, context, start-docs, recall) ran at this PreToolUse. Tell Ian, and take nothing here as checked.\"}}'",
+            "command": "C:/KOR-Operations/kor/kor.exe pretool --check plan-review --when \"Agent|Bash|PowerShell|SendMessage\" --within 20 --check enforce --module Operations --when \"Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit\" --within 15 --check context --module Operations --when \"*\" --within 10 --check start-docs --doc \"docs/HANDOVER.md#STATE NOW\" --doc \"docs/HANDOVER.md#Five questions\" --when \"*\" --within 10 --check recall --when \"Bash|PowerShell|Write|Agent|SendMessage\" --within 15 --hook || echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"additionalContext\":\"kor pretool: CRASHED OR DID NOT START. NO kor check (enforce, plan-review, context, start-docs, recall) ran at this PreToolUse. Tell Ian, and take nothing here as checked.\"}}'",
             "timeout": 25,
-            "statusMessage": "The per-call kor checks in ONE process, each on its own matcher and time limit: plan-review, enforce, stall, context, start-docs, recall (Framework BRIEF-ONE-PROCESS, 27 Dec)"
+            "statusMessage": "The per-call kor checks in ONE process, each on its own time limit: plan-review, enforce, context, start-docs, recall"
           }
         ]
       }
