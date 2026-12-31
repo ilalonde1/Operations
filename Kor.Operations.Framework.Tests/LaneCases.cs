@@ -234,11 +234,10 @@ public sealed class LaneCases : IDisposable
     [Theory]
     [InlineData("Bash")]
     [InlineData("PowerShell")]
-    public void LauncherVerbsAreNotRawSqlEvidenceOrBudgetWrites(string tool)
+    public void LauncherVerbsAreNotRawSqlEvidence(string tool)
     {
         foreach (var command in new[] { "kor lane start --name L --row 2092 --brief B --cwd C", "kor lane exit --name L --row 2092 --rc 0" })
         {
-            Assert.Null(SqlWriteCutGuard.DecideBudget(tool, command, f.Root, _ => false));
             Assert.Equal(WholeGate.DoorKind.None, WholeGate.DoorOf(tool, command, null, _ => null).Kind);
         }
     }
@@ -247,7 +246,7 @@ public sealed class LaneCases : IDisposable
 internal sealed class LaneFixture : IDisposable
 {
     public static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 34, 0, TimeSpan.Zero);
-    public string Root { get; } = Path.Combine(BudgetStopTests.Repo(), "obj", "lane-tests", Guid.NewGuid().ToString("N"));
+    public string Root { get; } = Path.Combine(BoardAddTests.Repo(), "obj", "lane-tests", Guid.NewGuid().ToString("N"));
     public string Brief => Path.Combine(Root, "brief.md");
     public string? Session { get; set; } = "launch-session";
     public LaneMemory Memory { get; }
@@ -302,7 +301,7 @@ internal sealed class LaneFixture : IDisposable
         Run("exit", "--name", "test-lane", "--row", "2092", "--rc", rc.ToString());
     public void Dispose()
     {
-        var parent = Path.GetFullPath(Path.Combine(BudgetStopTests.Repo(), "obj", "lane-tests")) + Path.DirectorySeparatorChar;
+        var parent = Path.GetFullPath(Path.Combine(BoardAddTests.Repo(), "obj", "lane-tests")) + Path.DirectorySeparatorChar;
         if (!Path.GetFullPath(Root).StartsWith(parent, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("fixture escaped workspace");
         if (Directory.Exists(Root))
         {

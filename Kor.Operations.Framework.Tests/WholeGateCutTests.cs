@@ -172,7 +172,7 @@ public class WholeGateCutTests
     [InlineData("whole", "all", false, true)]
     public void CliHookUsesEnforcementAndLogsExactlyOneAttemptPerRefusal(string verb, string? enforce, bool cut, bool deny)
     {
-        var root = Path.Combine(BudgetStopTests.Repo(), "obj", "whole-cut", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(BoardAddTests.Repo(), "obj", "whole-cut", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var path = Path.Combine(root, "session.jsonl");
         File.WriteAllLines(path, Transcript(cut));
@@ -210,7 +210,7 @@ public class WholeGateCutTests
     [InlineData("all", true)]
     public void CliReplayUsesEnforcement(string? enforce, bool deny)
     {
-        var root = Path.Combine(BudgetStopTests.Repo(), "obj", "whole-cut", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(BoardAddTests.Repo(), "obj", "whole-cut", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var path = Path.Combine(root, "session.jsonl");
         File.WriteAllLines(path, Transcript(false).Append(JsonSerializer.Serialize(new { type = "assistant", message = new { content = new[] { new { type = "text", text = "Continuing." } } } })));

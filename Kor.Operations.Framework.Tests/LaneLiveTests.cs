@@ -131,7 +131,7 @@ public sealed class LaneLiveTests(ITestOutputHelper log)
         using var output = new StringWriter();
         using var error = new StringWriter();
         var code = Cli.Program.Run(["lane", "show", "--hook"], () => null, output, error,
-            Path.Combine(BudgetStopTests.Repo(), "obj", "lane-errors.txt"), board: db);
+            Path.Combine(BoardAddTests.Repo(), "obj", "lane-errors.txt"), board: db);
         Assert.Equal(1, code);
         Assert.Equal("", output.ToString());
         Assert.Contains("connection", error.ToString(), StringComparison.OrdinalIgnoreCase);

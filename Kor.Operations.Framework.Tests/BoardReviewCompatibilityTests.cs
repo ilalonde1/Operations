@@ -60,7 +60,7 @@ public sealed class BoardReviewCompatibilityTests
     [InlineData("TMP")]
     public void TempCandidatesUsePythonPriorityAndSkipUnusableFolders(string winner)
     {
-        var root = Path.Combine(BudgetStopTests.Repo(), "obj", "board-temp", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(BoardAddTests.Repo(), "obj", "board-temp", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var names = new[] { "PLAN_REVIEW_DIR", "TMPDIR", "TEMP", "TMP" };
         var old = names.ToDictionary(n => n, Environment.GetEnvironmentVariable);
@@ -94,7 +94,7 @@ public sealed class BoardReviewCompatibilityTests
     [InlineData("VERDıCT: GO", "GO")]
     public void LastStandaloneVerdictMatchesPythonIncludingBom(string review, string expected)
     {
-        var root = Path.Combine(BudgetStopTests.Repo(), "obj", "board-review", Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(BoardAddTests.Repo(), "obj", "board-review", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var old = Environment.GetEnvironmentVariable("PLAN_REVIEW_DIR");
         Environment.SetEnvironmentVariable("PLAN_REVIEW_DIR", root);

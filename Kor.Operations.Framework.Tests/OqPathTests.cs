@@ -8,7 +8,7 @@ public sealed class OqPathTests
     [Fact]
     public void DryRunShowsConvertedInputAndOutputWithoutConnecting()
     {
-        var script = Path.Combine(BudgetStopTests.Repo(), "tools", "SqlQuery", "oq.py");
+        var script = Path.Combine(BoardAddTests.Repo(), "tools", "SqlQuery", "oq.py");
         var text = BoardTestSupport.Python("import runpy; m=runpy.run_path(" + JsonSerializer.Serialize(script) +
             "); m['main'](['--dry-run-argv','-i','C:/x/y.sql','-o','C:/x/y.txt'])", setup: psi =>
         {
@@ -29,7 +29,7 @@ public sealed class OqPathTests
     [InlineData("-q", "SELECT 'C:/x/y.sql'", "SELECT 'C:/x/y.sql'")]
     public void SqlcmdReceivesNormalizedFileArgumentsOnly(string flag, string path, string expected)
     {
-        var script = Path.Combine(BudgetStopTests.Repo(), "tools", "SqlQuery", "oq.py");
+        var script = Path.Combine(BoardAddTests.Repo(), "tools", "SqlQuery", "oq.py");
         var code = "import runpy,subprocess,json; m=runpy.run_path(" + JsonSerializer.Serialize(script) + "); " +
             "subprocess.run=lambda cmd,**kw: (print(json.dumps(cmd)) or type('R',(),{'returncode':0})()); " +
             "m['main'](" + JsonSerializer.Serialize(new[] { flag, path }) + ")";

@@ -15,7 +15,15 @@ namespace Kor.Operations.Framework.Tests;
 [Collection(LiveDb.Name)]
 public sealed class BoardAddTests : IDisposable
 {
-    private readonly string _root = Path.Combine(BudgetStopTests.Repo(), "obj", "board-add", Guid.NewGuid().ToString("N"));
+    /// <summary>The checkout these tests run from.</summary>
+    internal static string Repo()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Path.Exists(Path.Combine(dir.FullName, ".git"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("not in checkout");
+    }
+
+    private readonly string _root = Path.Combine(BoardAddTests.Repo(), "obj", "board-add", Guid.NewGuid().ToString("N"));
     private readonly string? _oldReview = Environment.GetEnvironmentVariable("PLAN_REVIEW_DIR");
     private readonly ITestOutputHelper _log;
     private string ReviewDir => Path.Combine(_root, "reviews");
