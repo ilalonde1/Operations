@@ -1,31 +1,24 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
-using Kor.Operations.Framework.Records;
 
 namespace Kor.Operations.Framework.Cli;
 
 /// <summary>
-/// <c>kor release-gate</c> (row 10473; Ian, 21 Dec: "I want this to be unimpeachable data. It HAS to be."): the Operations app and the
-/// MCP server are not released while any Financials figure is unproved against live Deltek. It runs the live Deltek proof
+/// <c>kor release-gate --app NAME</c>: no KOR app is released unless this passed on exactly that commit (<see cref="ReleaseCheck"/>, which
+/// says what it asks, in what order, and what the package's record is; <see cref="ReleaseApps"/> is the list of the apps).
+/// <see cref="ReleaseGate"/> is one step of it (row 10473; Ian, 21 Dec: "I want this to be unimpeachable data. It HAS to be."): the Operations
+/// app and the MCP server are not released while any Financials figure is unproved against live Deltek. It runs the live Deltek proof
 /// (DeltekProofLiveTests) for the commit being released, reads the result file that run wrote, prints the counts and returns 0 only
 /// when <see cref="ReleaseGate.Judge"/> finds nothing. The release scripts call it, from the release worktree's own source, and stop
 /// on a non-zero exit; they hold no rule of their own.
-/// <c>kor release-gate stamp --package DIR</c> is the second call, after a publish: it records the proved commit beside the package.
 /// COVERS: the live variable, the tree being clean, the proof's own exit code and failed tests, the result file being this run's and
 /// this commit's, the US dollar rates each side read, how the read was settled, every metric and every case held to its own counts and to
-/// the proof's two checked-in lists (proof-groups.txt, proof-metrics.txt), and with --skip-publish the package's record.
+/// the proof's two checked-in lists (proof-groups.txt, proof-metrics.txt).
 /// Deltek is in use all day (Ian, 23 Dec), so a table that moved is printed and is no reason by itself: a case it moved under was read
 /// again until the app equalled one unmoving Deltek figure, and a case that never did is refused by name (the proof's Settlement.cs).
-/// A package already proved is proved once: --skip-publish on a clean tree at the commit of the package's record, with the recorded dll in the
-/// folder and the zip and a record under a day old, passes on that record, and a package that fails its record is refused at once (Ian, 24 Dec:
-/// V43 was staged with the proof and shipped with the same proof again, twelve minutes for nothing).
-/// DOES NOT COVER: what the proof itself does not compare (see DeltekProofLiveTests); a release done by hand without these steps;
-/// a package's other files (the record holds the hash of Kor.Operations.App.dll only).
-/// A same-class fault it would NOT catch: sources edited and put back between the gate and the publish (the stamp sees a clean tree).
+/// DOES NOT COVER: what the proof itself does not compare (see DeltekProofLiveTests); a release done by hand without these steps.
 /// </summary>
 public static partial class Program
 {
@@ -34,16 +27,17 @@ public static partial class Program
         ReleaseGate.Request request;
         try { request = ReleaseGate.Request.Parse(args); }
         catch (ArgumentException e) { error.WriteLine($"release-gate: {e.Message}"); error.WriteLine("usage: " + ReleaseGate.Usage); return 2; }
-        return request.Stamp
-            ? ReleaseGate.Stamp(request, output)
-            : ReleaseGate.Gate(request, Environment.GetEnvironmentVariable, ReleaseGate.RunProof, output).Pass ? 0 : 1;
+        return request.Stamp ? ReleaseCheck.Stamp(request, ReleaseCheck.World.Real, output)
+            : request.Check ? ReleaseCheck.Check(request, ReleaseCheck.World.Real, output)
+            : ReleaseCheck.Gate(request, ReleaseCheck.World.Real, output).Pass ? 0 : 1;
     }
 }
 
 internal static class ReleaseGate
 {
-    internal const string Usage = "kor release-gate [--repo DIR] [--package DIR [--package-zip FILE] [--skip-publish]]   (0 = every Financials figure is proved for this commit; anything else refuses)\n"
-        + "       kor release-gate stamp --package DIR [--repo DIR]   (after a publish: records the proved commit beside the package)";
+    internal const string Usage = "kor release-gate --app NAME [--repo DIR] [--mark \"finding | why it holds nothing back\"]... [--package PATH [--package-zip FILE] --skip-publish]   (0 = this commit may be released; anything else refuses)\n"
+        + "       kor release-gate stamp --app NAME --package PATH [--repo DIR]   (after a publish: the package's record, beside it)\n"
+        + "       kor release-gate check --app NAME --package PATH [--package-zip FILE]   (before a copy: the files are the recorded ones)";
 
     internal const string LiveVariable = "KOR_FINANCIALS_RENDER_LIVE";
     /// <summary>The test seam. An environment variable, so no argument of a release script reaches it; whatever its value, the gate refuses.</summary>
@@ -71,10 +65,7 @@ internal static class ReleaseGate
     /// "not reached", which is a comparison that never ran and always refuses.
     /// </summary>
     internal const string NoneOnEitherSide = "none on either side";
-    /// <summary>How old a package's record may be and still stand for the proof. Older: Deltek is read again. Counted from the stamp, which may
-    /// follow the proof by up to two hours.</summary>
-    internal static readonly TimeSpan RecordStands = TimeSpan.FromHours(24);
-    internal const string AppDll = "Kor.Operations.App.dll", AppExe = "Kor.Operations.App.exe";
+    internal const string AppExe = "Kor.Operations.App.exe";
     internal const string ProofProject = @"Kor.Operations.App\Kor.Transmittals.App.Tests\Kor.Operations.App.Tests.csproj";
     internal const string ProofFilter = "FullyQualifiedName~Kor.Operations.App.Tests.Financials.DeltekProof.DeltekProofLiveTests";
 
@@ -104,18 +95,23 @@ internal static class ReleaseGate
     };
     internal const string DiffersAssert = "figures differ from Deltek";
 
-    internal sealed record Request(string Repo, string? Package, string? PackageZip, bool SkipPublish, bool Stamp)
+    internal sealed record Request(string Repo, string? Package = null, string? PackageZip = null, bool SkipPublish = false, bool Stamp = false, bool Check = false,
+        ReleaseApps.App? App = null, IReadOnlyList<string>? Marks = null)
     {
         internal static Request Parse(string[] args)
         {
-            string? repo = null, package = null, zip = null;
-            bool skip = false, stamp = false;
+            string? repo = null, package = null, zip = null, app = null;
+            bool skip = false, stamp = false, check = false;
+            var marks = new List<string>();
             for (var i = 1; i < args.Length; i++)
             {
                 string Value() => i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal) ? args[++i] : throw new ArgumentException($"{args[i]} needs a value");
                 switch (args[i])
                 {
                     case "stamp" when i == 1: stamp = true; break;
+                    case "check" when i == 1: check = true; break;
+                    case "--app": app = Value(); break;
+                    case "--mark": marks.Add(Value()); break;
                     case "--repo": repo = Value(); break;
                     case "--package": package = Value(); break;
                     case "--package-zip": zip = Value(); break;
@@ -123,29 +119,24 @@ internal static class ReleaseGate
                     default: throw new ArgumentException($"unknown argument '{args[i]}'");
                 }
             }
-            if (stamp && package is null) throw new ArgumentException("stamp needs --package DIR");
-            if ((zip is not null || skip) && package is null) throw new ArgumentException("--package-zip and --skip-publish need --package DIR");
-            return new Request(Path.GetFullPath(repo ?? Environment.CurrentDirectory), package is null ? null : Path.GetFullPath(package), zip is null ? null : Path.GetFullPath(zip), skip, stamp);
+            if (app is null) throw new ArgumentException($"--app is needed: {string.Join(", ", ReleaseApps.All.Select(a => a.Name))}");
+            if ((stamp || check || zip is not null || skip) && package is null) throw new ArgumentException("stamp, check, --package-zip and --skip-publish need --package PATH");
+            if (marks.Count > 0 && (stamp || check)) throw new ArgumentException("--mark goes with the gate itself");
+            return new Request(Path.GetFullPath(repo ?? Environment.CurrentDirectory), package is null ? null : Path.GetFullPath(package), zip is null ? null : Path.GetFullPath(zip), skip, stamp, check, ReleaseApps.Named(app), marks);
         }
 
-        /// <summary>The record of what was proved, beside the package (never inside it: the package is what ships).</summary>
-        internal string? RecordPath => Package is null ? null : Package.TrimEnd('\\', '/') + ".proved.json";
         /// <summary>A package that is to be shipped as it is, not published again. Whether it is THERE is judged, never assumed: a missing one refuses (H3).</summary>
         internal bool Reuses => SkipPublish && Package is not null;
-        internal string PassPath => Path.Combine(Repo, "TestResults", "release-gate", "passed.json");
     }
 
     /// <summary>What one run of the proof left: its exit code, its tests by outcome, and the result file's text (null: none from this run).</summary>
     internal sealed record ProofOutcome(int ExitCode, int Passed, int Skipped, IReadOnlyList<(string Test, string Message)> Failed, string? ResultJson, DateTimeOffset Started, string Log);
 
-    /// <summary>The package being reused: its folder, whether the app's exe is in it, its record's text (null: none) and the hashes of the app's dll in the folder and in the zip (null: not there).</summary>
-    internal sealed record PackageFacts(string Folder, bool HasExe, string RecordPath, string? RecordJson, string? FolderDllSha256, bool HasZip, string? ZipDllSha256);
-
     /// <summary>The proof's two checked-in lists, read from the release worktree: every figure group as a pattern with how many groups it
     /// stands for (proof-groups.txt), and every metric key with how it is filed (proof-metrics.txt: proof, reason or being removed).</summary>
     internal sealed record ProofLists(IReadOnlyDictionary<string, int> Groups, IReadOnlyDictionary<string, string> Metrics);
 
-    internal sealed record Facts(string Commit, string DirtyFiles, string? Live, string? Seam, ProofOutcome? Proof, PackageFacts? Reused, ProofLists? Lists = null);
+    internal sealed record Facts(string Commit, string DirtyFiles, string? Live, string? Seam, ProofOutcome? Proof, ProofLists? Lists = null);
 
     /// <summary>Commit is the release commit the verdict is about.</summary>
     internal sealed record Verdict(bool Pass, IReadOnlyList<string> Reasons, IReadOnlyList<string> Lines, string Commit);
@@ -171,7 +162,6 @@ internal static class ReleaseGate
         }
         else JudgeProof(f, f.Proof, why, lines);
 
-        if (f.Reused is { } p) JudgePackage(f, p, why, lines);
         return new Verdict(why.Count == 0, why, lines, f.Commit);
     }
 
@@ -370,28 +360,6 @@ internal static class ReleaseGate
         }
     }
 
-    private static void JudgePackage(Facts f, PackageFacts p, List<string> why, List<string> lines)
-    {
-        lines.Add($"package reused, not published again: its record is {p.RecordPath}");
-        if (!p.HasExe) why.Add($"the package to be reused is not there: no {AppExe} in {p.Folder} (publish again; an old zip beside it is not a substitute)");
-        if (p.RecordJson is null) { why.Add($"the package being reused has no record of the commit it was published from ({p.RecordPath})"); return; }
-        string commit = "", sha = "";
-        var dirty = true;
-        try
-        {
-            var r = JsonDocument.Parse(p.RecordJson).RootElement;
-            commit = r.TryGetProperty("commit", out var c) ? c.GetString() ?? "" : "";
-            sha = r.TryGetProperty("appDllSha256", out var s) ? s.GetString() ?? "" : "";
-            dirty = !r.TryGetProperty("dirty", out var d) || d.ValueKind != JsonValueKind.False;
-        }
-        catch (Exception e) when (e is JsonException or InvalidOperationException) { why.Add($"the package's record is not readable: {e.Message}"); return; }
-        lines.Add($"  package record: commit {commit}, dirty {dirty.ToString().ToLowerInvariant()}");
-        if (f.Commit.Length == 0 || !string.Equals(commit, f.Commit, StringComparison.OrdinalIgnoreCase)) why.Add($"the package being reused was published from commit '{commit}', not the commit proved here, {f.Commit}");
-        if (dirty) why.Add("the package's record does not say it was published from a clean tree");
-        if (sha.Length == 0 || !string.Equals(sha, p.FolderDllSha256, StringComparison.OrdinalIgnoreCase)) why.Add($"the {AppDll} in the package folder is not the one its record was written for");
-        if (p.HasZip && (sha.Length == 0 || !string.Equals(sha, p.ZipDllSha256, StringComparison.OrdinalIgnoreCase))) why.Add($"the {AppDll} in the package zip is not the one its record was written for");
-    }
-
     private static IEnumerable<JsonElement> Rows(JsonElement root, string name) =>
         root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : Enumerable.Empty<JsonElement>();
     private static string Field(JsonElement row, string name) =>
@@ -401,16 +369,14 @@ internal static class ReleaseGate
     private static string Shown(int? n) => n?.ToString(CultureInfo.InvariantCulture) ?? "not stated";
     private static int? Count(JsonElement root, string group, string name) =>
         root.TryGetProperty(group, out var g) && g.ValueKind == JsonValueKind.Object && g.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : null;
-    private static string OneLineOf(string s)
+    internal static string OneLineOf(string s)
     {
         var t = s.ReplaceLineEndings(" ").Trim();
         return t.Length <= 400 ? t : t[..397] + "...";
     }
 
     /// <summary>
-    /// The gate: gathers the facts, judges them, prints. On a refusal it writes nothing outside TestResults. On a pass it removes the
-    /// package's old record (a new publish follows) and leaves the pass that <see cref="Stamp"/> needs. A package passed on its own record
-    /// leaves no pass, keeps its record, and needs no live variable: nothing is read from Deltek.
+    /// The Deltek step: gathers the facts, judges them, prints. It writes nothing outside TestResults.
     /// </summary>
     internal static Verdict Gate(Request request, Func<string, string?> env, Func<Request, Func<string, string?>, ProofOutcome> runProof, TextWriter output)
     {
@@ -418,15 +384,7 @@ internal static class ReleaseGate
         var dirty = Git(request.Repo, "status --porcelain").Trim();
         var live = env(LiveVariable);
         var seam = env(SeamVariable) is { Length: > 0 } s ? s : null;
-        output.WriteLine($"kor release-gate: release commit {commit}, worktree {request.Repo}");
-
-        if (seam is null && commit.Length > 0 && dirty.Length == 0 && ReadPackage(request) is { } package
-            && JudgeRecord(new Facts(commit, dirty, live, null, null, package)) is { } onRecord)
-        {
-            foreach (var l in onRecord.Lines) output.WriteLine(l);
-            if (!onRecord.Pass) Refuse(request, onRecord, output);
-            return onRecord;
-        }
+        output.WriteLine($"the live Deltek proof: release commit {commit}, worktree {request.Repo}");
 
         ProofOutcome? proof = null;
         if (seam is not null)
@@ -441,42 +399,15 @@ internal static class ReleaseGate
             output.WriteLine($"proof run: exit code {proof.ExitCode}, {proof.Passed} passed, {proof.Failed.Count} failed, {proof.Skipped} skipped; its output: {proof.Log}");
         }
 
-        var verdict = Judge(new Facts(commit, dirty, live, seam, proof, ReadPackage(request), ReadLists(request.Repo)));
+        var verdict = Judge(new Facts(commit, dirty, live, seam, proof, ReadLists(request.Repo)));
         foreach (var l in verdict.Lines) output.WriteLine(l);
-        if (verdict.Pass)
+        if (verdict.Pass) output.WriteLine($"PASSED: every Financials figure is proved against live Deltek for {commit}.");
+        else
         {
-            if (request.Package is not null && !request.Reuses && File.Exists(request.RecordPath)) File.Delete(request.RecordPath!);
-            Directory.CreateDirectory(Path.GetDirectoryName(request.PassPath)!);
-            File.WriteAllText(request.PassPath, JsonSerializer.Serialize(new { commit, at = DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture) }));
-            output.WriteLine($"PASSED: every Financials figure is proved against live Deltek for {commit}.");
+            output.WriteLine($"REFUSED, {verdict.Reasons.Count} reason(s). Nothing may be released from this commit:");
+            foreach (var r in verdict.Reasons) output.WriteLine($"  - {r}");
         }
-        else Refuse(request, verdict, output);
         return verdict;
-    }
-
-    private static void Refuse(Request request, Verdict verdict, TextWriter output)
-    {
-        if (File.Exists(request.PassPath)) File.Delete(request.PassPath);
-        output.WriteLine($"REFUSED, {verdict.Reasons.Count} reason(s). Nothing may be released from this commit:");
-        foreach (var r in verdict.Reasons) output.WriteLine($"  - {r}");
-    }
-
-    /// <summary>
-    /// The verdict on a package shipped as it is, from its record alone. The record is written only by <see cref="Stamp"/>, after a pass, so it
-    /// is that pass. Refused at once when the package is not the recorded one; null (run the proof) when the record has no time, a time to
-    /// come, or is older than <see cref="RecordStands"/>.
-    /// </summary>
-    private static Verdict? JudgeRecord(Facts f)
-    {
-        var (why, lines) = (new List<string>(), new List<string>());
-        JudgePackage(f, f.Reused!, why, lines);
-        if (why.Count > 0) return new Verdict(false, why, lines, f.Commit);
-        var root = JsonDocument.Parse(f.Reused!.RecordJson!).RootElement;
-        if (!DateTimeOffset.TryParse(Field(root, "stampedAt"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) return null;
-        var age = DateTimeOffset.Now - at;
-        if (age < TimeSpan.Zero || age > RecordStands) return null;
-        lines.Add($"PASSED on the package's record: this commit and this {AppDll} were proved against live Deltek before the package was stamped, {at:yyyy-MM-dd HH:mm}. The proof is not run again.");
-        return new Verdict(true, why, lines, f.Commit);
     }
 
     /// <summary>The proof's two checked-in lists, from the release worktree; null when either is not there or has a line that is not "x | y".</summary>
@@ -488,54 +419,6 @@ internal static class ReleaseGate
         if (groups.Concat(metrics).Any(l => l.Length != 2) || groups.Any(l => !int.TryParse(l[0], NumberStyles.None, CultureInfo.InvariantCulture, out _)) || metrics.Any(l => !FiledAs.ContainsKey(l[0]))) return null;
         if (groups.Select(l => l[1].Trim()).Distinct(StringComparer.Ordinal).Count() != groups.Count || metrics.Select(l => l[1].Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != metrics.Count) return null;
         return new ProofLists(groups.ToDictionary(l => l[1].Trim(), l => int.Parse(l[0], CultureInfo.InvariantCulture), StringComparer.Ordinal), metrics.ToDictionary(l => l[1].Trim(), l => l[0], StringComparer.Ordinal));
-    }
-
-    /// <summary>The package a request reuses, as it is on disk; null when the request reuses none.</summary>
-    internal static PackageFacts? ReadPackage(Request request)
-    {
-        if (!request.Reuses) return null;
-        var record = request.RecordPath!;
-        var zipThere = request.PackageZip is not null && File.Exists(request.PackageZip);
-        return new PackageFacts(request.Package!, File.Exists(Path.Combine(request.Package!, AppExe)), record, File.Exists(record) ? File.ReadAllText(record) : null, Sha256(Path.Combine(request.Package!, AppDll)), zipThere, zipThere ? ZipSha256(request.PackageZip!) : null);
-    }
-
-    /// <summary>
-    /// After a publish: writes the record beside the package, only when the gate passed for the commit the tree is still at, clean.
-    /// The pass is used once.
-    /// </summary>
-    internal static int Stamp(Request request, TextWriter output)
-    {
-        var commit = Git(request.Repo, "rev-parse HEAD").Trim();
-        var dirty = Git(request.Repo, "status --porcelain").Trim();
-        var why = new List<string>();
-        string passed = "";
-        var at = DateTimeOffset.MinValue;
-        if (!File.Exists(request.PassPath)) why.Add("the gate has not passed in this worktree (no pass to stamp from)");
-        else
-        {
-            try
-            {
-                var p = JsonDocument.Parse(File.ReadAllText(request.PassPath)).RootElement;
-                passed = p.GetProperty("commit").GetString() ?? "";
-                at = DateTimeOffset.Parse(p.GetProperty("at").GetString() ?? "", CultureInfo.InvariantCulture);
-            }
-            catch (Exception e) when (e is JsonException or FormatException or KeyNotFoundException or InvalidOperationException) { why.Add($"the gate's pass is not readable: {e.Message}"); }
-            if (why.Count == 0 && (commit.Length == 0 || passed != commit)) why.Add($"the gate passed for commit '{passed}', and the tree is now at {commit}");
-            if (why.Count == 0 && DateTimeOffset.Now - at > TimeSpan.FromHours(2)) why.Add($"the gate's pass is from {at:yyyy-MM-dd HH:mm}, more than two hours ago");
-        }
-        if (dirty.Length > 0) why.Add($"the worktree has uncommitted changes: {OneLineOf(dirty)}");
-        var sha = Sha256(Path.Combine(request.Package!, AppDll));
-        if (sha is null) why.Add($"no {AppDll} in {request.Package}");
-        if (File.Exists(request.PassPath)) File.Delete(request.PassPath);
-        if (why.Count > 0)
-        {
-            output.WriteLine($"kor release-gate stamp: REFUSED, {why.Count} reason(s). The package has no record and may not be shipped:");
-            foreach (var r in why) output.WriteLine($"  - {r}");
-            return 1;
-        }
-        File.WriteAllText(request.RecordPath!, JsonSerializer.Serialize(new { commit, dirty = false, appDllSha256 = sha, stampedAt = DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture) }, new JsonSerializerOptions { WriteIndented = true }));
-        output.WriteLine($"kor release-gate stamp: {request.RecordPath} records commit {commit}, clean, {AppDll} {sha}");
-        return 0;
     }
 
     /// <summary>
@@ -617,25 +500,12 @@ internal static class ReleaseGate
         return new ProofOutcome(1, unreachable ? 0 : 1, 0, failed, json, DateTimeOffset.Now.AddSeconds(-1), "(none: test seam)");
     }
 
-    /// <summary>The shared file hash (<see cref="Freshness.FileSha256"/>), in the upper case the package records are written in; null when the file is not there.</summary>
-    internal static string? Sha256(string path) => File.Exists(path) ? Freshness.FileSha256(path).ToUpperInvariant() : null;
-
-    /// <summary>The app's dll as the zip holds it: at the root, or under the one V&lt;N&gt;/ wrapper folder.</summary>
-    internal static string? ZipSha256(string zipPath)
-    {
-        using var zip = ZipFile.OpenRead(zipPath);
-        var entries = zip.Entries.Where(e => e.FullName == AppDll || (e.FullName.EndsWith("/" + AppDll, StringComparison.Ordinal) && e.FullName.Count(ch => ch == '/') == 1)).ToList();
-        if (entries.Count != 1) return null;
-        using var s = entries[0].Open();
-        return Convert.ToHexString(SHA256.HashData(s));
-    }
-
     /// <summary>How long one git read may take. A status of this worktree reads some 8,500 files.</summary>
     private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>git's answer, through the one runner with a time limit. When git gives none: "" for the commit, which the caller treats
     /// as a reason to refuse, and for the status the words of what happened, which refuse as an unclean tree does.</summary>
-    private static string Git(string repo, string arguments)
+    internal static string Git(string repo, string arguments)
     {
         var r = Capture.Git.Exec(repo, GitTimeout, arguments.Split(' '));
         if (r.Ok) return r.Stdout!;

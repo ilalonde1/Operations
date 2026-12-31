@@ -25,10 +25,7 @@
 [CmdletBinding()]
 param(
     [string]$PublishRoot = 'C:\VIsual Studio Projects\_Publish\_Ops\Opportunities',
-    [int]$KeepLast = 3,
-    # Escape hatch for a knowingly-red emergency deploy. Using it is a decision
-    # you own; the default is that a red suite produces NO deployable artifact.
-    [switch]$SkipTests
+    [int]$KeepLast = 3
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,22 +36,10 @@ if (-not (Test-Path $projectPath)) {
     throw "Project not found at $projectPath. Run this from the repo root."
 }
 
-# ---- TEST GATE (doctrine D1-D4 + behavioral suite) --------------------------
-# Commercial-grade rule: a publish artifact cannot exist if the test suite is
-# red. This is what makes the doctrine tests ENFORCEMENT rather than advice —
-# there is no CI server, so the deploy pipeline is the gate.
-if (-not $SkipTests) {
-    Write-Host 'Test gate: Kor.Opportunities.Data.Tests (doctrine + behavioral) ...' -ForegroundColor Cyan
-    & dotnet test (Join-Path $repoRoot 'Kor.Opportunities.Data.Tests\Kor.Opportunities.Data.Tests.csproj') `
-        --configuration Release --nologo --verbosity quiet
-    if ($LASTEXITCODE -ne 0) {
-        throw 'TEST GATE FAILED - the suite is red, so no publish artifact was produced. Fix the failure (or, for a knowing emergency, re-run with -SkipTests and own it).'
-    }
-    Write-Host 'Test gate: green.' -ForegroundColor Green
-}
-else {
-    Write-Host 'TEST GATE SKIPPED (-SkipTests) - this deploy is unverified.' -ForegroundColor Yellow
-}
+# --- The release gate, before anything is built or copied (Ian, 31 Dec 2026). It decides; this script holds no rule. There is no switch to skip it.
+$kor = Join-Path $repoRoot 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+& dotnet run --project $kor -c Release -- release-gate --app opportunities --repo $repoRoot
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). No publish artifact was produced." }
 
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $out = Join-Path $PublishRoot $stamp
@@ -111,6 +96,10 @@ foreach ($script in @('install-opportunities-service.ps1', 'uninstall-opportunit
     SelfContained  = $false
 } | ConvertTo-Json | Out-File (Join-Path $out 'publish-info.json') -Encoding utf8
 
+# The package's record of the commit the gate passed, beside it: the copy is held to it.
+& dotnet run --project $kor -c Release -- release-gate stamp --app opportunities --repo $repoRoot --package $out
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). This publish has no record and may not be deployed." }
+
 # Hand the artifact path to deploy-opportunities.ps1.
 # ⛔ This is NOT optional bookkeeping. deploy-opportunities.ps1 reads this file to
 # decide WHAT to ship, and its own help already claimed this script wrote it --
@@ -133,6 +122,7 @@ if ($all.Count -gt $KeepLast) {
     foreach ($d in $toDelete) {
         Write-Host "Pruning old publish: $($d.FullName)" -ForegroundColor DarkGray
         Remove-Item -Recurse -Force $d.FullName
+        Remove-Item -Force "$($d.FullName).proved.json" -ErrorAction SilentlyContinue
     }
 }
 

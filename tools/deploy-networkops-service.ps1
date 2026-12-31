@@ -24,6 +24,11 @@ $ping = 'https://KOR-APP01.int.korstructural.com:8445/api/ping'
 $version = ([xml](Get-Content (Join-Path $project 'Kor.Operations.NetworkOps.Service.csproj'))).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if (-not $version) { throw 'no <Version> in the service csproj' }
 
+# --- The release gate, before anything is built or copied (Ian, 31 Dec 2026). It decides; this script holds no rule. There is no switch to skip it.
+$kor = Join-Path $repo 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+& dotnet run --project $kor -c Release -- release-gate --app networkops --repo $repo
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published, stopped or copied." }
+
 # Gate: never restart mid-fix on a hand-wave. A running fix is marked failed by the restart, and business hours make that
 # real. Fail fast here, before we even publish.
 if (-not $Force) {
@@ -37,6 +42,11 @@ if (-not $Force) {
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force -Confirm:$false }
 dotnet publish $project -c Release -o $stage -v q 2>&1 | Select-String ' error |Error\(s\)'
 if (-not (Test-Path "$stage\Kor.Operations.NetworkOps.Service.dll")) { throw 'publish produced no service dll' }
+# The package's record of the commit the gate passed, and the files about to be copied held to it.
+& dotnet run --project $kor -c Release -- release-gate stamp --app networkops --repo $repo --package $stage
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). Nothing was stopped or copied." }
+& dotnet run --project $kor -c Release -- release-gate check --app networkops --package $stage
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate check refused (exit $LASTEXITCODE). Nothing was stopped or copied." }
 
 "--- stop"
 sc.exe \\KOR-APP01 stop $svc | Out-Null

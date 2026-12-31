@@ -7,13 +7,13 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// Row 10473: kor release-gate's one judge (<see cref="ReleaseGate.Judge"/>), the gate around it, the package record and kor
+/// Row 10473: kor release-gate's one judge (<see cref="ReleaseGate.Judge"/>), the step around it and kor
 /// mcp-deploy stopping at the gate. COVERS: a proof with nothing wrong passes (so the refusals below are not a judge that refuses
 /// everything); each refusal reason on an otherwise perfect proof - a made-up difference, the live variable unset, Deltek
 /// unreachable, a replay, a dirty build, another commit, an old file, a read that does not say how it was settled, a part not reached, a case no metric points
 /// at, a failed or skipped test, counts that disagree with the rows; the named Collections cases and nothing else being excused; the
-/// seam never passing; a reused package with no record, another commit's record, or a different dll; no step of mcp-deploy running
-/// after a refusal. DOES NOT COVER: the live proof run itself (ReleaseGate.RunProof starts dotnet test), git, or any step of
+/// seam never passing; no step of mcp-deploy running
+/// after a refusal. DOES NOT COVER: the rest of the release check and the package record (ReleaseCheckTests); the live proof run itself (ReleaseGate.RunProof starts dotnet test), git, or any step of
 /// mcp-deploy after the gate. A same-class fault it would NOT catch: a result file whose rows are wrong but agree with each other.
 /// </summary>
 public class ReleaseGateTests
@@ -91,8 +91,8 @@ public class ReleaseGateTests
         return new ReleaseGate.ProofLists(groups, filed);
     }
 
-    private static ReleaseGate.Verdict Judge(ReleaseGate.ProofOutcome? proof, string? live = "1", string? seam = null, string dirtyFiles = "", ReleaseGate.PackageFacts? package = null, ReleaseGate.ProofLists? lists = null) =>
-        ReleaseGate.Judge(new ReleaseGate.Facts(Head, dirtyFiles, live, seam, proof, package, lists ?? ListsOf(proof?.ResultJson)));
+    private static ReleaseGate.Verdict Judge(ReleaseGate.ProofOutcome? proof, string? live = "1", string? seam = null, string dirtyFiles = "", ReleaseGate.ProofLists? lists = null) =>
+        ReleaseGate.Judge(new ReleaseGate.Facts(Head, dirtyFiles, live, seam, proof, lists ?? ListsOf(proof?.ResultJson)));
 
     private static void Refuses(ReleaseGate.Verdict v, string reason)
     {
@@ -273,73 +273,12 @@ public class ReleaseGateTests
     }
 
     [Fact]
-    public void AReusedPackageNeedsTheRecordOfTheCommitProved()
-    {
-        static string Record(string commit, bool dirty = false, string sha = "AB12") => JsonSerializer.Serialize(new { commit, dirty, appDllSha256 = sha });
-        ReleaseGate.Verdict With(string? record, string? folder = "AB12", bool zip = false, string? zipSha = null) =>
-            Judge(Ran(Result()), package: new ReleaseGate.PackageFacts(@"C:\x\V99", true, @"C:\x\V99.proved.json", record, folder, zip, zipSha));
-
-        Assert.True(With(Record(Head)).Pass);
-        Assert.True(With(Record(Head), zip: true, zipSha: "ab12").Pass);
-        Refuses(With(null), "has no record of the commit it was published from");
-        Refuses(With(Record("cfd89923")), "was published from commit 'cfd89923'");
-        Refuses(With(Record(Head, dirty: true)), "clean tree");
-        Refuses(With("{}"), "was published from commit ''");
-        Refuses(With("not json"), "record is not readable");
-        Refuses(With(Record(Head), folder: "FFFF"), "in the package folder is not the one");
-        Refuses(With(Record(Head), folder: null), "in the package folder is not the one");
-        Refuses(With(Record(Head), zip: true, zipSha: "FFFF"), "in the package zip is not the one");
-        Refuses(With(Record(Head), zip: true, zipSha: null), "in the package zip is not the one");
-    }
-
-    /// <summary>
-    /// H3: tools/deploy-newerforma-app.ps1 -SkipPublish with the staged folder gone and an old V&lt;N&gt;.zip beside it. That script's
-    /// own arguments. Before, the package was not judged at all, the gate passed, and the script shipped the old zip.
-    /// </summary>
-    [Fact]
-    public void ASkipPublishWhosePackageOrRecordIsMissingRefuses_WithAnOldZipBesideIt()
-    {
-        static string Record(string sha) => JsonSerializer.Serialize(new { commit = Head, dirty = false, appDllSha256 = sha });
-        var root = Directory.CreateTempSubdirectory("kor-release-gate-h3").FullName;
-        try
-        {
-            var package = Path.Combine(root, "V99");
-            var zip = Path.Combine(root, "V99.zip");
-            Directory.CreateDirectory(package);
-            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "the dll");
-            File.WriteAllText(Path.Combine(package, ReleaseGate.AppExe), "the exe");
-            System.IO.Compression.ZipFile.CreateFromDirectory(package, zip, System.IO.Compression.CompressionLevel.Fastest, includeBaseDirectory: true);
-            var sha = ReleaseGate.Sha256(Path.Combine(package, ReleaseGate.AppDll))!;
-            var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", root, "--package", package, "--package-zip", zip, "--skip-publish" });
-            ReleaseGate.Verdict Verdict() => Judge(Ran(Result()), package: ReleaseGate.ReadPackage(request));
-
-            File.WriteAllText(request.RecordPath!, Record(sha));
-            Assert.True(Verdict().Pass);                             // everything there: it may be reused
-            File.Delete(zip);
-            Assert.True(Verdict().Pass);                             // no zip yet: the recorded folder is zipped again
-            System.IO.Compression.ZipFile.CreateFromDirectory(package, zip, System.IO.Compression.CompressionLevel.Fastest, includeBaseDirectory: true);
-
-            File.Delete(Path.Combine(package, ReleaseGate.AppExe));
-            Refuses(Verdict(), "is not there");                      // the exe alone gone, the record and the dll still right
-            Directory.Delete(package, recursive: true);
-            Refuses(Verdict(), "is not there");                      // the folder gone, the record and the old zip there
-            File.Delete(request.RecordPath!);
-            Refuses(Verdict(), "is not there");
-            Refuses(Verdict(), "has no record of the commit it was published from");
-
-            // a publish that is not skipped has no package to judge yet
-            Assert.Null(ReleaseGate.ReadPackage(request with { SkipPublish = false }));
-        }
-        finally { Directory.Delete(root, recursive: true); }
-    }
-
-    [Fact]
-    public void TheGateDoesNotRunTheProof_WithoutTheLiveVariableOrUnderTheSeam_AndLeavesNoPass()
+    public void TheGateDoesNotRunTheProof_WithoutTheLiveVariableOrUnderTheSeam()
     {
         var dir = Directory.CreateTempSubdirectory("kor-release-gate-test").FullName;
         try
         {
-            var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", dir, "--package", Path.Combine(dir, "V99") });
+            var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--app", "operations-app", "--repo", dir });
             ReleaseGate.ProofOutcome Never(ReleaseGate.Request r, Func<string, string?> e) => throw new InvalidOperationException("the proof must not be started");
             foreach (var env in new[]
             {
@@ -354,13 +293,7 @@ public class ReleaseGateTests
                 Assert.False(v.Pass);
                 Assert.Contains("REFUSED", text.ToString());
                 foreach (var name in ReleaseGate.PausedCollectionsCases) Assert.Contains(name, text.ToString());
-                Assert.False(File.Exists(request.PassPath));
             }
-            // and with no pass, a stamp writes no record
-            Directory.CreateDirectory(request.Package!);
-            File.WriteAllText(Path.Combine(request.Package!, ReleaseGate.AppDll), "x");
-            Assert.Equal(1, ReleaseGate.Stamp(request with { Stamp = true }, new StringWriter()));
-            Assert.False(File.Exists(request.RecordPath));
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
@@ -370,7 +303,7 @@ public class ReleaseGateTests
     [Fact]
     public void AGitThatDoesNotAnswer_RefusesTheRelease_AndIsNamed()
     {
-        var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", Path.GetTempPath() });
+        var request = ReleaseGate.Request.Parse(new[] { "release-gate", "--app", "mcp", "--repo", Path.GetTempPath() });
         foreach (var (status, said) in new[]
         {
             (new Git.Result(null, null, true), "git status --porcelain did not answer in"),
@@ -395,8 +328,9 @@ public class ReleaseGateTests
     [Fact]
     public void NoArgumentSkipsTheGate()
     {
-        foreach (var a in new[] { "--skip", "--skip-gate", "--force", "--no-proof", "--seam", "--replay", "--result" })
-            Assert.Throws<ArgumentException>(() => ReleaseGate.Request.Parse(new[] { "release-gate", a }));
+        foreach (var a in new[] { "--skip", "--skip-gate", "--force", "--no-proof", "--no-codex", "--seam", "--replay", "--result" })
+            Assert.Throws<ArgumentException>(() => ReleaseGate.Request.Parse(new[] { "release-gate", "--app", "mcp", a }));
+        Assert.Throws<ArgumentException>(() => ReleaseGate.Request.Parse(new[] { "release-gate" }));   // an app is named, always
         var error = new StringWriter();
         Assert.Equal(2, Program.Run(new[] { "release-gate", "--force" }, new StringWriter(), error));
         Assert.Equal(2, Program.Run(new[] { "mcp-deploy", "--force" }, new StringWriter(), error));
@@ -406,8 +340,8 @@ public class ReleaseGateTests
     public void McpDeployRunsNothingAfterARefusal()
     {
         var text = new StringWriter();
-        var request = new ReleaseGate.Request(@"C:\nowhere", null, null, false, false);
-        var exit = McpDeploy.Run(request, text, () => Judge(null, live: null), (program, _) => throw new InvalidOperationException($"{program} must not be run after a refusal"));
+        var request = new ReleaseGate.Request(@"C:\nowhere");
+        var exit = McpDeploy.Run(request, text, () => Judge(null, live: null), (program, _) => throw new InvalidOperationException($"{program} must not be run after a refusal"), () => throw new InvalidOperationException("no stamp after a refusal"), () => throw new InvalidOperationException("no check after a refusal"));
         Assert.Equal(1, exit);
         Assert.Contains("STOPPED at the gate", text.ToString());
     }
@@ -416,117 +350,27 @@ public class ReleaseGateTests
     public void McpDeployStopsWhenTheTreeIsNoLongerTheCommitProved()
     {
         var ran = new List<string>();
-        var exit = McpDeploy.Run(new ReleaseGate.Request(@"C:\nowhere", null, null, false, false), new StringWriter(), () => Judge(Ran(Result())), (program, a) =>
+        var exit = McpDeploy.Run(new ReleaseGate.Request(@"C:\nowhere"), new StringWriter(), () => Judge(Ran(Result())), (program, a) =>
         {
             ran.Add(program);
             return program == "git" ? (0, a.Contains("rev-parse") ? "0000000000000000000000000000000000000000\n" : "") : throw new InvalidOperationException($"{program} must not be run");
-        });
+        }, () => true, () => true);
         Assert.Equal(1, exit);
         Assert.All(ran, p => Assert.Equal("git", p));
     }
 
-    /// <summary>
-    /// The pass path, which no real run reached on 21 Dec (the proof was red): in a throwaway git repo, with a made proof outcome.
-    /// A pass leaves the pass and removes the package's old record; the stamp writes the record once; -SkipPublish passes only
-    /// against that record, the same dll and the same commit.
-    /// </summary>
+    /// <summary>The package's record refused after the publish: the service is not touched.</summary>
     [Fact]
-    public void APassIsStampedOnce_AndAReusedPackageIsHeldToItsRecord()
+    public void McpDeployTouchesNoServiceWhenThePackageHasNoRecord()
     {
-        var repo = Directory.CreateTempSubdirectory("kor-release-gate-repo").FullName;
-        var package = Path.Combine(Directory.CreateTempSubdirectory("kor-release-gate-pkg").FullName, "V99");
-        string Git(string arguments)
+        var ran = new List<string>();
+        var exit = McpDeploy.Run(new ReleaseGate.Request(@"C:\nowhere"), new StringWriter(), () => Judge(Ran(Result())), (program, a) =>
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", arguments) { WorkingDirectory = repo, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false })!;
-            var text = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            Assert.True(p.ExitCode == 0, $"git {arguments}: {p.StandardError.ReadToEnd()}");
-            return text.Trim();
-        }
-        string Commit(string file)
-        {
-            File.WriteAllText(Path.Combine(repo, file), file);
-            Git("add -A");
-            Git("-c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q --no-verify -m " + file);
-            return Git("rev-parse HEAD");
-        }
-        try
-        {
-            Git("init -q");
-            File.WriteAllText(Path.Combine(repo, ".gitignore"), "TestResults/\n");
-            // the proof's two checked-in lists, as the release worktree holds them (third review, P1)
-            var lists = ListsOf(Result());
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo, ReleaseGate.GroupListFile))!);
-            File.WriteAllLines(Path.Combine(repo, ReleaseGate.GroupListFile), lists.Groups.Select(g => $"{g.Value} | {g.Key}").Prepend("# a comment"));
-            File.WriteAllLines(Path.Combine(repo, ReleaseGate.MetricListFile), lists.Metrics.Select(m => $"{m.Value} | {m.Key}"));
-            Assert.Null(ReleaseGate.ReadLists(package));   // no lists there: null, which refuses
-            var head = Commit("one.txt");
-            var live = new Dictionary<string, string?> { [ReleaseGate.LiveVariable] = "1" };
-            var ran = 0;
-            ReleaseGate.ProofOutcome Proof(ReleaseGate.Request r, Func<string, string?> e) { ran++; return Ran(Result(commit: Git("rev-parse HEAD"))); }
-            ReleaseGate.Verdict Gate(ReleaseGate.Request r) => ReleaseGate.Gate(r, k => live.GetValueOrDefault(k), Proof, new StringWriter());
-
-            var fresh = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", repo, "--package", package });
-            var reuse = ReleaseGate.Request.Parse(new[] { "release-gate", "--repo", repo, "--package", package, "--skip-publish" });
-            var stamp = ReleaseGate.Request.Parse(new[] { "release-gate", "stamp", "--repo", repo, "--package", package });
-            File.WriteAllText(fresh.RecordPath!, "an old record");
-
-            Assert.True(Gate(fresh).Pass);
-            Assert.Equal(1, ran);
-            Assert.True(File.Exists(fresh.PassPath));
-            Assert.False(File.Exists(fresh.RecordPath));   // a new publish follows: the old record is gone
-
-            Directory.CreateDirectory(package);            // "the publish"
-            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "the dll");
-            File.WriteAllText(Path.Combine(package, ReleaseGate.AppExe), "the exe");
-            Assert.Equal(0, ReleaseGate.Stamp(stamp, new StringWriter()));
-            Assert.Contains(head, File.ReadAllText(fresh.RecordPath!));
-            Assert.False(File.Exists(fresh.PassPath));
-            Assert.Equal(1, ReleaseGate.Stamp(stamp, new StringWriter()));   // the pass is used once
-
-            Assert.True(reuse.Reuses);
-            Assert.True(Gate(reuse).Pass);
-            Assert.True(File.Exists(fresh.RecordPath));    // a reused package keeps its record
-            Assert.Equal(1, ran);                          // V43, 24 Dec: shipping the package already proved does not prove it again
-            Assert.False(File.Exists(fresh.PassPath));     // and leaves no pass another package could be stamped from
-
-            // a record with no time, a time to come or one more than a day old: Deltek is read again
-            var record = File.ReadAllText(fresh.RecordPath!);
-            string At(DateTimeOffset at) => JsonSerializer.Serialize(new { commit = head, dirty = false, appDllSha256 = ReleaseGate.Sha256(Path.Combine(package, ReleaseGate.AppDll)), stampedAt = at.ToString("o") });
-            foreach (var other in new[] { At(DateTimeOffset.Now.AddHours(-25)), At(DateTimeOffset.Now.AddHours(1)), At(DateTimeOffset.Now).Replace("stampedAt", "noTime") })
-            {
-                var runs = ran;
-                File.WriteAllText(fresh.RecordPath!, other);
-                Assert.True(Gate(reuse).Pass);
-                Assert.Equal(runs + 1, ran);
-            }
-            File.WriteAllText(fresh.RecordPath!, record);
-
-            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "another dll");
-            Refuses(Gate(reuse), "in the package folder is not the one");
-            Assert.False(File.Exists(fresh.PassPath));     // a refusal takes the pass away
-            Assert.Equal(4, ran);                          // and a package that may not ship is refused before the proof, not after it
-            File.WriteAllText(Path.Combine(package, ReleaseGate.AppDll), "the dll");
-            Assert.True(Gate(reuse).Pass);
-
-            Commit("two.txt");                             // the tree moves on; the package is still commit one's
-            Refuses(Gate(reuse), "not the commit proved here");
-            File.Delete(fresh.RecordPath!);
-            Refuses(Gate(reuse), "has no record of the commit it was published from");
-
-            File.WriteAllText(Path.Combine(repo, "three.txt"), "uncommitted");
-            var before = ran;
-            Refuses(Gate(fresh), "uncommitted changes");
-            Assert.Equal(before, ran);                     // and the proof is not run on a dirty tree
-        }
-        finally
-        {
-            foreach (var d in new[] { repo, Path.GetDirectoryName(package)! })
-            {
-                foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-                Directory.Delete(d, recursive: true);
-            }
-        }
+            ran.Add(program);
+            return (0, a.Contains("rev-parse") ? Head + "\n" : "");
+        }, () => false, () => throw new InvalidOperationException("no check without a record"));
+        Assert.Equal(1, exit);
+        Assert.Equal(new[] { "git", "git", "dotnet" }, ran);
     }
 
     [Fact]
@@ -641,7 +485,7 @@ public class ReleaseGateTests
                 "metric Rev_Net is filed on the checked-in list as proof, and the result says 'has a reason'"),
             new("P1", "a group of the checked-in list not compared", () => J(_ => { }, with: Lists((g, _) => g["1 Overview / fees [$]"] = 2)), "group 1 Overview / fees [$]: the checked-in list has 2, the result 0"),
             new("P1", "a group the checked-in list does not have", () => J(_ => { }, with: Lists((g, _) => g.Remove(G1))), $"group {G1}: the checked-in list has 0, the result 1"),
-            new("P1", "no checked-in lists", () => ReleaseGate.Judge(new ReleaseGate.Facts(Head, "", "1", null, Ran(good), null, null)), "the proof's checked-in lists could not be read"),
+            new("P1", "no checked-in lists", () => ReleaseGate.Judge(new ReleaseGate.Facts(Head, "", "1", null, Ran(good), null)), "the proof's checked-in lists could not be read"),
             new("P1", "a read again that read nothing", () => J(r => { Read(r, 0)["casesLeft"] = 0; Read(r, 1)["casesRead"] = 0; }, again), "1 cases say read 1 again settled them, and that read held 0"),
             new("P1", "reads that do not follow from each other", () => J(r => Read(r, 1)["casesRead"] = 5, again), "read 1 again says it read 5 cases, and the read before left 1"),
             new("P1", "a read with a count below zero", () => J(r => Read(r, 0)["casesLeft"] = -1), "a count below zero"),

@@ -4,7 +4,7 @@ namespace Kor.Operations.Framework.Cli;
 
 /// <summary>
 /// <c>kor mcp-deploy [--repo DIR]</c> (row 10473): the one MCP update step, in place of the hand copy that
-/// docs/runbooks/Kor.Operations.Mcp.deploy.md used to list. It runs <see cref="ReleaseGate.Gate"/> FIRST and does nothing at all
+/// docs/runbooks/Kor.Operations.Mcp.deploy.md used to list. It runs <see cref="ReleaseCheck.Gate"/> FIRST and does nothing at all
 /// unless that passes; then the runbook's six steps, each stopping the rest on a failure: publish, stop the service, snapshot the
 /// install for rollback, mirror the new files over (never appsettings.Production.json, never Logs), start, read /health.
 /// It publishes in the same process as the gate, from the commit the gate proved (read again just before the publish).
@@ -23,8 +23,10 @@ public static partial class Program
             if (args[i] == "--repo" && i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) repo = args[++i];
             else { error.WriteLine("usage: " + McpDeploy.Usage); return 2; }
         }
-        var request = new ReleaseGate.Request(Path.GetFullPath(repo ?? Environment.CurrentDirectory), null, null, false, false);
-        return McpDeploy.Run(request, output, () => ReleaseGate.Gate(request, Environment.GetEnvironmentVariable, ReleaseGate.RunProof, output), McpDeploy.Execute);
+        var request = new ReleaseGate.Request(Path.GetFullPath(repo ?? Environment.CurrentDirectory), McpDeploy.Stage, App: ReleaseApps.Named("mcp"));
+        var world = ReleaseCheck.World.Real;
+        return McpDeploy.Run(request, output, () => ReleaseCheck.Gate(request, world, output), McpDeploy.Execute,
+            () => ReleaseCheck.Stamp(request, world, output) == 0, () => ReleaseCheck.Check(request, world, output) == 0);
     }
 }
 
@@ -40,7 +42,7 @@ internal static class McpDeploy
     /// <summary>One external command: its exit code and what it printed.</summary>
     internal delegate (int ExitCode, string Output) Runner(string program, IReadOnlyList<string> arguments);
 
-    internal static int Run(ReleaseGate.Request request, TextWriter output, Func<ReleaseGate.Verdict> gate, Runner run)
+    internal static int Run(ReleaseGate.Request request, TextWriter output, Func<ReleaseGate.Verdict> gate, Runner run, Func<bool> stamp, Func<bool> check)
     {
         var verdict = gate();
         if (!verdict.Pass)
@@ -70,6 +72,7 @@ internal static class McpDeploy
 
         var exit = Step("1 of 6, publish", "dotnet", "publish", Path.Combine(request.Repo, "Kor.Operations.Mcp", "Kor.Operations.Mcp.csproj"), "-c", "Release", "-r", "win-x64", "--self-contained", "false", "-o", Stage, "--nologo");
         if (exit != 0) return Stopped("the publish", exit, "The service was not touched.");
+        if (!stamp() || !check()) return Stopped("the package's record", 1, "The service was not touched.");
 
         Step("2 of 6, stop the service", "sc.exe", Host, "stop", Service);
         var stopped = false;

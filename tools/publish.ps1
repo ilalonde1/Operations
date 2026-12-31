@@ -34,6 +34,11 @@ if (-not (Test-Path $projectPath)) {
     throw "Project not found at $projectPath. Run this from the repo root."
 }
 
+# --- The release gate, before anything is built or copied (Ian, 31 Dec 2026). It decides; this script holds no rule. There is no switch to skip it.
+$kor = Join-Path $repoRoot 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+& dotnet run --project $kor -c Release -- release-gate --app filesync --repo $repoRoot
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published." }
+
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $out = Join-Path $PublishRoot $stamp
 New-Item -ItemType Directory -Path $out -Force | Out-Null
@@ -72,6 +77,10 @@ foreach ($script in @('install-service.ps1', 'uninstall-service.ps1')) {
     SelfContained  = $false
 } | ConvertTo-Json | Out-File (Join-Path $out 'publish-info.json') -Encoding utf8
 
+# The package's record of the commit the gate passed, beside it: the copy is held to it.
+& dotnet run --project $kor -c Release -- release-gate stamp --app filesync --repo $repoRoot --package $out
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). This publish has no record and may not be copied." }
+
 # Prune older publishes, keep last $KeepLast.
 $all = Get-ChildItem -Path $PublishRoot -Directory | Sort-Object Name -Descending
 if ($all.Count -gt $KeepLast) {
@@ -79,6 +88,7 @@ if ($all.Count -gt $KeepLast) {
     foreach ($d in $toDelete) {
         Write-Host "Pruning old publish: $($d.FullName)" -ForegroundColor DarkGray
         Remove-Item -Recurse -Force $d.FullName
+        Remove-Item -Force "$($d.FullName).proved.json" -ErrorAction SilentlyContinue
     }
 }
 
@@ -87,4 +97,4 @@ Write-Host "Publish complete." -ForegroundColor Green
 Write-Host "Output:    $out"
 Write-Host "Artifacts: $((Get-ChildItem $out -File).Count) files, $([math]::Round((Get-ChildItem $out -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)) MB"
 Write-Host ""
-Write-Host "Next: .\deploy.ps1 -Source `"$out`""
+Write-Host "Next: just before the copy to KOR-APP01, kor release-gate check --app filesync --package `"$out`" (there is no deploy script; the copy is by hand)"

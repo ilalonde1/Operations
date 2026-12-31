@@ -27,11 +27,21 @@ $repo = Split-Path -Parent $PSScriptRoot
 $target = "\\$Server\C$\Program Files\KorOperations\NetworkOps"
 $svc = 'Kor.Operations.NetworkOps'
 
+# --- The release gate, before anything is built or copied (Ian, 31 Dec 2026). It decides; this script holds no rule. There is no switch to skip it.
+$kor = Join-Path $repo 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+& dotnet run --project $kor -c Release -- release-gate --app networkops --repo $repo
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published, stopped or copied." }
+
 '--- publish'
 if (Test-Path $Stage) { Remove-Item $Stage -Recurse -Force -Confirm:$false }
 dotnet publish "$repo\Kor.Operations.NetworkOps.Service" -c Release -o $Stage -v q 2>&1 | Select-String ' error |Error\(s\)'
 if (-not (Test-Path "$Stage\Kor.Operations.NetworkOps.Service.dll")) { throw 'publish produced no service dll' }
 if (-not (Test-Path "$Stage\agent\Kor.Operations.NetworkOps.Agent.exe")) { throw 'publish has no agent package' }
+# The package's record of the commit the gate passed, and the files about to be copied held to it.
+& dotnet run --project $kor -c Release -- release-gate stamp --app networkops --repo $repo --package $Stage
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). Nothing was stopped or copied." }
+& dotnet run --project $kor -c Release -- release-gate check --app networkops --package $Stage
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate check refused (exit $LASTEXITCODE). Nothing was stopped or copied." }
 
 '--- stop'
 sc.exe "\\$Server" stop $svc | Out-Null

@@ -11,6 +11,11 @@ $repo = Split-Path $PSScriptRoot -Parent
 $proj = Join-Path $repo 'Kor.Operations.NetworkOps.Cli\Kor.Operations.NetworkOps.Cli.csproj'
 $dest = 'C:\KOR-Operations\cli'
 
+# --- The release gate, before anything is built or copied (Ian, 31 Dec 2026). It decides; this script holds no rule. There is no switch to skip it.
+$kor = Join-Path $repo 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+& dotnet run --project $kor -c Release -- release-gate --app netops --repo $repo
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published or installed." }
+
 # Publish to a stage, then swap file by file. Every Claude session runs `netops mcp` from $dest, so its exe and DLLs are
 # loaded and cannot be deleted or overwritten -- but Windows does let a loaded file be RENAMED. A changed file is renamed
 # to <name>.old-<time> and the new one copied in: running bridges keep the old code until they restart, new calls get the
@@ -23,6 +28,11 @@ Write-Host "Publishing netops -> $stage" -ForegroundColor Cyan
 & dotnet publish $proj -c Release -r win-x64 --self-contained false -o $stage --nologo
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
 if (-not (Test-Path (Join-Path $stage 'netops.exe'))) { throw "no netops.exe in $stage after publish." }
+# The package's record of the commit the gate passed, and the files about to be copied held to it.
+& dotnet run --project $kor -c Release -- release-gate stamp --app netops --repo $repo --package $stage
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). Nothing was installed." }
+& dotnet run --project $kor -c Release -- release-gate check --app netops --package $stage
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate check refused (exit $LASTEXITCODE). Nothing was installed." }
 Get-ChildItem $dest -Recurse -File -Filter '*.old-*' -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
 $stamp = Get-Date -Format 'yyyyMMddHHmmss'; $swapped = 0; $same = 0
 foreach ($f in Get-ChildItem $stage -Recurse -File) {

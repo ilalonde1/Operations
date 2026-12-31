@@ -71,11 +71,11 @@ $localZip   = Join-Path $PublishRoot "$tag.zip"
 $destZip    = Join-Path $ShareNewDir "$tag.zip"
 
 # --- The release gate, before anything else is read or written (row 10473; Ian, 21 Dec: "unimpeachable data") ---
-# kor release-gate, run from THIS worktree's source (never the installed kor.exe), runs the live Deltek proof for this commit
-# and decides. This script holds no rule: it calls the verb and stops on any exit code but 0. There is no switch to skip it.
-# With -SkipPublish the verb passes on the staged package's own record when that is under a day old: the proof runs once, not twice.
+# kor release-gate, run from THIS worktree's source (never the installed kor.exe), runs the app's tests, the live Deltek proof and Codex
+# for this commit and decides. This script holds no rule: it calls the verb and stops on any exit code but 0. There is no switch to skip it.
+# With -SkipPublish the staged package is held to its record. A pass stands 24 hours: nothing runs twice for one commit.
 $korCli   = Join-Path $repoRoot 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
-$gateArgs = @('release-gate', '--repo', $repoRoot, '--package', $stageDir, '--package-zip', $localZip)
+$gateArgs = @('release-gate', '--app', 'operations-app', '--repo', $repoRoot, '--package', $stageDir, '--package-zip', $localZip)
 if ($SkipPublish) { $gateArgs += '--skip-publish' }
 & dotnet run --project $korCli -c Release -- @gateArgs
 if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published, zipped or copied." }
@@ -108,7 +108,7 @@ if ($SkipPublish) {
         -o $stageDir --nologo
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
     # The package's record of the commit the gate proved, written by the verb beside the staged folder; -SkipPublish is checked against it.
-    & dotnet run --project $korCli -c Release -- release-gate stamp --repo $repoRoot --package $stageDir
+    & dotnet run --project $korCli -c Release -- release-gate stamp --app operations-app --repo $repoRoot --package $stageDir
     if ($LASTEXITCODE -ne 0) { throw "kor release-gate stamp refused (exit $LASTEXITCODE). The staged folder has no record and may not be shipped." }
 }
 Write-Host ("  staged: " + (Folder-SizeMB $stageDir) + " MB") -ForegroundColor Gray
@@ -214,6 +214,8 @@ if ($StageOnly) {
 }
 
 # --- 5. Copy to share + verify SHA256 ---
+& dotnet run --project $korCli -c Release -- release-gate check --app operations-app --package $stageDir --package-zip $localZip
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate check refused (exit $LASTEXITCODE). Nothing was copied to the share." }
 $srcHash = (Get-FileHash $localZip -Algorithm SHA256).Hash
 Write-Host "Copying to $destZip ..." -ForegroundColor Cyan
 Copy-Item $localZip $destZip

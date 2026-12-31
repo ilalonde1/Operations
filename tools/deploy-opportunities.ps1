@@ -69,6 +69,11 @@ if (-not $PublishPath) {
 $workerDll = Join-Path $PublishPath 'Kor.Opportunities.Worker.dll'
 if (-not (Test-Path $workerDll)) { throw "Publish source missing: $workerDll" }
 
+# --- The release gate's check, before anything is stopped or copied (Ian, 31 Dec 2026): these files are the ones recorded for a commit that passed.
+$kor = Join-Path $repoRoot 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cli.csproj'
+& dotnet run --project $kor -c Release -- release-gate check --app opportunities --package $PublishPath
+if ($LASTEXITCODE -ne 0) { throw "kor release-gate check refused (exit $LASTEXITCODE). Nothing was stopped or copied." }
+
 $dest     = "\\$ComputerName\C`$\Program Files\KorOperations\Opportunities"
 $destLocal= 'C:\Program Files\KorOperations\Opportunities'
 
