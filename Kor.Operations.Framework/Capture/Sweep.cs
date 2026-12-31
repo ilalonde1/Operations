@@ -72,8 +72,8 @@ public sealed record SweepItem(int Kind, string Path, long Bytes, DateTime Newes
 /// </summary>
 public sealed class Sweep
 {
-    /// <summary>OFF until Ian has seen the total (31 Dec): while false, a session's end sweeps nothing and starts nothing.</summary>
-    public static readonly bool Live = false;
+    /// <summary>ON since Ian saw the total and said yes (31 Dec, 9.1 GB). False = a session's end sweeps nothing and starts nothing.</summary>
+    public static readonly bool Live = true;
 
     public static readonly TimeSpan ScratchAge = TimeSpan.FromDays(2), CopyAge = TimeSpan.FromDays(1), OldAge = TimeSpan.FromDays(2), NoteAge = TimeSpan.FromDays(7);
     public static readonly TimeSpan Deadline = TimeSpan.FromMinutes(10);

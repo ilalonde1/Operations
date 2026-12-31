@@ -8,7 +8,7 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// The sweep of what sessions leave (Ian, 31 Dec 2026), on throwaway folders with real git; never on the live ones.
-/// Covers: each kind taken and kept; every reason to stay; links not followed; a killed sweep finished; the switch off;
+/// Covers: each kind taken and kept; every reason to stay; links not followed; a killed sweep finished; the switch;
 /// who may delete where. Does NOT cover: the detached start from a real SessionEnd; the live board read. SAME-CLASS MISS: a file open in a program that
 /// lets its folder be renamed.
 /// </summary>
@@ -630,14 +630,20 @@ public sealed class SweepTests : IDisposable
     }
 
     [Fact]
-    public void TheDeleteIsSwitchedOff()
+    public void TheDeleteIsSwitchedOn()
     {
-        Assert.False(Sweep.Live);   // until Ian has seen the total: turning it on changes this line too
+        Assert.True(Sweep.Live);   // Ian saw the total and said yes, 31 Dec: turning it off changes this line too
         var d = Scratch("802", "s1");
-        Program.TestSweepPlaces.Value = _p;
-        var output = new StringWriter();
-        Assert.Equal(0, Program.Run(new[] { "capture-end", "--sweep" }, output, new StringWriter()));
-        Assert.Contains("switched off", output.ToString());
+        string Said(SweepPlaces p)
+        {
+            Program.TestSweepPlaces.Value = p;
+            var output = new StringWriter();
+            Assert.Equal(0, Program.Run(new[] { "capture-end", "--sweep" }, output, new StringWriter()));
+            return output.ToString();
+        }
+        Assert.Contains("NOTHING WAS REMOVED", Said(_p with { Root = null }));   // as the real disk's places: this is not the installed kor
         Assert.True(Directory.Exists(d));
+        Assert.DoesNotContain("NOTHING WAS REMOVED", Said(_p));
+        Assert.False(Directory.Exists(d));
     }
 }
