@@ -2,6 +2,11 @@
 
 These exist because each one was broken, at cost, on 2026-08-15. They are gates, not advice.
 
+**What a machine enforces, since 31 Dec 2026 (Ian, #168665: "cut it down to the five"):** a helper starts only on a brief a
+fresh reader passed (`kor plan-review`); a short list of commands is never allowed (`kor enforce`); every commit is reviewed before
+it lands on a server; a fresh reader looks at the message before Ian sees it (a done claim not proven, a thing he already said, a
+handover without its text); saving runs by itself and stops nobody. Every other rule here is yours to hold: nothing will stop you.
+
 ## 1. Search before you build. Say what you searched.
 
 Before writing any script, tool, or command that walks files, reads models, or talks to the share,
@@ -35,8 +40,8 @@ looking is the whole point. It carries, in its own header, the properties it che
 does not, and two same-class faults it would miss: mentioning a path in any command satisfies the
 directory check, and searching the right place with the wrong word still ends in a false absence.
 That hook was retired on 14 Dec 2026 on Ian's keep-or-cut yes (#154294) and the file deleted: nothing
-now refuses a new file under `docs/` or `tools/` without a search first - the C# absence-claim guard
-and plan review's existence read cover only claims and briefs.
+now refuses a new file under `docs/` or `tools/` without a search first; the plan review asks
+whether the work already exists, for a helper's brief only.
 
 The pattern worth generalising, because this is now the third time it has held: **everything Ian
 catches is a claim about ABSENCE; everything caught without him comes from a mechanical check.**
@@ -225,7 +230,7 @@ claim gets written from. Silent when the command already counts the population.
 
 ⚠ The general lesson is the one this file keeps proving: **a rule that lives only in prose loses to
 momentum.** Rule 7 is the one repeat offence that actually stopped, and it stopped because
-a gate blocks the command (then `claude_bash_guard.py`; since 14 Dec, kor enforce's no-inline-Python guard, which refuses `python -c` and heredoc Python outright). Recognising a mistake afterwards costs nothing and
+a gate blocked the command (`claude_bash_guard.py`, later kor enforce; deleted 31 Dec 2026, #168665, so it stands on you now). Recognising a mistake afterwards costs nothing and
 changes nothing; the gate is what changes the next action.
 
 ## 13. A piped build has the pipe's exit code, not the compiler's.
@@ -237,9 +242,8 @@ already there, and every check passes against the previous code.
 What this cost: on 2026-10-14 four CS0104 errors were reported as a green build. The filtered
 gates ran on the 12:22 binaries and passed, the render harness wrote five fresh PNGs from the
 old code, and all five were read and reported as the new screens. Ian: "I won't stand for this
-today." Rule 5 in prose did not hold against momentum, so it is a hook now:
-`kor enforce` (the bash rules, ported 14 Dec) denies a `dotnet build`, `test` or `publish` that is piped unless
-the command sets `pipefail`. Prefix with `set -o pipefail &&`, read `${PIPESTATUS[0]}`, or do
+today." Rule 5 in prose did not hold against momentum, so it was a hook
+until 31 Dec 2026 (#168665). Nothing refuses a piped `dotnet build`, `test` or `publish` now. Prefix with `set -o pipefail &&`, read `${PIPESTATUS[0]}`, or do
 not pipe. And after any build, prove the binary carries the change before trusting what runs on
 it: .NET string literals are UTF-16 in the assembly, so grep for the UTF-16 bytes, not ASCII.
 
@@ -305,12 +309,13 @@ A plan without these parts is sent back by kor plan-review, unless it says in on
 - **Every new board row carries a Budget** (KorStandards 163, 2 Nov - Framework F2): `oversight.Commitment` refuses a
   row added without one (CK_Commitment_Budget). Goal = What, finish line = DoneWhen, Budget = time, runs and what it
   may read. Rows from before 163 keep NULL. Each lead's rows are shown at session start; work them to zero.
-- **Every commit is reviewed before it is pushed** (Framework F3, 2 Nov): the pre-push hook in every KOR repo refuses a
-  commit (made after 2026-11-02 19:36) with no 'approve' in `oversight.Review`. Before pushing, run
+- **Every commit is reviewed before it is pushed** (Framework F3, 2 Nov): a commit made
+  after 2026-11-02 19:36 with no 'approve' in `oversight.Review` is refused, by fs01 itself for the 6 repos there, by the local
+  pre-push hook for Operations and KOR Inspections Bookings (GitHub). Before pushing, run
   `python -I "C:/VIsual Studio Projects/Framework/tools/kor_review.py" review` in the repo ONCE over your whole
   unpushed range, before push: one fresh `claude -p` session reviews the range (one session per linear unpushed
-  range, #132094) and records its verdict. Never review after each commit: the rule is kor enforce R5, which refuses
-  that in every KOR folder (row 10474; it has a known false allow, #158854); a re-review after 'changes' is allowed.
+  range, #132094) and records its verdict. Never review after each commit (row 10474; nothing
+  refuses it since 31 Dec 2026); a re-review after 'changes' is allowed.
   On 'changes', fix and commit again - never `--no-verify`. Verdicts: `kor_review.py verdicts`, or
   `oversight.vw_ReviewNow`.
 - The full test suite takes about **7 minutes** because ~20 of its tests rebuild both reference
