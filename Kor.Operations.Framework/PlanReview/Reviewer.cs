@@ -13,7 +13,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// KOR repos' tracked files, 20 s per repo), answers (1) what already exists, (2) the cheapest way, (3) what is wrong,
 /// (4) VERDICT: GO or VERDICT: CHANGE. Stored as &lt;sha&gt;.txt in the review store. ONE REVIEW PER TARGET PER SESSION
 /// (row 2138): a second review of the same target in the same session is refused (exit 4) naming accept. A GO whose
-/// section (1) admits its search did not finish is settled to CHANGE (18 Nov; a denial, "none timed out", is no admission: <see cref="AdmitsUnfinished"/>). Exit: 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed.
+/// SEARCH line says NOT DONE is settled to CHANGE (<see cref="Settle"/>). Exit: 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed.
 /// accept: certifies the exact reviewed text, or edited text at a target this session reviewed, with a reason of at least
 /// 8 words (appends "VERDICT: GO"). DOES NOT COVER: a review in another session; a path renamed between reviews; a path
 /// reused for a DIFFERENT brief (accepted on a reason alone); a cost line that is false.
@@ -29,14 +29,9 @@ public static class Reviewer
     private static readonly TimeSpan T = TimeSpan.FromSeconds(2);
     private static readonly Regex Name = new(@"`([^`\s]{4,60})`|\b([A-Za-z][A-Za-z0-9]*(?:[_\-.][A-Za-z0-9]+)+)\b|\b([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+)\b", RegexOptions.CultureInvariant, T);
     private static readonly HashSet<string> Common = new(StringComparer.Ordinal) { "c#", "e.g", "i.e", "kor.exe", "claude-code", "oversight.commitment", "oq.py", "board-row" };
-    private static readonly Regex Unchecked = new(@"timed out|not checked|could not (?:search|check|grep)|search (?:failed|was cut)|unable to search", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
-    // A phrase that says the fault did NOT happen: "none timed out", "no search timed out", "0 of 12 searches timed out", "was not timed out". The
-    // denial must stand before the phrase in its own clause and govern it: a new subject between them ("with no filter the search timed out") or
-    // a denial after it ("one search timed out, no others") leaves the fault standing.
-    private static readonly Regex ClauseEnd = new(@"[.!?;:,()\n]|\s[-–—]\s|\b(?:but|and|because|since|although|though|while|so|then|as|before|after|until|when|where|which|that|if)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
-    private static readonly Regex Denied = new(@"(?:\b(?:no|zero|without|0)\s+|\b(?:none|neither|not one|never|nothing|(?:0|zero) of (?:the )?\w+)\s+(?:of\s+(?:the|my|these|those|them|its)\s+)?|(?:\bnot|n['’]t)\s+)" +
-        @"(?:(?!(?:the|a|an|one|this|that|it|i|my|its)\b)[\w'’-]+\s+){0,4}\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
-    private static readonly Regex Section2 = new(@"^\s*(?:\*\*)?\(?2[.)]\s*(?:\*\*)?\s*(?:the\s+)?cheap", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
+    // The reviewer's own line on its search for existing work: at the start of a line, bold allowed; "DONE" with other words run on ("DONE except ...") is no such line.
+    private static readonly Regex SearchLine = new(@"^[ \t]*(?:\*\*)?SEARCH:(?:\*\*)?[ \t]*(?:\*\*)?(?:(?<not>NOT DONE)\b(?:\*\*)?[ \t]*[-–—:,.]*[ \t]*(?<place>[^\r\n]*)|DONE\b(?:\*\*)?[ \t]*(?:[-–—.,;:(][^\r\n]*)?)\r?$",
+        RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T);
 
     public const string Prompt = """
 You are a fresh, independent second reader with no stake in this plan. A session is about to act on the
@@ -50,7 +45,9 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     command, verb, tool, gate, check, script or harness, list the existing ones of the same kind you found (e.g. the
     `takeoff` verbs in TakeoffVerbs.cs, tools/, gates already run by the pipeline) and say which one it should EXTEND. A
     search that timed out, was cut short or was not run is NOT evidence of absence: then the verdict is CHANGE - search
-    first. Never write "not checked" or "timed out" and GO in the same answer;
+    first. The line before the last is exactly 'SEARCH: DONE' when you looked in every place where existing work of this
+    kind would be, or 'SEARCH: NOT DONE - <the place you did not look>'. This is only about your search for existing work: a
+    count, a date, a record or any other fact you could not check is a NOTE and does not touch this line;
     THE OFFICE'S NO-SCRIPTS RULES (Ian's records #1262: "everything in the app (.NET/C#) or the DB, never scripts";
     #133115: new checks and sweeps are C# verbs with tests in EngineeringTools.Core, no new Python): if the text puts a
     NEW check, verb, gate, sweep or route into a .py or .ps1 - a new script, or new logic added to an existing one (e.g. a
@@ -178,29 +175,21 @@ THE TEXT:
         return string.Join("\n", lines);
     }
 
-    /// <summary>search_part: section (1) of a reviewer's answer, or all of it when unmarked.</summary>
-    public static string SearchPart(string output) => Section2.Match(output) is { Success: true } m ? output[..m.Index] : output;
-
-    /// <summary>The first phrase in a text that admits an unfinished search, or null; one its own clause denies (<see cref="Denied"/>) is not one.</summary>
-    public static string? AdmitsUnfinished(string text)
-    {
-        foreach (Match hit in Unchecked.Matches(text))
-        {
-            var before = text[..hit.Index];
-            var clause = ClauseEnd.Matches(before) is { Count: > 0 } ends ? before[(ends[^1].Index + ends[^1].Length)..] : before;
-            if (!Denied.IsMatch(clause.TrimStart())) return hit.Value;
-        }
-        return null;
-    }
-
-    /// <summary>settle(): a GO turned into CHANGE when section (1) admits its search for existing work did not complete.</summary>
+    /// <summary>settle(): the reviewer's last SEARCH line decides, not its prose. GO with NOT DONE becomes CHANGE naming the place it gave; GO with DONE
+    /// stays GO whatever stands above it; GO with no such line stands, and one line says it was left out (until 30 Dec prose with no section marks failed closed).
+    /// COVERS: a GO whose reviewer says its search for existing work was not finished. DOES NOT COVER: whether that word is true, or a CHANGE (left as it is).
+    /// Same-class fault it would miss: a search that timed out, or skipped a repo, under a line that says DONE.
+    /// The "SETTLED BY THE GUARD" line is matched word for word by WholeGate.WithoutReviewQuotes: change both or neither.</summary>
     public static string Settle(string output)
     {
-        var found = ReviewRules.Verdict.Matches(output);
-        var hit = AdmitsUnfinished(SearchPart(output));
-        if (found.Count == 0 || found[^1].Groups[1].Value.ToUpperInvariant() != "GO" || hit is null) return output;
-        return output.TrimEnd() + $"\n\nSETTLED BY THE GUARD: the answer says '{hit}' about its own search, so absence of existing " +
-               "work is unproven.\nVERDICT: CHANGE - finish the search for existing commands/tools/gates of this kind, then " +
+        if (LastVerdict(output) != "GO") return output;
+        if (SearchLine.Matches(output) is not { Count: > 0 } lines)
+            return output.TrimEnd() + "\n\nSEARCH LINE LEFT OUT by the reviewer; its verdict stands.\n";
+        if (!lines[^1].Groups["not"].Success) return output;
+        var place = lines[^1].Groups["place"].Value.Trim(' ', '\t', '*');
+        if (place.Length == 0) place = "the place was not named";
+        return output.TrimEnd() + $"\n\nSETTLED BY THE GUARD: the answer says 'SEARCH: NOT DONE - {place}' about its own search, so absence of existing " +
+               $"work is unproven.\nVERDICT: CHANGE - finish the search for existing work ({place}), then " +
                "kor plan-review accept <path> --because \"<what was changed, in at least 8 words>\"; a second review of the same target " +
                "in the same session is refused when CLAUDE_CODE_SESSION_ID is set\n";
     }

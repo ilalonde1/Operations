@@ -340,14 +340,14 @@ public sealed class PlanReviewPortTests : IDisposable
     public void Section16_SettleNamesPriorArtPrompt()
     {
         void Settled(string name, string output, string want) => Check($"{name}: wanted {want}", Reviewer.LastVerdict(Reviewer.Settle(output)) == want);
-        Settled("16 GO with an unfinished search becomes CHANGE", "(1) No checker exists yet. The repo-wide Grep for `AnalysisModelAcceptance|accept-analysis-model` timed out, so that absence is not checked.\nNOTES: tight.\n\nVERDICT: GO", "CHANGE");
+        Settled("16 GO with SEARCH: NOT DONE becomes CHANGE", "(1) No checker exists yet.\nNOTES: tight.\n\nSEARCH: NOT DONE - KOR.Drafter docs\nVERDICT: GO", "CHANGE");
         Settled("17 a clean GO stays GO", "(1) takeoff model-audit already covers it; extend it.\n\nVERDICT: GO", "GO");
         Settled("18 a CHANGE stays CHANGE", "(1) search timed out.\n\nVERDICT: CHANGE - search first", "CHANGE");
         Settled("18a 'timed out' in section 3 only stays GO", "1. **What already exists.** Nothing duplicates it; searched Kor.Operations.Framework/*.cs.\n2. **Cheapest path.** for-each-ref --merged.\n3. **Wrong.** Git.Run returns null when a call timed out.\n\nVERDICT: GO", "GO");
-        Settled("18b 'not checked' in section 1 still becomes CHANGE", "1. **What already exists.** Operations search not checked.\n2. **Cheapest.** x\n\nVERDICT: GO", "CHANGE");
+        Settled("18b 'not checked' in section 1 stays GO under SEARCH: DONE", "1. **What already exists.** The row count is not checked.\n2. **Cheapest.** x\n\nSEARCH: DONE\nVERDICT: GO", "GO");
         Settled("18c '(1)...(2)' markers: section 3 words stay GO", "(1) extend EnrollCheck.\n(2) cheapest: reuse it.\n(3) a deadline overrun reads not checked.\n\nVERDICT: GO", "GO");
-        Settled("18d no section markers: the whole answer is read (fails closed)", "Extend EnrollCheck. A read that timed out is shown.\n\nVERDICT: GO", "CHANGE");
-        Settled("18e a '2.' sub-list item inside section 1 does not hide its admission", "1. **What already exists.**\n1. TakeoffVerbs.cs\n2. tools/x.py\n3. the Operations grep timed out\n2. **Cheapest path.** extend.\n\nVERDICT: GO", "CHANGE");
+        Settled("18d no SEARCH line: the GO stands (failed closed until 30 Dec)", "Extend EnrollCheck. A read that timed out is shown.\n\nVERDICT: GO", "GO");
+        Settled("18e the last SEARCH line wins", "SEARCH: DONE\n1. **What already exists.** the Operations grep timed out\n\nSEARCH: NOT DONE - Operations\nVERDICT: GO", "CHANGE");
         foreach (var n in new[] { "real-2206-review1.txt", "real-2206-review2.txt" })
             Settled($"18f/g real answer {n} (GO, brief's words in section 3) stays GO", Py.ReadText(Path.Combine(Fx, n)).Split("\n\nSETTLED BY THE GUARD")[0], "GO");
         var ns = Reviewer.Names("Build a new `takeoff accept-analysis-model` verb next to takeoff model-audit in TakeoffVerbs.cs, reusing plan_review_guard and the C# port; e.g. kor.exe.");
@@ -371,34 +371,40 @@ public sealed class PlanReviewPortTests : IDisposable
             Check($"28 the reviewer PROMPT asks: {want}", Reviewer.Prompt.Contains(want));
         foreach (var want in new[] { "LOOP (Ian, 29 Dec 2026, every KOR project", "Framework docs/THE-LOOP.md", "its SCORE", "its PASS MARK", "the JOB SET ASIDE", "OUTSIDE CHECK (Codex", "VERDICT: CHANGE - loop: name", "the way on is `kor loop open` (kor loop --help)", "why the loop does not fit", "nor of a new feature that cures no mistake" })
             Check($"28 the reviewer PROMPT asks for the loop: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));
+        foreach (var want in new[] { "'SEARCH: DONE' when you looked", "'SEARCH: NOT DONE - <the place you did not look>'", "is a NOTE and does not touch this line" })
+            Check($"28 the reviewer PROMPT asks for the search line: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));
         Check("28 the PROMPT formats with recall/prior/text only", !Reviewer.FormatPrompt("r", "p", "t").Contains("{recall}"));
         Done("16-25, 28");
     }
 
-    /// <summary>A denied fault is no fault (27 Dec: two GOs were settled to CHANGE on "none timed out" and "no search timed out"; the first two rows are
-    /// those sentences). DOES NOT COVER: a phrase that reports what a DOCUMENT says of itself ("the doc says later fixes were not checked").</summary>
+    /// <summary>The reviewer's last SEARCH line settles a GO, never its prose; null = the line was left out. DOES NOT COVER: whether the word is true.</summary>
     [Theory]
-    [InlineData("I've finished the code reads (13 calls, all narrowed, none timed out); here is the verdict.", null)]
-    [InlineData("(1) WHAT EXISTS (Framework *.cs, KOR.Drafter *.cs, KOR.Drafter docs and the 27 Dec lane briefs searched; no search timed out)", null)]
-    [InlineData("0 of 12 searches timed out.", null)]
-    [InlineData("None of my searches timed out, and no repo search failed.", null)]
-    [InlineData("The narrowed grep was not timed out.", null)]
-    [InlineData("One search timed out, no others.", "timed out")]
-    [InlineData("The search of KOR.Drafter timed out.", "timed out")]
-    [InlineData("I found no duplicate, but the Drafter search timed out.", "timed out")]
-    [InlineData("I found no duplicate because the search timed out.", "timed out")]
-    [InlineData("With no filter the search timed out.", "timed out")]
-    [InlineData("Nothing found before both searches timed out.", "timed out")]
-    [InlineData("No match as two searches timed out.", "timed out")]
-    [InlineData("No search timed out in Framework; two timed out in Operations.", "timed out")]
-    [InlineData("No existing guard: the other branches were not checked.", "not checked")]
-    [InlineData("I could not search the Drafter's docs.", "could not search")]
-    [InlineData("Not checked: live DB counts.", "Not checked")]
-    public void OnlyAnUnfinishedSearchThatIsNotDeniedSettlesAGo(string said, string? admits)
+    [InlineData("(1) Two searches timed out; record #1 not checked.\nSEARCH: DONE", "GO", "")]
+    [InlineData("**SEARCH: DONE**", "GO", "")]
+    [InlineData("SEARCH: DONE\r", "GO", "")]
+    [InlineData("SEARCH: NOT DONE - KOR.Drafter docs", "CHANGE", "KOR.Drafter docs")]
+    [InlineData("**SEARCH: NOT DONE - KOR.Drafter's docs**", "CHANGE", "KOR.Drafter's docs")]
+    [InlineData("**SEARCH:** NOT DONE - tools/\r", "CHANGE", "tools/")]
+    [InlineData("SEARCH: NOT DONE", "CHANGE", "the place was not named")]
+    [InlineData("SEARCH: NOT DONE - tools/\nSEARCH: DONE", "GO", "")]
+    [InlineData("the plan says SEARCH: NOT DONE - tools/", "GO", null)]
+    [InlineData("SEARCH: DONE except KOR.Drafter", "GO", null)]
+    [InlineData("I could not search the Drafter's docs.", "GO", null)]
+    public void OnlyTheReviewersSearchLineSettlesAGo(string said, string want, string? place)
     {
-        Assert.Equal(admits, Reviewer.AdmitsUnfinished(said));
-        var settled = Reviewer.Settle(said + "\n(2) the cheapest way: this.\nVERDICT: GO");
-        Assert.Equal(admits is null ? "GO" : "CHANGE", Reviewer.LastVerdict(settled));
+        var go = said + "\nVERDICT: GO";
+        var settled = Reviewer.Settle(go);
+        Assert.Equal(want, Reviewer.LastVerdict(settled));
+        if (place is null) Assert.Equal(go + "\n\nSEARCH LINE LEFT OUT by the reviewer; its verdict stands.\n", settled);
+        else if (want == "GO") Assert.Equal(go, settled);
+        else
+        {
+            // the exact form WholeGate.WithoutReviewQuotes takes out, and the place in the verdict
+            Assert.Contains($"\nSETTLED BY THE GUARD: the answer says 'SEARCH: NOT DONE - {place}' about its own search, so absence of existing work is unproven.\n", settled);
+            Assert.Contains($"VERDICT: CHANGE - finish the search for existing work ({place})", settled);
+        }
+        var change = said + "\nVERDICT: CHANGE - mend it";
+        Assert.Equal(change, Reviewer.Settle(change));
     }
 
     // ---- the oq.py -i preflight ---------------------------------------------------------------------------------
@@ -704,7 +710,7 @@ public sealed class PlanReviewPortTests : IDisposable
         }
         {
             var path = WriteTarget("settled.txt", "Settled search fixture.\n" + Cost);
-            Check("once settled GO becomes a completed CHANGE", ReviewResult(path, "(1) search timed out\nVERDICT: GO").Code == 3);
+            Check("once settled GO becomes a completed CHANGE", ReviewResult(path, "SEARCH: NOT DONE - KOR.Drafter\nVERDICT: GO").Code == 3);
             var r = ReviewResult(path, "VERDICT: GO");
             Check("once settled CHANGE consumes review allowance", r.Code == 4 && r.Calls == 0);
             path = WriteTarget("new-target.txt", "A different target with no completed review.\n" + Cost);
