@@ -1,5 +1,20 @@
 # Working rules for this repo
 
+## OUR NORTH STAR (Ian, 31 Dec 2026). Read it before starting anything; a piece of work that breaks one is off course.
+
+**Build KOR apps that are right, simple and finished, without Ian having to catch the mistakes.** The framework is the assembly
+line, the apps are the cars; these ten hold for both.
+1. **Keep it simple.** The simplest thing that works wins.
+2. **Look, never guess.** Open the real thing first; what was not looked at is said to be so.
+3. **Use what we have.** Search, then extend or cut; never a second one beside it.
+4. **Read once, use many times.** Save what was read, use the saved copy, and check first that it is still current.
+5. **Find everything, then fix once.** One look, one list, one round of fixes.
+6. **Mend, never start over.** Fix only what is wrong, check only what the fix touches.
+7. **Try small and fast.** Hard problem: a sandbox, a score, quick tries; then plug it in.
+8. **When unsure, assume and mark it,** so that an engineer can confirm or change it.
+9. **The builder never judges it.** Someone else checks the finished work against the real source.
+10. **Finish it.** One thing at a time; done means someone can use it.
+
 These exist because each one was broken, at cost, on 2026-08-15. They are gates, not advice.
 
 **What a machine enforces, since 31 Dec 2026 (Ian, #168665: "cut it down to the five"):** a helper starts only on a brief a

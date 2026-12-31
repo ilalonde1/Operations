@@ -47,7 +47,7 @@ public class LoopReplayTests(Xunit.Abstractions.ITestOutputHelper said)
         new("15:18", M.Kept, Try("the mends of 13:42 to 15:18", 180, 193) with { Missing = new[] { "dogleg" } }, "are not in the score",
             "RIGHT: Codex's second round, 26 min, found the dogleg of its first still neither mended nor marked", (M.Kept, Try("the mends", 180, 193))),
         new("16:30", M.Codex, Hold("437 sq ft on L4", "painted opening", "overlapping rings", "95% overlap")),
-        new("16:38", M.Whole, new()),
+        new("16:38", M.Whole, new() { Because = "the jobs it touches" }),
         new("17:18", M.Kept, Try("the floor rules come out", 180, 193), "no more case by case",
             "RIGHT: two more HOLDs followed, at 18:50 and 19:05, both on a report that falls silent about floor left out", (M.Places, new() { TestName = "every place" }), (M.Kept, Try("the floor rules come out", 180, 193))),
         new("17:27", M.Whole, new(), "needs its reason", "RIGHT: five rounds, about 97 min, where the clock's own page says one", (M.Whole, new() { Because = "said" })),

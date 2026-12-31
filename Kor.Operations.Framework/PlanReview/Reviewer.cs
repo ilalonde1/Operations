@@ -20,7 +20,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// whole where a part is wrong. DOES NOT: see work done without a brief, or a repo with no kor plan-review line (<see cref="Enroll.HookList"/> says which have one).
 /// LOOP (29 Dec, Ian "YES!!!"; Framework docs/THE-LOOP.md) is another: a plan that changes how a program reads, measures or judges, to cure a kind of mistake,
 /// names its score, pass mark, job set aside and outside check, or why the loop does not fit. DOES NOT: check that the score was run, or that the job stayed unopened.
-/// ANSWERED, STOP and RUN (31 Dec, Ian #168665) are the questions that took the place of the refusals cut that day: brief boundaries, FIX ONCE,
+/// ONCE (as ANSWERED until 31 Dec), STOP and RUN (31 Dec, Ian #168665) are the questions that took the place of the refusals cut that day: brief boundaries, FIX ONCE,
 /// FRESH HELPER, WHOLE CHECK FIRST, PRODUCT RUN lines and the plan step.
 /// </summary>
 public static class Reviewer
@@ -82,7 +82,13 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     without them when it says in one line why the loop does not fit: a typo, a crash with one cause, or a mend whose tests come
     from a finished review, which it names. Never ask this of a text that only reads, counts, looks, runs, installs, moves or
     writes documents, nor of a new feature that cures no mistake;
-    ANSWERED: has a saved result or an earlier run already done this work or answered its question? Then CHANGE, naming it;
+    ONCE (Ian: MEND, #151652 "We edit like a human"; #166614 "Do NOT duplicate effort. Don't read the same results over and over"):
+    READ ONCE, SAVE IT, USE IT; CHECK ONLY WHAT THE CHANGE TOUCHES. The verdict is 'VERDICT: CHANGE - once: <what is done twice or
+    too wide, and the smaller way>' when the text: does again a reading, a run or work whose result is saved (name the file); orders
+    all jobs, all sets or a whole suite to check an edit, without saying which of them the edit touches (the whole is run once, before
+    an install, by the lead); sends a helper or Codex to open drawings, code or records already read, without naming where that reading
+    is saved; or makes a full copy where a commit or a saved file would do. A second look on purpose, blind or by an outside reader,
+    is no repeat, nor is the one run a new thing needs;
     STOP: are its cost, scope and done-when clear enough to stop on? CHANGE only if a helper could not tell when to stop;
     RUN: does each product run it orders (Revit, ETABS, SAFE) prove something nothing cheaper does? If not, CHANGE, naming that;
 (4) the last line exactly 'VERDICT: GO' if it is sound enough to act on (list smaller improvements above as NOTES - they

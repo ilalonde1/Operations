@@ -142,7 +142,8 @@ public static class LoopMachine
             Codex => step.Says is not ("GO" or "HOLD") ? $"Codex's answer begins GO or HOLD; this one begins \"{step.Says}\""
                 : step.Says == "HOLD" && step.Cases is null ? "a HOLD's cases join the score: name each as the score will print it, --case \"...\"" : null,
             Places => None(step.TestName) ? "name the test over every place this kind can happen: --test-name NAME" : null,
-            Whole => s.WholeRuns > 0 && None(step.Because) ? $"whole runs are made once, at the end, and this loop has had {s.WholeRuns}; another round needs its reason: --because \"...\"" : null,
+            Whole => None(step.Because) ? s.WholeRuns > 0 ? $"whole runs are made once, at the end, and this loop has had {s.WholeRuns}; another round needs its reason: --because \"...\""
+                : "only the jobs the change touches are run whole: name them and why it touches those: --because \"...\"" : null,
             SetAside => !IsHash(step.SetAside) ? "give the job's SHA-256, never its name: --hash HASH"
                 : s.JobsOpened.Contains(step.SetAside) ? "this job was opened before; set aside one that never was"
                 : s.Proof is null || !s.ProofStale ? "the job set aside still stands: another is set aside only when a try was kept after it was opened" : null,
@@ -230,7 +231,7 @@ public static class LoopMachine
             : s.Proof is null ? ("the proof", "open the job set aside, once: " + Do("prove", "--file PATH --command \"...\""))
             : s.ProofStale ? ("the proof is stale", "set another job aside, unopened: " + Do("set-aside", "--hash SHA256"))
             : !Meets(s.Proof, s.Pass) ? ("the proof failed", "the Framework lead rules: " + Do("rule", "--in|--stop --because \"...\""))
-            : ("ready", (s.WholeRuns == 0 ? "whole runs, once (" + Do("whole") + "), then " : "") + Do("in", "--doubt \"what | where it is marked\"|--no-doubt"));
+            : ("ready", (s.WholeRuns == 0 ? "whole runs, once, of the jobs the change touches (" + Do("whole", "--because \"which jobs, why those\"") + "), then " : "") + Do("in", "--doubt \"what | where it is marked\"|--no-doubt"));
     }
 
     /// <summary>A loop in five lines: its kind, the score and the pass mark, the step it is on, the time left, what comes next.</summary>

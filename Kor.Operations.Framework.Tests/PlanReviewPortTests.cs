@@ -173,7 +173,7 @@ public sealed class PlanReviewPortTests : IDisposable
             Check($"28 the reviewer PROMPT asks: {want}", Reviewer.Prompt.Contains(want));
         foreach (var want in new[] { "LOOP (Ian, 29 Dec 2026, every KOR project", "Framework docs/THE-LOOP.md", "its SCORE", "its PASS MARK", "the JOB SET ASIDE", "OUTSIDE CHECK (Codex", "VERDICT: CHANGE - loop: name", "the way on is `kor loop open` (kor loop --help)", "why the loop does not fit", "nor of a new feature that cures no mistake" })
             Check($"28 the reviewer PROMPT asks for the loop: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));
-        foreach (var want in new[] { "ANSWERED: has a saved result or an earlier run", "STOP: are its cost, scope and done-when clear enough to stop on?", "RUN: does each product run it orders" })
+        foreach (var want in new[] { "READ ONCE, SAVE IT, USE IT; CHECK ONLY WHAT THE CHANGE TOUCHES", "STOP: are its cost, scope and done-when clear enough to stop on?", "RUN: does each product run it orders" })
             Check($"28 the reviewer PROMPT asks what the cut rules asked: {want}", Reviewer.Prompt.Contains(want));
         foreach (var want in new[] { "'SEARCH: DONE' when you looked", "'SEARCH: NOT DONE - <the place you did not look>'", "is a NOTE and does not touch this line" })
             Check($"28 the reviewer PROMPT asks for the search line: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));

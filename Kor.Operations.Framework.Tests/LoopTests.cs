@@ -106,14 +106,15 @@ public class LoopTests
         RefusedAfter("no more case by case", M.Kept, Tried(20), twice, twice.Append((M.Places, new LoopStep { TestName = "EveryBill" })).ToArray());
         Refused("name the test", M.Places, new(), new() { TestName = "EveryBill" }, twice);
     }
-    [Fact] public void ASecondWholeRoundNeedsAReason() => Refused("needs its reason", M.Whole, new(), Because, Passed((M.Whole, new())));
+    [Fact] public void AWholeRoundNamesTheJobsTheChangeTouches() => Refused("only the jobs the change touches", M.Whole, new(), Because, Passed());
+    [Fact] public void ASecondWholeRoundNeedsAReason() => Refused("needs its reason", M.Whole, new(), Because, Passed((M.Whole, new() { Because = "the jobs it touches" })));
 
     [Fact]
     public void AtTheLimitOnlyARulingWorks()
     {
         var (s, _) = Walk(Passed((M.Codex, Go)));
         var limit = T0 + TimeSpan.FromHours(1);   // from open, whenever the first try was
-        var steps = new (string Verb, LoopStep Step)[] { (M.Attack, new()), (M.Kept, Tried(20)), (M.Undone, Tried(20)), (M.Codex, Go), (M.Places, new() { TestName = "T" }), (M.Whole, new()), (M.In, GoesIn) };
+        var steps = new (string Verb, LoopStep Step)[] { (M.Attack, new()), (M.Kept, Tried(20)), (M.Undone, Tried(20)), (M.Codex, Go), (M.Places, new() { TestName = "T" }), (M.Whole, new() { Because = "the jobs it touches" }), (M.In, GoesIn) };
         foreach (var (verb, step) in steps)
         {
             Assert.Null(M.Refuses(s, verb, step, limit.AddSeconds(-1)));
@@ -205,7 +206,7 @@ public class LoopTests
     [Fact]
     public void WhatComesNextIsLetThrough()
     {
-        var steps = Passed((M.Whole, new()), (M.Codex, Hold), (M.Kept, Tried(21, 21)), (M.Codex, Hold), (M.Places, new() { TestName = "EveryBill" }), (M.Kept, Tried(22, 22)), ("set-aside", new() { SetAside = new string('b', 64) }), (M.Prove, new() { SetAside = new string('b', 64), Score = new(4, 4) }), (M.In, GoesIn with { Score = new(22, 22) }));
+        var steps = Passed((M.Whole, new() { Because = "the jobs it touches" }), (M.Codex, Hold), (M.Kept, Tried(21, 21)), (M.Codex, Hold), (M.Places, new() { TestName = "EveryBill" }), (M.Kept, Tried(22, 22)), ("set-aside", new() { SetAside = new string('b', 64) }), (M.Prove, new() { SetAside = new string('b', 64), Score = new(4, 4) }), (M.In, GoesIn with { Score = new(22, 22) }));
         for (var i = 1; i < steps.Length; i++)
         {
             if (steps[i].Item1 == M.Codex) continue;   // advice: it may come at any time and is never next
@@ -298,7 +299,7 @@ public sealed class LoopVerbTests : IDisposable
         Commit();
         No("prove --id credit --file score.txt --command april.cmd", "not the job that was set aside");
         Assert.Contains("scored 5 of 5", Ok("prove --id credit --file april.txt --command april.cmd"));
-        Ok("whole --id credit");
+        Ok("whole --id credit --because \"bills with tax, the change is there\"");
         No("whole --id credit", "needs its reason");
         Ok("try --id credit --changed tidied");
         No("in --id credit --no-doubt", "before the last kept try");
