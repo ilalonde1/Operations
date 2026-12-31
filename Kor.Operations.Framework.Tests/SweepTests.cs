@@ -9,7 +9,7 @@ namespace Kor.Operations.Framework.Tests;
 /// <summary>
 /// The sweep of what sessions leave (Ian, 31 Dec 2026), on throwaway folders with real git; never on the live ones.
 /// Covers: each kind taken and kept; every reason to stay; links not followed; a killed sweep finished; the switch;
-/// who may delete where. Does NOT cover: the detached start from a real SessionEnd; the live board read. SAME-CLASS MISS: a file open in a program that
+/// who may delete where; a session's end by this build's kor.exe on a made-up tree. Does NOT cover: Claude Code's own start of it; the live board read. SAME-CLASS MISS: a file open in a program that
 /// lets its folder be renamed.
 /// </summary>
 public sealed class SweepTests : IDisposable
@@ -519,9 +519,12 @@ public sealed class SweepTests : IDisposable
         var dropped = Swept("dropped"); Directory.Delete(Path.Combine(Repo(), ".git", "worktrees", "dropped"), true);
         var loose = Write(Path.Combine(_p.Swept, "loose.txt"));
         var folderGone = Swept("gone"); Directory.Move(folderGone, Path.Combine(_root, "elsewhere"));
+        var cut = Tree("cut-move"); Directory.Move(cut, Path.Combine(_p.Swept, "cut"));   // renamed, and git killed before it wrote the new path down
         var items = new Sweep(_p).Go(remove: true);
-        Assert.False(Directory.Exists(dropped) || File.Exists(loose));
-        Assert.DoesNotContain("swept/gone", Git(Repo(), "worktree", "list"));
+        Assert.False(Directory.Exists(dropped) || File.Exists(loose) || Directory.Exists(Path.Combine(_p.Swept, "cut")));
+        var known = Git(Repo(), "worktree", "list");
+        Assert.DoesNotContain("swept/gone", known);
+        Assert.DoesNotContain("cut", known);
         Assert.True(File.Exists(work));
         Assert.Contains("not committed", Assert.Single(items, i => i.Kind == 5).Stays);
         Assert.DoesNotContain(items, i => i.Kind != 5 && i.Path.StartsWith(_p.Swept));
@@ -627,6 +630,31 @@ public sealed class SweepTests : IDisposable
         Assert.Equal("", error.ToString());
         Assert.True(Directory.Exists(d));
         Assert.False(File.Exists(_p.Log) || Directory.Exists(_p.Swept));
+    }
+
+    [Fact]
+    public void ASessionsEndOnAMadeUpTreeSweepsThatTreeAndKeepsNoRow()
+    {
+        var made = SweepPlaces.MadeUp(_root);
+        var d = Scratch("803", "s1"); Write(Path.Combine(_root, "open-rows.txt"));
+        var session = "zz-test-sweep-" + Guid.NewGuid().ToString("N")[..12];
+        var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "kor.exe")) { ArgumentList = { "capture-end" }, RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        start.Environment[SweepPlaces.RootVariable] = _root;
+        using var p = Process.Start(start)!;
+        p.StandardInput.Write(JsonSerializer.Serialize(new { session_id = session, transcript_path = "C:/x/made-up.jsonl", cwd = _root, hook_event_name = "SessionEnd", reason = "other" }));
+        p.StandardInput.Close();
+        var said = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Assert.Contains("rolled back", said);
+        var id = int.Parse(System.Text.RegularExpressions.Regex.Match(said, @"brain\.Event (\d+):").Groups[1].Value);
+        Assert.Null(BrainStore.EventById(id));
+        // the sweep is a process of its own: wait for its last word, then for it to let go of the tree
+        var until = DateTime.Now.AddSeconds(60);
+        while (DateTime.Now < until && Directory.Exists(d)) Thread.Sleep(100);
+        Assert.False(Directory.Exists(d));
+        using var one = new Mutex(false, Sweep.MutexName(made.Swept));
+        try { Assert.True(one.WaitOne(TimeSpan.FromSeconds(60))); } catch (AbandonedMutexException) { }
+        one.ReleaseMutex();
     }
 
     [Fact]

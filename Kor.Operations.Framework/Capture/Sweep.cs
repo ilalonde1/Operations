@@ -54,7 +54,7 @@ public sealed record SweepItem(int Kind, string Path, long Bytes, DateTime Newes
 }
 
 /// <summary>
-/// What sessions, helpers and Codex leave on the disk (Ian, 31 Dec 2026), a part of <c>kor capture-end</c>. Four kinds, by age and
+/// What sessions, helpers and Codex leave on the disk (Ian, 31 Dec 2026), a part of <c>kor capture-end</c>. Four kinds (a fifth: what a sweep left behind), by age and
 /// place, never by judging content: (1) scratch folders of sessions ended 2 days ago; (2) worktrees of the KOR repos, clean, on a
 /// server, untouched for 1 day; (3) clones, builds, package caches and page pictures of answered runs under KOR\codex, 1 day old;
 /// (4) bin and obj in the worktrees that stay, and kor's own .old- files past 2 days, never the newest set (the rollback).
@@ -111,7 +111,7 @@ public sealed class Sweep
 
     // ---- the list ---------------------------------------------------------------------------------------------------
 
-    /// <summary>Every leftover of the four kinds, each with its verdict. Changes nothing. Throws when the live sessions, the notes or
+    /// <summary>Every leftover of the four kinds and what is left in Swept, each with its verdict. Changes nothing. Throws when the live sessions, the notes or
     /// the open rows cannot be read: then nothing can be said to be free.</summary>
     public List<SweepItem> List()
     {
@@ -505,7 +505,7 @@ public sealed class Sweep
     public List<SweepItem> Go(bool remove)
     {
         if (!remove || NotAllowed(_p, Environment.ProcessPath) is not null) return List();
-        using var one = new Mutex(false, @"Local\kor-sweep-" + Slashes(_p.Swept).Replace('/', '-').Replace(':', '-'));
+        using var one = new Mutex(false, MutexName(_p.Swept));
         try { if (!one.WaitOne(0)) return new(); } catch (AbandonedMutexException) { /* the last sweep was killed; this one holds it now */ }
         try
         {
@@ -523,6 +523,8 @@ public sealed class Sweep
         }
         finally { one.ReleaseMutex(); }
     }
+
+    internal static string MutexName(string swept) => @"Local\kor-sweep-" + Slashes(swept).Replace('/', '-').Replace(':', '-');
 
     private void Take(SweepItem i)
     {
@@ -606,7 +608,7 @@ public sealed class Sweep
             string? why;
             try
             {
-                why = Held(e);
+                why = Held(e, repair: true);
                 if (why is null && e is DirectoryInfo d) Delete(d);
                 else if (why is null) { e.Attributes = FileAttributes.Normal; e.Delete(); }
             }
@@ -630,14 +632,16 @@ public sealed class Sweep
         new DirectoryInfo(_p.Swept) is { Exists: true } swept && !IsLink(swept) ? swept.EnumerateFileSystemInfos("*", AllThere).ToList() : new();
 
     /// <summary>Why a thing in Swept may not be deleted. It was judged before it was moved here, so only a worktree is asked again: work
-    /// written into it since keeps it. One git no longer knows was let go by git's own look at it.</summary>
-    private string? Held(FileSystemInfo e)
+    /// written into it since keeps it. One git no longer knows was let go by git's own look at it, and is not looked at again.</summary>
+    private string? Held(FileSystemInfo e, bool repair = false)
     {
         var file = Path.Combine(e.FullName, ".git");
         if (IsLink(e) || !File.Exists(file)) return null;
         var text = File.ReadAllText(file).Trim();
         if (text.StartsWith("gitdir: ", StringComparison.Ordinal) && !Directory.Exists(Path.GetFullPath(text[8..], e.FullName))) return null;
-        return Unsaved(e.FullName, worktree: true, cut: true);
+        if (Unsaved(e.FullName, worktree: true, cut: true) is { } unsaved) return unsaved;
+        if (repair) Run(e.FullName, "worktree", "repair", e.FullName);   // its move was cut off: git still has the old path, and would keep that record
+        return null;
     }
 
     /// <summary>Kind 5: what lies in Swept now, from this sweep or an earlier one.</summary>
