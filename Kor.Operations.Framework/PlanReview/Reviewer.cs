@@ -236,8 +236,13 @@ THE TEXT:
         outText = Settle(outText);
         var verdict = LastVerdict(outText);
         var reviewFile = ReviewStore.ReviewFile(text);
-        File.WriteAllText(reviewFile, outText, new UTF8Encoding(false));
         output.WriteLine(outText);
+        if (verdict is null && ReviewStore.StoredVerdict(text) is { } held)   // a review that did not finish takes no verdict away
+        {
+            output.WriteLine($"\nno verdict this time; the stored {held} stands: {reviewFile}");
+            return 2;
+        }
+        File.WriteAllText(reviewFile, outText, new UTF8Encoding(false));
         output.WriteLine($"\nreview stored: {reviewFile}");
         if (verdict is null) return 2;
         ReviewStore.CompletedReview(path, new JsonObject { ["review_file"] = reviewFile, ["verdict"] = verdict });

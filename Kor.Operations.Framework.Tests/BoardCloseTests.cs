@@ -11,7 +11,7 @@ namespace Kor.Operations.Framework.Tests;
 /// DOES NOT: read the live board, brain or git (a stand-in resolver answers);
 /// judge a reviewer's answer. SAME-CLASS MISS: a sha the stand-in calls real.
 /// </summary>
-[Collection(LiveDb.Name)]   // one class at a time: three cases hold a clock to a deadline
+[Collection(LiveDb.Name)]   // one class at a time: two cases hold a clock to a deadline
 public sealed class BoardCloseTests
 {
     /// <summary>A stand-in: these commits exist, these records (live or superseded), these ids; anything else does not.</summary>

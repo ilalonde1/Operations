@@ -51,9 +51,6 @@ public sealed class PlanReviewPortTests : IDisposable
     private static JsonElement J(object o) => JsonSerializer.SerializeToElement(o);
     private static JsonElement Agent(string prompt, string kind = "general-purpose") => J(new { tool_name = "Agent", tool_input = new { prompt, subagent_type = kind } });
     private static JsonElement Msg(string to, string m) => J(new { tool_name = "SendMessage", tool_input = new { to, message = m } });
-    private static JsonElement Bash(string c, string? cwd = null) => cwd is null
-        ? J(new { tool_name = "Bash", tool_input = new { command = c } })
-        : J(new { tool_name = "Bash", tool_input = new { command = c }, cwd });
 
     private void Store(string text, string verdictLine) =>
         File.WriteAllText(Path.Combine(_store, BoardReview.TextSha(text) + ".txt"), "(1) ...\n(2) ...\n" + verdictLine + "\n", new UTF8Encoding(false));
@@ -308,6 +305,9 @@ public sealed class PlanReviewPortTests : IDisposable
             Check($"once {label}: cannot accept an unfinished review", AcceptResult(path, because).Code == 2);
             r = ReviewResult(path, "VERDICT: CHANGE");
             Check($"once {label}: retry after failure is allowed", r.Code == 3 && r.Calls == 2);
+            Check($"once {label}: the retry's CHANGE is accepted", AcceptResult(path, because).Code == 0);
+            r = ReviewResult(path, answer);
+            Check($"once {label}: a later review with no verdict leaves the stored GO and its reason", r.Code == 2 && ReviewStore.StoredVerdict(File.ReadAllText(path)) == "GO" && ReviewText(File.ReadAllText(path)).Contains(because));
         }
         {   // 9641: replacement characters from recall and the reviewer give a verdict, not a crash; no output is a reported failure
             var path = WriteTarget("byte-8f.txt", "Plain ASCII brief through a real child emitting 0x8f.\n" + Cost);
