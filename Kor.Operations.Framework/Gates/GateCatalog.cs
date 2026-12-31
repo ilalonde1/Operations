@@ -1,13 +1,11 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Kor.Operations.Framework.Budget;
 using Kor.Operations.Framework.Context;
 using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Enroll;
 using Kor.Operations.Framework.Launch;
 using Kor.Operations.Framework.Recall;
-using Kor.Operations.Framework.Stall;
 using Kor.Operations.Framework.Start;
 using Kor.Operations.Framework.Whole;
 
@@ -49,27 +47,16 @@ public static class GateCatalog
 {
     /// <summary>The gates each kor verb runs that log to oversight.GuardRefusal (and the ones in it that log nothing), by
     /// the guard constants themselves. "kor enforce" holds CheckStore.Guard: its refusals are split per brain.Check.
-    /// "kor budget" and "kor launch" are run by hand, not by a hook.</summary>
+    /// "kor launch" is run by hand, not by a hook.</summary>
     public static readonly IReadOnlyDictionary<string, GateName[]> KorVerbGates = new Dictionary<string, GateName[]>(StringComparer.Ordinal)
     {
         ["kor enforce"] = new[]
         {
-            new GateName(DrafterPythonGuard.GuardName, true), new GateName(DrafterPythonGuard.EnrolledGuardName, true),
-            new GateName(AppZipGuard.GuardName, true), new GateName(NetopsScratchGuard.GuardName, true),
-            new GateName(BudgetStore.GuardName, true), new GateName(SqlWriteCutGuard.PinGuardName, true),
-            new GateName(SqlWriteCutGuard.GuardName, true), new GateName(CoordinatorRoleGuard.GuardName, true),
-            new GateName(BashGuard.GuardName, true),   // IAN'S PLAN step 6: claude_bash_guard.py's kept rules, logged as 'bash'
-            new GateName(BoardTimeGuard.GuardName, true),   // IAN'S PLAN step 6: board_time_guard.py ported whole, logged as 'board_time'
-            new GateName(CommitScopeGuard.GuardName, true),   // IAN'S PLAN step 6: commit_scope_guard.py ported, narrowed, logged as 'commit_scope'
-            new GateName(SqlSchemaGuard.GuardName, true),   // IAN'S PLAN step 6: claude_sql_schema_guard.py ported, narrowed to SQL that runs, logged as 'sql_schema'
-            new GateName(RunSampleGuard.GuardName, true),   // IAN'S PLAN step 6: claude_run_sample_guard.py's SAMPLE-FIRST STOP rule, logged as 'run-sample'
-            new GateName(AskedGuard.GuardName, true),   // IAN'S PLAN step 6: claude_asked_guard.py ported (all five remote-action rules), logged as 'asked'
-            new GateName(KorInstallGuard.GuardName, true),   // IAN'S PLAN step 6: a kor install from a checkout that would lose the checks, logged as 'kor-install'
-            new GateName(CommitProofGuard.GuardName, true),   // IAN'S PLAN step 6: commit_proof_guard.py's R3 and R4, Framework sessions only; row 10474's R5 (one review per range) in every module; logged as 'commit-proof'
-            new GateName(PackageCopyGuard.GuardName, true),   // row 2136: a job package copied out with no gate pass, logged as 'kor-package-copy'
+            new GateName(AppZipGuard.GuardName, true),
+            new GateName(AskedGuard.GuardName, true),   // the five remote-action rules, logged as 'asked'
+            new GateName(BashGuard.GuardName, true),    // a discard, a hard reset, a walk of the share, logged as 'bash'
             new GateName(CheckStore.Guard, true),
         },
-        ["kor stall"] = new[] { new GateName(StallStore.Guard, true) },
         // the promise and board checks it carried on Stop are cut (D9, Ian 26 Dec #164098)
         ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true), new GateName(WholeGate.GuardName, true) },
         ["kor whole"] = new[] { new GateName(WholeGate.GuardName, true) },
@@ -80,16 +67,14 @@ public static class GateCatalog
         ["kor capture-check"] = new[] { new GateName(Capture.SessionCapture.GuardName, true) },
         // push-back (RULE 2-4, RULE 7, row 2318, RULE 8, RULE 9 and RULE 10; rule 1 cut 27 Dec) refuses once per key; since D9 W8.3 each refusal is logged (record #151939 had it logging nothing)
         ["kor recall --push-back"] = new[] { new GateName(PushBack.GuardName, true), new GateName(PushBack.FreshGuardName, true), new GateName(PushBack.HandoverGuardName, true), new GateName(PushBack.SaidGuardName, true) },
-        ["kor budget"] = new[] { new GateName(BudgetStore.GuardName, true) },
         ["kor launch"] = new[] { new GateName(LaunchMenu.GuardName, true) },
         // IAN'S PLAN step 6: the plan review hook (the port of plan_review_guard.py, which logged as plan_review) and item 6's
         // plan step (row 9657) inside it
-        ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true), new GateName(Plan.PlanStepGate.GuardName, true),
-                                      new GateName(BoardTimeGuard.GuardName, true) },   // a SendMessage's times and ids (board_time_guard.py's message mode)
+        ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true), new GateName(Plan.PlanStepGate.GuardName, true) },
     };
 
     /// <summary>Carriers no hook runs: shown as "not a hook" when only a compiled constant names their gate.</summary>
-    public static readonly IReadOnlySet<string> ByHand = new HashSet<string>(StringComparer.Ordinal) { "kor budget", "kor launch" };
+    public static readonly IReadOnlySet<string> ByHand = new HashSet<string>(StringComparer.Ordinal) { "kor launch" };
 
     /// <summary>One letter per enrolled repo, as GATES-INVENTORY.md writes them (F O D R N B W), and S for StandardDetails (20 Dec 2026).</summary>
     public static readonly IReadOnlyDictionary<string, char> RepoLetters = new Dictionary<string, char>(StringComparer.OrdinalIgnoreCase)

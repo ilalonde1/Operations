@@ -21,10 +21,10 @@ namespace Kor.Operations.Framework.Records;
 /// failing run whose output does not list the failed test by name (a crash, a build error) opens no regression; a pass or
 /// fail in a dirty tree opens and resolves nothing (it is recorded as dirty).
 /// <para>THE RUN'S RESULT (BRIEF-RUN-GATE item 1c, 27 Dec: 2 runs of about 660 since 20 Dec were stored, both by hand with kor testrun
-/// record, because nothing else called it): <see cref="Store"/> writes a finished run to brain.TestRun by itself, so the run gate has
-/// something to read. It needs the TRX file the command's OWN logger wrote: with none, nothing is stored. Whether the result is this
-/// commit's is one check, <see cref="RunProof"/>. NOT STORED, each with its reason: what that check cannot show, a run the gate
-/// cannot match (<see cref="BashGuard.TestCall.Unmatched"/>), a background run that has not finished (it is stored on the session's next command after its TRX
+/// record, because nothing else called it): <see cref="Store"/> writes a finished run to brain.TestRun by itself, for kor testdiff --line
+/// to read. It needs the TRX file the command's OWN logger wrote: with none, nothing is stored. Whether the result is this
+/// commit's is one check, <see cref="RunProof"/>. NOT STORED, each with its reason: what that check cannot show, a run that
+/// cannot be matched (<see cref="RunProof.TestCall"/>), a background run that has not finished (it is stored on the session's next command after its TRX
 /// is there; never, when no command follows in 24 hours or the tree has moved by then; one Claude Code moved to the background counts as
 /// one), a run stopped by its time limit. A share or database fault puts the run back for the next command, three tries in all (a try that failed at the
 /// database leaves its copy of the TRX on the share, with no row).</para>
@@ -62,7 +62,7 @@ public static class TestRunIssues
         {
             var mine = run.ToolUseId == toolUseId;
             if (mine && !returned) { if (!run.Background) run.WentToBackground(); continue; }
-            var calls = BashGuard.TestCalls(run.Command, run.Tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, run.Cwd);
+            var calls = RunProof.TestCalls(run.Command, run.Tool == "PowerShell" ? Shell.PowerShell : Shell.Bash, run.Cwd);
             if (calls is not [{ Unmatched: null } call])
             {
                 if (mine && run.Claim()) { run.Done(); said.Add("not stored: " + (calls is [var one] ? one.Unmatched : "not one dotnet test")); }
@@ -85,7 +85,7 @@ public static class TestRunIssues
         return said;
     }
 
-    private static string One(RunRecords.Kept run, BashGuard.TestCall call, string? trx, string session, Func<Func<ITestBaselineStore, int>, int> write,
+    private static string One(RunRecords.Kept run, RunProof.TestCall call, string? trx, string session, Func<Func<ITestBaselineStore, int>, int> write,
         string? storeRoot, Func<string, TreeState?> tree, Func<string, string, string>? copy, Func<string, string?> versionOf)
     {
         var checkedSha = trx is null ? null : Freshness.FileSha256(trx);
@@ -97,7 +97,7 @@ public static class TestRunIssues
     /// <summary>The TRX the command itself names, written since the run started: the one file its output names; else its --logger's
     /// LogFileName, in its --results-directory when that is a whole path, else in the project's TestResults. Null when there is none, or
     /// more than one. A bare --logger trx whose output was cut or went elsewhere names no file: any run could have written what is there.</summary>
-    internal static string? TrxOf(BashGuard.TestCall call, string? output, DateTimeOffset started)
+    internal static string? TrxOf(RunProof.TestCall call, string? output, DateTimeOffset started)
     {
         // the file system's clock ticks coarsely; the strict times are the ones inside the file (RunProof)
         bool Fresh(string f) => File.Exists(f) && File.GetLastWriteTimeUtc(f) >= started.UtcDateTime.AddSeconds(-2);

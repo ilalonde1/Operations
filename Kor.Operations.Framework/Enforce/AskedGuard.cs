@@ -57,7 +57,7 @@ namespace Kor.Operations.Framework.Enforce;
 public static class AskedGuard
 {
     public const string GuardName = "asked";
-    /// <summary>The kor enforce --only name (joins bash and sql-schema: the personal folders' line runs all three).</summary>
+    /// <summary>The kor enforce --only name (joins bash: the personal folders' line runs both).</summary>
     public const string OnlyName = "asked";
     public const int Lookback = 3;
 

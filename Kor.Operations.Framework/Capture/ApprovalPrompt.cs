@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Kor.Operations.Framework.Capture;
 
 /// <summary>
-/// CoordinatorApproval's typed-prompt predicate, shared by ingestion and historical replay. Covers CLI typed/queued
+/// The typed-prompt predicate of ingestion. Covers CLI typed/queued
 /// text, session, provenance and nonfuture timestamps; no token or age policy here. The observed mid-turn attachment
 /// needs commandMode=prompt, humanTurn=true and explicit human origin (record #133556); suggestion_accepted stays out.
 /// Does not authenticate the OS user or a forged transcript. Same-class miss: a future Claude attachment shape without
@@ -47,18 +47,6 @@ public static class ApprovalPrompt
 
     private static readonly Regex Token = new(@"\AIAN-APPROVED-[A-Z-]+(?:\s+.*)?\z", RegexOptions.CultureInvariant);
     public static bool CarriesToken(string text) => Lines(text).Any(Token.IsMatch);
-
-    /// <summary>Row 9490 (4a), Ian 2 Dec 11:1x "You were supposed to be the new coordinator that took over. This was
-    /// explicit." A typed prompt that names a session's ROLE is kept as an ian-typed row like an approval, so a later
-    /// `kor role set` on that session can see it. An INSTRUCTION, not a mention (review 4523): 'you are / you're /
-    /// you’re / you were ... coordinator' within one clause, 'on standby' / 'on stand-by', 'take(s) / took over',
-    /// 'successor' (review 4525). 'Tell the
-    /// coordinator X' is not kept. The role these name is coordinator. DOES NOT COVER a role given in other words
-    /// ('you lead this now'). Same-class miss: 'you're the boss now'.</summary>
-    public static readonly Regex RoleWords = new(
-        @"\b(?:you(?:['’]re|\s+are|\s+were)\b[^.\n]{0,60}?\bcoordinator\b|on\s+stand-?by\b|(?:takes?|took)\s+over\b|successor\b)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    public static bool NamesRole(string text) => Lines(text).Any(RoleWords.IsMatch);
 
     /// <summary>The existing trimmed-line/fence policy. Quoted lines cannot satisfy even an unanchored CLI pattern.</summary>
     public static IEnumerable<string> Lines(string text)

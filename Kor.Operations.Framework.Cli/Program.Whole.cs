@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Kor.Operations.Framework.Capture;
-using Kor.Operations.Framework.Stall;
+using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Cli;
@@ -40,7 +40,7 @@ public static partial class Program
             var ev = Str(root, "hook_event_name");
             var tool = Str(root, "tool_name");
             var input = root.TryGetProperty("tool_input", out var ti) ? ti : default;
-            var path = StallTranscript.PathFor(Str(root, "transcript_path"), Str(root, "session_id"), Str(root, "agent_id"));
+            var path = Context.ContextTranscript.PathFor(Str(root, "transcript_path"), Str(root, "session_id"), Str(root, "agent_id"));
             var stopActive = root.TryGetProperty("stop_hook_active", out var sa) && sa.ValueKind == JsonValueKind.True;
             var v = WholeDecide(ev, tool, input, path, Str(root, "cwd"), stopActive, enforcement);
             if (v is null || !v.Value.Verdict.Refuse) { if (!hook) output.WriteLine("allow"); return 0; }
@@ -108,8 +108,8 @@ public static partial class Program
             var rule = $"row 2139 {v.Verdict.Rules} at {v.Door.Kind}";
             var matched = BrainStore.Clip(string.Join(" | ", v.Verdict.Named.Select(f => $"L{f.Line} {f.R.Key}")) is { Length: > 0 } n ? n : WholeGate.Clip(WholeGate.Squash(v.Door.Text), 400), 400) ?? "";
             return board is not null
-                ? StallStore.LogGuardRefusal(board, WholeGate.GuardName, rule, session, repo, matched)
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, WholeGate.GuardName, rule, session, repo, matched));
+                ? CheckStore.LogGuardRefusal(board, WholeGate.GuardName, rule, session, repo, matched)
+                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, WholeGate.GuardName, rule, session, repo, matched));
         }
         catch (Exception e) when (e is not OutOfMemoryException) { LogHookError(hookErrorLog, o, e); return null; }
     }

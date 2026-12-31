@@ -47,7 +47,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "budget" or "board" or "baseline" or "testrun" or "lane" or "loop" or "machine" or "ephemeral-reads")
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "board" or "baseline" or "testrun" or "lane" or "loop" or "machine" or "ephemeral-reads")
             && !(o.Positional.FirstOrDefault() == "testdiff" && o.Get("--line") is not null);
         try
         {
@@ -63,7 +63,6 @@ public static partial class Program
                 "fresh" => Fresh(o, stdin, output, hook, db),
                 "recheck" => Recheck(o, output, db),
                 "record" => Record(o, output, error, db, board),
-                "record-claims" => RecordClaims(o, output, db),
                 "memory" => Memory(o, output, db),
                 "capture-start" => CaptureStart(o, stdin, output, hook, db),
                 "capture-check" => CaptureCheck(o, stdin, output, hook, db, hookErrorLog),
@@ -73,10 +72,6 @@ public static partial class Program
                 "start" => StartVerb(o, stdin, output, hook, db, hookErrorLog),
                 "enforce" => EnforceVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "plan-review" => PlanReviewVerb(o, stdin, output, error, hook, board, hookErrorLog),
-                "board-time" => BoardTimeVerb(o, output, error),
-                "commit-scope" => CommitScopeVerb(o, output, error),
-                "sql-schema" => SqlSchemaVerb(o, output, error),
-                "role" => RoleVerb(o, output, db),
                 "approval" => ApprovalVerb(o, output, error, db),
                 "check-add" => CheckAdd(o, output, db),
                 "check-retire" => CheckRetire(o, output, db),
@@ -96,12 +91,10 @@ public static partial class Program
                 "jobs" => JobsVerb(o, output, db),
                 "launch" => LaunchVerb(o, output, error, board, hookErrorLog),
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
-                "stall" => StallVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "context" => ContextVerb(o, stdin, output, hook, board, hookErrorLog),
                 "pretool" => PreToolVerb(o, stdin, output, error, hook, hookErrorLog, db, board),
                 "whole" => WholeVerb(o, stdin, output, hook, board, hookErrorLog),
                 "spend" => SpendVerb(o, output, db),
-                "budget" => BudgetVerb(o, output, board ?? db),
                 "board" => BoardVerb(args, output, error, board),
                 "lane" => LaneVerb(args, output, error, board),
                 "loop" => LoopVerb(args, output, error, db),
@@ -434,7 +427,7 @@ public static partial class Program
         try { return CaptureToolEvent(o, h, output, hook, db); }
         finally
         {
-            // last: a slow copy to the share must not cost the call its event. The run gate's store: this call's test run when it came
+            // last: a slow copy to the share must not cost the call its event. The results' store: this call's test run when it came
             // back, and a background one that has finished since
             if (h.ToolName is "Bash" or "PowerShell")
                 StoreTestRuns(o, h.SessionId, h.ToolUseId, h.BackgroundTaskId is null || h.Error is not null, h.Error is null ? h.Output : (h.Output ?? "") + "\n" + h.Error, output, hook, db, hookErrorLog);
@@ -466,7 +459,7 @@ public static partial class Program
     /// <summary>Its share of capture-tool's 15 s hook limit: the largest TRX of 27 Dec (7 MB) took 5 s to copy to FS01 and 1.6 s to read back.</summary>
     internal static readonly TimeSpan StoreCap = TimeSpan.FromSeconds(11);
 
-    /// <summary>The run gate's store (<see cref="TestRunIssues.Store"/>), within <see cref="StoreCap"/>: stored or not, one line in the hook log says
+    /// <summary>The store of test results (<see cref="TestRunIssues.Store"/>), within <see cref="StoreCap"/>: stored or not, one line in the hook log says
     /// which and why. A failure is logged and costs nothing else. A command with no kept test run reads one small folder.</summary>
     private static void StoreTestRuns(Options o, string? session, string? toolUseId, bool returned, string? text, TextWriter output, bool hook, BrainDb? db, string hookErrorLog)
     {
@@ -554,9 +547,9 @@ public static partial class Program
         try
         {
             string? role = null;
-            if (SessionRoles.ValidSession(session))
-                role = (db is not null ? SessionRoles.Read(db, session!) : BrainDb.Read3s(d => SessionRoles.Read(d, session!)))?.Name;
-            role ??= SessionRoles.DefaultRole(cwd);
+            if (BrainStore.ValidSession(session))
+                role = (db is not null ? BrainStore.RoleOf(db, session!) : BrainDb.Read3s(d => BrainStore.RoleOf(d, session!)))?.Name;
+            role ??= BrainStore.DefaultRole(cwd);
             if (role != "coordinator") return null;
             (int Id, string Name)? Read(BrainDb d)
             {
@@ -679,7 +672,6 @@ public static partial class Program
         error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");
         error.WriteLine("       kor recheck <id> confirm|supersede|withdraw --because \"...\" [--body-file F] [--says D] [--source-path P] [--dir D]");
         error.WriteLine("       kor recheck <id> supersede --by <successor id> --because \"...\"   (row 9725: a run-sourced or unsourced record pointed at its current successor in the same lane)");
-        error.WriteLine("       kor record-claims --since D [--days N] | --current   (row 9725 dry run and sweep, read-only: the records kor record's capability/absence rule would refuse)");
         error.WriteLine("       kor record --module M --kind finding|decision|dead-end|lesson|reference --name N --says D --source git:path[@rev]|run:<event id>|query:SELECT... [--session S] [--body-file F] [--dir D]; a lesson also --check row:N|check:N|<path of its hook, guard, gate or test> (row 1997)");
         error.WriteLine("       kor memory --module M [--last N]");
         error.WriteLine("       kor capture-start|capture-check [--module M] [--hook]   (SessionStart / Stop JSON on stdin)");
@@ -688,8 +680,6 @@ public static partial class Program
         error.WriteLine("       kor check --module M [--issue N] [--resolved] [--kinds test,gate,query] [--timeout S] | kor check --commit-hook [--dir D]");
         error.WriteLine("       kor resolve --issue N --because \"...\"   (a source-checked issue whose file changed)");
         error.WriteLine("       kor enforce --module M --hook   (PreToolUse JSON on stdin; Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit)");
-        error.WriteLine("       kor board-time audit [--owner NAME] | decide <hooks.jsonl> [--w7] | emit <refusals.json> [--projects-dir D] | close-check <file.sql>...   (board_time_guard.py ported: the audit reads only; its hook runs inside kor enforce and kor plan-review; close-check: D9 rule 3 per board close, read-only)");
-        error.WriteLine("       kor role set worker|coordinator --session ID [--because TEXT] | role show --session ID | role replay <transcript.jsonl>   (role history, origin and read-only replay)");
         error.WriteLine("       kor check-add --memory ID --module M|Office --tool Bash[,PowerShell] --pattern P --refuse E [--refuse E2]... --allow A [--allow A2]... --says S");
         error.WriteLine("       kor check-retire <id> --because \"...\" | kor check-test [--module M] [--tool T --command C|--path P [--cwd D]] | kor checks [--module M] [--hits N]");
         error.WriteLine("       kor secret-scan [--explain] [--offsets]   (read-only: ids and counts of brain rows holding a credential value; --offsets adds offset, length and the 40 characters BEFORE each value)");
@@ -709,20 +699,16 @@ public static partial class Program
         error.WriteLine("       kor baseline add --repo R --line L --project P --test NAME --row N --reason TEXT | review ID | retire ID --because TEXT | list --repo R --line L   (see baseline --help)");
         error.WriteLine("       kor machine take|free|show   (database machine ownership; see kor machine --help)");
         error.WriteLine("       kor jobs add|list|show|retire   (row 1793: a module's repeatable jobs, each a C# command, in brain.Job; see kor jobs --help)");
-        error.WriteLine("       kor stall --hook   (PreToolUse JSON on stdin; Bash|PowerShell|WebFetch|mcp__.*: G1 stall guard, board row 1308)");
-        error.WriteLine("       kor stall --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--window-hours H] [--never-records] [--ledger]   (row 1308 dry run: every judged call through G1; --ledger: HARD at two dead ends, row 2251; reads only)");
         error.WriteLine("       kor whole --hook | kor whole --replay <transcript.jsonl|list.txt> [--until LINE] [--quiet] [--enforce all|cut-record]   (row 2139, defaults to cut-record; also accepted by kor context --hook; the replay reads only)");
         error.WriteLine($"       kor context --module M --hook   (PreToolUse every tool, UserPromptSubmit, Stop: G5 context line, board row 1474 - WARN {Context.ContextGuard.N(Context.ContextGuard.WarnTokens)} and every {Context.ContextGuard.N(Context.ContextGuard.WarnStepTokens)} after, STOP {Context.ContextGuard.N(Context.ContextGuard.StopTokens)})");
         error.WriteLine("       kor context --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--auto-compact-window N [--auto-compact-model M]]   (row 1474 dry run; reads only)");
-        error.WriteLine("       kor pretool --check VERB [its arguments] --when MATCHER --within SECONDS [--check ...] --hook   (BRIEF-ONE-PROCESS: the PreToolUse checks enforce|stall|plan-review|context|start-docs|recall in ONE process, each on its own matcher and limit, at once; deny wins, contexts joined)");
+        error.WriteLine("       kor pretool --check VERB [its arguments] --when MATCHER --within SECONDS [--check ...] --hook   (BRIEF-ONE-PROCESS: the PreToolUse checks enforce|plan-review|context|start-docs|recall in ONE process, each on its own matcher and limit, at once; deny wins, contexts joined)");
         error.WriteLine("       kor pretool --event Stop|UserPromptSubmit --check VERB [its arguments] --within SECONDS [--check ...] --hook   (BRIEF-RUN-GATE: the same entry at Stop - capture-check|context|recall - and at the prompt - context|recall; no --when there; every block reason kept)");
         error.WriteLine("       kor pretool --line-for <repo dir> | --rewrite <repo dir> [--write]   (the kor hook lines the one settings list, Enroll/HookList.cs, gives this repo; its settings.json with its kor lines made from that list, printed or written - other lines stay)");
         error.WriteLine("       kor pretool --replay @list.txt|file|dir --cache-dir D [--since ISO] [--until ISO] [--per-file N (15)] [--max N (330)] [--tools T,T] [--repos-root R] [--docs-read] [--allowed N] [--timing] [--out F.jsonl]   (the differential replay, rolled back)");
         error.WriteLine("       kor pretool --replay @list.txt|file|dir --gaps [--since ISO] [--until ISO]   (what a tool call cost in real sessions, per tool)");
         error.WriteLine("       kor statusline --hook   (row 1892: Claude Code's status line command; JSON on stdin; stores the real weekly percent at most once per 5 minutes)");
         error.WriteLine("       kor spend   (G6, board row 1559: the one spend line: the real weekly percent when one is stored, else an estimate; kor context's hooks carry it; warns only)");
-        error.WriteLine("       kor budget check --row N --step kor210-run [--ref tag] [--session id]   (records one spend or refusal; nonzero refuses)");
-        error.WriteLine("       kor budget show --row N   (Budget text, parsed limits, ledger and remainder)");
         error.WriteLine("       " + BoardAddUsage);
         error.WriteLine("       " + ReleaseGate.Usage);
         error.WriteLine("       " + McpDeploy.Usage);

@@ -7,8 +7,10 @@ namespace Kor.Operations.Framework.Enforce;
 
 public static partial class CheckCache
 {
-    // The capture hook needs only an offset. Deserializing RoleSnapshot builds reflection metadata for the
-    // entire role/check graph in every fresh process. Keep the same file/schema without that cold-start cost.
+    // One small file a session ("kor-role-", from when it held the role too): how far its transcript has been read. Written and
+    // read by hand: a serializer's reflection metadata would cost every fresh hook process its cold start.
+    internal static string RolePath(string dir, string session) => Path.Combine(dir, "kor-role-" + session + ".json");
+
     internal static ApprovalStore.Scan? LoadApprovalScan(string dir, string session)
     {
         using var doc = ReadApprovalCache(dir, session);
@@ -42,25 +44,18 @@ public static partial class CheckCache
     {
         try
         {
-            // Reload immediately before saving, as SaveRole's caller did, so a role refresh is retained.
             using var doc = ReadApprovalCache(dir, session);
+            if (doc is null) PruneRoles(dir, session, DateTimeOffset.UtcNow);
             Directory.CreateDirectory(dir);
             var path = RolePath(dir, session);
             var tmp = path + "." + Environment.ProcessId + ".tmp";
-            // Copy validated JSON verbatim, and format just the checkpoint's primitive fields. Reusing the
-            // already-escaped path keeps the JSON writer/encoder's cold initialization off ordinary appends.
-            var json = new StringBuilder("{");
-            if (doc is not null)
-            {
-                foreach (var property in doc.RootElement.EnumerateObject())
-                    if (property.Name is not ("ApprovalScan" or "Checks")) json.Append(property.ToString()).Append(',');
-            }
-            else json.Append("\"ReadAtUtc\":\"0001-01-01T00:00:00+00:00\",\"Role\":null,\"StartFolder\":null,");
+            // Format just the checkpoint's primitive fields. Reusing the already-escaped path keeps the JSON
+            // writer/encoder's cold initialization off ordinary appends.
             var pathJson = doc is not null && doc.RootElement.TryGetProperty("ApprovalScan", out var old)
                 && old.ValueKind == JsonValueKind.Object && old.TryGetProperty("Transcript", out var previous)
                 && previous.ValueKind == JsonValueKind.String && previous.GetString() == scan.Transcript
                 ? previous.GetRawText() : Quote(scan.Transcript);
-            json.Append("\"Checks\":null,\"ApprovalScan\":{\"Transcript\":").Append(pathJson)
+            var json = new StringBuilder("{\"ApprovalScan\":{\"Transcript\":").Append(pathJson)
                 .Append(",\"Length\":").Append(scan.Length.ToString(CultureInfo.InvariantCulture))
                 .Append(",\"LastWriteUtc\":\"").Append(scan.LastWriteUtc.ToString("O", CultureInfo.InvariantCulture))
                 .Append("\",\"Line\":").Append(scan.Line.ToString(CultureInfo.InvariantCulture))
@@ -70,6 +65,20 @@ public static partial class CheckCache
             File.Move(tmp, path, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* same convenience-cache policy */ }
+    }
+
+    private static void PruneRoles(string dir, string current, DateTimeOffset now)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return;
+            var files = new DirectoryInfo(dir).EnumerateFiles("kor-role-*.json", SearchOption.TopDirectoryOnly)
+                .Where(f => f.Name != "kor-role-" + current + ".json")
+                .OrderByDescending(f => f.LastWriteTimeUtc).ToList();
+            for (var i = 0; i < files.Count; i++)
+                if (i >= 127 || now.UtcDateTime - files[i].LastWriteTimeUtc > TimeSpan.FromDays(30)) files[i].Delete();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* bounded best effort; do not alter enforcement */ }
     }
 
     private static string Quote(string? text)

@@ -3,9 +3,9 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.PlanReview;
 using Kor.Operations.Framework.Recall;
-using Kor.Operations.Framework.Stall;
 using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Cli;
@@ -253,8 +253,8 @@ public static partial class Program
             var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
             var matched = v.ProposalSentence ?? v.Reason;
             var rule = PushBack.RuleOf(v.Key);
-            if (board is not null) StallStore.LogGuardRefusal(board, guard, rule, session, repo, matched);
-            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, guard, rule, session, repo, matched));
+            if (board is not null) CheckStore.LogGuardRefusal(board, guard, rule, session, repo, matched);
+            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, guard, rule, session, repo, matched));
         }
         catch (Exception e) { LogHookError(hookErrorLog, o, e); }
     }

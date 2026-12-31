@@ -276,11 +276,6 @@ public static class ReviewRules
         "from it this pass fixes>'. On 9 Dec 31097 each check ran only after a fix pass, so faults came in waves.";
 
     // ---- SendMessage --------------------------------------------------------------------------------------------
-    private static readonly Regex HandoverMsg = new(@"\b(?:new|outgoing|incoming|successor)\s+(?:Framework\s+)?coordinator\b|\(outgoing\b" +
-                                                    @"|\byou\s+can\s+close\b", I, T);
-
-    public static bool CoordinatorHandover(string? msg) => HandoverMsg.IsMatch(msg ?? "");
-
     /// <summary>send_decision: (what, "review") when the exact text owes a GO review, (what, "run-lines") when only the
     /// Proves:/Cheaper proof: lines are owed, else null. trim=false is the rule before 3 Dec (replay only).</summary>
     public static (string What, string Kind)? SendDecision(string msg, string to, string? role, bool trim = true)

@@ -1,38 +1,26 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
 
 namespace Kor.Operations.Framework.Enforce;
 
 /// <summary>
-/// IAN'S PLAN step 6: Operations tools/claude_bash_guard.py ported to C# inside kor enforce - ONLY the rules the keep-or-cut
-/// list kept (Ian's yes #154294, Framework lanes/2026-12-14/KEEP-OR-CUT-14-PY-CHECKS-RESULT.md), each narrowed as judged on
-/// the 179 'bash' refusals since 21 Nov. Every refusal logs to oversight.GuardRefusal under Guard 'bash' with the Python
-/// rule's first sentence as its Rule, so the history stays comparable.
-/// <list type="bullet">
-/// <item>KEPT WHOLE: W8 tree busy (<see cref="TreeBusy"/>, with the run records), a publish/deploy script piped
-/// (<see cref="PublishPipe"/>), the unfiltered App EngineeringTools.Tests suite (<see cref="AppHang"/>), pipefail (office
-/// rule 13, as the Python; restored 14 Dec, <see cref="PipedBuild"/>).</item>
-/// <item>NARROWED: heredoc (only a \\host share path in an UNQUOTED heredoc, <see cref="Heredoc"/>); share walks (only unbounded walks of big or shallow
-/// trees, <see cref="ShareWalk"/>); discard (only paths not the session's own in a shared checkout, <see cref="Discard"/>);
-/// hard reset (a clean agent worktree passes, <see cref="HardReset"/>); slow Core test (a class filter passes,
-/// <see cref="SlowCore"/>).</item>
-/// <item>WIDENED 27 Dec into the run gate: full App suite, now every whole test run (<see cref="AppSuite"/>, BashGuard.RunGate.cs).</item>
-/// <item>ADDED 25 Dec (row 9645): a wait loop with no time limit (<see cref="WaitLoop"/>) - no brain.Check pattern can see a
-/// loop and its sleep together, since a pattern sees one segment.</item>
-/// <item>NOT HERE: SQL client with no timeout and kill by name are brain.Check rows (kor check-add); python -c backslashes
-/// is retired (the no-inline-Python guard refuses python -c outright).</item>
-/// </list>
+/// Three commands that destroy work or walk the share, refused inside kor enforce (Ian, 30 Dec 2026, #168665: one short list of
+/// commands never allowed): a recursive walk of a network share (<see cref="ShareWalk"/>), a discard of uncommitted work that is not
+/// the session's own (<see cref="Discard"/>), and git reset --hard / git clean (<see cref="HardReset"/>). Each refusal logs to
+/// oversight.GuardRefusal under Guard 'bash' with its reason's first sentence as its Rule. A SQL client with no timeout and a kill
+/// by name are brain.Check rows (kor check-add), not here.
 /// Each rule's own summary says what it checks, what it does not, and a same-class fault it would miss.
 /// </summary>
-public static partial class BashGuard
+public static class BashGuard
 {
     public const string GuardName = "bash";
 
     /// <summary>What the hook knows about the call besides its command.</summary>
-    public sealed record Context(string? Cwd, string? Session, string? TranscriptPath, RunRecords? Runs = null, RunGate? Gate = null);
+    public sealed record Context(string? Cwd, string? Session, string? TranscriptPath);
 
-    /// <summary>A refusal: the rule (the Python rule's first sentence), the full reason, and what to log as Matched.</summary>
+    /// <summary>A refusal: the rule (the reason's first sentence), the full reason, and what to log as Matched.</summary>
     public sealed record Refusal(string Rule, string Reason, string Matched);
 
     private static readonly TimeSpan Rx = TimeSpan.FromSeconds(1);
@@ -46,18 +34,10 @@ public static partial class BashGuard
         var pieces = Pieces(command, shell);
         return ShareWalk(command, shell)
                ?? Discard(command, shell, pieces, ctx)
-               ?? HardReset(command, shell, pieces, ctx)
-               ?? (shell == Shell.Bash ? Heredoc(command) : null)
-               ?? PipedBuild(command, shell, pieces)
-               ?? PublishPipe(command, shell, pieces)
-               ?? TreeBusy(command, shell, pieces, ctx)
-               ?? AppHang(command, pieces)
-               ?? SlowCore(command, shell, pieces, ctx)
-               ?? AppSuite(command, shell, pieces, ctx)   // after the two that say a run cannot work at all
-               ?? WaitLoop(command, shell, pieces);
+               ?? HardReset(command, shell, pieces, ctx);
     }
 
-    /// <summary>Python's guard_log rule name: the reason up to its first ". ", at most 200 characters.</summary>
+    /// <summary>The logged rule name: the reason up to its first ". ", at most 200 characters.</summary>
     public static string RuleOf(string reason)
     {
         var i = reason.IndexOf(". ", StringComparison.Ordinal);
@@ -157,29 +137,6 @@ public static partial class BashGuard
         return n.EndsWith(".exe", StringComparison.Ordinal) ? n[..^4] : n;
     }
 
-    /// <summary>Per character: inside a single-quoted string (bash '...' or PowerShell '...').</summary>
-    internal static bool[] SingleQuoted(string s, Shell shell)
-    {
-        var mask = new bool[s.Length];
-        char q = '\0';
-        for (var i = 0; i < s.Length; i++)
-        {
-            var ch = s[i];
-            if (q == '\0')
-            {
-                if (shell == Shell.Bash && ch == '\\') { i++; continue; }
-                if (shell == Shell.PowerShell && ch == '`') { i++; continue; }
-                if (ch is '\'' or '"') q = ch;
-                continue;
-            }
-            if (q == '\'') { if (ch == '\'') q = '\0'; else mask[i] = true; continue; }
-            if (shell == Shell.Bash && ch == '\\') { i++; continue; }
-            if (shell == Shell.PowerShell && ch == '`') { i++; continue; }
-            if (ch == '"') q = '\0';
-        }
-        return mask;
-    }
-
     private static readonly Regex ChangeDir = new(@"\A(?:cd|Set-Location|sl|pushd|chdir)(?:\s+-(?:Path|LiteralPath))?\s+(?<d>.+?)\s*\z", I, Rx);
 
     /// <summary>The folder a piece runs in: the hook's cwd moved by every cd / Set-Location / pushd piece before it.</summary>
@@ -200,18 +157,8 @@ public static partial class BashGuard
 
     private static bool Rooted(string p) => Regex.IsMatch(p, @"\A(?:[A-Za-z]:|/[A-Za-z]/|/[A-Za-z]\z|\\\\|//|~)", RegexOptions.None, Rx);
 
-    /// <summary>Whether a folder's git root is a linked worktree (its .git is a FILE): the discard rule's test, and R4's.</summary>
+    /// <summary>Whether a folder's git root is a linked worktree (its .git is a FILE): the discard rule's test.</summary>
     internal static bool InWorktree(string? path) => GitRoot(path) is { } root && File.Exists(Path.Combine(root, ".git"));
-
-    /// <summary>Row 10824 (commit-proof R4): whether a folder is in a SHARED main checkout - it exists and its git root holds a .git
-    /// FOLDER. Not one: a linked worktree (<see cref="InWorktree"/>), a folder under no git root, and a folder that does not exist
-    /// (a removed worktree, or one never made: the command fails there or runs elsewhere). A separate full clone counts as shared.</summary>
-    internal static bool SharedCheckout(string? path)
-    {
-        if (string.IsNullOrEmpty(path) || GitRoot(path) is not { } root || File.Exists(Path.Combine(root, ".git"))) return false;
-        try { return Directory.Exists(Path.GetFullPath(Win(path))) && Directory.Exists(Path.Combine(root, ".git")); }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException) { return false; }
-    }
 
     /// <summary>The git root above a folder (a .git folder, or the .git FILE of a worktree), or null.</summary>
     internal static string? GitRoot(string? path)
@@ -259,8 +206,7 @@ public static partial class BashGuard
     /// Get-ChildItem -Depth, robocopy /LEV: of 3 or less; du is never bounded), when the UNC path is under kor-runner or Users,
     /// or is 4 or fewer levels below the host (share name counted: \\Kor-fs01\E$\IT\archive is 3).
     /// DOES NOT: see a walk inside a script file, through a variable or a mapped drive letter, or .NET EnumerateFiles; know
-    /// a folder's real size (a shallow small folder is refused - 11811, judged wrong, stays refused; a deep big one passes).
-    /// The Python os.walk branch is dropped: inline Python is refused outright by the no-inline-Python guard.
+    /// a folder's real size (a shallow small folder is refused - 11811, judged wrong, stays refused; a deep big one passes). Nor an os.walk in inline Python.
     /// SAME-CLASS MISS: Get-ChildItem -Recurse of \\host\share\a\b\c\big (5 levels, not under kor-runner) walks it whole.
     /// </summary>
     internal static Refusal? ShareWalk(string command, Shell shell)
@@ -506,165 +452,84 @@ public static partial class BashGuard
         return true;
     }
 
-    // ---- 4. a share path inside an unquoted heredoc ---------------------------------------------------------------------
+    // ---- the discard rule's "the session's own" -------------------------------------------------------------------------
 
-    public const string HeredocReason =
-        "A backslash escape inside a heredoc that Python (or bash, for an unquoted delimiter) will change. Repo rule 7: this " +
-        "heredoc's delimiter is UNQUOTED, so bash collapses the \\\\ of a share path (\\\\host\\share) to one backslash and the " +
-        "file gets \\host\\share (a lost UNC prefix, 16577, 17167). Quote the delimiter (<<'EOF') if nothing in the body needs " +
-        "expanding, or write the file with the Write tool.";
-
-    private static readonly Regex HeredocHeader = new(
-        @"(?<!<)<<(?!<)(?<dash>-?)[ \t]*(?<q>['""]?)(?<bs>\\?)(?<tag>[A-Za-z_][\w.-]*)\k<q>", RegexOptions.CultureInvariant, Rx);
-    // a share path starts a word (after a space, a quote, ( = , ; > | or a backtick, or a line start): `parkade\\diag`,
-    // `$S\\final`, `kor\\Administrator` and `C:\\VIsual` (17091) are paths doubled on purpose (judged wrong); then exactly
-    // two backslashes (a doubled \\\\ is the writer's own fix), a host name, and a backslash or a word end
-    private static readonly Regex UncInBody = new(@"(?<=^|[\s'""(=,;>|`])\\\\(?!\\)(?:[A-Za-z][\w.$-]{2,}|\d+\.\d+\.[\d.]+)(?:\\|(?![\w.$-]))", RegexOptions.Multiline | RegexOptions.CultureInvariant, Rx);
-
-    /// <summary>
-    /// NARROWED 14 Dec (judged 5 R / 28 W since 21 Nov): 4 of the rights were an UNQUOTED heredoc whose body held \\host\share,
-    /// which bash collapses to \host\share; the 5th (11839) was Python source on stdin, which the no-inline-Python guard now
-    /// refuses outright. 25 of the wrongs were deliberate escapes (doubled backslashes giving the intended one, \n, \').
-    /// CHECKS: every bash heredoc header (&lt;&lt; or &lt;&lt;-, not &lt;&lt;&lt;, not inside quotes) whose delimiter is unquoted (no quote
-    /// or backslash), and its body up to the delimiter line: exactly two backslashes then a host name (3+ characters or an
-    /// IP) - \\KOR-FS01\E$ or \\Kor-fs01. ALLOWS: a quoted delimiter (bytes land verbatim), four backslashes (the writer's own
-    /// doubling), any other escape. DOES NOT: look at Python string escapes at all (inline Python is refused elsewhere), C#
-    /// regexes, \P, \03 or \b in a Windows path; PowerShell here-strings (they do not collapse).
-    /// SAME-CLASS MISS: an unquoted heredoc writing C:\new\table becomes C:<newline>ew... - not looked for.
-    /// </summary>
-    internal static Refusal? Heredoc(string command)
+    internal static string Combine(string b, string p)
     {
-        var text = command.Replace("\r", "");
-        var quoted = SingleQuoted(text, Shell.Bash);
-        var dq = DoubleQuoted(text);
-        var cursor = 0;
-        foreach (Match h in HeredocHeader.Matches(text))
+        try { return Path.GetFullPath(Path.Combine(Win(b), p)); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return p; }
+    }
+
+    /// <summary>What this session edited before the current call, read from its own transcript (null = unreadable).</summary>
+    internal sealed class Own
+    {
+        public readonly List<string> Files = new();
+        public readonly List<string> Writes = new();
+
+        public bool Contains(string path, string? root, string? dir)
         {
-            if (h.Index < cursor || quoted[h.Index] || dq[h.Index]) continue;
-            var lineEnd = text.IndexOf('\n', h.Index);
-            if (lineEnd < 0) break;
-            var start = Math.Max(cursor, lineEnd + 1);
-            var tag = h.Groups["tag"].Value;
-            var end = Regex.Match(text[start..], @"(?m)^" + (h.Groups["dash"].Value == "-" ? @"\t*" : "") + Regex.Escape(tag) + @"[ \t]*$", RegexOptions.None, Rx);
-            var stop = end.Success ? start + end.Index : text.Length;
-            cursor = end.Success ? start + end.Index + end.Length : text.Length;
-            var unquoted = h.Groups["q"].Value.Length == 0 && h.Groups["bs"].Value.Length == 0;
-            if (unquoted && UncInBody.Match(text[start..stop]) is { Success: true } u)
-                return Refuse(HeredocReason, $"<<{tag} body: ...{text.Substring(Math.Max(start, start + u.Index - 60), Math.Min(140, stop - Math.Max(start, start + u.Index - 60)))}...");
+            var p = Norm(path);
+            var full = Norm(Combine(dir ?? root ?? "C:/", Win(path)));
+            if (Files.Any(f => f == full || f.EndsWith("/" + p.TrimStart('.', '/'), StringComparison.Ordinal))) return true;
+            return Writes.Any(w => w.Contains(p.TrimStart('.', '/'), StringComparison.Ordinal));
         }
-        return null;
+
+        internal static string Norm(string s) => s.Replace('\\', '/').ToLowerInvariant();
     }
 
-    private static bool[] DoubleQuoted(string s)
+    private static readonly Regex WriteMarker = new(
+        @"\bsed\s+(?:-\w+\s+)*-i|Set-Content|Out-File|Add-Content|(?<![\d&<-])>{1,2}\s*[^\s&]|\bcp\s|\bmv\s|Copy-Item|Move-Item|\bgit\s+(?:apply|am|stash\s+(?:pop|apply)|cherry-pick|merge|checkout\s+[^-\s]\S*\s+--)|\bpatch\b",
+        I, Rx);
+
+    internal static Own? OwnPaths(string? transcript, string command)
     {
-        var mask = new bool[s.Length];
-        char q = '\0';
-        for (var i = 0; i < s.Length; i++)
-        {
-            var ch = s[i];
-            if (q == '\0') { if (ch == '\\') { i++; continue; } if (ch is '\'' or '"') q = ch; continue; }
-            if (q == '\'') { if (ch == '\'') q = '\0'; continue; }
-            if (ch == '\\') { mask[i] = true; if (i + 1 < s.Length) mask[++i] = true; continue; }
-            if (ch == '"') q = '\0'; else mask[i] = true;
-        }
-        return mask;
-    }
-
-    // ---- test runs: the App suite, the hanging App suite, the slow Core suite ---------------------------------------------
-
-    private static readonly Regex DotnetCall = new(@"\A[""']?(?:[^\s""']*[\\/])?dotnet(?:\.exe)?[""']?\s+(?<verb>build|test|publish)\b", I, Rx);
-
-    /// <summary>Whether the command runs a dotnet build/test/publish in command position (the run records remember it).</summary>
-    public static bool RunsDotnet(string command, string tool) =>
-        Pieces(command, tool == "PowerShell" ? Shell.PowerShell : Shell.Bash).Any(p => IsDotnet(p.Head, out _));
-
-    internal static bool IsDotnet(string head, out string verb)
-    {
-        var m = DotnetCall.Match(head);
-        verb = m.Success ? m.Groups["verb"].Value.ToLowerInvariant() : "";
-        return m.Success;
-    }
-
-    public const string AppHangReason =
-        "The unfiltered App EngineeringTools.Tests suite hangs headless (297 s on 2026-10-19, testhost alive, no progress). Run it " +
-        "filtered: --filter \"FullyQualifiedName~PdfToSafe\" --blame-hang-timeout 120s.";
-
-    /// <summary>KEPT WHOLE (judged 2 R / 0 W): a top-level dotnet test of EngineeringTools.Tests.csproj or App/EngineeringTools.Tests
-    /// with no --filter anywhere in the command. DOES NOT: re-measure the hang (it rests on the 19 Oct measurement).</summary>
-    internal static Refusal? AppHang(string command, List<Piece> pieces)
-    {
-        if (Regex.IsMatch(command, @"--filter\b", RegexOptions.None, Rx)) return null;
-        foreach (var p in pieces)
-            if (IsDotnet(p.Head, out var v) && v == "test" &&
-                Regex.IsMatch(p.Head, @"EngineeringTools\.Tests\.csproj|App[\\/]EngineeringTools\.Tests", RegexOptions.None, Rx))
-                return Refuse(AppHangReason, p.Head);
-        return null;
-    }
-
-    public const string SlowCoreReason = "A slow Core test run whose inputs are not there - it would run for minutes and then refuse";
-
-    private static readonly string[] StickJobs = { "31130-01", "31138-01", "31168-01", "31065-01", "31202-01" };
-
-    /// <summary>
-    /// NARROWED 14 Dec (judged 0 R / 8 W since 21 Nov: every one a filter of one to a few classes that needs none of the
-    /// drawings). CHECKS: a top-level dotnet test of EngineeringTools.Core.Tests with neither Speed!=Slow nor a class filter
-    /// (--filter naming FullyQualifiedName / ClassName / Name / DisplayName with = or ~) nor a deliberate run whose result is
-    /// kept (--logger / --results-directory: 16127, a base run to a trx, judged wrong), then every input
-    /// SixSetsBuildAsBankedTests.cs names - read from the tree the run is FOR (its git root), no longer a sibling folder of the
-    /// Operations checkout - as its local mirror copy, and the five stick-file PDFs. Refuses when any is missing (or the test
-    /// file cannot be read: fail closed, as before). DOES NOT: check the share (only the local mirror); see inputs of other slow
-    /// tests. A filter naming SixSetsBuildAsBanked itself is still checked (review 5269). SAME-CLASS MISS: a filter naming
-    /// another slow class runs without the check.
-    /// </summary>
-    internal static Refusal? SlowCore(string command, Shell shell, List<Piece> pieces, Context ctx)
-    {
-        for (var k = 0; k < pieces.Count; k++)
-        {
-            var p = pieces[k];
-            if (!IsDotnet(p.Head, out var v) || v != "test" || !p.Head.Contains("EngineeringTools.Core.Tests", StringComparison.Ordinal)) continue;
-            if (p.Head.Contains("Speed!=Slow", StringComparison.Ordinal)) continue;
-            if (Regex.IsMatch(p.Head, @"--filter\s+[""']?[^""'\s]*\b(?:FullyQualifiedName|ClassName|Name|DisplayName)[~=]", RegexOptions.None, Rx)
-                && !p.Head.Contains("SixSetsBuildAsBanked", StringComparison.Ordinal)) continue;   // the slow class itself still checks (review 5269)
-            // a deliberate full run whose result is kept (16127: a base run to a trx, judged wrong)
-            if (Regex.IsMatch(p.Head, @"--logger\b|--results-directory\b", RegexOptions.None, Rx)) continue;
-            var root = BuildRoot(command, shell, ctx.Cwd);
-            var missing = MissingSlowInputs(root);
-            if (missing.Count > 0)
-                return Refuse(SlowCoreReason + ". Missing:\n  " + string.Join("\n  ", missing) + "\nFind where each went, mend the path in " +
-                              "SixSetsBuildAsBankedTests.cs or restore the mirror, then run. (Rule 8, 2026-10-19.) A class filter " +
-                              "(--filter \"FullyQualifiedName~X\") or Speed!=Slow passes.", p.Head);
-        }
-        return null;
-    }
-
-    /// <summary>Every input the slow gates read that is not where they will look (DrawingMirror.LocalCopyOf), [] when all are.</summary>
-    internal static List<string> MissingSlowInputs(string? root)
-    {
-        var missing = new List<string>();
-        var sixSets = Path.Combine(root ?? Path.Combine(Path.GetTempPath(), "no-tree"), "Kor.Operations.EngineeringTools.Core.Tests", "Intake", "SixSetsBuildAsBankedTests.cs");
+        if (string.IsNullOrEmpty(transcript) || !File.Exists(transcript)) return null;
+        var own = new Own();
+        var writeIds = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            var text = File.ReadAllText(sixSets);
-            foreach (Match m in Regex.Matches(text, @"@""(\\\\Kor-fs01[^""]+\.pdf)""", RegexOptions.None, Rx))
+            using var fs = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var r = new StreamReader(fs);
+            string? line;
+            while ((line = r.ReadLine()) is not null)
             {
-                var local = MirrorCopyOf(m.Groups[1].Value);
-                if (!File.Exists(local)) missing.Add(local);
+                // the output of the session's own write command names what it wrote (git apply's "Checking patch <path>", 16425)
+                if (writeIds.Count > 0 && line.Contains("\"tool_result\"", StringComparison.Ordinal) && writeIds.Any(id => line.Contains(id, StringComparison.Ordinal)))
+                {
+                    own.Writes.Add(Own.Norm(line));
+                    continue;
+                }
+                if (!line.Contains("\"tool_use\"", StringComparison.Ordinal)) continue;
+                JsonDocument doc;
+                try { doc = JsonDocument.Parse(line); }
+                catch (JsonException) { continue; }
+                using (doc)
+                {
+                    if (!doc.RootElement.TryGetProperty("message", out var msg) || msg.ValueKind != JsonValueKind.Object
+                        || !msg.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var c in content.EnumerateArray())
+                    {
+                        if (c.ValueKind != JsonValueKind.Object || !c.TryGetProperty("type", out var ty) || ty.GetString() != "tool_use") continue;
+                        if (!c.TryGetProperty("input", out var input) || input.ValueKind != JsonValueKind.Object) continue;
+                        var name = c.TryGetProperty("name", out var n) ? n.GetString() : null;
+                        if (name is "Bash" or "PowerShell" && input.TryGetProperty("command", out var cmd) && cmd.ValueKind == JsonValueKind.String)
+                        {
+                            var s = cmd.GetString()!;
+                            if (s == command) return own;   // this call: only what came before it counts
+                            if (WriteMarker.IsMatch(s))
+                            {
+                                own.Writes.Add(Own.Norm(s));
+                                if (c.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } tid) writeIds.Add(tid);
+                            }
+                        }
+                        else if (name is "Edit" or "Write" or "MultiEdit" or "NotebookEdit"
+                                 && (input.TryGetProperty("file_path", out var fp) || input.TryGetProperty("notebook_path", out fp)) && fp.ValueKind == JsonValueKind.String)
+                            own.Files.Add(Own.Norm(fp.GetString()!));
+                    }
+                }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { missing.Add(sixSets); }
-        var mirror = Environment.GetEnvironmentVariable("KOR_GUARD_STICKFILES") is { Length: > 0 } s ? s
-            : Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "", "Temp", "kor-drawings", "stickfiles");
-        foreach (var job in StickJobs)
-            if (!File.Exists(Path.Combine(mirror, job + ".pdf"))) missing.Add(Path.Combine(mirror, job + ".pdf"));
-        return missing;
-    }
-
-    /// <summary>DrawingMirror.LocalCopyOf: %TEMP%\kor-drawings\&lt;SHA1(lower(dir))[:16] hex&gt;\&lt;file name&gt;.</summary>
-    internal static string MirrorCopyOf(string remote)
-    {
-        var i = remote.LastIndexOf('\\');
-        var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(Encoding.UTF8.GetBytes(remote[..i].ToLowerInvariant())))[..16];
-        var root = Environment.GetEnvironmentVariable("KOR_GUARD_MIRROR_ROOT") is { Length: > 0 } r ? r : Path.Combine(Path.GetTempPath(), "kor-drawings");
-        return Path.Combine(root, key, remote[(i + 1)..]);
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        return own;
     }
 }

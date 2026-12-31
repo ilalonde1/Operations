@@ -17,7 +17,8 @@ public static partial class Program
     // ---- kor enforce --hook -------------------------------------------------------------------------------------------
     /// <summary>
     /// PreToolUse. Reads the hook JSON (tool_name, tool_input.command | file_path, cwd, session_id). (Agent, Task and SendMessage
-    /// are kor plan-review's, Program.PlanReview.cs.) The first live check for
+    /// are kor plan-review's, Program.PlanReview.cs.) The app zip (<see cref="AppZipGuard"/>), an action on another machine
+    /// (<see cref="AskedGuard"/>) and the three commands of <see cref="BashGuard"/> are judged first; then the first live check for
     /// this module or Office whose known answers pass and whose pattern matches -> the deny JSON naming brain.Check #id and
     /// brain.Memory #id, and ONE oversight.GuardRefusal row (Board login; Matched through SecretGuard). A check failing its
     /// known answers is skipped and said in the hook error log. Bad input, another tool, no DB and no cache -> allow
@@ -25,14 +26,11 @@ public static partial class Program
     /// </summary>
     private static int EnforceVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
-        if (o.Get("--emit-bash-replay") is { } rowsFile)
-            return EmitBashReplay(rowsFile, o.Get("--projects-dir"), o.Get("--timeouts") is not null, output, Console.Error,
-                                  o.Get("--loops") is not null, o.Get("--since"));
-        if (o.Get("--run-gate-replay") is { } runs1) return RunGateReplay(runs1, o, output);
+        if (o.Get("--emit-bash-replay") is { } rowsFile) return EmitBashReplay(rowsFile, o.Get("--projects-dir"), output, Console.Error);
         var module = o.Get("--module") ?? throw new ArgumentException("enforce needs --module <lane>");
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
-        string? tool, input, cwd, session, scratch, agent, transcript, toolUseId, hookEvent;
+        string? tool, input, cwd, session, transcript, toolUseId, hookEvent;
         JsonElement? toolInput = null;
         try
         {
@@ -42,8 +40,6 @@ public static partial class Program
             tool = Str(root, "tool_name");
             cwd = Str(root, "cwd");
             session = Str(root, "session_id");
-            scratch = Str(root, "scratchpad_dir");
-            agent = Str(root, "agent_id");
             transcript = Str(root, "transcript_path");
             toolUseId = Str(root, "tool_use_id");
             hookEvent = Str(root, "hook_event_name");
@@ -55,150 +51,34 @@ public static partial class Program
             }
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
-        void LogBt(Exception e) => LogHookError(hookErrorLog, o, e);
-        // --only takes a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample, kor-install, commit-proof); a name it does not know is ignored
-        var only = OnlyNames(o);
-        // board_time_guard.py's port (IAN'S PLAN step 6): a SendMessage reaches kor enforce only where no kor plan-review line
-        // judges it (its matcher widened there); --only board-time runs this guard alone (the replay)
-        if (tool == "SendMessage" || only.Contains("board-time"))
-        {
-            using var whole = JsonDocument.Parse(raw);
-            if (!BoardTimeRefusal(o, whole.RootElement, output, hook, board, LogBt) && !hook) output.WriteLine("allow: the board time guard allows");
-            return 0;
-        }
         if (tool is null || !Rules.Enforced(tool) || string.IsNullOrEmpty(input))
         {
             if (!hook) output.WriteLine($"allow: tool {tool ?? "-"} is not enforced or has no {(tool is null ? "input" : Rules.InputFieldOf(tool))}");
             return 0;
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
-        // commit_scope_guard.py's port (IAN'S PLAN step 6): --only commit-scope runs this guard alone (the replay)
-        if (only.Contains("commit-scope"))
-        {
-            if (!CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log) && !hook)
-                output.WriteLine("allow: the commit scope guard allows");
-            return 0;
-        }
-        // claude_run_sample_guard.py's port (IAN'S PLAN step 6): --only run-sample runs this guard alone (the replay)
-        if (only.Contains(RunSampleGuard.OnlyName))
-        {
-            if (!RunSampleRefusal(o, tool, toolInput, cwd, session, transcript, hookEvent, output, hook, db, board, Log) && !hook)
-                output.WriteLine("allow: the run-sample guard allows");
-            return 0;
-        }
-        // --only kor-install runs the kor install guard alone (the replay)
-        if (only.Contains(KorInstallGuard.OnlyName))
-        {
-            if (!KorInstallRefusal(o, tool, input, cwd, session, hookEvent, output, hook, board, Log) && !hook)
-                output.WriteLine("allow: the kor install guard allows");
-            return 0;
-        }
-        // commit_proof_guard.py's port (IAN'S PLAN step 6): --only commit-proof runs this guard alone (the replay)
-        if (only.Contains(CommitProofGuard.OnlyName))
-        {
-            if (!CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log, Stall.StallTranscript.PathFor(transcript, session, agent)) && !hook)
-                output.WriteLine("allow: the commit proof guard allows");
-            return 0;
-        }
-        // --only bash / sql-schema / asked, or any of them together: those guards alone (the replays; the personal folders' line runs
-        // bash,sql-schema,asked); every other guard and check is skipped
-        var onlyBash = only.Contains("bash") || only.Contains(SqlSchemaGuard.OnlyName) || only.Contains(AskedGuard.OnlyName);
-        string? pythonWarning = null, scratchWarning = null, budgetWarning = null, closeWarning = null;
-        if (!onlyBash)
-        {
-            if (RunSampleRefusal(o, tool, toolInput, cwd, session, transcript, hookEvent, output, hook, db, board, Log)) return 0;
-            if (KorInstallRefusal(o, tool, input, cwd, session, hookEvent, output, hook, board, Log)) return 0;
-            if (CommitProofRefusal(o, module, tool, input, cwd, session, hookEvent, output, hook, board, Log, Stall.StallTranscript.PathFor(transcript, session, agent))) return 0;
-            if (DrafterPythonRefusal(o, module, tool, input, cwd, session, scratch, output, hook, board, Log, out pythonWarning, db, transcript)) return 0;
-            if (AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
-            if (PackageCopyRefusal(o, tool, input, cwd, session, transcript, hookEvent, output, hook, db, board, Log, w => closeWarning = closeWarning is null ? w : closeWarning + "\n" + w)) return 0;
-            if (NetopsScratchRefusal(tool, input, cwd, session, scratch, output, hook, board, Log, out scratchWarning)) return 0;
-            if (SqlBudgetRefusal(o, tool, input, cwd, session, output, hook, board, Log, out budgetWarning, db, transcript)) return 0;
-        }
-        // claude_sql_schema_guard.py's port (IAN'S PLAN step 6), narrowed to SQL that runs
-        if ((!onlyBash || only.Contains(SqlSchemaGuard.OnlyName))
-            && SqlSchemaRefusal(o, tool, input, cwd, session, transcript, agent, hookEvent, output, hook, board, Log)) return 0;
-        // claude_asked_guard.py's port (IAN'S PLAN step 6): an action on another machine Ian did not ask for
-        if ((!onlyBash || only.Contains(AskedGuard.OnlyName)) && tool is "Bash" or "PowerShell"
-            && AskedRefusal(o, tool, input, cwd, session, transcript, hookEvent, output, hook, board, Log)) return 0;
-        // claude_bash_guard.py's kept rules (IAN'S PLAN step 6); its run records are read once per Bash/PowerShell call
-        var runs = tool is "Bash" or "PowerShell" ? new RunRecords(session, cwd, dir: TestRunsDir.Value) : null;
-        // the run gate (BRIEF-RUN-GATE item 1): the tree and the stored results, read only for a dotnet test
-        var gate = runs is null ? null : new RunGate(TreeState.Read, (repo, sha, project, filter) =>
-        {
-            Proof.RecordedTestRun? Read(BrainDb d) => new Proof.SqlTestBaselineStore(d).LatestFullRun(repo, sha, project, filter, completeOnly: true);
-            return db is not null ? Read(db) : BrainDb.Read3s(Read);
-        });
-        // Delay hook context until every guard allows. A later denial drops the warnings and owns the sole JSON object.
-        // Every allow context is joined here before it is serialized (row 9647's widened-Python warning, row 1793's
-        // netops-scratch warning, the budget warning, W8's overdue-run warning); rule 7's description fill rides along as
-        // updatedInput (the whole input, no permissionDecision: the normal permission flow).
+        // --only bash,asked: those guards alone (the personal folders' line, the replays); a name it does not know runs nothing
+        var only = (o.Get("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(n => n is "bash" or AskedGuard.OnlyName).ToHashSet(StringComparer.Ordinal);
+        var all = o.Get("--only") is null;
         void Allow(string message)
         {
-            var (fill, overdue) = BashAllow(tool, input, toolInput, cwd, runs, Log, toolUseId, gate?.Before);
-            if (gate?.Note is { } note) overdue = overdue is null ? note : overdue + "\n" + note;
-            // the first-edit warning is worked out only here, so a call another guard denies spends no first-edit check
-            // (a fixture with no hook_event_name, as kor's tests and replays send, spends no record and runs no git)
-            var dirty = onlyBash || string.IsNullOrEmpty(hookEvent) ? null : CommitScopeWarning(o, tool, toolInput, cwd, session, transcript, toolUseId);
-            if (!hook && dirty is not null) output.WriteLine("additionalContext: " + dirty);
-            if (!hook && closeWarning is not null) output.WriteLine("additionalContext: " + closeWarning);
-            var context = string.Join("\n", new[] { pythonWarning, scratchWarning, budgetWarning, closeWarning, overdue, dirty }.Where(w => w is not null));
-            if (!hook)
-            {
-                output.WriteLine(message);
-                if (fill is not null) output.WriteLine("updatedInput: " + fill.ToJsonString());
-                if (overdue is not null) output.WriteLine("additionalContext: " + overdue);
-                return;
-            }
-            if (context.Length == 0 && fill is null) return;
-            var hso = new JsonObject { ["hookEventName"] = "PreToolUse" };
-            if (fill is not null) hso["updatedInput"] = fill;
-            if (context.Length > 0) hso["additionalContext"] = context;
-            output.WriteLine(new JsonObject { ["hookSpecificOutput"] = hso }.ToJsonString());
+            RememberTestRun(tool, input, toolInput, cwd, session, toolUseId, Log);
+            if (!hook) output.WriteLine(message);
         }
-        if (!onlyBash && SqlWriteCutRefusal(tool, input, cwd, session, output, hook, board, Log)) return 0;
-        if (!onlyBash && BoardTimeGuard.Judges(tool))
+        if (all && AppZipRefusal(o, tool, input, cwd, session, output, hook, board, Log, db, transcript)) return 0;
+        // an action on another machine Ian did not ask for
+        if ((all || only.Contains(AskedGuard.OnlyName)) && tool is "Bash" or "PowerShell"
+            && AskedRefusal(o, tool, input, cwd, session, transcript, hookEvent, output, hook, board, Log)) return 0;
+        if ((all || only.Contains("bash")) && BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log)) return 0;
+        if (!all)
         {
-            using var whole = JsonDocument.Parse(raw);
-            if (BoardTimeRefusal(o, whole.RootElement, output, hook, board, Log, w => closeWarning = closeWarning is null ? w : closeWarning + "\n" + w)) return 0;
-        }
-        if (!onlyBash && CommitScopeRefusal(o, tool, input, cwd, session, transcript, agent, toolUseId, hookEvent, output, hook, board, Log)) return 0;
-        if ((!onlyBash || only.Contains("bash")) && BashRefusal(o, tool, input, cwd, session, transcript, output, hook, board, Log, runs, gate)) return 0;
-        if (onlyBash)
-        {
-            var names = only.Where(n => n is "bash" or SqlSchemaGuard.OnlyName or AskedGuard.OnlyName).ToList();
-            Allow($"allow: the {string.Join(" and ", names)} guard{(names.Count > 1 ? "s allow" : " allows")} (--only {o.Get("--only")})");
+            Allow($"allow: the {string.Join(" and ", only)} guard{(only.Count > 1 ? "s allow" : " allows")} (--only {o.Get("--only")})");
             return 0;
         }
         IReadOnlyList<LiveCheck>? checks;
         string source;
-        var mainSession = string.IsNullOrEmpty(agent) && transcript?.Replace('\\', '/').Contains("/subagents/", StringComparison.OrdinalIgnoreCase) != true;
-        if (mainSession && SessionRoles.ValidSession(session))
-        {
-            var cacheDir = o.Get("--cache-dir") ?? CheckCache.DefaultDir;
-            var start = CheckCache.LoadRole(cacheDir, session!)?.StartFolder
-                // reached only with no cached role AND no CLAUDE_PROJECT_DIR: then one brain read (up to 3 s) replaces the
-                // old local transcript read (review 4528)
-                ?? Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") ?? SessionOrigin(session!, db) ?? cwd;
-            SessionRoles.Role? role;
-            if (db is not null)
-            {
-                var combined = CheckStore.LiveForSession(db, session!);
-                (checks, role) = combined;
-                source = "db (caller's, checks and role)";
-            }
-            else
-            {
-                var cached = CheckCache.GetSession(cacheDir, session!, start,
-                    () => BrainDb.Read3s(d => CheckStore.LiveForSession(d, session!)), DateTimeOffset.UtcNow, Log, out source,
-                    () => BrainDb.Read3s(d => SessionRoles.Read(d, session!)));
-                checks = cached.Checks;
-                role = cached.Role;
-                start = cached.StartFolder;
-            }
-            if (CoordinatorRoleRefusal(o, raw, role?.Name, start, cwd, session, transcript, output, hook, db, board, Log)) return 0;
-        }
-        else if (db is not null) { checks = CheckStore.Live(db).Select(s => s.Check).ToList(); source = "db (caller's)"; }
+        if (db is not null) { checks = CheckStore.Live(db).Select(s => s.Check).ToList(); source = "db (caller's)"; }
         else
             checks = CheckCache.Get(o.Get("--cache-dir") ?? CheckCache.DefaultDir,
                 () => BrainDb.Read3s(d => CheckStore.Live(d).Select(s => s.Check).ToList()), DateTimeOffset.UtcNow, Log, out source);
@@ -244,43 +124,6 @@ public static partial class Program
         return 0;
     }
 
-    /// <summary>Board row 1935, <see cref="DrafterPythonGuard"/>: true when it answered (deny, and one GuardRefusal row). A
-    /// fault in DECIDING is logged and allows; the lift is read from brain.Event only after a refusal is decided, and an
-    /// unreadable lift does not lift (row 2092 item 3). Row 9647: a WIDENED refusal (a new .py outside an enrolled checkout or
-    /// in the scratchpad, a new scratch .ps1, inline Python) follows <see cref="DrafterPythonGuard.WidenedRefuses"/>: in WARN
-    /// mode it sets the warning, writes one GuardRefusal row ("warned") and allows, as <see cref="NetopsScratchRefusal"/> does.</summary>
-    private static bool DrafterPythonRefusal(Options o, string sessionModule, string tool, string input, string? cwd, string? session, string? scratch, TextWriter output, bool hook, BrainDb? board, Action<Exception> log,
-        out string? warning, BrainDb? db = null, string? transcript = null)
-    {
-        warning = null;
-        DrafterPythonGuard.Refusal? r;
-        try { r = DrafterPythonGuard.Decide(tool, input, cwd, scratch, sessionModule); }
-        catch (Exception e) { log(e); return false; }
-        if (r is null || DrafterPythonGuard.Approved(session, DateTimeOffset.UtcNow, db, transcript,
-                o.Get("--cache-dir") ?? CheckCache.DefaultDir, log)) return false;
-        var reason = DrafterPythonGuard.Says(r);
-        var warns = r.Widened && !DrafterPythonGuard.WidenedRefuses;
-        var matched = $"{tool}: {(warns ? "warned: " : "")}{r.How}: {r.Path}";
-        int? logged = null;
-        try
-        {
-            logged = board is not null
-                ? Stall.StallStore.LogGuardRefusal(board, r.GuardName, r.RuleName, session, r.Module, matched)
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, r.GuardName, r.RuleName, session, r.Module, matched));
-        }
-        catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
-        if (warns)
-        {
-            warning = "WARN " + reason;
-            if (!hook) output.WriteLine($"warn{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
-            return false;
-        }
-        output.WriteLine(hook
-            ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
-            : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
-        return true;
-    }
-
     /// <summary>Board row 1215, <see cref="AppZipGuard"/>: true when it answered (deny, and one GuardRefusal row). A fault in
     /// DECIDING is logged and allows; the version-keyed lift is read from brain.Event only after a refusal is decided, and an
     /// unreadable lift does not lift. Row 10367: before the lift, the copy-run rule (<see cref="AppZipGuard.CopyRunMissing"/>),
@@ -304,8 +147,8 @@ public static partial class Program
         {
             var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
             logged = board is not null
-                ? Stall.StallStore.LogGuardRefusal(board, AppZipGuard.GuardName, rule, session, repo, matched)
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, AppZipGuard.GuardName, rule, session, repo, matched));
+                ? CheckStore.LogGuardRefusal(board, AppZipGuard.GuardName, rule, session, repo, matched)
+                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, AppZipGuard.GuardName, rule, session, repo, matched));
         }
         catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
         output.WriteLine(hook
@@ -313,96 +156,6 @@ public static partial class Program
             : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
         return true;
     }
-
-    /// <summary>Board row 1793, <see cref="NetopsScratchGuard"/>: a netops run of a scratchpad or temp script (REFUSE since the 2 Dec replay). In WARN mode
-    /// (<see cref="NetopsScratchGuard.Refuses"/> false, chosen from the transcript replay) it sets the warning, writes one
-    /// GuardRefusal row (so the warnings can be judged) and allows; in REFUSE mode it denies. A fault in deciding is logged
-    /// and allows.</summary>
-    private static bool NetopsScratchRefusal(string tool, string input, string? cwd, string? session, string? scratch, TextWriter output, bool hook,
-        BrainDb? board, Action<Exception> log, out string? warning)
-    {
-        warning = null;
-        NetopsScratchGuard.Finding? f;
-        try { f = NetopsScratchGuard.Decide(tool, input, cwd, scratch); if (f is null) return false; }
-        catch (Exception e) { log(e); return false; }
-        var reason = NetopsScratchGuard.Says(f);
-        int? logged = null;
-        try
-        {
-            var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
-            var what = $"{tool}: {(NetopsScratchGuard.Refuses ? "refused" : "warned")}: {Clip(f.Script, 150)}";
-            logged = board is not null
-                ? Stall.StallStore.LogGuardRefusal(board, NetopsScratchGuard.GuardName, NetopsScratchGuard.RuleName, session, repo, what)
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, NetopsScratchGuard.GuardName, NetopsScratchGuard.RuleName, session, repo, what));
-        }
-        catch (Exception e) { log(e); }   // the answer stands whether or not it was logged
-        if (!NetopsScratchGuard.Refuses)
-        {
-            warning = "WARN " + reason;
-            if (!hook) output.WriteLine($"warn{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
-            return false;
-        }
-        output.WriteLine(hook
-            ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
-            : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
-        return true;
-    }
-
-    /// <summary>Board row 1212, <see cref="SqlWriteCutGuard"/>: true when it answered (deny, and one GuardRefusal row). It reads
-    /// no database to decide; any fault in it is logged and allows.</summary>
-    private static bool SqlWriteCutRefusal(string tool, string input, string? cwd, string? session, TextWriter output, bool hook, BrainDb? board, Action<Exception> log)
-    {
-        SqlWriteCutGuard.Refusal? r;
-        try { r = SqlWriteCutGuard.Decide(tool, input); if (r is null) return false; }
-        catch (Exception e) { log(e); return false; }
-        var reason = SqlWriteCutGuard.Says(r);
-        int? logged = null;
-        try
-        {
-            var dir = cwd is not null && Directory.Exists(cwd) ? cwd : null;
-            var repo = dir is null ? null : Git.TopLevelFast(dir) is { } top ? Git.ModuleOf(top) : null;
-            var what = $"{tool}: {Clip(r.Write, 150)} | {Clip(r.Cut, 40)}";
-            logged = board is not null
-                ? Stall.StallStore.LogGuardRefusal(board, SqlWriteCutGuard.GuardName, SqlWriteCutGuard.RuleName, session, repo, what)
-                : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, SqlWriteCutGuard.GuardName, SqlWriteCutGuard.RuleName, session, repo, what));
-        }
-        catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
-        output.WriteLine(hook
-            ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
-            : $"deny{(logged is null ? " (not logged)" : $" (oversight.GuardRefusal #{logged})")}: {reason}");
-        return true;
-    }
-
-    private static bool SqlBudgetRefusal(Options o, string tool, string input, string? cwd, string? session, TextWriter output, bool hook, BrainDb? board, Action<Exception> log, out string? warning, BrainDb? db, string? transcript)
-    {
-        warning = null;
-        var r = SqlWriteCutGuard.DecideBudget(tool, input, cwd, row =>
-            Budget.BudgetApproval.Find(row, "IAN-APPROVED-BUDGET", session, o.Get("--prompts-dir"), o.Get("--projects-dir"), DateTimeOffset.UtcNow,
-                db ?? board, o.Get("--cache-dir"), log, transcript) is not null);
-        if (r is null) return false;
-        if (r.IsWarning)
-        {
-            warning = SecretGuard.Mask(r.Reason);
-            if (!hook) output.WriteLine("warn: " + warning);
-            return false;
-        }
-        var reason = SqlWriteCutGuard.SaysBudget(r);
-        var (guard, rule) = r.Unpinned ? (SqlWriteCutGuard.PinGuardName, "board UPDATE/MERGE without a literal Id pin (row 9728)") : (Budget.BudgetStore.GuardName, "existing row Budget write");
-        try
-        {
-            if (board is not null) Stall.StallStore.LogGuardRefusal(board, guard, rule, session, null, reason);
-            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, guard, rule, session, null, reason));
-        }
-        catch (Exception e) { log(e); } // denial stands even if the log is unavailable
-        output.WriteLine(hook
-            ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = reason } })
-            : "deny: " + reason);
-        return true;
-    }
-
-    /// <summary>kor enforce --only as a set: a comma list (bash, sql-schema, asked, board-time, commit-scope, run-sample, kor-install, commit-proof), trimmed; empty when absent.</summary>
-    private static HashSet<string> OnlyNames(Options o) =>
-        (o.Get("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
 
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

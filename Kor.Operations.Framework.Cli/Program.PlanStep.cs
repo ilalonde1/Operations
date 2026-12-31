@@ -27,10 +27,7 @@ public static partial class Program
             var root = PlanStepGate.FrameworkRoot(o.Get("--project-dir") ?? Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR"), cwd);
             if (root is null) return null;
             var call = PlanStepGate.Judge(tool, input, () =>
-                (SessionRoles.ValidSession(session) ? CheckCache.LoadRole(o.Get("--cache-dir") ?? CheckCache.DefaultDir, session!)?.Role?.Name : null)
-                // no cached role: coordinator for every Framework root, worktrees included (wider than SessionRoles.DefaultRole,
-                // which matches only a path ending in /Framework) - so a worker in a worktree with a cold cache is judged as one (review 5230)
-                ?? "coordinator");
+                RoleShow(session) is ({ } role, { } source) && source.StartsWith("brain.Event", StringComparison.Ordinal) ? role : "coordinator");
             if (call is null) return null;
             var plan = PlanStepGate.ReadPlanFile(root)
                 ?? throw new InvalidOperationException($"kor plan-review plan-step: {PlanStepGate.PlanFile}#{PlanStepGate.PlanHeading} has no numbered steps under {root} - nothing judged (fails open)");
@@ -47,8 +44,8 @@ public static partial class Program
             var matched = Clip($"{tool}: {r.What}: {r.Found}", 300);
             try
             {
-                if (board is not null) Stall.StallStore.LogGuardRefusal(board, PlanStepGate.GuardName, PlanStepGate.RuleName, session, PlanStepGate.FrameworkModule, matched);
-                else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, PlanStepGate.GuardName, PlanStepGate.RuleName, session, PlanStepGate.FrameworkModule, matched));
+                if (board is not null) CheckStore.LogGuardRefusal(board, PlanStepGate.GuardName, PlanStepGate.RuleName, session, PlanStepGate.FrameworkModule, matched);
+                else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, PlanStepGate.GuardName, PlanStepGate.RuleName, session, PlanStepGate.FrameworkModule, matched));
             }
             catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
         }

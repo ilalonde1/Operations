@@ -9,14 +9,11 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// IAN'S PLAN step 6 (Ian 14 Dec, #153082): <c>kor plan-review</c>, Framework tools/plan_review_guard.py ported whole, the
 /// SAME command surface and the SAME store:
-///   kor plan-review --hook                                  PreToolUse (Agent|Bash|PowerShell|SendMessage), its own hook line;
-///                                                           a SendMessage is first judged by the board time guard (Program.BoardTime.cs)
+///   kor plan-review --hook                                  PreToolUse (Agent|Bash|PowerShell|SendMessage), its own hook line
 ///   kor plan-review review &lt;file&gt; [--module M]              a fresh claude -p second reader; exit 0 GO, 3 CHANGE, 2 none, 4 already, 5 a board close whose pointers fail (no reviewer started)
 ///   kor plan-review accept &lt;file&gt; --because "..."            certify reviewed or edited text (8+ words)
 ///   kor plan-review replay &lt;transcripts|list.txt&gt; [--role R] [--full]   the Python's dry-run table, reads only
 ///   kor plan-review decide &lt;hook.jsonl&gt; [--role R]          decide() per emitted hook payload (no ledger, no log): the port's diff
-///   kor plan-review oq-inputs [--cwd D]                     the oq.py -i input texts of the command on stdin, as JSON
-///                                                           (Framework tools/board_time_guard.py reads them, row 9673)
 ///   kor plan-review --emit-hook &lt;transcripts|list.txt&gt; [--since ISO] [--oq]   hook JSON per Agent/Task/SendMessage call
 ///                                                           (and with --oq each Bash/PowerShell call naming oq.py)
 /// Its OWN hook (not inside kor enforce) because enforce's matcher has no Agent/SendMessage (plan review note (a), 14 Dec).
@@ -53,14 +50,12 @@ public static partial class Program
                 if (files.Count == 0) throw new ArgumentException("plan-review replay needs <transcript.jsonl ...|list.txt>");
                 return ReviewReplay.Replay(files, o.Get("--role"), o.Get("--full") is not null, output, s => RoleShow(s).Role);
             }
-            case "oq-inputs":
-                return OqInputs(stdin() ?? "", o.Get("--cwd"), output);
             case "decide":
                 return DecideFile(o.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("plan-review decide needs <hook.jsonl>"), o.Get("--role"), output);
             case null when hook || o.Get("--dry-run") is not null:
                 return PlanReviewHook(o, stdin, output, hook, board, hookErrorLog);
             default:
-                throw new ArgumentException("plan-review takes --hook, review <file> [--module M], accept <file> --because \"...\", replay <transcripts>, decide <hook.jsonl>, oq-inputs [--cwd D] (the command on stdin) or --emit-hook <transcripts>");
+                throw new ArgumentException("plan-review takes --hook, review <file> [--module M], accept <file> --because \"...\", replay <transcripts>, decide <hook.jsonl> or --emit-hook <transcripts>");
         }
     }
 
@@ -77,24 +72,19 @@ public static partial class Program
         var me = Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID") is { Length: > 0 } s ? s : null;
         var only = o.Get("--only");
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
-        // board_time_guard.py's message mode (IAN'S PLAN step 6): a SendMessage's times and ids are judged first - a message
-        // refused here is never reviewed. --only board-time runs it alone (the replay).
-        if (only is null or "board-time" && Str(payload, "tool_name") == "SendMessage" && BoardTimeRefusal(o, payload, output, hook, board, Log)) return 0;
-        if (only == "board-time") { if (!hook) output.WriteLine("allow: the board time guard allows"); return 0; }
         PlanReviewGate.Decision d;
         try
         {
             var look = new PlanReviewGate.Lookups
             {
                 RoleOf = () => me is null ? null : RoleShow(me).Role,
-                Assign = to => PlanReviewGate.UnassignedTarget(to, t => PlanReviewGate.FindSessionsTo(t), RoleShow, me),
                 PlanStep = (tool, input) => only == "review" ? null : PlanStepRefusal(o, tool, input, cwd, hookSession, board, Log),
             };
             if (only == "plan-step")
             {
                 var tool = Str(payload, "tool_name") ?? "";
                 var input = payload.TryGetProperty("tool_input", out var ti) ? ti : default;
-                d = new PlanReviewGate.Decision(tool is "Agent" or "Task" or "SendMessage" ? PlanStepRefusal(o, tool, input, cwd, hookSession, board, Log) : null, null);
+                d = new PlanReviewGate.Decision(tool is "Agent" or "Task" or "SendMessage" ? PlanStepRefusal(o, tool, input, cwd, hookSession, board, Log) : null);
             }
             else d = PlanReviewGate.Decide(payload, look);
         }
@@ -114,11 +104,7 @@ public static partial class Program
                 : "deny: " + d.Reason);
             return 0;
         }
-        if (d.Warning is not null)
-            output.WriteLine(hook
-                ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = d.Warning } })
-                : "allow (warning): " + d.Warning);
-        else if (!hook) output.WriteLine("allow");
+        if (!hook) output.WriteLine("allow");
         return 0;
     }
 
@@ -150,41 +136,26 @@ public static partial class Program
                 repo = Path.GetFileName(root.TrimEnd('\\', '/'));
             }
             var rule = Py.Head(reason.Split(':')[0], 200);
-            if (board is not null) Stall.StallStore.LogGuardRefusal(board, PlanReviewGate.GuardName, rule, session, repo, "");
-            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => Stall.StallStore.LogGuardRefusal(b, PlanReviewGate.GuardName, rule, session, repo, ""));
+            if (board is not null) CheckStore.LogGuardRefusal(board, PlanReviewGate.GuardName, rule, session, repo, "");
+            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, PlanReviewGate.GuardName, rule, session, repo, ""));
         }
         catch (Exception e) { log(e); }   // the refusal stands whether or not it was logged
     }
 
-    /// <summary>`kor role show --session S`'s answer as (role, source), or (null, null) when it cannot be read - the reader
-    /// plan_review_guard.py ran as a child process, called in-process.</summary>
+    /// <summary>A session's role and where it is read from (<see cref="BrainStore.RoleOf"/>, else its start folder), or (null, null) when it
+    /// cannot be read.</summary>
     internal static (string? Role, string? Source) RoleShow(string? session)
     {
-        if (!SessionRoles.ValidSession(session)) return (null, null);
+        if (!BrainStore.ValidSession(session)) return (null, null);
         try
         {
-            var stored = BrainDb.Read3s(d => SessionRoles.Read(d, session!));
-            var start = CheckCache.LoadRole(CheckCache.DefaultDir, session!)?.StartFolder ?? SessionOrigin(session, null);
-            var role = stored?.Name ?? SessionRoles.DefaultRole(start) ?? "none";
+            var (stored, start) = BrainDb.Read3s(d => (BrainStore.RoleOf(d, session!), BrainStore.StartFolder(d, session!)));
+            var role = stored?.Name ?? BrainStore.DefaultRole(start) ?? "none";
             var source = stored?.Source ?? (start is null ? "origin unknown; no role event" : "session start " + start);
             var m = Regex.Match(role, "^[A-Za-z-]+");
             return m.Success ? (m.Value.ToLowerInvariant(), source.Trim()) : (null, null);
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return (null, null); }
-    }
-
-    /// <summary><c>kor plan-review oq-inputs [--cwd D]</c>, the command on stdin: {"texts": [...], "error": null|"..."} - every
-    /// oq.py -i input's text, unfiltered, resolved as the hook resolves it (<see cref="Oq.InputTexts"/>), the texts read before
-    /// an input that cannot be resolved or read kept, and that input's refusal text in "error". For Framework
-    /// tools/board_time_guard.py (row 9673), which imported plan_review_guard.oq_input_texts before the port: one resolver.</summary>
-    private static int OqInputs(string command, string? cwd, TextWriter output)
-    {
-        var texts = new List<string>();
-        string? error = null;
-        try { foreach (var t in Oq.InputTexts(command, string.IsNullOrEmpty(cwd) ? Environment.CurrentDirectory : cwd)) texts.Add(t); }
-        catch (InputNotChecked e) { error = e.Message; }
-        output.WriteLine(JsonSerializer.Serialize(new { texts, error }));
-        return 0;
     }
 
     /// <summary>decide(): one line per hook payload in a JSONL file (no ledger, no log, no assign lookup, the given role).</summary>

@@ -35,11 +35,11 @@ public static class HookList
 
     private const string Edits = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
     private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief): row 9679 had wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
-        "With it, board_time reads a message there, so enforce no longer runs on SendMessage (it did only where there was no plan-review, 14 Dec)";
+        "With it, a message is read there, so enforce no longer runs on SendMessage (it did only where there was no plan-review, 14 Dec)";
 
     private static readonly string[] HandoverDocs = { "docs/HANDOVER.md#STATE NOW", "docs/HANDOVER.md#Five questions" };
     private static readonly string[] BothShells = { "Bash|PowerShell" };
-    private static readonly string[] SixChecks = { "enforce", "stall", "plan-review", "context", "start-docs", "recall" };
+    private static readonly string[] FiveChecks = { "enforce", "plan-review", "context", "start-docs", "recall" };
     private static readonly (string, string)[] Nothing = Array.Empty<(string, string)>();
 
     public static readonly IReadOnlyList<RepoHooks> Repos = new[]
@@ -47,26 +47,26 @@ public static class HookList
         new RepoHooks("Framework",
             new[] { "--owner", "Framework", "--plan", "docs/RESET-PLAN.md#Steps, in order", "--plan", "docs/HANDOVER.md#IAN'S PLAN" },
             new[] { "docs/HANDOVER.md#IAN'S PLAN", "docs/HANDOVER.md#STATE NOW", "docs/HANDOVER.md#Five questions", "docs/BUILD-PLAN.md" },
-            SixChecks, new[] { "Bash", "PowerShell" }, Nothing,
+            FiveChecks, new[] { "Bash", "PowerShell" }, Nothing,
             "its board pages carry the plan's steps, and its docs are the plan and BUILD-PLAN.md too: IAN'S PLAN is kept in this repo",
             "capture-tool is two lines, Bash and PowerShell, as first wired on 3 Nov: the same calls, one process a call"),
         new RepoHooks("Operations", new[] { "--owner", "Operations" }, HandoverDocs,
-            new[] { "plan-review", "enforce", "stall", "context", "start-docs", "recall" }, BothShells, Nothing,
+            new[] { "plan-review", "enforce", "context", "start-docs", "recall" }, BothShells, Nothing,
             "plan-review is first, where its Python guard's line was: the order only sets the order of the reasons"),
         new RepoHooks("KOR.Drafter", new[] { "--owner", "Virtual Drafter" }, Array.Empty<string>(),
-            new[] { "plan-review", "enforce", "context", "recall", "stall" }, BothShells,
+            new[] { "plan-review", "enforce", "context", "recall" }, BothShells,
             new[] { ("start-docs", "row 2166: turning it on is the Framework lead's call") },
             "its rows on the board are Virtual Drafter's",
             "the checks stand in the order they were wired: the order only sets the order of the reasons"),
-        new RepoHooks("KOR.RevitTools", new[] { "--tag", "Revit Tools" }, HandoverDocs, SixChecks, BothShells, Nothing,
+        new RepoHooks("KOR.RevitTools", new[] { "--tag", "Revit Tools" }, HandoverDocs, FiveChecks, BothShells, Nothing,
             "its rows are the ones tagged Revit Tools: one product owner, a tag-filtered board (3 Nov)", GetsPlanReview),
-        new RepoHooks("NetworkOps", new[] { "--owner", "NetworkOps" }, HandoverDocs, SixChecks, BothShells, Nothing,
+        new RepoHooks("NetworkOps", new[] { "--owner", "NetworkOps" }, HandoverDocs, FiveChecks, BothShells, Nothing,
             GetsPlanReview),
-        new RepoHooks("KOR Inspections Bookings", new[] { "--owner", "Inspections Bookings" }, HandoverDocs, SixChecks, BothShells, Nothing,
+        new RepoHooks("KOR Inspections Bookings", new[] { "--owner", "Inspections Bookings" }, HandoverDocs, FiveChecks, BothShells, Nothing,
             GetsPlanReview),
-        new RepoHooks("KOR Website", new[] { "--owner", "KOR Website" }, HandoverDocs, SixChecks, BothShells, Nothing,
+        new RepoHooks("KOR Website", new[] { "--owner", "KOR Website" }, HandoverDocs, FiveChecks, BothShells, Nothing,
             GetsPlanReview),
-        new RepoHooks("StandardDetails", new[] { "--owner", "Standard Details" }, HandoverDocs, SixChecks, BothShells, Nothing,
+        new RepoHooks("StandardDetails", new[] { "--owner", "Standard Details" }, HandoverDocs, FiveChecks, BothShells, Nothing,
             GetsPlanReview),
     };
 
@@ -134,9 +134,6 @@ public static class HookList
         // the per-call checks, each repo's in its own order (RepoHooks.Checks)
         new Hook("PreToolUse (Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor enforce", PreToolEntry.ToolEvent, "enforce", Any,
                  PerCall("enforce", 15, _ => Edits, Module), "", Edits.Split('|')),
-        // G1 (row 1308): a target that failed twice in a row is refused at the third attempt
-        new Hook("PreToolUse (Bash|PowerShell|WebFetch|mcp__.*) kor stall (G1 stall guard, row 1308)", PreToolEntry.ToolEvent, "stall", Any,
-                 PerCall("stall", 15, _ => "Bash|PowerShell|WebFetch|mcp__.*", Module), "", new[] { "Bash", "PowerShell", "WebFetch", "mcp__networkops__networkops_run" }),
         // --only runs one part of the check, so it is not the whole hook
         new Hook("PreToolUse (Agent|Bash|PowerShell|SendMessage) kor plan-review (row 9679)", PreToolEntry.ToolEvent, "plan-review", c => c.Opt("--only") is null,
                  PerCall("plan-review", 20, _ => "Agent|Bash|PowerShell|SendMessage", _ => Array.Empty<string>()), "",

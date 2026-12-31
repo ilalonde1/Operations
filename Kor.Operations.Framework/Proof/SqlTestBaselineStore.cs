@@ -130,14 +130,11 @@ public sealed class SqlTestBaselineStore(BrainDb db) : ITestBaselineStore
         Session = r.GetString(13), RecordedAtUtc = r.GetDateTimeOffset(14), LandedAtUtc = r.IsDBNull(15) ? null : r.GetDateTimeOffset(15)
     };
 
-    public RecordedTestRun? LatestFullRun(string repo, string sha, string project, string? filter = null, bool completeOnly = false)
+    public RecordedTestRun? LatestFullRun(string repo, string sha, string project)
     {
         using var c = db.Command("SELECT TOP (1) " + RunColumns
-            + " FROM brain.TestRun WHERE Repo=@r AND Sha=@s AND Project=@p AND "
-            + (filter is null ? "Filter IS NULL" : "CAST(Filter AS varbinary(1600))=CAST(CAST(@f AS nvarchar(800)) AS varbinary(1600))")   // no collation, no trailing blanks ignored
-            + (completeOnly ? " AND Complete=1" : "") + " ORDER BY RecordedAtUtc DESC,Id DESC");
+            + " FROM brain.TestRun WHERE Repo=@r AND Sha=@s AND Project=@p AND Filter IS NULL ORDER BY RecordedAtUtc DESC,Id DESC");
         Bind(c, ("@r", repo), ("@s", sha), ("@p", project));
-        if (filter is not null) Bind(c, ("@f", filter));
         using var r = c.ExecuteReader();
         return r.Read() ? Run(r) : null;
     }

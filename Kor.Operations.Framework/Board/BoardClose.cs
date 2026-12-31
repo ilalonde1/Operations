@@ -1,19 +1,19 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework.Capture;
-using Kor.Operations.Framework.Enforce;
+using Kor.Operations.Framework.PlanReview;
 
 namespace Kor.Operations.Framework.Board;
 
 /// <summary>
 /// D9 rule 3 (Ian 26 Dec #164099: "done means a pointer a machine checks", building on the proof-to-close work, which was
 /// parked as overbuild - #141059, #141060 - and is NOT rebuilt here: no migration, no prove verb, no event kind). Two parts,
-/// one file, shared by kor enforce and kor plan-review:
-/// THE CLOSE DETECTOR (<see cref="InSql"/>, <see cref="InCommand"/>): a board write that sets oversight.Commitment.State to
+/// one file, for kor plan-review and the push-back:
+/// THE CLOSE DETECTOR (<see cref="InSql"/>): a board write that sets oversight.Commitment.State to
 /// 'done' or 'dropped' - UPDATE [db.]oversight.Commitment SET, the alias form (UPDATE a SET ... FROM|JOIN oversight.Commitment
 /// a), MERGE ... oversight.Commitment ... UPDATE SET - read on <see cref="SqlText.Neutralise"/>'s copy, so "State='done'"
-/// quoted INSIDE an Evidence literal or a comment is data, never a close; an N'' prefix or [State] / a.State is read. In a
-/// command also: lane_row.py report N --state done, and kor_task.py accept N.
+/// quoted INSIDE an Evidence literal or a comment is data, never a close; an N'' prefix or [State] / a.State is read.
 /// THE POINTER CHECK (<see cref="Judge"/>): a close to 'done' is refused unless its Evidence names at least one pointer of a
 /// checkable kind that RESOLVES, and every pointer it names exists. Kinds: a git commit (hex 7-40 with a digit and a letter
 /// a-f, only when LABELLED - commit(s), sha(s), branch, repo, HEAD, origin, develop, main, a KOR repo's name, or a version
@@ -27,7 +27,7 @@ namespace Kor.Operations.Framework.Board;
 /// Evidence. Dropped rows and Evidence-only updates pass. A git, fs01 or SQL read that fails or times out is "could not
 /// check", never "does not exist" - and (lead's ruling 27 Dec, rule 4) it never refuses: the close passes with a one-line warning naming it.
 /// DOES NOT CHECK: that a pointer is about THIS row or proves its DoneWhen (kor plan-review's close review asks that); a
-/// sha's labelled repo when it exists in another; an unlabelled hex; times (board_time does); an INSERT that creates a row
+/// sha's labelled repo when it exists in another; an unlabelled hex; times; an INSERT that creates a row
 /// already done; a close through any other client (SSMS, sqlcmd -Q, kor.exe, a script that builds the SQL).
 /// SAME-CLASS MISS: a close citing one real but unrelated commit passes ("Operations develop bf22e5c2" on any row).
 /// </summary>
@@ -36,7 +36,7 @@ public static class BoardClose
     private static readonly TimeSpan T = TimeSpan.FromSeconds(2);
     private const RegexOptions I = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
-    /// <summary>One close: the route (sql, lane_row, kor_task), the state it sets, the row ids its WHERE pins (none when it
+    /// <summary>One close: the route (sql, or reply for the push-back), the state it sets, the row ids its WHERE pins (none when it
     /// pins none it can read), the Evidence text it writes (empty = it writes none) and where it starts in its text.</summary>
     public sealed record Close(string Route, string State, IReadOnlyList<int> Rows, IReadOnlyList<string> Evidence, int At);
 
@@ -51,9 +51,6 @@ public static class BoardClose
     private static readonly Regex WhereEnd = new(@";|\b(?:UPDATE|SELECT|INSERT|DELETE|MERGE|GO|COMMIT|IF|BEGIN|END|ROLLBACK|THROW|DECLARE|SET)\b", I, T);
     private static readonly Regex IdEq = new(@"(?<![\w.])(?:\[?\w+\]?\.)?\[?Id\]?\s*=\s*(\d{1,9})\b", I, T);
     private static readonly Regex IdIn = new(@"(?<![\w.])(?:\[?\w+\]?\.)?\[?Id\]?\s+IN\s*\(\s*(\d{1,9}(?:\s*,\s*\d{1,9})*)\s*\)", I, T);
-    private static readonly Regex LaneRowRe = new(@"\blane_row\.py\b[^\n;&|]*?\breport\s+(?<row>\d{1,9})\b(?<rest>[^\n]*)", I, T);
-    private static readonly Regex StateDoneArg = new(@"--state(?:\s+|=)[""']?(?<s>done|dropped)\b", I, T);
-    private static readonly Regex KorTaskAccept = new(@"\bkor_task\.py\b[^\n;&|]*?\baccept\s+(?<row>\d{1,9})\b", I, T);
 
     /// <summary>Every close in a SQL text, in order (the shared detector; kor plan-review's close review uses it too).</summary>
     public static List<Close> InSql(string? sql)
@@ -91,9 +88,7 @@ public static class BoardClose
             }
             if (state is null) continue;
             var rows = RowsOf(n, end);
-            // the Evidence this statement writes: the board time guard's own reader, given this statement alone
-            var statement = "UPDATE oversight.Commitment SET " + sql[set..end];
-            found.Add(new Close("sql", state, rows, BoardTimeGuard.EvidenceTexts(statement).Where(e => e.Trim().Length > 1 || e.Trim().Any(char.IsLetterOrDigit)).ToList(), update));
+            found.Add(new Close("sql", state, rows, EvidenceAssigns(sql[set..end]).Where(e => e.Trim().Length > 1 || e.Trim().Any(char.IsLetterOrDigit)).ToList(), update));
         }
         return found;
     }
@@ -140,29 +135,52 @@ public static class BoardClose
         return rows.Distinct().ToList();
     }
 
-    /// <summary>Every close a Bash / PowerShell command makes: inline SQL in its text, each oq.py -i file it runs (read by
-    /// <paramref name="oq"/>, default <see cref="BoardTimeGuard.OqSqlTexts"/> - the resolver kor plan-review uses), lane_row.py
-    /// report --state done|dropped (its --evidence / --evidence-file), and kor_task.py accept N (judged on the stored Evidence).</summary>
-    public static List<Close> InCommand(string? command, string? cwd = null, Func<string, string?, List<string>>? oq = null)
+    private static readonly Regex LitRe = new(@"N?'((?:[^']|'')*)'", RegexOptions.CultureInvariant, T);
+
+    private static List<string> Literals(string sql) => LitRe.Matches(sql).Select(m => m.Groups[1].Value.Replace("''", "'")).ToList();
+
+    /// <summary>Split on commas outside quotes and parentheses.</summary>
+    private static List<string> SplitTop(string s)
     {
-        var found = new List<Close>();
-        if (string.IsNullOrEmpty(command)) return found;
-        var low = command.ToLowerInvariant();
-        if (!new[] { "commitment", "lane_row", "kor_task", "oq.py", "oqwide.py" }.Any(w => low.Contains(w, StringComparison.Ordinal))) return found;
-        found.AddRange(InSql(command));
-        if (low.Contains("oq.py", StringComparison.Ordinal) || low.Contains("oqwide.py", StringComparison.Ordinal))
-            foreach (var text in (oq ?? BoardTimeGuard.OqSqlTexts)(command, cwd)) found.AddRange(InSql(text));
-        foreach (Match m in LaneRowRe.Matches(command))
+        var parts = new List<string>();
+        var cur = new StringBuilder();
+        int depth = 0;
+        var q = false;
+        for (var i = 0; i < s.Length; i++)
         {
-            if (StateDoneArg.Match(m.Groups["rest"].Value) is not { Success: true } s) continue;
-            List<string> ev;
-            try { ev = BoardTimeGuard.EvidenceTexts(command[m.Index..], cwd).Take(1).ToList(); }
-            catch (BoardTimeGuard.Unreadable) { ev = new List<string>(); }   // board_time refuses an unreadable --evidence-file first
-            found.Add(new Close("lane_row", s.Groups["s"].Value.ToLowerInvariant(), new[] { int.Parse(m.Groups["row"].Value, CultureInfo.InvariantCulture) }, ev, m.Index));
+            var c = s[i];
+            if (q)
+            {
+                cur.Append(c);
+                if (c == '\'')
+                {
+                    if (i + 1 < s.Length && s[i + 1] == '\'') { cur.Append('\''); i++; }
+                    else q = false;
+                }
+            }
+            else if (c == '\'') { q = true; cur.Append(c); }
+            else if (c == '(') { depth++; cur.Append(c); }
+            else if (c == ')') { depth--; cur.Append(c); }
+            else if (c == ',' && depth == 0) { parts.Add(cur.ToString()); cur.Clear(); }
+            else cur.Append(c);
         }
-        foreach (Match m in KorTaskAccept.Matches(command))
-            found.Add(new Close("kor_task", "done", new[] { int.Parse(m.Groups["row"].Value, CultureInfo.InvariantCulture) }, Array.Empty<string>(), m.Index));
-        return found;
+        parts.Add(cur.ToString());
+        return parts;
+    }
+
+    private static List<string> EvidenceAssigns(string clause)
+    {
+        var output = new List<string>();
+        foreach (var assign in SplitTop(clause))
+        {
+            var eq = assign.IndexOf('=');
+            if (eq < 0) continue;
+            var name = Py.Strip(assign[..eq]).Split('.')[^1].Trim('[', ']');
+            var expr = assign[(eq + 1)..];
+            if (name.ToLowerInvariant() == "evidence" && expr.Length > 0)
+                output.AddRange(Literals(expr));
+        }
+        return output;
     }
 
     // ---- pointers ---------------------------------------------------------------------------------------------------------
@@ -384,13 +402,4 @@ public static class BoardClose
         "labelled with its repo or branch ('Operations develop 1a2b3c4d'), a current brain record (#N), an oversight.Review row " +
         "('review 7260'), a board row ('row 9657') or 'GuardRefusal #N' - and only pointers that exist. A record cited as history " +
         "('#N superseded by #M') need only exist." + (ps.Count > 0 ? $" Pointers read: {string.Join(", ", ps.Select(p => p.Kind + " " + p.Id))}." : "");
-
-    /// <summary>Every refusal for a command's closes (null = allow): <see cref="InCommand"/>, then <see cref="Judge"/> on each;
-    /// a pointer that could not be checked goes to <paramref name="warn"/>, one line per close.</summary>
-    public static string? JudgeCommand(string? command, IResolver resolve, string? cwd = null, Func<string, string?, List<string>>? oq = null,
-                                       Action<string>? warn = null)
-    {
-        var reasons = InCommand(command, cwd, oq).Select(c => Judge(c, resolve, warn)).Where(r => r is not null).ToList();
-        return reasons.Count == 0 ? null : string.Join("\n", reasons);
-    }
 }

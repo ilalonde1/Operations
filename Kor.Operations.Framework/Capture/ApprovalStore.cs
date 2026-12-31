@@ -19,9 +19,6 @@ namespace Kor.Operations.Framework.Capture;
 /// Same-class miss: a token is invisible elsewhere until its producer's next tool/reader call. Growing non-append
 /// transcript replacement preserving the checkpoint's last 256 bytes can evade the cache; truncation and equal-size
 /// rewrites reset it. The hashed checkpoint detects ordinary growing replacements without rereading the whole file.
-/// Since row 9490 (4a) an ian-typed row is either an approval (an IAN-APPROVED- line) or a typed ROLE instruction
-/// (ApprovalPrompt.RoleWords): every caller of Find must anchor its pattern to what it wants - an unanchored pattern
-/// now also searches role prompts (review 4523).
 /// </summary>
 public static class ApprovalStore
 {
@@ -53,7 +50,7 @@ public static class ApprovalStore
 
     internal static int Ingest(string? session, string? transcript, DateTimeOffset now, string? cacheDir, BrainDb? db, ScanWork? work)
     {
-        if (!SessionRoles.ValidSession(session) || session == "unknown" || transcript is null || !File.Exists(transcript)) return 0;
+        if (!BrainStore.ValidSession(session) || session == "unknown" || transcript is null || !File.Exists(transcript)) return 0;
         cacheDir ??= CheckCache.DefaultDir;
         var local = db is null ? null : ScansFor(db);
         var key = Path.GetFullPath(transcript);
@@ -102,7 +99,7 @@ public static class ApprovalStore
         {
             if (work is not null) work.BytesRead += count;
             var span = bytes.AsSpan(0, overlap + count);
-            hasToken |= span.IndexOf(token) >= 0 || RoleCandidate(span);
+            hasToken |= span.IndexOf(token) >= 0;
             foreach (var b in span[overlap..])
             {
                 position++;
@@ -116,24 +113,6 @@ public static class ApprovalStore
         return (hasToken, line, complete);
     }
 
-    // Row 9490 (4a): byte candidates for ApprovalPrompt.RoleWords, searched in an ASCII-lower-cased copy so any case
-    // ('Take Over', 'Stand-By') reaches the typed-prompt parser (review 4523). Over-matching only costs a parse of the
-    // appended tail; the parser and RoleWords decide. Longest stem is 10 bytes, inside the IAN-APPROVED- overlap of 12.
-    private static readonly byte[][] RoleStems =
-    {
-        "coordinator"u8[1..].ToArray(), "standby"u8[1..].ToArray(), "stand-by"u8[1..].ToArray(),
-        "take over"u8[1..].ToArray(), "takes over"u8[1..].ToArray(), "successor"u8[1..].ToArray(),
-    };
-    private static bool RoleCandidate(ReadOnlySpan<byte> span)
-    {
-        var lower = span.Length <= 8192 ? stackalloc byte[span.Length] : new byte[span.Length];
-        for (var i = 0; i < span.Length; i++)
-            lower[i] = span[i] is >= (byte)'A' and <= (byte)'Z' ? (byte)(span[i] + 32) : span[i];
-        foreach (var stem in RoleStems)
-            if (((ReadOnlySpan<byte>)lower).IndexOf(stem) >= 0) return true;
-        return false;
-    }
-
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int RecordPrompts(string session, string transcript, DateTimeOffset now, BrainDb? db, Scan? scan,
         ScanWork? work, out int lineNumber, out long length)
@@ -142,7 +121,7 @@ public static class ApprovalStore
         lineNumber = reuse ? scan!.Line : 0;
         var pending = new List<Pending>();
         long? incompleteAt = null;
-        // FindCached's incremental scan, moved to ingestion rather than keeping an approval decision in a file.
+        // The incremental scan is at ingestion rather than keeping an approval decision in a file.
         using var stream = File.Open(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         stream.Seek(scan?.Length ?? 0, SeekOrigin.Begin);
         using (var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true))
@@ -179,7 +158,7 @@ public static class ApprovalStore
                     var root = doc.RootElement;
                     if (!ApprovalPrompt.Typed(root, session!, now, out var at, out var text, out var source)
                         || !Guid.TryParse(ApprovalPrompt.S(root, "uuid"), out var uuid)
-                        || !(ApprovalPrompt.CarriesToken(text) || ApprovalPrompt.NamesRole(text))) continue;
+                        || !ApprovalPrompt.CarriesToken(text)) continue;
                     // Mask before truncating, so a credential straddling character 4000 cannot leak a prefix. Redact the
                     // value before serialization: a retained Password= marker must not destroy the whole Detail JSON.
                     text = Redact.Text(SecretGuard.Mask(text))!;
@@ -299,7 +278,7 @@ public static class ApprovalStore
     public static Approval? Find(string pattern, DateTimeOffset since, string? session = null, BrainDb? db = null,
         DateTimeOffset? now = null, string? callingSession = null, string? transcript = null, string? cacheDir = null, string? projectsDir = null)
     {
-        if (session is not null && (!SessionRoles.ValidSession(session) || session == "unknown")) return null;
+        if (session is not null && (!BrainStore.ValidSession(session) || session == "unknown")) return null;
         var regex = new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.Multiline, TimeSpan.FromSeconds(1));
         var clock = now ?? DateTimeOffset.UtcNow;
         callingSession ??= BrainStore.CurrentSession();
@@ -340,7 +319,7 @@ public static class ApprovalStore
     /// <summary>Only this session's transcript, one level under projects; never glob all transcript contents.</summary>
     public static string? Transcript(string? session, string? projectsDir = null)
     {
-        if (!SessionRoles.ValidSession(session) || session == "unknown") return null;
+        if (!BrainStore.ValidSession(session) || session == "unknown") return null;
         var projects = projectsDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
         if (!Directory.Exists(projects)) return null;
         foreach (var dir in Directory.EnumerateDirectories(projects))

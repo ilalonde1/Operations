@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Kor.Operations.Framework.Capture;
-using Kor.Operations.Framework.Stall;
+using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Start;
 
 namespace Kor.Operations.Framework.Cli;
@@ -287,8 +287,8 @@ public static partial class Program
         try
         {
             var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
-            if (board is not null) StallStore.LogGuardRefusal(board, guard, rule, session, repo, reason);
-            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, guard, rule, session, repo, reason));
+            if (board is not null) CheckStore.LogGuardRefusal(board, guard, rule, session, repo, reason);
+            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, guard, rule, session, repo, reason));
         }
         catch (Exception e) { if (hookErrorLog is not null) LogHookError(hookErrorLog, o, e); }
     }

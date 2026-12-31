@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using Kor.Operations.Framework.Plan;
 
@@ -20,8 +19,7 @@ namespace Kor.Operations.Framework.PlanReview;
 ///    its shape and its plan step read from prompt and brief together (the brief's Serves: line counts), and it adds no work of its
 ///    own (<see cref="ReviewRules.WrapperAddsWork"/>: it names the brief before any boundary line of its own, no time above
 ///    the brief's, no run count the brief lacks, no work word, board row or product run).
-///  * SendMessage: ASSIGN FIRST (row 9153, a coordinator's message to a live session with no role event); Rule C on a long
-///    order; item 6's plan step; a long (&gt;400 chars) order that STARTS work owes a GO review - unless it is a FOLLOW-UP
+///  * SendMessage: Rule C on a long order; item 6's plan step; a long (&gt;400 chars) order that STARTS work owes a GO review - unless it is a FOLLOW-UP
 ///    inside a job whose brief already holds a GO (row 10368, Ian #157387: to a helper this session launched on a GO'd
 ///    prompt, or naming a brief file whose text holds a GO; at most 2000 chars; no Cost:/Budget: number; no new board
 ///    row); a short order or a follow-up naming a product run owes Proves:/Cheaper proof:.
@@ -36,16 +34,14 @@ public static class PlanReviewGate
 {
     public const string GuardName = "plan_review";
 
-    /// <summary>One judged call: the refusal (null = allow) and an allow-time warning.</summary>
-    public sealed record Decision(string? Reason, string? Warning);
+    /// <summary>One judged call: the refusal, or null = allow.</summary>
+    public sealed record Decision(string? Reason);
 
     /// <summary>The live lookups decide() makes; replay and tests pass stand-ins.</summary>
     public sealed class Lookups
     {
         /// <summary>session_role(): this session's role, or null (fails open).</summary>
         public Func<string?> RoleOf { get; init; } = () => null;
-        /// <summary>unassigned_target(to): ("deny"|"warn", text) or null.</summary>
-        public Func<string, (string Kind, string Text)?> Assign { get; init; } = _ => null;
         /// <summary>item 6's plan-step refusal for this call, or null (not a Framework session, or it names its step).</summary>
         public Func<string, JsonElement, string?> PlanStep { get; init; } = (_, _) => null;
         /// <summary>false: no job ledger read or written (replay).</summary>
@@ -87,7 +83,7 @@ public static class PlanReviewGate
         var inp = payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("tool_input", out var ti) && ti.ValueKind == JsonValueKind.Object ? ti : default;
         if (tool == "Agent")
         {
-            if (OrderText.ReadOnlyBrief(S(inp, "subagent_type"))) return new(null, null);
+            if (OrderText.ReadOnlyBrief(S(inp, "subagent_type"))) return new(null);
             var prompt = S(inp, "prompt");
             // D9 F1.1: a prompt that says 'your brief is <file>' and names a .md/.txt file whose CURRENT text holds a GO is read
             // with that brief: its shape from the two together, its GO from the brief when the prompt adds no work of its own
@@ -96,24 +92,24 @@ public static class PlanReviewGate
             ReviewStore.NamedBrief? brief = null;
             try { brief = ReviewStore.DesignatedBrief(prompt, cwd, look.Verdict) is { Verdict: "GO" } b ? b : null; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { brief = null; }
-            if (ReviewRules.BriefShapeReason(brief is null ? prompt : prompt + "\n\n" + brief.Text) is { } shape) return new(shape, null);
-            if (ReviewRules.ChainRunMissing(prompt) is { } chain) return new(ReviewRules.ChainReason(chain), null);
+            if (ReviewRules.BriefShapeReason(brief is null ? prompt : prompt + "\n\n" + brief.Text) is { } shape) return new(shape);
+            if (ReviewRules.ChainRunMissing(prompt) is { } chain) return new(ReviewRules.ChainReason(chain));
             var jobs = ReviewRules.JobNumbers(prompt);
             if (jobs.Count > 0 && ReviewRules.FreshHelperMissing(prompt, look.Ledger ? ReviewStore.JobLedger(jobs) : new()) is { } fresh)
-                return new(ReviewRules.FreshReason(fresh), null);
-            if (WholeCheck.Missing(prompt) is { } whole) return new(ReviewRules.WholeReason(whole), null);
+                return new(ReviewRules.FreshReason(fresh));
+            if (WholeCheck.Missing(prompt) is { } whole) return new(ReviewRules.WholeReason(whole));
             var adds = brief is null ? null : ReviewRules.WrapperAddsWork(prompt, brief.Text);
             // D9 GA item 1 (install probe (d)): a hand-over that adds no work is judged by plan-step with its brief's text, so
             // the brief's own Serves: line names the step ('Your brief is BRIEF-X.md' alone was refused for no Serves: line)
-            if (look.PlanStep(tool, brief is not null && adds is null ? WithPrompt(inp, prompt + "\n\n" + brief.Text) : inp) is { } step) return new(step, null);
+            if (look.PlanStep(tool, brief is not null && adds is null ? WithPrompt(inp, prompt + "\n\n" + brief.Text) : inp) is { } step) return new(step);
             // a hand-over that adds no work rides on the brief's GO (WrapperAddsWork has already refused a product run in it)
             if ((brief is null || adds is not null) && Needs(prompt, "helper brief", look.Verdict) is { } reason)
                 return new(adds is null ? reason : reason + $" (The brief it names, {brief!.Path}, holds a GO, but this prompt adds work of its own: {adds}. " +
-                                                           "Hand the brief over with no new work, or have this prompt reviewed.)", null);
+                                                           "Hand the brief over with no new work, or have this prompt reviewed.)");
             if (jobs.Count > 0 && look.Ledger)
                 ReviewStore.JobLedger(jobs, new ReviewRules.JobEntry(Py.Head(S(inp, "description"), 80), BoardReviewSha(prompt)[..12],
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
-            return new(null, null);
+            return new(null);
         }
         if (tool == "SendMessage")
         {
@@ -121,20 +117,8 @@ public static class PlanReviewGate
             var to = S(inp, "to");
             var peer = to != "main" && !OrderText.HelperId.IsMatch(to);
             var role = peer ? look.RoleOf() : null;
-            string? warning = null;
-            if (peer && role == "coordinator" && !OrderText.StopOrder.IsMatch(msg) && !ReviewRules.CoordinatorHandover(msg))
-            {
-                (string Kind, string Text)? found;
-                try { found = look.Assign(to); }
-                catch (Exception e) when (e is not OutOfMemoryException)
-                {
-                    found = ("warn", $"ROLE NOT CHECKED (row 9153): the target lookup failed ({e.GetType().Name}: {e.Message}); the message goes unchecked.");
-                }
-                if (found is { Kind: "deny" }) return new(found.Value.Text, null);
-                warning = found?.Text;
-            }
-            if (SendWholeCheck(msg, to, role) is { } wholeSend) return new(wholeSend, warning);
-            if (look.PlanStep(tool, inp) is { } step) return new(step, warning);
+            if (SendWholeCheck(msg, to, role) is { } wholeSend) return new(wholeSend);
+            if (look.PlanStep(tool, inp) is { } step) return new(step);
             if (ReviewRules.SendDecision(msg, to, role) is { } decision)
             {
                 string? reason;
@@ -147,9 +131,9 @@ public static class PlanReviewGate
                     if (reason is not null && decision.Kind == "review" && reason.StartsWith("PLAN REVIEW (G3/G4", StringComparison.Ordinal))
                         reason += ReviewRules.FollowUpHint + (ReviewRules.NewWorkInFollowUp(msg) is { } why ? $" This one is new work: {why}." : "");
                 }
-                if (reason is not null) return new(reason, warning);
+                if (reason is not null) return new(reason);
             }
-            return new(null, warning);
+            return new(null);
         }
         if (tool is "Bash" or "PowerShell")
         {
@@ -159,15 +143,15 @@ public static class PlanReviewGate
                 var command = S(inp, "command");
                 foreach (var text in Oq.BoardFiles(command, string.IsNullOrEmpty(cwd) ? null : cwd))
                     if (Needs(text, "board row", look.Verdict) is { } reason)
-                        return new(AcceptInSameCall.IsMatch(command) ? reason + AcceptRoute : reason, null);
+                        return new(AcceptInSameCall.IsMatch(command) ? reason + AcceptRoute : reason);
                 // D9 rule 2: a board close (done or dropped) through oq.py -i needs a GO on its file too (CloseReview.cs)
                 foreach (var text in CloseReview.Files(command, string.IsNullOrEmpty(cwd) ? null : cwd))
                     if (CloseReview.Needs(text, look.Verdict) is { } reason)
-                        return new(AcceptInSameCall.IsMatch(command) ? reason + AcceptRoute : reason, null);
+                        return new(AcceptInSameCall.IsMatch(command) ? reason + AcceptRoute : reason);
             }
-            catch (InputNotChecked e) { return new(e.Message, null); }
+            catch (InputNotChecked e) { return new(e.Message); }
         }
-        return new(null, null);
+        return new(null);
     }
 
     private static string BoardReviewSha(string text) => Kor.Operations.Framework.Board.BoardReview.TextSha(text);
@@ -208,91 +192,5 @@ public static class PlanReviewGate
         var what = OrderText.OrderTarget(msg, to, () => role);
         if (what is null || Py.Len(Py.Collapse(msg)) <= ReviewRules.OrderChars) return null;
         return WholeCheck.Missing(msg) is { } found ? ReviewRules.WholeReason(found, what) : null;
-    }
-
-    // ---- row 9153: ASSIGN FIRST ------------------------------------------------------------------------------------
-    public sealed record LiveSession(string SessionId, string? Name, long Pid, string? Cwd);
-
-    /// <summary>~/.claude/sessions (USERPROFILE first, as Python's expanduser).</summary>
-    public static string Registry() => Path.Combine(
-        Environment.GetEnvironmentVariable("USERPROFILE") is { Length: > 0 } h ? h : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "sessions");
-
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr h, out uint code);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr h);
-
-    /// <summary>pid_alive: a JSON integer pid in 1..0xFFFFFFFF whose process is still active; anything else is not alive.</summary>
-    public static bool PidAlive(JsonElement pid) =>
-        pid.ValueKind == JsonValueKind.Number && pid.TryGetInt64(out var p) && PidAlive(p);
-
-    public static bool PidAlive(long pid)
-    {
-        if (pid <= 0 || pid > 0xFFFFFFFF || !OperatingSystem.IsWindows()) return false;
-        var h = OpenProcess(0x1000, false, (uint)pid);
-        if (h == IntPtr.Zero) return false;
-        try { return GetExitCodeProcess(h, out var code) && code == 259; }
-        finally { CloseHandle(h); }
-    }
-
-    /// <summary>find_sessions_to: the live registry entries a SendMessage `to` names - the messaging pipe (uds:&lt;path&gt;), a
-    /// session id, or the name (case-insensitive, a trailing ' [ref]' dropped). DOES NOT resolve a Remote Control / cloud
-    /// session, or a [ref] that alone picks one of two same-named sessions.</summary>
-    public static List<LiveSession> FindSessionsTo(string? to, string? registry = null, Func<JsonElement, bool>? alive = null)
-    {
-        alive ??= PidAlive;
-        var want = System.Text.RegularExpressions.Regex.Replace(Py.Strip(to ?? ""), @"\s*\[[^\]]*\]\s*$", "");
-        string? pipe = want.StartsWith("uds:", StringComparison.OrdinalIgnoreCase) ? want[4..] : null;
-        var found = new List<LiveSession>();
-        if (want.Length == 0 || pipe == "") return found;
-        var dir = registry ?? Registry();
-        if (!Directory.Exists(dir)) return found;
-        foreach (var path in Directory.EnumerateFiles(dir, "*.json"))
-        {
-            JsonDocument doc;
-            try { doc = JsonDocument.Parse(File.ReadAllText(path)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { continue; }
-            using (doc)
-            {
-                var d = doc.RootElement;
-                if (d.ValueKind != JsonValueKind.Object) continue;
-                var sid = S(d, "sessionId");
-                if (sid.Length == 0) continue;
-                var name = d.TryGetProperty("name", out var nv) && nv.ValueKind is not (JsonValueKind.Null or JsonValueKind.False) ? (nv.ValueKind == JsonValueKind.String ? nv.GetString() : nv.GetRawText()) : null;
-                var hit = pipe is not null
-                    ? S(d, "messagingSocketPath") == pipe
-                    : sid == want || Py.Strip(name ?? "").ToLowerInvariant() == want.ToLowerInvariant();
-                var pidEl = d.TryGetProperty("pid", out var pv) ? pv : default;
-                if (hit && alive(pidEl))
-                    found.Add(new LiveSession(sid, name, pidEl.ValueKind == JsonValueKind.Number && pidEl.TryGetInt64(out var pp) ? pp : 0, S(d, "cwd")));
-            }
-        }
-        return found;
-    }
-
-    /// <summary>unassigned_target (row 9153, GuardRefusal 14270): ("deny", text) when the one live session `to` names reads
-    /// coordinator ONLY by its start folder (no role event); ("warn", text) when `to` names no live session or two, or its
-    /// role cannot be read; null otherwise. DOES NOT COVER a Remote Control or cloud session (warned), a target started
-    /// outside Framework with no role event (passes), a coordinator whose own role reads wrong.</summary>
-    public static (string Kind, string Text)? UnassignedTarget(string to, Func<string, List<LiveSession>> find,
-        Func<string, (string? Role, string? Source)> show, string? me)
-    {
-        var hits = find(to).Where(h => h.SessionId != me).ToList();
-        if (hits.Count != 1)
-            return ("warn", $"ROLE NOT CHECKED (row 9153): '{to}' names {hits.Count} live sessions on this PC, so its role " +
-                            "was not read. If it is a worker you are ordering, make sure `kor role set worker --session " +
-                            "<its id>` has run.");
-        var sid = hits[0].SessionId;
-        var name = string.IsNullOrEmpty(hits[0].Name) ? to : hits[0].Name;
-        var (role, source) = show(sid);
-        if (role is null) return ("warn", $"ROLE NOT CHECKED (row 9153): kor could not read the role of {name} (session {sid}).");
-        if (role == "coordinator" && (source ?? "").StartsWith("session start", StringComparison.Ordinal))
-            return ("deny", $"ASSIGN FIRST (row 9153, GuardRefusal 14270): {name} (session {sid}) has no role event; kor " +
-                            $"reads it as coordinator only by its start folder ({source}), so its first write would be " +
-                            "refused. The assigning step comes before the first message: run " +
-                            $"kor role set worker --session {sid} --because \"<order or row>\" and send again. If that session " +
-                            $"is your successor coordinator, run kor role set coordinator --session {sid} instead (setting " +
-                            "a session TO coordinator is allowed: Operations RoleChangeRefusalTests." +
-                            "SettingTheNamedSessionToCoordinatorIsAllowed).");
-        return null;
     }
 }

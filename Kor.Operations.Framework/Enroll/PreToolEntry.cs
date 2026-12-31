@@ -39,8 +39,8 @@ public static class PreToolEntry
 {
     public const string Verb = "pretool";
 
-    /// <summary>The per-tool-call checks this entry may carry: the six PreToolUse kor verbs of 27 Dec.</summary>
-    public static readonly IReadOnlyList<string> Verbs = new[] { "enforce", "stall", "plan-review", "context", "start-docs", "recall" };
+    /// <summary>The per-tool-call checks this entry may carry: the PreToolUse kor verbs.</summary>
+    public static readonly IReadOnlyList<string> Verbs = new[] { "enforce", "plan-review", "context", "start-docs", "recall" };
 
     public const string ToolEvent = "PreToolUse";
 

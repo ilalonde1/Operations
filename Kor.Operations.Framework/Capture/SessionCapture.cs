@@ -236,7 +236,7 @@ public static class SessionCapture
         return commits.Where(c => c.Session != session || Made(c)).ToList();
     }
 
-    /// <summary>The own-commit test's call match, shared with commit-proof R5 (D9 GA): the shell call ran a committing git step
+    /// <summary>The own-commit test's call match: the shell call ran a committing git step
     /// naming <paramref name="repo"/> as a PATH segment - after a '/' (so a commit message's "fix Operations docs" is no match),
     /// not inside a longer name - in its cwd or its command.</summary>
     public static bool RanCommitIn(TurnCapture.ToolCall t, string repo)

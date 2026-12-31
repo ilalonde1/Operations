@@ -1,7 +1,7 @@
 using System.Diagnostics;
+using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Enroll;
 using Kor.Operations.Framework.Launch;
-using Kor.Operations.Framework.Stall;
 using Kor.Operations.Framework.Start;
 
 namespace Kor.Operations.Framework.Cli;
@@ -25,8 +25,8 @@ public static partial class Program
                             "an elevated session could unlock its own guards (Ian 19 Nov, row 2188). Open the KOR launch shortcut, not 'Run as administrator'.");
             try
             {
-                if (board is not null) StallStore.LogGuardRefusal(board, LaunchMenu.GuardName, "elevated window", null, null, who);
-                else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, LaunchMenu.GuardName, "elevated window", null, null, who));
+                if (board is not null) CheckStore.LogGuardRefusal(board, LaunchMenu.GuardName, "elevated window", null, null, who);
+                else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, LaunchMenu.GuardName, "elevated window", null, null, who));
             }
             catch (Exception e) { LogHookError(hookErrorLog, o, e); }
             return 3;
@@ -89,8 +89,8 @@ public static partial class Program
                                 "NO guards. Put a Python 3 on this account's PATH first (row 2188).");
                 try
                 {
-                    if (board is not null) StallStore.LogGuardRefusal(board, LaunchMenu.GuardName, "python missing", null, null, $"{who}: {py}");
-                    else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, LaunchMenu.GuardName, "python missing", null, null, $"{who}: {py}"));
+                    if (board is not null) CheckStore.LogGuardRefusal(board, LaunchMenu.GuardName, "python missing", null, null, $"{who}: {py}");
+                    else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, LaunchMenu.GuardName, "python missing", null, null, $"{who}: {py}"));
                 }
                 catch (Exception e) { LogHookError(hookErrorLog, o, e); }
                 return 5;
@@ -105,8 +105,8 @@ public static partial class Program
                                 $"python -I \"{LaunchMenu.GuardLocksScript}\" apply");
                 try
                 {
-                    if (board is not null) StallStore.LogGuardRefusal(board, LaunchMenu.GuardName, "guards unlocked", null, null, $"{who}: {locks}");
-                    else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, LaunchMenu.GuardName, "guards unlocked", null, null, $"{who}: {locks}"));
+                    if (board is not null) CheckStore.LogGuardRefusal(board, LaunchMenu.GuardName, "guards unlocked", null, null, $"{who}: {locks}");
+                    else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, LaunchMenu.GuardName, "guards unlocked", null, null, $"{who}: {locks}"));
                 }
                 catch (Exception e) { LogHookError(hookErrorLog, o, e); }
                 return 6;

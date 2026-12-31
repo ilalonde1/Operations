@@ -31,17 +31,6 @@ public static class CheckStore
         return ReadLive(r);
     }
 
-    /// <summary>One SQL round trip for both the existing checks and this session's latest role, once per cache refresh.</summary>
-    public static (List<LiveCheck> Checks, SessionRoles.Role? Role) LiveForSession(BrainDb db, string session)
-    {
-        using var c = db.Command($"SELECT {LiveColumns} FROM brain.vw_LiveCheck ORDER BY Id; " + SessionRoles.SelectSql, 5);
-        c.Parameters.Add("@roleSession", SqlDbType.NVarChar, 64).Value = session;
-        using var r = c.ExecuteReader();
-        var checks = ReadLive(r).Select(s => s.Check).ToList();
-        r.NextResult();
-        return (checks, SessionRoles.ReadRow(r));
-    }
-
     private static IReadOnlyList<StoredCheck> ReadLive(SqlDataReader r)
     {
         var rows = new List<StoredCheck>();
@@ -110,13 +99,17 @@ public static class CheckStore
 
     /// <summary>One oversight.GuardRefusal row as the Board login: Guard kor-enforce, Rule brain.Check #id, Matched redacted
     /// through SecretGuard (CK_GuardRefusal_NoSecret refuses an unredacted marker). Returns its Id.</summary>
-    public static int LogRefusal(BrainDb board, int checkId, string? session, string? repo, string matched)
+    public static int LogRefusal(BrainDb board, int checkId, string? session, string? repo, string matched) =>
+        LogGuardRefusal(board, Guard, RuleName(checkId), session, repo, matched);
+
+    /// <summary>One oversight.GuardRefusal row for any kor guard: Matched through SecretGuard.</summary>
+    public static int LogGuardRefusal(BrainDb board, string guard, string rule, string? session, string? repo, string matched)
     {
         using var c = board.Command(
             "DECLARE @id TABLE (Id int); INSERT oversight.GuardRefusal (Guard, [Rule], [Session], Repo, Matched) OUTPUT INSERTED.Id INTO @id " +
             "VALUES (@g, @r, @s, @repo, @m); SELECT Id FROM @id;", 3);
-        c.Parameters.Add("@g", SqlDbType.NVarChar, 60).Value = Guard;
-        c.Parameters.Add("@r", SqlDbType.NVarChar, 200).Value = RuleName(checkId);
+        c.Parameters.Add("@g", SqlDbType.NVarChar, 60).Value = guard;
+        c.Parameters.Add("@r", SqlDbType.NVarChar, 200).Value = BrainStore.Clip(rule, 200) ?? guard;
         c.Parameters.Add("@s", SqlDbType.NVarChar, 80).Value = (object?)BrainStore.Clip(session, 80) ?? DBNull.Value;
         c.Parameters.Add("@repo", SqlDbType.NVarChar, 80).Value = (object?)BrainStore.Clip(repo, 80) ?? DBNull.Value;
         c.Parameters.Add("@m", SqlDbType.NVarChar, 400).Value = SecretGuard.ForGuardLog(matched);

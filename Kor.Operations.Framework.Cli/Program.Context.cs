@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Context;
-using Kor.Operations.Framework.Stall;
+using Kor.Operations.Framework.Enforce;
 
 namespace Kor.Operations.Framework.Cli;
 
@@ -57,7 +57,7 @@ public static partial class Program
             }
         }
         catch (JsonException) { if (!hook) output.WriteLine("allow: the input is not JSON"); return 0; }
-        var path = StallTranscript.PathFor(transcript, session, agent);
+        var path = Context.ContextTranscript.PathFor(transcript, session, agent);
         // the personal folders' entry (row 9657) ran the board check alone; that check is CUT (D9, Ian 26 Dec #164098: a rule on a
         // reply's wording, wrong 4 of 6 in part A), so the entry does nothing until its settings line goes - never the full context check
         if (o.Get("--only") == "board") { if (!hook) output.WriteLine("allow: the board check is cut (D9, #164098)"); return 0; }
@@ -86,8 +86,8 @@ public static partial class Program
                 var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
                 var rule = $"G5 STOP {ContextGuard.N(r.Tokens)}/{ContextGuard.N(ceiling)}{ruleSuffix}";
                 return board is not null
-                    ? StallStore.LogGuardRefusal(board, ContextGuardName, rule, session, repo, matched)
-                    : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, ContextGuardName, rule, session, repo, matched));
+                    ? CheckStore.LogGuardRefusal(board, ContextGuardName, rule, session, repo, matched)
+                    : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, ContextGuardName, rule, session, repo, matched));
             }
             catch (Exception e) { LogHookError(hookErrorLog, o, e); return null; }
         }
@@ -117,8 +117,8 @@ public static partial class Program
                         var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
                         var rule = $"read of {refused.Kind} over the size (board row 1936)";
                         rowId = board is not null
-                            ? StallStore.LogGuardRefusal(board, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall!.Path} ({refused.Size} bytes)")
-                            : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => StallStore.LogGuardRefusal(b, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall!.Path} ({refused.Size} bytes)"));
+                            ? CheckStore.LogGuardRefusal(board, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall!.Path} ({refused.Size} bytes)")
+                            : BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, ReadGuard.GuardName, rule, session, repo, $"Read: {readCall!.Path} ({refused.Size} bytes)"));
                     }
                     catch (Exception e) { LogHookError(hookErrorLog, o, e); }   // the refusal stands whether or not it was logged
                     var why = ReadGuard.Says(readCall!, refused.Kind, refused.Size);
