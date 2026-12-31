@@ -137,7 +137,8 @@ public static partial class BrainRecall
         public List<LiveRow>? Rows { get; init; }
     }
 
-    /// <summary>Kept for the push-back's quote of Ian's words: decisions and dead ends only.</summary>
+    /// <summary><see cref="Doc"/>'s Text, decisions and dead ends only. Nothing reads it since 31 Dec (#168665: the look at the message is no longer
+    /// given his recorded decisions); it stays until the index file's form changes.</summary>
     public const int DecisionTextChars = 3_000;
 
     /// <summary>Reads both stores and indexes them. Memory through the Brain login, the board through the Board login (korbrain_app cannot read

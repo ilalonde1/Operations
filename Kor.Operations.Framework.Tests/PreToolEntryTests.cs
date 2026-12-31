@@ -282,10 +282,10 @@ public class PreToolEntryTests
     }
 
     /// <summary>The real checks of each event on one input, alone and then at once in this process, answer alike. COVERS a reply that
-    /// ends a turn with nothing owed and one that asks to be blocked by push-back (a question of its own), and a prompt.</summary>
+    /// ends a turn with nothing owed, and a prompt. DOES NOT COVER a block by the look at the message: only a reader makes one, and the readers are off
+    /// in this assembly (PushBackLogTests blocks with stand-in readers).</summary>
     [Theory]
     [InlineData("Stop", "All 12 tests pass. Nothing else is open.")]
-    [InlineData("Stop", "I built a new tool for this: tools/scan.ps1, a brand new corpus walker, because no such tool exists. Should I also build a second one for the drawings, or is there no need? I have not looked for an existing one anywhere in the repository, and I propose that we write a third script as well.")]
     [InlineData("UserPromptSubmit", "please rebuild the recall index with snapshot isolation and a deadlock retry for the kor recall hook")]
     public void TheRealChecksAtStopAndPromptAnswerTheSameTogetherAsAlone(string ev, string text)
     {
@@ -317,7 +317,6 @@ public class PreToolEntryTests
             var together = Program.PreToolRun(b.Checks, b.Input, b.Log, Dbs, waitOut: true, ev);
             Assert.Equal(PreToolEntry.VerbsAt[ev], together.Select(r => r.Check.Verb));
             Assert.Equal(alone, together.Select(r => Plain(r.Output, "b-")));
-            if (text.Contains("brand new", StringComparison.Ordinal)) Assert.Contains(alone, x => x.Contains("\"block\"", StringComparison.Ordinal));   // the run was real: push-back blocked
             foreach (var log in new[] { a.Log, b.Log }) Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
