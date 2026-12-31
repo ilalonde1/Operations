@@ -128,7 +128,7 @@ public class GatesTests
     [Theory]
     [InlineData("python \"$CLAUDE_PROJECT_DIR/tools/claude_bash_guard.py\"", "claude_bash_guard.py", @"C:\fixture\Framework\tools/claude_bash_guard.py")]
     [InlineData("python \"${CLAUDE_PROJECT_DIR}/tools/x_guard.py\" --flag", "x_guard.py", @"C:\fixture\Framework\tools/x_guard.py")]
-    [InlineData("exec python -I \"$(git rev-parse --show-toplevel)/tools/git_hooks/post_rewrite.py\" \"$@\"", "post_rewrite.py", @"C:\fixture\Framework\tools/git_hooks/post_rewrite.py")]
+    [InlineData("exec python -I \"$(git rev-parse --show-toplevel)/tools/git_hooks/pre_push_review.py\" \"$@\"", "pre_push_review.py", @"C:\fixture\Framework\tools/git_hooks/pre_push_review.py")]
     [InlineData("python -I \"C:/VIsual Studio Projects/Framework/tools/framework_selftest.py\" check-version", "framework_selftest.py check-version", "C:/VIsual Studio Projects/Framework/tools/framework_selftest.py")]
     [InlineData("C:/KOR-Operations/kor/kor.exe recall --hook", "kor recall", null)]
     [InlineData("C:/KOR-Operations/kor/kor.exe recall --hook --push-back", "kor recall --push-back", null)]
