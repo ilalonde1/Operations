@@ -359,6 +359,28 @@ public class ReleaseGateTests
         Assert.All(ran, p => Assert.Equal("git", p));
     }
 
+    /// <summary>The way to a pass, which no refusal reaches: the two checked-in lists read from the tree, and the step passing on them.</summary>
+    [Fact]
+    public void TheProofsListsAreReadFromTheTree_AndTheStepPassesOnThem()
+    {
+        var repo = Directory.CreateTempSubdirectory("kor-release-gate-lists").FullName;
+        Git.TestRunner.Value = (_, _, args) => new Git.Result(0, args[0] == "rev-parse" ? Head + "\n" : "", false);
+        try
+        {
+            Assert.Null(ReleaseGate.ReadLists(repo));
+            var lists = ListsOf(Result());
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(repo, ReleaseGate.GroupListFile))!);
+            File.WriteAllLines(Path.Combine(repo, ReleaseGate.GroupListFile), lists.Groups.Select(g => $"{g.Value} | {g.Key}").Prepend("# a comment"));
+            Assert.Null(ReleaseGate.ReadLists(repo));                 // one of the two is not there
+            File.WriteAllLines(Path.Combine(repo, ReleaseGate.MetricListFile), lists.Metrics.Select(m => $"{m.Value} | {m.Key}"));
+            var v = ReleaseGate.Gate(new ReleaseGate.Request(repo), k => k == ReleaseGate.LiveVariable ? "1" : null, (_, _) => Ran(Result()), new StringWriter());
+            Assert.True(v.Pass, string.Join("\n", v.Reasons));
+            File.AppendAllText(Path.Combine(repo, ReleaseGate.MetricListFile), "no bar in this line\n");
+            Assert.Null(ReleaseGate.ReadLists(repo));
+        }
+        finally { Git.TestRunner.Value = null; Directory.Delete(repo, recursive: true); }
+    }
+
     /// <summary>The package's record refused after the publish: the service is not touched.</summary>
     [Fact]
     public void McpDeployTouchesNoServiceWhenThePackageHasNoRecord()

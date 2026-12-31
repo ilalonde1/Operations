@@ -25,7 +25,12 @@ public static partial class Program
         }
         var request = new ReleaseGate.Request(Path.GetFullPath(repo ?? Environment.CurrentDirectory), McpDeploy.Stage, App: ReleaseApps.Named("mcp"));
         var world = ReleaseCheck.World.Real;
-        return McpDeploy.Run(request, output, () => ReleaseCheck.Gate(request, world, output), McpDeploy.Execute,
+        return McpDeploy.Run(request, output, () => ReleaseCheck.Gate(request, world, output), (program, arguments) =>
+            {
+                // a file left from an earlier publish would be recorded as this commit's, and mirrored to the server
+                if (program == "dotnet" && Directory.Exists(McpDeploy.Stage)) Directory.Delete(McpDeploy.Stage, recursive: true);
+                return McpDeploy.Execute(program, arguments);
+            },
             () => ReleaseCheck.Stamp(request, world, output) == 0, () => ReleaseCheck.Check(request, world, output) == 0);
     }
 }

@@ -14,7 +14,8 @@ namespace Kor.Operations.Framework.Cli;
 /// on release"): each app, its repo, what its product is, its tests and its answers file. A release script names an app of this list;
 /// a name that is not on it is refused. <c>ReleaseCheckTests</c> holds each Operations app's product paths to its project's references.
 /// NOT ON IT: the KOR Website's theme (edited live in WordPress, no release step), the EmailFilerv2 add-in (its own ClickOnce publish,
-/// carried in the Operations app's zip and printed there as not proved), kor itself, and the scripts under infra.
+/// carried in the Operations app's zip and printed there as not proved), kor itself, and the scripts under infra. The scripts of bookings and
+/// revit-tools that call it live in their own repos; the Drafter's package step does not call it yet (its lead's to wire).
 /// </summary>
 internal static class ReleaseApps
 {
@@ -169,25 +170,34 @@ internal static class ReleaseCheck
         var work = Path.Combine(world.WorkRoot, app.Name, $"{commit[..8]}-{DateTime.Now:yyyyMMdd-HHmmss}");
         Directory.CreateDirectory(work);
 
-        // 2. its own tests; 3. its real answers
-        output.WriteLine($"1 of 4: clean, {shas.Count} commit(s) approved. 2 of 4: its tests ({app.Tests.Length} project(s)); logs in {work}");
-        var tests = world.Tests(app, repo, work);
-        output.WriteLine("  " + tests.Said);
-        if (tests.Why is not null) return Refuse(tests.Why);
-        output.WriteLine("3 of 4: its real answers");
-        var answers = world.Answers(app, repo, work);
-        if (answers.Why is not null) return Refuse(answers.Why);
-        if (app.Deltek)
+        // 2. its own tests; 3. its real answers. A HOLD is recorded only after both passed: while it stands for this commit (a NOTE being marked) neither is run again.
+        var (tests, answers) = (new Step(null, ""), new Step(null, ""));
+        if (events.FirstOrDefault(e => e.Outcome == Held && e.Commit == commit && DateTimeOffset.UtcNow - e.AtUtc <= Stands) is { } earlier)
         {
-            var proof = world.Deltek(request, output);
-            if (!proof.Pass) return Refuse(proof.Reasons.Prepend("the live Deltek proof refused").ToArray());
-            answers = new(null, "Financials proved against live Deltek" + (answers.Said == NoAnswers ? "" : "; " + answers.Said));
+            (tests, answers) = (new(null, Text(earlier, "tests")), new(null, Text(earlier, "answers")));
+            output.WriteLine($"1 to 3 of 4: clean and approved; its tests and real answers passed on this commit at {earlier.AtUtc.ToLocalTime():yyyy-MM-dd HH:mm} and are not run again");
         }
-        output.WriteLine("  " + answers.Said);
+        else
+        {
+            output.WriteLine($"1 of 4: clean, {shas.Count} commit(s) approved. 2 of 4: its tests ({app.Tests.Length} project(s)); logs in {work}");
+            tests = world.Tests(app, repo, work);
+            output.WriteLine("  " + tests.Said);
+            if (tests.Why is not null) return Refuse(tests.Why);
+            output.WriteLine("3 of 4: its real answers");
+            answers = world.Answers(app, repo, work);
+            if (answers.Why is not null) return Refuse(answers.Why);
+            if (app.Deltek)
+            {
+                var proof = world.Deltek(request, output);
+                if (!proof.Pass) return Refuse(proof.Reasons.Prepend("the live Deltek proof refused").ToArray());
+                answers = new(null, "Financials proved against live Deltek" + (answers.Said == NoAnswers ? "" : "; " + answers.Said));
+            }
+            output.WriteLine("  " + answers.Said);
+        }
 
         // 4. Codex
         output.WriteLine("4 of 4: Codex");
-        var codex = AskCodex(app, repo, commit, events, work, request.Marks ?? Array.Empty<string>(), world, output);
+        var codex = AskCodex(app, repo, commit, events, work, tests.Said, answers.Said, request.Marks ?? Array.Empty<string>(), world, output);
         if (codex.Why.Count > 0) return Refuse(codex.Why.ToArray());
 
         var line = $"PASSED: {app.Name} {Short(commit)}. {answers.Said}. {codex.Said}. Tests: {tests.Said}.";
@@ -213,7 +223,7 @@ internal static class ReleaseCheck
 
     internal sealed record CodexResult(IReadOnlyList<string> Why, string Said, IReadOnlyList<string> Lines, double Minutes);
 
-    private static CodexResult AskCodex(ReleaseApps.App app, string repo, string commit, IReadOnlyList<StoredEvent> events, string work, IReadOnlyList<string> marks, World world, TextWriter output)
+    private static CodexResult AskCodex(ReleaseApps.App app, string repo, string commit, IReadOnlyList<StoredEvent> events, string work, string tests, string answers, IReadOnlyList<string> marks, World world, TextWriter output)
     {
         CodexResult Stop(params string[] why) => new(why, "", Array.Empty<string>(), 0);
         bool Ancestor(string? sha) => sha is not null && Git.Exec(repo, TimeSpan.FromSeconds(60), "merge-base", "--is-ancestor", sha, commit) is { Expired: false, ExitCode: 0 };
@@ -259,7 +269,7 @@ internal static class ReleaseCheck
         output.WriteLine($"  Codex took {Mins(reply.Minutes)}; its whole answer: {Path.Combine(reply.Folder, "answer.md")}");
         // only an answer that can be read as a verdict is kept: anything else is asked again
         if (result.Why.Count > 0 && Read(reply.Answer) is { Findings.Count: > 0 })
-            world.Record(new BrainEvent("Framework", "gate", app.Repo, commit, RefOf(app), Held, JsonSerializer.Serialize(new { answer = reply.Answer, minutes = reply.Minutes, range, work }), "kor release-gate", BrainStore.CurrentSession()));
+            world.Record(new BrainEvent("Framework", "gate", app.Repo, commit, RefOf(app), Held, JsonSerializer.Serialize(new { answer = reply.Answer, minutes = reply.Minutes, range, work, tests, answers }), "kor release-gate", BrainStore.CurrentSession()));
         return result;
     }
 

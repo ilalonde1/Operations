@@ -38,11 +38,8 @@
         deploy whose assemblies all landed correctly dropped 15 opportunities for
         forty minutes, because the fault was a null column no deploy check would see.
         After deploying, look at IngestionRuns.FailedCount — see the footer it prints.
-      * ⚠ A same-class fault it would NOT catch: a publish built from the wrong
-        commit. The versions would match each other and the server perfectly, because
-        they all came from the same wrong build. publish-opportunities.ps1 stamps the
-        git SHA into ProductVersion; this script prints it so a human can check it,
-        and that is the only defence.
+      * A publish built from the wrong commit is refused before this: kor release-gate check
+        holds the files to the record of a commit that passed (31 Dec 2026).
 
 .PARAMETER PublishPath
     The publish folder to deploy. Defaults to the path recorded by

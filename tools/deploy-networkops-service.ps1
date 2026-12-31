@@ -30,7 +30,7 @@ $kor = Join-Path $repo 'Kor.Operations.Framework.Cli\Kor.Operations.Framework.Cl
 if ($LASTEXITCODE -ne 0) { throw "kor release-gate refused (exit $LASTEXITCODE). Nothing was published, stopped or copied." }
 
 # Gate: never restart mid-fix on a hand-wave. A running fix is marked failed by the restart, and business hours make that
-# real. Fail fast here, before we even publish.
+# real. Asked after the release gate, which can take half an hour: the answer has to hold when the service stops.
 if (-not $Force) {
     try { $pre = (curl.exe -sk --max-time 5 $ping | ConvertFrom-Json) } catch { $pre = $null }
     $inFlight = if ($pre -and ($pre.PSObject.Properties.Name -contains 'inFlight')) { [int]$pre.inFlight } else { -1 }

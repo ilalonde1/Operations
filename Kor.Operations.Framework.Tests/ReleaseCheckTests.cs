@@ -128,7 +128,7 @@ public sealed class ReleaseCheckTests : IDisposable
         _codex = "HOLD\nDANGER | src/two.cs:1 | says two | any\n- NOTE | src/two.cs:2 | odd word | none\nNot read: nothing.";
         Refuses(Gate(), "finding 1, DANGER: src/two.cs:1");
         Refuses(Gate("2 | the word is the client's own"), "finding 1, DANGER");
-        Assert.Equal(new[] { "tests", "answers" }, _ran);     // the answer on this commit stands
+        Assert.Empty(_ran);                                   // the answer on this commit stands, and so do its tests
         Refuses(Gate("1 | we can live with this one"), "is a DANGER");
         Commit("src/two.cs", "three");
         _codex = "**GO**";
