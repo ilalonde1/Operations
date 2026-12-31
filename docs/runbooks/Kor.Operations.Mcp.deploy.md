@@ -82,16 +82,17 @@ Set-Location "C:\VIsual Studio Projects\Operations"   # or the worktree being re
 dotnet run --project .\Kor.Operations.Framework.Cli -c Release -- mcp-deploy
 ```
 
-`kor mcp-deploy` (`Kor.Operations.Framework.Cli\Program.McpDeploy.cs`) runs `kor release-gate` first: the live Deltek
-proof of every Financials figure, for this commit, on a clean tree. If the gate refuses, the verb stops there and
-nothing is published, stopped, copied or started. There is no switch to skip the gate, and the hand copy that used to
+`kor mcp-deploy` (`Kor.Operations.Framework.Cli\Program.McpDeploy.cs`) runs `kor release-gate --app mcp` first, for this
+commit, on a clean tree: its commits' reviews, its tests, the live Deltek proof of every Financials figure, then Codex, which the
+gate starts itself (20 minutes at most). A pass stands 24 hours. If the gate refuses, the verb stops there and
+nothing is published, stopped, copied or started. There is no switch to skip the gate (only Ian's typed `IAN-APPROVED-RELEASE mcp` lifts it), and the hand copy that used to
 be listed here is gone on purpose: do not redeploy with robocopy by hand. Run it from the source as above, not from
 the installed `kor.exe`, so the gate is this commit's.
 
 After a pass it does what the hand copy did, stopping at the first failure and saying what state the server is in:
 
 1. Publish (`-c Release -r win-x64 --self-contained false`) to `C:\Publish\Kor.Operations.Mcp`, from the commit the
-   gate proved (read again just before the publish).
+   gate proved (read again just before the publish), and record every file's hash beside it (`.proved.json`).
 2. Stop the service on KOR-APP01 and wait until it reports STOPPED.
 3. Snapshot the current install for rollback to `Mcp_prev_<yyyyMMdd_HHmmss>`, matching the FileSync_prev_*
    convention already on the host.

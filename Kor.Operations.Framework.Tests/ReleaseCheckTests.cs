@@ -22,7 +22,7 @@ public sealed class ReleaseCheckTests : IDisposable
     private readonly ReleaseApps.App _app = new("bookings", "KOR Inspections Bookings", "develop", new[] { "src" }, new[] { "tests/T/T.csproj" }, "release-answers.json", new[] { "App.dll" });
     private string _codex = "GO", _question = "", _product = "";
     private string? _testsWhy;
-    private bool _approved = true;
+    private bool _approved = true, _reads = true;
     private ApprovalStore.Approval? _word;
 
     public ReleaseCheckTests()
@@ -65,12 +65,11 @@ public sealed class ReleaseCheckTests : IDisposable
             _ran.Add("codex");
             _question = File.ReadAllText(Path.Combine(work, "question.md"));
             _product = File.ReadAllText(Path.Combine(work, "product.diff"));
-            Directory.Delete(work, recursive: true);
-            return new(_codex.Length == 0 ? null : _codex, "a stand-in with no answer", 1.5, work);
+            return new(_codex.Length == 0 ? null : _reads ? _codex + "\nREAD " + _product.Trim().Split(' ')[^1] : _codex, "a stand-in with no answer", 1.5, work);
         },
         _ => _events,
         e => _events.Insert(0, new(_events.Count + 1, DateTimeOffset.UtcNow, e.Module, e.Kind, e.Repo, e.Commit, e.Ref, e.Outcome, e.Detail, e.Actor)),
-        _ => _word);
+        _ => _word, Path.Combine(_root, "work"));
 
     private ReleaseGate.Verdict Gate(params string[] marks) { _ran.Clear(); return ReleaseCheck.Gate(new(_repo, App: _app, Marks: marks), World, _said); }
     private static void Refuses(ReleaseGate.Verdict v, string reason) { Assert.False(v.Pass); Assert.Contains(v.Reasons, r => r.Contains(reason, StringComparison.Ordinal)); }
@@ -112,6 +111,12 @@ public sealed class ReleaseCheckTests : IDisposable
         _testsWhy = null;
         _codex = "";
         Refuses(Gate(), "no answer from Codex: a stand-in with no answer");
+        _reads = false;
+        foreach (var unread in new[] { "GO", "HOLD\nDANGER | a.cs:1 | something | somewhere" })
+        {
+            _codex = unread;
+            Refuses(Gate(), "did not read the changes to their end");   // 31 Dec: its sandbox could open no file
+        }
         Assert.Empty(_events);
     }
 
@@ -128,7 +133,7 @@ public sealed class ReleaseCheckTests : IDisposable
         Commit("src/two.cs", "three");
         _codex = "**GO**";
         Assert.True(Gate().Pass);
-        Assert.Contains("since your HOLD".Replace("your", "its"), _question);
+        Assert.Contains("since its HOLD at", _question);
         Assert.Contains("DANGER | src/two.cs:1 | says two", _question);
         Assert.Contains("-two", _product);
     }
@@ -142,6 +147,7 @@ public sealed class ReleaseCheckTests : IDisposable
     [InlineData("HOLD", false)]
     [InlineData("HOLD\nit is wrong somewhere", false)]
     [InlineData("GO\nNOTE | a.cs:1 | small | none", true)]
+    [InlineData("GO\nREAD ab12\nNOT READ | nothing", true)]
     [InlineData("GO\n**DANGER** | a.cs:1 | wrong feet | 12", false)]
     [InlineData("HOLD\n1. NOTE | a.cs:1 | small | none", false)]
     public void OnlyAPlainGoWithNoDangerPasses(string answer, bool passes) => Assert.Equal(passes, ReleaseCheck.Judge(answer, Array.Empty<string>(), 1, "since x").Why.Count == 0);
