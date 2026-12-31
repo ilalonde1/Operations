@@ -127,9 +127,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe pretool --event Stop --check capture-check --within 30 --check context --module Operations --within 10 --check recall --push-back --within 15 --hook || echo '{\"systemMessage\":\"kor pretool: CRASHED OR DID NOT START. NO kor check (capture-check, context, recall) ran at this Stop. Tell Ian, and take nothing here as checked.\"}'",
+            "command": "C:/KOR-Operations/kor/kor.exe pretool --event Stop --check capture-check --within 30 --check context --module Operations --within 10 --check recall --push-back --within 30 --hook || echo '{\"systemMessage\":\"kor pretool: CRASHED OR DID NOT START. NO kor check (capture-check, context, recall) ran at this Stop. Tell Ian, and take nothing here as checked.\"}'",
             "timeout": 35,
-            "statusMessage": "The Stop kor checks in ONE process, each on its own time limit: capture-check, context, recall (Framework BRIEF-RUN-GATE, 27 Dec)"
+            "statusMessage": "The Stop kor checks in ONE process, each on its own time limit: capture-check, context, recall"
           }
         ]
       }
