@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Proof;
 
 namespace Kor.Operations.Framework.Enroll;
 
@@ -28,20 +29,21 @@ public sealed record CopiesVerdict(int Copies, List<string> Count, List<string> 
 
 /// <summary>
 /// The copies rule of <c>kor enroll-check</c> for KOR.Drafter (Framework board row 2206): the C# port of KOR.Drafter
-/// <c>tools/copies_check.py</c> (and its test), run at session start. KOR.Drafter has ONE code folder; its copies (git worktrees)
-/// must each be named <c>KOR.Drafter-&lt;product part&gt;</c> directly under C:/VIsual Studio Projects (<see cref="Parts"/>, the .py's
-/// PARTS exactly), there may be at most <see cref="MaxCopies"/> of them, and one whose branch is already merged into a shared
+/// <c>tools/copies_check.py</c> (and its test), run at session start. KOR.Drafter has ONE folder and one branch, main (Ian
+/// 30 Dec, #168611): at most <see cref="MaxCopies"/> copies (git worktrees), so each one there is a fault whatever its name and
+/// wherever it is, a folder in Temp too; and one whose branch is already merged into a shared
 /// tip (<see cref="SharedRefs"/>; merged = HEAD an ancestor of the tip, or <c>git cherry</c> shows no '+') should be removed
 /// once its session has ended.
-/// <para>Differences from the .py, each decided by the Framework lead (row 2206): MaxCopies is 6, not 0 (Ian 19 Nov, #134895);
+/// <para>Differences from the .py, each decided by the Framework lead (row 2206): no product-part name is allowed any more (the
+/// C# port's six, Ian 19 Nov #134895, ended with #168611);
 /// a copy merged into ANY shared ref counts; a merged copy with uncommitted changes (<c>status --porcelain
-/// --untracked-files=no</c> not empty, or not readable - fails closed) is never a fault, because a lane that just started
+/// --untracked-files=no</c> not empty, or not readable - fails closed) is never told to go, because a lane that just started
 /// sits clean-looking at its base and reads as merged; the fault never says "remove it now" and nothing is ever removed;
 /// the whole rule runs to a deadline (the SessionStart hook's 30 s are shared with the DB session check) and a copy not
 /// reached, or whose git read failed or expired, reads "not checked", never ok and never "not merged". It never fetches:
 /// the shared refs are as last fetched. A shared ref that does not resolve is skipped and named. Its result is printed on
 /// its own line and does not change enroll-check's exit code (the .py's exit 1 was for a manual run).</para>
-/// <para>Checks: the copy count; each copy's folder (parent and leaf name); merged-ness of each copy's HEAD against every
+/// <para>Checks: the copy count; merged-ness of each copy's HEAD against every
 /// shared ref that resolves; the merged copy's tracked-file cleanliness. Does NOT check: untracked files in a merged copy
 /// (a lane's brand-new uncommitted files read as clean - the lead's chosen status form); whether a copy's session is still
 /// running; whether the shared refs are current (no fetch); copies of any repo other than KOR.Drafter; the main folder
@@ -51,21 +53,13 @@ public sealed record CopiesVerdict(int Copies, List<string> Count, List<string> 
 public static class CopiesCheck
 {
     public const string Main = "KOR.Drafter";
-    public const string Home = "c:/visual studio projects";
 
-    /// <summary>The product parts a copy may be named after - KOR.Drafter tools/copies_check.py PARTS exactly.</summary>
-    public static readonly IReadOnlySet<string> Parts = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "catalogue", "markup-intake", "arch-intake", "plan", "revit", "drafted-set", "etabs", "safe", "viewer",
-        "quantities", "comparison", "wood-frame", "geometry-gates", "revit-tools", "integration",
-    };
+    /// <summary>None: Ian 30 Dec, one folder and one branch (#168611). The C# port's allowance of six (#134895) is over.</summary>
+    public const int MaxCopies = 0;
 
-    /// <summary>The C# port's allowance (the .py had 0): Ian 19 Nov chose "2 in parallel in product-part-named copies
-    /// (KOR.Drafter-&lt;part&gt;, up to ~6 at once, each removed when its branch merges)" - record #134895.</summary>
-    public const int MaxCopies = 6;
-
-    /// <summary>The shared tips a copy's branch merges into (the port merges into the second), as last fetched.</summary>
-    public static readonly IReadOnlyList<string> SharedRefs = new[] { "fs01/standard-details-rendered-image-store", "fs01/port-merge-19nov" };
+    /// <summary>The shared tips a copy's branch merges into, as last fetched: the line under both its names (main may still be
+    /// behind the old one, <see cref="DrafterLine"/>), and the port's branch, which was still on fs01 on 30 Dec.</summary>
+    public static readonly IReadOnlyList<string> SharedRefs = new[] { "fs01/" + DrafterLine.Main, "fs01/" + DrafterLine.Old, "fs01/port-merge-19nov" };
 
     /// <summary>Total time for the git reads (the SessionStart hook's 30 s are shared with the DB session check).</summary>
     public static readonly TimeSpan DefaultDeadline = TimeSpan.FromSeconds(12);
@@ -91,20 +85,6 @@ public static class CopiesCheck
 
     // ---- pure -------------------------------------------------------------------------------------------------------
 
-    /// <summary>Null if the folder is KOR.Drafter-&lt;part&gt; directly under C:/VIsual Studio Projects, else the reason.</summary>
-    public static string? NameFault(string path)
-    {
-        var p = path.Replace('\\', '/').TrimEnd('/');
-        var cut = p.LastIndexOf('/');
-        var parent = cut < 0 ? "" : p[..cut];
-        var leaf = cut < 0 ? p : p[(cut + 1)..];
-        if (!string.Equals(parent.ToLowerInvariant(), Home, StringComparison.Ordinal))
-            return $"not under C:/VIsual Studio Projects: {p}";
-        if (!leaf.StartsWith(Main + "-", StringComparison.Ordinal) || !Parts.Contains(leaf[(Main.Length + 1)..]))
-            return $"not a product-part name (KOR.Drafter-<{string.Join("|", Parts.OrderBy(x => x, StringComparer.Ordinal))}>): {leaf}";
-        return null;
-    }
-
     /// <summary>
     /// The faults of a repo's copies (the main folder excluded). Count and name faults first, with no git, so a merged read
     /// that runs out of time can never hide one. <paramref name="merged"/> reads one copy; <paramref name="dirty"/> is asked
@@ -114,9 +94,9 @@ public static class CopiesCheck
                                        IReadOnlyList<string>? sharedRefs = null)
     {
         var v = new CopiesVerdict(copies.Count, new(), new(), new(), new(), new(), new(), sharedRefs ?? SharedRefs);
-        if (copies.Count > MaxCopies) v.Count.Add($"{copies.Count} copies; at most {MaxCopies} allowed");
+        if (copies.Count > MaxCopies) v.Count.Add($"{copies.Count} cop{(copies.Count == 1 ? "y" : "ies")}; at most {MaxCopies} allowed");
         foreach (var c in copies)
-            if (NameFault(c.Path) is { } f) v.Names.Add(f);
+            v.Names.Add($"no side folder is allowed: {c.Shown}");
         foreach (var c in copies)
         {
             var m = merged(c);
@@ -139,15 +119,10 @@ public static class CopiesCheck
         var skipped = v.RefsSkipped.Count == 0 ? "" : $" [shared ref(s) skipped: {string.Join("; ", v.RefsSkipped)}]";
         var left = v.DirtyMerged.Count == 0 ? "" : $"; {v.DirtyMerged.Count} merged but with uncommitted changes, left alone";
         var faults = v.Faults;
-        if (faults.Count == 0)
-        {
-            var into = v.SharedRefs.Where(r => !v.RefsSkipped.Any(s => s.StartsWith(r + " ", StringComparison.Ordinal))).ToList();
-            return $"kor copies-check: ok - {v.Copies} cop{(v.Copies == 1 ? "y" : "ies")} (at most {MaxCopies}), each KOR.Drafter-<part> under " +
-                   $"C:/VIsual Studio Projects, none merged into {(into.Count == 0 ? "nothing (no shared ref resolved)" : string.Join(" or ", into))}{left}{skipped}";
-        }
+        if (faults.Count == 0) return "kor copies-check: ok - no side folder; KOR.Drafter has its one folder";
         // the not-checked count is in the head: those faults come last, so a capped line may not show them
         var unread = v.NotChecked.Count == 0 ? "" : $" ({v.NotChecked.Count} of them not checked)";
-        var head = $"kor copies-check: FAIL - {faults.Count} fault(s){unread} of {v.Copies} copies{skipped}: ";
+        var head = $"kor copies-check: FAIL - {faults.Count} fault(s){unread} of {v.Copies} cop{(v.Copies == 1 ? "y" : "ies")}{skipped}: ";
         var line = head + string.Join("; ", faults) + left;
         if (cap is not { } max || line.Length <= max) return line;
         var sb = new System.Text.StringBuilder(head);
@@ -216,6 +191,7 @@ public static class CopiesCheck
             throw new InvalidOperationException($"git worktree list in {repoDir} {(list.Expired ? "ran out of time" : $"failed (exit {list.ExitCode?.ToString() ?? "none"})")}");
         var rows = ParseWorktrees(list.Stdout!);
         var copies = rows.Skip(1).ToList();   // the first row is the main folder
+        if (copies.Count == 0) return Faults(copies, _ => MergeRead.No, _ => null, refs);   // nothing to judge against a shared ref
 
         // the shared tips, and the branches already in each (ancestors) - one read per ref, not per copy
         // (read side by side, kept in the listed order)

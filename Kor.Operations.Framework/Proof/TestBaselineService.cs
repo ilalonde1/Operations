@@ -112,6 +112,10 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
         Text(repo, "repo", 160); Text(line, "line", 200); Text(project, "project", 200);
         Text(test, "test", 800); Text(reason, "reason", 800, 20); Text(session, "session", 128);
         if (row <= 0) throw new ArgumentException("row must be a positive board row ID");
+        // the table's unique index holds one live row per test under one name; hold it across the line's names too
+        if (DrafterLine.Names(repo, line) is { Count: > 1 } && Rows(repo, line, project, false)
+                .FirstOrDefault(r => string.Equals(r.TestName, test, StringComparison.Ordinal)) is { } live)
+            throw new InvalidOperationException($"baseline {live.Id} already holds this test on the same line");
         return store.AddBaseline(new TestBaselineRow
         {
             Repo = repo, Line = line, Project = project, TestName = test, BoardRowId = row,
@@ -144,10 +148,18 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
     }
 
     public IReadOnlyList<string> List(string repo, string line) =>
-        store.ListBaselines(Text(repo, "repo", 160), Text(line, "line", 200), null, false)
+        Rows(Text(repo, "repo", 160), Text(line, "line", 200), null, false)
             .Select(r => $"{r.Id}: {r.Project} / {OneLine(r.TestName)}; row {r.BoardRowId}; "
                 + (r.ReviewedSession is null ? "unreviewed (not counted until reviewed)" : "reviewed")
                 + $"; {OneLine(r.Reason)}").ToArray();
+
+    /// <summary>The line's rows under every name it has (<see cref="DrafterLine.Names"/>), each given back under the name asked for.</summary>
+    private IReadOnlyList<TestBaselineRow> Rows(string repo, string line, string? project, bool reviewedOnly)
+    {
+        var names = DrafterLine.Names(repo, line);
+        if (names.Count == 1) return store.ListBaselines(repo, line, project, reviewedOnly);
+        return names.SelectMany(n => store.ListBaselines(repo, n, project, reviewedOnly)).Select(r => r with { Line = line }).OrderBy(r => r.Id).ToArray();
+    }
 
     public TestDiff.Result CompareFile(string repo, string line, string path, string? project, string? sequence)
     {
@@ -188,8 +200,8 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
     private TestDiff.Result Compare(string repo, string line, string project, TestDiff.Run run)
     {
         Text(repo, "repo", 160); Text(line, "line", 200); Text(project, "project", 200);
-        var reviewed = store.ListBaselines(repo, line, project, true);
-        var unreviewed = store.ListBaselines(repo, line, project, false).Where(r => r.ReviewedSession is null).ToArray();
+        var reviewed = Rows(repo, line, project, true);
+        var unreviewed = Rows(repo, line, project, false).Where(r => r.ReviewedSession is null).ToArray();
         return TestDiff.CompareBaseline(run, repo, line, project, reviewed, unreviewed);
     }
 
@@ -199,19 +211,17 @@ public sealed class TestBaselineService(ITestBaselineStore store, Func<DateTimeO
         var branch = "refs/heads/" + line;
         var valid = Git.Exec(repoDir, Git.DefaultTimeout, "check-ref-format", branch);
         if (!valid.Ok) throw new ArgumentException("testrun landed: invalid or unverifiable line");
-        var remote = Git.Exec(repoDir, Git.DefaultTimeout, "ls-remote", "--exit-code", "fs01", branch);
+        // the line under each of its names; one of them must be there, and DrafterLine says which tip is the line's
+        var branches = DrafterLine.Names(repo, line).Select(n => "refs/heads/" + n).ToArray();
+        var remote = Git.Exec(repoDir, Git.DefaultTimeout, new[] { "ls-remote", "--exit-code", "fs01" }.Concat(branches).ToArray());
         var heads = (remote.Stdout ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(l => l.Trim().Split('\t')).Where(p => p.Length == 2 && p[1] == branch).ToArray();
-        if (!remote.Ok || heads.Length != 1 || BrainStore.Sha(heads[0][0]) is not { } tip)
+            .Select(l => l.Trim().Split('\t')).Where(p => p.Length == 2 && branches.Contains(p[1])).ToArray();
+        if (!remote.Ok || heads.Length == 0 || heads.DistinctBy(p => p[1]).Count() != heads.Length || heads.Any(p => BrainStore.Sha(p[0]) is null))
             throw new InvalidOperationException("testrun landed: could not read the line's fs01 tip");
-        var landed = new List<int>();
-        foreach (var run in store.UnlandedRuns(repo))
-        {
-            var result = Git.Exec(repoDir, Git.DefaultTimeout, "merge-base", "--is-ancestor", Sha(run.Sha), tip);
-            if (result.Expired || result.ExitCode is not (0 or 1) || result.Stdout is null)
-                throw new InvalidOperationException($"testrun landed: could not check ancestry of {run.Sha}; fetch fs01 if the tip is absent locally");
-            if (result.ExitCode == 0) landed.Add(run.Id);
-        }
+        string? Tip(string name) => heads.FirstOrDefault(p => p[1] == "refs/heads/" + name) is { } p ? BrainStore.Sha(p[0]) : null;
+        bool IsAncestor(string sha, string of) => DrafterLine.IsAncestor(repoDir, sha, of, Git.DefaultTimeout);
+        var tip = Tip(branches.Length == 1 ? line : DrafterLine.Current(Tip(DrafterLine.Main), Tip(DrafterLine.Old), IsAncestor))!;
+        var landed = store.UnlandedRuns(repo).Where(run => IsAncestor(Sha(run.Sha), tip)).Select(run => run.Id).ToList();
         foreach (var id in landed) store.MarkLanded(id);
         return landed.Count;
     }

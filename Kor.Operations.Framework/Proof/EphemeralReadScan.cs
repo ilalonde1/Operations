@@ -117,6 +117,8 @@ public static class EphemeralReadScan
 
     public static Result Scan(Repo repo)
     {
+        // read here, not in the list of repos: a KOR.Drafter git cannot read is then said for itself and the other repos are still scanned
+        if (repo.Name == DrafterLine.Repo) repo = repo with { Reference = DrafterLine.Ref(repo.Directory, Timeout) };
         var sha = Git.VerifiedSha(repo.Directory, repo.Reference + "^{commit}", "source scan", repo.Reference, Timeout)
             ?? throw new InvalidOperationException($"{repo.Name}: cannot resolve main-line ref {repo.Reference}");
         var files = Git.FilesAt(repo.Directory, sha, Timeout);
@@ -180,7 +182,7 @@ public static class EphemeralReadScan
         {
             "Operations" or "Kor.Operations" => new("Operations", top, "origin/develop"),
             "Framework" => new("Framework", top, "fs01/main"),
-            "KOR.Drafter" => new("KOR.Drafter", top, "fs01/standard-details-rendered-image-store"),
+            DrafterLine.Repo => new(DrafterLine.Repo, top, "fs01/" + DrafterLine.Main),
             _ => throw new InvalidOperationException($"Unknown repo {module}: {directory}")
         };
     }
@@ -191,6 +193,6 @@ public static class EphemeralReadScan
         if (operations.Name != "Operations") throw new InvalidOperationException("Run from the Operations checkout or provide --repo DIR.");
         var parent = Directory.GetParent(operations.Directory)!.FullName;
         return new[] { operations, new Repo("Framework", System.IO.Path.Combine(parent, "Framework"), "fs01/main"),
-            new Repo("KOR.Drafter", System.IO.Path.Combine(parent, "KOR.Drafter"), "fs01/standard-details-rendered-image-store") };
+            new Repo(DrafterLine.Repo, System.IO.Path.Combine(parent, DrafterLine.Repo), "fs01/" + DrafterLine.Main) };
     }
 }

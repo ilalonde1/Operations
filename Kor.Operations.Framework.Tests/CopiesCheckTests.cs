@@ -6,10 +6,10 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// Board row 2206: the copies rule of kor enroll-check, ported from KOR.Drafter tools/copies_check.py. Covers: the six cases
-/// of copies_check_test.py (MaxCopies 6: seven copies fail, six part-named pass); planted faults - a clean merged copy is a
-/// fault, a dirty one and an unreadable-status one are not (the unreadable one reads "not checked"); a non-part name; outside
-/// home; fault order count, names, merged, not checked; an unresolved shared ref named; a deadline reached gives "not checked";
+/// Board row 2206: the copies rule of kor enroll-check, ported from KOR.Drafter tools/copies_check.py. Covers: any side folder is
+/// a fault, whatever its name or place, and none is ok (#168611); planted faults - a clean merged copy is told to go,
+/// a dirty one and an unreadable-status one are not (the unreadable one reads "not checked");
+/// fault order count, names, merged, not checked; an unresolved shared ref named; a deadline reached gives "not checked";
 /// an expired cherry gives "not checked", never "not merged" or ok; merge-base exit 1 read as "no", not as a failure; every git
 /// call carries -c safe.directory=* before its subcommand; branches matched to for-each-ref by the porcelain branch line;
 /// porcelain paths with spaces; the --hook line capped; an exception is one ERROR line; Git.Exec's exit code and expiry.
@@ -25,27 +25,18 @@ public class CopiesCheckTests
     private static CopiesVerdict F(IReadOnlyList<WorktreeCopy> cs, Func<WorktreeCopy, MergeRead>? merged = null, Func<WorktreeCopy, bool?>? dirty = null) =>
         CopiesCheck.Faults(cs, merged ?? (_ => MergeRead.No), dirty ?? (_ => false));
 
-    // ---- the six cases of copies_check_test.py ------------------------------------------------------------------------
-    [Fact]
-    public void AProductPartNamePasses()
+    // ---- one folder ----------------------------------------------------------------------------------------------------
+    [Theory]
+    [InlineData(H + "KOR.Drafter-wood-frame")]              // a product-part name, allowed until 30 Dec
+    [InlineData(H + "KOR.Drafter-dimtext")]
+    [InlineData("C:/KOR.Drafter-work/kd-wood")]
+    [InlineData("C:/Users/x/AppData/Local/Temp/kor-review-build-abc")]
+    public void AnySideFolderIsAFaultWhateverItsNameOrPlace(string path)
     {
-        Assert.Null(CopiesCheck.NameFault(H + "KOR.Drafter-wood-frame"));
-        Assert.Null(CopiesCheck.NameFault("C:\\VIsual Studio Projects\\KOR.Drafter-catalogue"));
-    }
-
-    [Fact]
-    public void ATaskNameFails()
-    {
-        Assert.Contains("product-part", CopiesCheck.NameFault(H + "KOR.Drafter-dimtext"));
-        Assert.Contains("product-part", CopiesCheck.NameFault(H + "KOR.Drafter-codex-a3-07"));
-    }
-
-    [Fact]
-    public void OutsideHomeFails()
-    {
-        Assert.Contains("not under", CopiesCheck.NameFault("C:/KOR.Drafter-work/kd-wood"));
-        // nested one deeper inside home (the agent worktrees under KOR.Drafter/.claude/worktrees)
-        Assert.Contains("not under", CopiesCheck.NameFault(H + "KOR.Drafter/.claude/worktrees/KOR.Drafter-plan"));
+        Assert.Equal(0, CopiesCheck.MaxCopies);
+        var v = F(new[] { new WorktreeCopy(path, null, "aaa") });
+        Assert.Equal(new[] { "1 copy; at most 0 allowed", $"no side folder is allowed: {path} [detached]" }, v.Faults);
+        Assert.StartsWith("kor copies-check: FAIL - 2 fault(s) of 1 copy: 1 copy; at most 0 allowed", CopiesCheck.Line(v));
     }
 
     [Fact]
@@ -54,16 +45,6 @@ public class CopiesCheckTests
         var v = F(new[] { C("KOR.Drafter-catalogue") }, _ => MergeRead.Merged("fs01/x"));
         Assert.Contains(v.Faults, f => f.StartsWith("merged into fs01/x; remove it once its session has ended", StringComparison.Ordinal));
         Assert.DoesNotContain(v.Faults, f => f.Contains("remove it now", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    public void SevenCopiesFailAndSixPartNamedPass()
-    {
-        var parts = new[] { "wood-frame", "plan", "revit", "etabs", "safe", "viewer", "catalogue" };
-        var seven = parts.Select(p => C("KOR.Drafter-" + p)).ToList();
-        Assert.Equal(6, CopiesCheck.MaxCopies);
-        Assert.Contains(F(seven).Faults, f => f == "7 copies; at most 6 allowed");
-        Assert.Empty(F(seven.Take(6).ToList()).Faults);
     }
 
     [Fact]
@@ -86,16 +67,16 @@ public class CopiesCheckTests
     [Fact]
     public void FaultsComeInOrderCountNamesMergedNotChecked()
     {
-        var cs = Enumerable.Range(0, 7).Select(i => C(i == 0 ? "KOR.Drafter-unread" : "KOR.Drafter-" + CopiesCheck.Parts.ElementAt(i), "b" + i)).ToList();
+        var cs = Enumerable.Range(0, 7).Select(i => C("KOR.Drafter-" + i, "b" + i)).ToList();
         var v = F(cs, c => c.Branch == "refs/heads/b0" ? MergeRead.Unread("deadline reached") : c.Branch == "refs/heads/b1" ? MergeRead.Merged("fs01/m") : MergeRead.No);
         var faults = v.Faults;
-        Assert.Equal(4, faults.Count);
+        Assert.Equal(10, faults.Count);   // the count, 7 folders, 1 merged, 1 not checked
         Assert.StartsWith("7 copies", faults[0]);
-        Assert.StartsWith("not a product-part name", faults[1]);
-        Assert.StartsWith("merged into fs01/m", faults[2]);
-        Assert.StartsWith("not checked:", faults[3]);
+        Assert.All(faults.Skip(1).Take(7), f => Assert.StartsWith("no side folder is allowed: ", f));
+        Assert.StartsWith("merged into fs01/m", faults[8]);
+        Assert.StartsWith("not checked:", faults[9]);
         var line = CopiesCheck.Line(v);
-        Assert.StartsWith("kor copies-check: FAIL - 4 fault(s) (1 of them not checked) of 7 copies: 7 copies", line);
+        Assert.StartsWith("kor copies-check: FAIL - 10 fault(s) (1 of them not checked) of 7 copies: 7 copies", line);
     }
 
     [Fact]
@@ -105,16 +86,20 @@ public class CopiesCheckTests
         var line = CopiesCheck.Line(F(cs), CopiesCheck.HookLineCap);
         Assert.True(line.Length <= CopiesCheck.HookLineCap, $"{line.Length} chars");
         Assert.Matches(@"\.\.\. and \d+ more$", line);
-        Assert.Contains("60 copies; at most 6 allowed", line);   // the count fault comes first, so a cap never cuts it
+        Assert.Contains("60 copies; at most 0 allowed", line);   // the count fault comes first, so a cap never cuts it
         Assert.DoesNotContain("... and", CopiesCheck.Line(F(cs)));
     }
 
     [Fact]
-    public void TheOkLineNamesTheSharedRefs()
+    public void TheSharedRefsAreTheLineUnderBothItsNamesAndThePortBranch() =>
+        Assert.Equal(new[] { "fs01/main", "fs01/standard-details-rendered-image-store", "fs01/port-merge-19nov" }, CopiesCheck.SharedRefs);
+
+    [Fact]
+    public void NoSideFolderIsOkAndReadsNoSharedRef()
     {
-        var line = CopiesCheck.Line(F(new[] { C("KOR.Drafter-plan") }));
-        Assert.StartsWith("kor copies-check: ok - 1 copy (at most 6)", line);
-        Assert.Contains("fs01/standard-details-rendered-image-store or fs01/port-merge-19nov", line);
+        var g = new FakeGit();
+        Assert.Equal("kor copies-check: ok - no side folder; KOR.Drafter has its one folder", CopiesCheck.Line(Read(g)));
+        Assert.Single(g.Calls);   // the worktree list
     }
 
     [Fact]
@@ -223,7 +208,6 @@ public class CopiesCheckTests
         var v = Read(g);
         Assert.Equal(new[] { "fs01/b does not resolve" }, v.RefsSkipped);
         Assert.Contains("[shared ref(s) skipped: fs01/b does not resolve]", CopiesCheck.Line(v));
-        Assert.Contains("none merged into fs01/a,", CopiesCheck.Line(v).Replace(" [", ",["));
     }
 
     [Fact]
@@ -241,7 +225,7 @@ public class CopiesCheckTests
     public void ADeadlineReachedGivesNotCheckedButKeepsNameAndCountFaults()
     {
         var g = new FakeGit();
-        for (var i = 0; i < 7; i++) g.Add(i == 0 ? "KOR.Drafter-dimtext" : "KOR.Drafter-" + CopiesCheck.Parts.ElementAt(i), "b" + i, "s" + i);
+        for (var i = 0; i < 7; i++) g.Add("KOR.Drafter-" + i, "b" + i, "s" + i);
         var calls = 0;
         CopiesCheck.Runner slow = (d, t, a) =>
         {
@@ -250,7 +234,7 @@ public class CopiesCheckTests
         };
         var v = CopiesCheck.Check(H + "KOR.Drafter", TimeSpan.FromMilliseconds(400), slow, new[] { "fs01/a", "fs01/b" });
         Assert.Single(v.Count);
-        Assert.Single(v.Names);
+        Assert.Equal(7, v.Names.Count);
         Assert.Empty(v.Merged);
         Assert.Contains(v.NotChecked, n => n.Contains("deadline reached") || n.Contains("ran out of time"));
         Assert.True(v.NotChecked.Count >= 5, $"{v.NotChecked.Count} not checked of 7");
@@ -305,8 +289,8 @@ public class CopiesCheckTests
     {
         var v = F(new[] { C("KOR.Drafter-dimtext"), C("elsewhere/KOR.Drafter-plan") });
         var lines = Program.CopiesLines("C:/x", hook: false, _ => v);
-        Assert.Equal(3, lines.Count);
-        Assert.StartsWith("kor copies-check: FAIL - 2 fault(s)", lines[0]);
+        Assert.Equal(4, lines.Count);
+        Assert.StartsWith("kor copies-check: FAIL - 3 fault(s) of 2 copies", lines[0]);
         Assert.All(lines.Skip(1), l => Assert.StartsWith("  KOR.Drafter copies: ", l));
     }
 
@@ -314,7 +298,7 @@ public class CopiesCheckTests
     public void TheHookPrintsTheCopiesLineSecondAndExitsZeroWhateverTheEnrolmentDid()
     {
         // a scratch repo named KOR.Drafter: the enrolment fails (no settings, no hooks) or, with the DB out of reach, cannot
-        // check - either way its line comes first, the copies line second (0 copies; the shared refs do not resolve here)
+        // check - either way its line comes first, the copies line second (no side folder)
         var parent = Path.Combine(Path.GetTempPath(), "kor-copies-verb-" + Guid.NewGuid().ToString("N")[..8]);
         var dir = Path.Combine(parent, "KOR.Drafter");
         Directory.CreateDirectory(dir);
@@ -326,8 +310,7 @@ public class CopiesCheckTests
             var lines = output.ToString().ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
             Assert.Equal(2, lines.Length);
             Assert.StartsWith("kor enroll-check: ", lines[0]);
-            Assert.StartsWith("kor copies-check: ok - 0 copies (at most 6)", lines[1]);
-            Assert.Contains("fs01/port-merge-19nov does not resolve", lines[1]);
+            Assert.StartsWith("kor copies-check: ok - no side folder", lines[1]);
         }
         finally { try { Directory.Delete(parent, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

@@ -24,6 +24,7 @@ public static partial class Program
         KOR_TEST_STORE must be a share under \\KOR-FS01\. Same-second destination collisions refuse without overwriting.
         Session comes from --session, CLAUDE_CODE_SESSION_ID, or CODEX_THREAD_ID; it is required for record.
         landed compares each unlanded run's commit with the line's current fs01 tip using merge-base --is-ancestor.
+        KOR.Drafter's main and standard-details-rendered-image-store are one line: main's tip once it holds the old one's.
         It sets LandedAtUtc; it does not delete runs, fetch missing commits, or establish that tests assert enough.
         Recording does not infer --filter from a TRX. Same-class miss: a caller omits --filter for a filtered run.
         """;
@@ -33,6 +34,7 @@ public static partial class Program
         kor baseline review <id> [--session ID]
         kor baseline retire <id> --because TEXT [--session ID]
         kor baseline list --repo R --line L
+        KOR.Drafter's main and standard-details-rendered-image-store are one line: list and testdiff read the rows of both.
         Compares reported failing test names with explicitly reviewed allowances when used by testdiff --line.
         add records an UNREVIEWED allowance; review must be a different session (CK_TestBaseline_Fresh).
         retire updates RetiredAtUtc/RetiredBy/RetiredBecause; list shows live reviewed and unreviewed rows with their board row.
