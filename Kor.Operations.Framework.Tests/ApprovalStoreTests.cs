@@ -1,7 +1,5 @@
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Kor.Operations.Framework.Budget;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Cli;
 using Kor.Operations.Framework.Enforce;
@@ -11,7 +9,7 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// Covers the class "local prompt text mistaken for shared, typed approval": real transcript shapes through capture-tool,
-/// DB-only decisions, UUID idempotence, provenance negatives, timing/session boundaries, CLI failures and both consumers.
+/// DB-only decisions, UUID idempotence, provenance negatives, timing/session boundaries, CLI failures and the app zip consumer.
 /// Writes use an uncommittable BrainDb and are checked absent afterwards. Does not prove delivery before a producer's
 /// next hook, arbitrary Claude versions, cross-process races, or database-login authenticity. Same-class miss: a holder
 /// of INSERT rights can forge ian-typed; two racing ingesters can insert the same UUID twice. The queued fixture's
@@ -160,26 +158,13 @@ public sealed class ApprovalStoreTests : IDisposable
     [Fact]
     public void ReaderIngestsBeforeItsFirstDecisionAndThenNeedsOnlyDatabase()
     {
-        Write(Prompt());
-        var result = Invoke(typeof(CoordinatorApproval), "Find", [_session, _root, Transcript, _now], _db, _root);
-        Assert.NotNull(result);
+        Write(Prompt(text: AppZipGuard.Approval + " V35"));
+        bool Lifts(int version, string? transcript) => AppZipGuard.Approved(new(version, "x"), _session, _now, _db, transcript, _root);
+        Assert.True(Lifts(35, Transcript));
         Assert.Single(Rows());
         File.Delete(Transcript);
-        Assert.Equal(0, Find(_session).Code);
-        Assert.NotNull(Invoke(typeof(CoordinatorApproval), "Find", [_session, _root, null, _now], _db, _root));
-    }
-
-    [Theory]
-    [InlineData("IAN-APPROVED-OVER-BUDGET")]
-    [InlineData("IAN-APPROVED-BUDGET")]
-    public void BudgetReaderIngestsBeforeDecisionAndUsesTheStoredRow(string token)
-    {
-        Write(Prompt(text: token + " 2248"));
-        Assert.NotNull(Invoke(typeof(BudgetApproval), "Find", [2248, token, _session, _root, _root, _now], _db, _root));
-        Assert.Single(Rows());
-        File.Delete(Transcript);
-        Assert.NotNull(Invoke(typeof(BudgetApproval), "Find", [2248, token, _session, _root, _root, _now], _db, _root));
-        Assert.Null(Invoke(typeof(BudgetApproval), "Find", [22480, token, _session, _root, _root, _now], _db, _root));
+        Assert.True(Lifts(35, null));
+        Assert.False(Lifts(350, null));
     }
 
     [Fact]
@@ -223,14 +208,6 @@ public sealed class ApprovalStoreTests : IDisposable
     private int Seed(string session, DateTimeOffset at, string text) => BrainStore.Insert(new("Framework", "gate", null, null,
         "prompt " + session + ":" + Guid.NewGuid(), "ian-typed", JsonSerializer.Serialize(new { session, uuid = Guid.NewGuid(), line = 1,
             at, entrypoint = "cli", promptSource = "typed", text, transcript = "producer-on-another-machine.jsonl" }), "kor approval", session), _db);
-
-    // Allows the cases commit to execute against the pre-change signatures. No replacement policy in the tests.
-    internal static object? Invoke(Type type, string method, object?[] args, BrainDb db, string cache)
-    {
-        var m = type.GetMethod(method, BindingFlags.Public | BindingFlags.Static)!;
-        var rest = m.GetParameters().Skip(args.Length).Select(p => p.Name switch { "db" => (object)db, "cacheDir" => cache, _ => p.DefaultValue });
-        return m.Invoke(null, args.Concat(rest).ToArray());
-    }
 
     public void Dispose()
     {

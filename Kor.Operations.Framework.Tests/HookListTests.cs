@@ -84,7 +84,7 @@ public class HookListTests
         Assert.Null(HookList.Rewrite(made, module, out _));
         // three entries, one process each, and the notice names this repo's own checks
         Assert.Equal(3, EnrollCheck.KorCalls(made).Calls.Where(c => c.Entry is not null).Select(c => c.Entry).Distinct().Count());
-        Assert.Contains("stall, plan-review, context", made);
+        Assert.Contains("plan-review, context", made);
     }
 
     [Fact]

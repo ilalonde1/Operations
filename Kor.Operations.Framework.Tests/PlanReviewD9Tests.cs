@@ -54,7 +54,7 @@ public sealed class PlanReviewD9Tests : IDisposable
     private string D => _dir.Replace('\\', '/');
 
     private string? Why(JsonElement payload, string? role = null) =>
-        PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role, Assign = _ => null, Ledger = false }).Reason;
+        PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role, Ledger = false }).Reason;
 
     private void Case(string name, JsonElement payload, string want, string? role = null)
     {

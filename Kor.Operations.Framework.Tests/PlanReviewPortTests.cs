@@ -17,7 +17,7 @@ namespace Kor.Operations.Framework.Tests;
 /// file in its order; every case keeps the Python's name and wanted decision, and a section reports "X of Y cases as
 /// wanted" and fails naming each miss. The Python's wanted values are its own decisions (574 of 575 passed there; 15z
 /// needs a live worker session). Stand-ins where the Python read live state: the sender's role (15a-15e) is given, not read
-/// through kor role show of two live sessions (15f/15g read RoleShow live); the registry cases use a temporary registry.
+/// through the stored role of two live sessions (15f/15g read RoleShow live).
 /// Fixtures: Fixtures/plan-review is plan_review_guard_fixtures byte for byte (26 files, same sha256 of the set).
 /// LIVE FILES READ (as the Python): KOR.Drafter jobs\31097-01-heather-lands\review\_internal\WHOLE-CHECK-afdac729.md and its
 /// ANALYSABILITY-CHECKS.md; a moved file fails the Rule C section naming it.
@@ -65,14 +65,14 @@ public sealed class PlanReviewPortTests : IDisposable
     private void Store(string text, string verdictLine) =>
         File.WriteAllText(Path.Combine(_store, BoardReview.TextSha(text) + ".txt"), "(1) ...\n(2) ...\n" + verdictLine + "\n", new UTF8Encoding(false));
 
-    private string? Why(JsonElement payload, string? role = null, Func<string, (string, string)?>? assign = null) =>
-        PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role, Assign = assign ?? (_ => null) }).Reason;
+    private string? Why(JsonElement payload, string? role = null) =>
+        PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role }).Reason;
 
-    private void Case(string name, JsonElement payload, string want, string? role = null, Func<string, (string, string)?>? assign = null)
+    private void Case(string name, JsonElement payload, string want, string? role = null)
     {
         _ran++;
         string? why;
-        try { why = Why(payload, role, assign); }
+        try { why = Why(payload, role); }
         catch (Exception e) { _fails.Add($"{name}: threw {e.GetType().Name}: {e.Message}"); return; }
         var got = why is null ? "allow" : "deny";
         if (got != want) _fails.Add($"{name}: want {want}, got {got} ({(why ?? "")[..Math.Min(200, (why ?? "").Length)]})");
@@ -209,74 +209,6 @@ public sealed class PlanReviewPortTests : IDisposable
         Case("15e13 its twin: the same negation outside parentheses within 30 chars still cancels it", Agent(near), "allow");
         Check("15g an unknown session must not read as coordinator", Program.RoleShow("not-a-session-id").Role != "coordinator");
         Done("1-15e13");
-    }
-
-    // ---- 15u-15y: ASSIGN FIRST, the registry ----------------------------------------------------------------------
-    [Fact]
-    public void Section15u_AssignFirstAndTheRegistry()
-    {
-        const string unset = "84f370fd-e7d0-4500-a375-ae6dc1b8248a", worker = "e4ab294e-2877-4283-8718-83ec8755ddf0", coord = "cf584814-ee88-453b-8b4c-89959d5e18d0";
-        Func<string, List<PlanReviewGate.LiveSession>> One(string sid, string name = "Framework Worker") => _ => new() { new(sid, name, 1, "x") };
-        var shows = new Dictionary<string, (string?, string?)>
-        {
-            [unset] = ("coordinator", @"session start C:\VIsual Studio Projects\Framework"),
-            [worker] = ("worker", "brain.Event #87920 (role:worker)"),
-            [coord] = ("coordinator", "brain.Event #88041 (role:coordinator)"),
-        };
-        (string?, string?) Show(string sid) => shows.TryGetValue(sid, out var v) ? v : (null, null);
-        void Assigning(string name, (string Kind, string Text)? got, string? want)
-        {
-            _ran++;
-            if (got?.Kind != want || (want == "deny" && !got!.Value.Text.Contains(unset))) _fails.Add($"{name}: want {want}, got {got}");
-        }
-        Assigning("15u a message to a worker with NO role event refused, naming its id", PlanReviewGate.UnassignedTarget("Framework Worker", One(unset), Show, coord), "deny");
-        Assigning("15v the same worker after `kor role set worker` passes", PlanReviewGate.UnassignedTarget("Framework Worker", One(worker), Show, coord), null);
-        Assigning("15w a coordinator BY EVENT (a handover successor) passes", PlanReviewGate.UnassignedTarget("framework-0c", One(coord), Show, unset), null);
-        Assigning("15x a `to` naming no live session is warned, not refused", PlanReviewGate.UnassignedTarget("Finish Me!!!!", _ => new(), Show, coord), "warn");
-        Assigning("15x2 a `to` naming two live sessions is warned, not refused",
-            PlanReviewGate.UnassignedTarget("Framework Worker", t => One(unset)(t).Concat(One(worker)(t)).ToList(), Show, coord), "warn");
-        Assigning("15x3 kor cannot read the target's role: warned, not refused", PlanReviewGate.UnassignedTarget("Framework Worker", One("no-such-session"), Show, coord), "warn");
-        Assigning("15x4 a session messaging itself is not a target", PlanReviewGate.UnassignedTarget("me", One(unset), Show, unset), "warn");
-
-        var reg = Path.Combine(Path.GetTempPath(), "plan-review-registry-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(reg);
-        try
-        {
-            foreach (var (pid, sid, name, pipe) in new (object, string, object, string)[]
-                     {
-                         (101, unset, "Framework Worker", @"\\.\pipe\LOCAL\cc-msg-aaa"), (102, worker, "framework-e4", @"\\.\pipe\LOCAL\cc-msg-bbb"),
-                         (103, coord, "Framework Worker", @"\\.\pipe\LOCAL\cc-msg-ccc"), (104, "dead-session", "framework-dd", @"\\.\pipe\LOCAL\cc-msg-ddd"),
-                         ("not-a-pid", "bad-pid-session", "framework-bp", @"\\.\pipe\LOCAL\cc-msg-eee"),
-                         (1L << 40, "big-pid-session", "framework-bg", @"\\.\pipe\LOCAL\cc-msg-fff"), (105, "numeric-name-session", 12345, @"\\.\pipe\LOCAL\cc-msg-ggg"),
-                     })
-                File.WriteAllText(Path.Combine(reg, $"{pid}.json"), JsonSerializer.Serialize(new { pid, sessionId = sid, name, messagingSocketPath = pipe, cwd = "x" }));
-            bool Alive(JsonElement p) => p.ValueKind == JsonValueKind.Number && p.TryGetInt64(out var v) && (v is 101 or 102 or 103 or 105 || (v != 104 && PlanReviewGate.PidAlive(p)));
-            foreach (var (n, pid, want) in new (string, object, bool)[]
-                     {
-                         ("15y9a pid_alive: text", "not-a-pid", false), ("15y9b pid_alive: past 32 bits", 1L << 40, false),
-                         ("15y9c pid_alive: True is not a pid", true, false), ("15y9d pid_alive: negative", -5, false),
-                         ("15y9e pid_alive: this process", Environment.ProcessId, true), ("15y9f pid_alive: digits as text are not a pid", Environment.ProcessId.ToString(), false),
-                         ("15y9g pid_alive: a float is not a pid", (double)Environment.ProcessId + 0.5, false), ("15y9h pid_alive: 0", 0, false),
-                         ("15y9i pid_alive: 0xFFFFFFFF (no such process)", 0xFFFFFFFFL, false),
-                     })
-                Check($"{n}: want {want}", PlanReviewGate.PidAlive(J(pid)) == want);
-            foreach (var (n, to, want) in new (string, string, string[])[]
-                     {
-                         ("15y1 by name, case-insensitive", "FRAMEWORK-E4", new[] { worker }), ("15y2 by 'name [ref]'", "framework-e4 [3fa9c1]", new[] { worker }),
-                         ("15y3 by uds: pipe (a reply copies from=)", @"uds:\\.\pipe\LOCAL\cc-msg-aaa", new[] { unset }), ("15y4 by session id", worker, new[] { worker }),
-                         ("15y5 a shared name gives both", "Framework Worker", new[] { unset, coord }.OrderBy(x => x, StringComparer.Ordinal).ToArray()),
-                         ("15y6 a dead pid is not found", "framework-dd", Array.Empty<string>()), ("15y7 an empty `to` finds nothing", "", Array.Empty<string>()),
-                         ("15y8 a malformed pid is a dead entry, not a crash", "framework-bp", Array.Empty<string>()),
-                         ("15y8b a pid past 32 bits is a dead entry, not a crash", "framework-bg", Array.Empty<string>()),
-                         ("15y8c a non-string name is matched as text, not a crash", "12345", new[] { "numeric-name-session" }),
-                     })
-            {
-                var got = PlanReviewGate.FindSessionsTo(to, reg, Alive).Select(h => h.SessionId).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-                Check($"{n}: want [{string.Join(",", want)}], got [{string.Join(",", got)}]", got.SequenceEqual(want));
-            }
-        }
-        finally { Directory.Delete(reg, true); }
-        Done("15u-15y");
     }
 
     /// <summary>kor-drafter run / check-plot names a product run as virtual_drafter's does (28 Dec), in the order grammar and the
@@ -937,23 +869,6 @@ public sealed class PlanReviewPortTests : IDisposable
         Done("26-29");
     }
 
-    /// <summary>`kor plan-review oq-inputs`: board_time_guard.py's reader (it imported plan_review_guard.oq_input_texts). The texts
-    /// read before an unreadable input are kept, the unreadable one named in "error" (the Python generator's order).</summary>
-    [Fact]
-    public void SectionOqInputs_TheBoardTimeGuardsReader()
-    {
-        var a = Path.Combine(_store, "a.sql");
-        File.WriteAllText(a, "UPDATE oversight.Commitment SET Evidence = N'14 Dec 12:00' WHERE Id = 1;");
-        var cmd = $"cd \"{_store}\" && python -I oq.py -i a.sql; python -I oq.py -i missing.sql";
-        var o = new StringWriter();
-        Assert.Equal(0, Program.Run(new[] { "plan-review", "oq-inputs", "--cwd", Path.GetTempPath() }, () => cmd, o, new StringWriter(),
-            Path.Combine(Path.GetTempPath(), "kor-test-planreview-" + Guid.NewGuid().ToString("N") + ".log")));
-        using var d = JsonDocument.Parse(o.ToString());
-        Check("oq-inputs reads the UPDATE file after the cd", d.RootElement.GetProperty("texts").EnumerateArray().Single().GetString()!.Contains("Evidence = N'14 Dec 12:00'"));
-        Check("oq-inputs names the unreadable input", d.RootElement.GetProperty("error").GetString()!.Contains("missing.sql"));
-        Done("oq-inputs");
-    }
-
     /// <summary>Item 6 note (i)'s live lookup (brain.Memory, the LiveDb collection): #151626 and #151649 read as Ian's decision
     /// records, #150953 (a lesson) does not.</summary>
     [Fact]
@@ -967,10 +882,10 @@ public sealed class PlanReviewPortTests : IDisposable
     [Fact]
     public void Section3b_NarrowedRefusals()
     {
-        void Dec(string name, JsonElement payload, string want, string? role = null, Func<string, (string, string)?>? assign = null)
+        void Dec(string name, JsonElement payload, string want, string? role = null)
         {
             _ran++;
-            var why = PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role, Assign = assign ?? (_ => null), Ledger = false }).Reason;
+            var why = PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role, Ledger = false }).Reason;
             if ((why is null ? "allow" : "deny") != want) _fails.Add($"{name}: want {want} ({why})");
         }
         JsonElement B(string c) => Bash(c, _store);
@@ -1013,17 +928,6 @@ public sealed class PlanReviewPortTests : IDisposable
             Check($"{n}: no work ordered, but starts_work found {Plan.OrderText.StartsWork(t)}", Plan.OrderText.StartsWork(t) is null);
         foreach (var (n, t, w) in new[] { ("3b-d twin GO", "GO on your plan (a)-(e) as written.", "GO"), ("3b-d twin then", "Read the list, then build the set.", "build"), ("3b-d twin 16808", "Lead: reorder - run send-set.ps1 -CheckSweep dry on the four sources NOW.", "run") })
             Check($"{n}: want {w}, got {Plan.OrderText.StartsWork(t)}", Plan.OrderText.StartsWork(t) == w);
-        (string, string)? DenyAssign(string to) => ("deny", "ASSIGN FIRST (row 9153): no role event");
-        foreach (var (n, m, w) in new[]
-                 {
-                     ("3b-e1 16338", "framework-71 here, the new Framework coordinator. Are you framework-4d? What do I need?", "allow"),
-                     ("3b-e2 16396", "Framework (outgoing, session 8ec703e7) to framework-9f: what you need beyond STATE NOW.", "allow"),
-                     ("3b-e3 16398", "framework-9f to Framework 8ec703e7: I have what I need; you can close.", "allow"),
-                     ("3b-e RIGHT 15822", "framework-0c, Framework Coordinator: Ian opened you as a worker under me. Do no work yet.", "deny"),
-                     ("3b-e RIGHT 15959", "Coordinator here: Ian opened you as a worker. Order follows shortly; do no work yet.", "deny"),
-                     ("3b-e RIGHT 15886", "From framework-0c, the Framework Coordinator. Please stop committing on that checkout.", "deny"),
-                 })
-            Dec(n, Msg("framework-9f", m), w, "coordinator", DenyAssign);
         Directory.Delete(d3, true);
         Done("step 3b");
     }

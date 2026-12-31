@@ -60,7 +60,7 @@ public sealed class PlanReviewNarrowTests : IDisposable
     {
         _ran++;
         string? why;
-        try { why = PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role, Assign = _ => null, Ledger = false }).Reason; }
+        try { why = PlanReviewGate.Decide(payload, new PlanReviewGate.Lookups { RoleOf = () => role, Ledger = false }).Reason; }
         catch (Exception e) { _fails.Add($"{name}: threw {e.GetType().Name}: {e.Message}"); return; }
         var got = why is null ? "allow" : "deny";
         if (got != want) _fails.Add($"{name}: want {want}, got {got} ({(why ?? "")[..Math.Min(220, (why ?? "").Length)]})");
@@ -137,7 +137,7 @@ public sealed class PlanReviewNarrowTests : IDisposable
         File.AppendAllLines(tx3, File.ReadAllLines(Transcript(helper3, BriefPrompt)));
         Case("a20 an echoed 'agentId:' before the launch does not hide the GO'd launch", Msg(helper3, FollowUp, tx3), "allow");
 
-        var why = PlanReviewGate.Decide(Msg(Helper, FollowUp + " Cost: 1 h more.", tx), new PlanReviewGate.Lookups { RoleOf = () => null, Assign = _ => null, Ledger = false }).Reason ?? "";
+        var why = PlanReviewGate.Decide(Msg(Helper, FollowUp + " Cost: 1 h more.", tx), new PlanReviewGate.Lookups { RoleOf = () => null, Ledger = false }).Reason ?? "";
         _ran++;
         if (!why.Contains("FOLLOW-UP") || !why.Contains("new budget")) _fails.Add("a15 the refusal names the follow-up rule and why this order is new work: " + why);
         Done("row 10368 follow-ups");

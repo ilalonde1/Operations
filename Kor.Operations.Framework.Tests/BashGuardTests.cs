@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Kor.Operations.Framework.Capture;
 using Kor.Operations.Framework.Enforce;
@@ -7,17 +6,12 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// IAN'S PLAN step 6: claude_bash_guard.py's kept rules in C# (<see cref="BashGuard"/>), as the keep-or-cut list narrowed them.
-/// COVERS: every judged refusal since 21 Nov of the rules that need no live state (walks, heredoc, pipefail, publish pipe, App
-/// suite, App hang, the retired python -c rule) - full commands recovered from the sessions' transcripts
-/// (Fixtures/bash-guard/judged.jsonl; two identifiers renamed so the secret guard passes it: $pw, `string token =`); a right
-/// one refuses and a wrong one allows unless listed below with its reason; the Python guard's single-line CASES table
-/// (Fixtures/bash-guard/python-cases.jsonl, 96 rows) agrees with the C# verdict unless listed with the narrowing that changed it;
-/// the stateful rules (discard, hard reset, slow Core, W8) on built fixtures - a temporary git repo, a fake transcript, fake
-/// processes, a temporary runs folder; rule 7's description fill; the run records and the overdue warning.
-/// DOES NOT: run Claude Code (the hook JSON round trip is the replay's, job #76); compare with the Python on the same input
-/// (the replay does, for the fill and the warnings); cover the multi-line Python heredoc cases (HEREDOC_REAL/BOUNDARIES: the
-/// Python-escape half of the heredoc rule was narrowed away; inline Python is refused by DrafterPythonGuard).
+/// The three commands of <see cref="BashGuard"/>: a walk of the share, a discard, a hard reset.
+/// COVERS: every judged refusal of the walk rule since 21 Nov - full commands recovered from the sessions' transcripts
+/// (Fixtures/bash-guard/judged.jsonl); a right one refuses and a wrong one allows unless listed below with its reason; the Python
+/// guard's CASES on git and walks (Fixtures/bash-guard/python-cases.jsonl); the discard and the hard reset on built fixtures - a
+/// temporary git repo and a fake transcript.
+/// DOES NOT: run Claude Code (the hook JSON round trip is the replay's, job #76).
 /// SAME-CLASS FAULT IT WOULD MISS: a rule that is right on every recorded command but wrong on a shape nobody ran since 21 Nov.
 /// </summary>
 public sealed class BashGuardTests : IDisposable
@@ -31,34 +25,18 @@ public sealed class BashGuardTests : IDisposable
         try { Directory.Delete(_tmp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    private BashGuard.Context Ctx(string? cwd = null, string? transcript = null, IReadOnlyList<Proc>? procs = null, string session = "s1") =>
-        new(cwd, session, transcript, new RunRecords(session, cwd, null, () => procs ?? Array.Empty<Proc>(), Path.Combine(_tmp, "runs")));
+    private static BashGuard.Context Ctx(string? cwd = null, string? transcript = null) => new(cwd, "s1", transcript);
 
-    private BashGuard.Refusal? D(string tool, string cmd, BashGuard.Context? ctx = null) => BashGuard.Decide(tool, cmd, ctx ?? Ctx());
+    private static BashGuard.Refusal? D(string tool, string cmd, BashGuard.Context? ctx = null) => BashGuard.Decide(tool, cmd, ctx ?? Ctx());
 
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", "bash-guard", name);
 
-    // ---- every judged refusal since 21 Nov of the stateless rules ----------------------------------------------------------
+    // ---- every judged refusal of the walk rule since 21 Nov ------------------------------------------------------------------
 
     /// <summary>Judged wrong, still refused: what the narrowing cannot tell apart (each named in its rule's summary).</summary>
     private static readonly Dictionary<int, string> KeptWrong = new()
     {
         [11811] = "find -type f over a 3-level demos folder: as shallow as 16898's runner folder (right); size is not known",
-        [16162] = "dotnet test | grep -i DEBUG | head: no failure line passes - the judge allowed it as a diagnostic read",
-        [14742] = "PowerShell publish | Select-Object -Last 1 (Time Elapsed) and no $LASTEXITCODE read",
-        // office rule 13 restored 14 Dec (#154578): a filter that prints the outcome still replaces the exit code
-        [11831] = Rule13, [11841] = Rule13, [11847] = Rule13, [15781] = Rule13, [16112] = Rule13, [16137] = Rule13,
-        [16145] = Rule13, [16154] = Rule13, [16330] = Rule13, [16454] = Rule13, [16467] = Rule13, [16538] = Rule13,
-        [16554] = Rule13, [16562] = Rule13, [16580] = Rule13, [16634] = Rule13, [16650] = Rule13, [16653] = Rule13,
-        [16860] = Rule13, [17065] = Rule13, [17384] = Rule13, [17750] = Rule13, [18418] = Rule13,
-    };
-
-    private const string Rule13 = "pipefail: piped without pipefail or a status read; what the filter prints does not keep the exit code (rule 13)";
-
-    /// <summary>Judged right, no longer refused by the bash guard - and by what it is still refused, or why not.</summary>
-    private static readonly Dictionary<int, string> ReleasedRight = new()
-    {
-        [11839] = "python - <<'EOF' with a non-raw \\\\KOR-FS01 string: DrafterPythonGuard refuses inline Python outright (test below)",
     };
 
     public static IEnumerable<object[]> Judged() =>
@@ -69,44 +47,20 @@ public sealed class BashGuardTests : IDisposable
     [MemberData(nameof(Judged))]
     public void EveryJudgedRefusalLandsAsJudged(int id, string judgement, string rule, string tool, string command)
     {
-        var r = Other(D(tool, command));
-        var refuse = judgement == "right" ? !ReleasedRight.ContainsKey(id) : KeptWrong.ContainsKey(id);
+        var r = D(tool, command);
+        var refuse = judgement == "right" || KeptWrong.ContainsKey(id);
         Assert.True(refuse == (r is not null), $"#{id} [{judgement}] {rule}: {(r is null ? "allowed" : "refused: " + r.Rule)}");
-        if (rule.StartsWith("Backslashes inside python -c", StringComparison.Ordinal)) Assert.Null(r);   // retired, not ported
-    }
-
-    /// <summary>The verdict of the rules these tables judged. A whole test run with no question stated is asked for one since 27 Dec
-    /// (the run gate, Ian #166612; RunGateTests holds it): that ask is newer than every row here - 11812 and 12516, deliberate full
-    /// runs judged wrongly refused, are asked too - and it says nothing about the rule a row is for.</summary>
-    private static BashGuard.Refusal? Other(BashGuard.Refusal? r) => r?.Rule == BashGuard.RuleOf(BashGuard.AppSuiteReason) ? null : r;
-
-    [Fact]
-    public void TheReleasedRightPythonHeredocIsRefusedByTheNoInlinePythonGuard()
-    {
-        var cmd = File.ReadLines(Fixture("judged.jsonl")).Select(l => JsonNode.Parse(l)!.AsObject()).Single(o => (int)o["id"]! == 11839)["command"]!.ToString();
-        Assert.Null(D("Bash", cmd));
-        Assert.NotNull(DrafterPythonGuard.Decide("Bash", cmd, "C:/VIsual Studio Projects/Operations", null, "Operations"));
     }
 
     [Fact]
-    public void TheFixtureHoldsEveryJudgedRowOfTheStatelessRules()
+    public void TheFixtureHoldsEveryJudgedRowOfTheWalkRule()
     {
         var rows = Judged().ToList();
-        Assert.Equal(107, rows.Count);
-        Assert.Equal(20, rows.Count(r => (string)r[1] == "right"));
+        Assert.Equal(28, rows.Count);
+        Assert.Equal(9, rows.Count(r => (string)r[1] == "right"));
     }
 
     // ---- the Python guard's own CASES table ------------------------------------------------------------------------------
-
-    /// <summary>Line in claude_bash_guard_test.py -> why the C# verdict differs from the Python's.</summary>
-    private static readonly Dictionary<int, string> Narrowed = new()
-    {
-        [138] = "heredoc narrowed: Python string escapes on stdin are no longer this rule's (DrafterPythonGuard refuses inline Python)",
-        [139] = "heredoc narrowed (as 138)", [140] = "heredoc narrowed (as 138)", [143] = "heredoc narrowed (as 138)",
-        [194] = "walk: the python os.walk branch is dropped (inline Python refused by DrafterPythonGuard)",
-        [215] = "walk: python os.walk branch dropped (as 194)", [218] = "walk: python os.walk branch dropped (as 194)",
-        [112] = "pipefail: --list-tests runs no build or test, as --help",
-    };
 
     public static IEnumerable<object[]> PythonCases() =>
         File.ReadLines(Fixture("python-cases.jsonl")).Select(l => JsonNode.Parse(l)!.AsObject())
@@ -114,70 +68,11 @@ public sealed class BashGuardTests : IDisposable
 
     [Theory]
     [MemberData(nameof(PythonCases))]
-    public void ThePythonCasesAgreeOrTheNarrowingSaysWhy(int line, string command, string python)
+    public void ThePythonCasesAgree(int line, string command, string python)
     {
         var tool = System.Text.RegularExpressions.Regex.IsMatch(command, @"\$\w+\s*=|Get-|Select-Object|\$LASTEXITCODE") ? "PowerShell" : "Bash";
-        var r = python == "allow" ? Other(D(tool, command)) : D(tool, command);
-        var csharp = r is null ? "allow" : "deny";
-        if (Moved(command) && python == "deny" && !Narrowed.ContainsKey(line)) { Assert.Null(r); return; }
-        if (Narrowed.TryGetValue(line, out var why))
-        {
-            Assert.True(python != csharp, $"line {line} is listed as narrowed ({why}) but C# agrees with the Python: {csharp}");
-            return;
-        }
-        Assert.True(python == csharp, $"line {line}: python {python}, C# {csharp} {(r is null ? "" : r.Rule)}: {command}");
-    }
-
-    /// <summary>Kill by name and sqlcmd with no timeout are brain.Check rows now; python -c backslashes is retired.</summary>
-    private static bool Moved(string c) =>
-        System.Text.RegularExpressions.Regex.IsMatch(c, @"(?i)\b(?:Stop-Process|taskkill|pkill|killall|sqlcmd)\b|python3?\s+-c\b");
-
-    // ---- pipefail: office rule 13 (restored 14 Dec, #154578: the port's "filter shows the outcome" allowance let the rule's
-    //      own 14 Oct incident, `dotnet build | tail -30`, through) -------------------------------------------------------
-
-    [Theory]
-    [InlineData("dotnet build X 2>&1 | tail -30")]                                                    // the 14 Oct incident
-    [InlineData("dotnet test X | grep -E \"Passed|Failed\"")]
-    [InlineData("dotnet build x.sln | tail -5")]
-    public void Rule13APipedBuildWithoutPipefailIsRefused(string cmd)
-    {
-        var r = D("Bash", cmd);
-        Assert.NotNull(r);
-        Assert.StartsWith(r!.Rule, BashGuard.PipedReason, StringComparison.Ordinal);   // Rule is the reason's first sentence
-    }
-
-    [Theory]
-    [InlineData("Bash", "set -o pipefail && dotnet build X 2>&1 | tail -3")]
-    [InlineData("Bash", "dotnet build X 2>&1 | tail -3; echo ${PIPESTATUS[0]}")]
-    [InlineData("PowerShell", "dotnet build X | Select-Object -Last 5; $LASTEXITCODE")]
-    public void Rule13APipedBuildThatKeepsTheExitCodePasses(string tool, string cmd) => Assert.Null(D(tool, cmd));
-
-    // ---- pipefail: what counts as keeping the exit code -------------------------------------------------------------------
-
-    [Theory]
-    [InlineData("dotnet build X.csproj -v q 2>&1 | tail -30")]                                       // was allowed as "shows the outcome"
-    [InlineData("dotnet build X -v q -nologo 2>&1 | grep -E \"error|Build succeeded\" | sort -u | head -5")]
-    [InlineData("dotnet test X --filter \"FullyQualifiedName~A|FullyQualifiedName~B\" 2>&1 | grep -E \"Passed!|Failed!\"")]
-    [InlineData("dotnet build X.csproj 2>&1 | wc -l")]
-    [InlineData("dotnet build X | tail -1; echo '${PIPESTATUS[0]}'")]                                // single-quoted: no read
-    [InlineData("set +o pipefail; set -o pipefail; set +o pipefail; dotnet build X | head -2")]
-    [InlineData("(set -o pipefail); dotnet build X | head -2")]                                      // scope closed before the build
-    public void APipedBuildThatLosesTheExitCodeIsRefused(string cmd) => Assert.NotNull(D("Bash", cmd));
-
-    [Theory]
-    [InlineData("set -o pipefail && dotnet build X 2>&1 | tail -3")]
-    [InlineData("for f in a b; do set -o pipefail; dotnet test X --no-build 2>&1 | grep Passed; done")]
-    [InlineData("dotnet build X 2>&1 | head -2; echo \"rc=${PIPESTATUS[0]}\"")]
-    [InlineData("dotnet build --help 2>&1 | head -2")]
-    [InlineData("dotnet test X --list-tests 2>&1 | grep -c Foo")]
-    [InlineData("echo \"dotnet build X | head -1\"")]
-    public void APipedBuildThatKeepsTheExitCodeOrRunsNoBuildPasses(string cmd) => Assert.Null(Other(D("Bash", cmd)));
-
-    [Fact]
-    public void PowerShellReadingLastExitCodePasses()
-    {
-        Assert.Null(Other(D("PowerShell", "dotnet test X 2>&1 | Select-Object -First 2; \"exit $LASTEXITCODE\"")));
-        Assert.NotNull(D("PowerShell", "dotnet test X 2>&1 | Select-Object -First 2"));
+        var r = D(tool, command);
+        Assert.True(python == (r is null ? "allow" : "deny"), $"line {line}: python {python}, C# {(r is null ? "allow" : "deny " + r.Rule)}: {command}");
     }
 
     // ---- share walks ---------------------------------------------------------------------------------------------------
@@ -200,68 +95,6 @@ public sealed class BashGuardTests : IDisposable
     [InlineData("Bash", "git commit -m \"find //Kor-fs01/IT -type f\"")]                                           // a mention
     [InlineData("PowerShell", "Get-ChildItem '\\\\Kor-fs01\\IT' -Depth 2 -Recurse")]
     public void ABoundedOrDeepOrLocalWalkPasses(string tool, string cmd) => Assert.Null(D(tool, cmd));
-
-    // ---- heredoc --------------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void AShareInAnUnquotedHeredocIsRefusedAndEverythingElsePasses()
-    {
-        Assert.NotNull(D("Bash", "cat > a.md <<EOF\nthe real path is \\\\KOR-302N\\KorStandardDetails\nEOF"));
-        Assert.Null(D("Bash", "cat > a.md <<'EOF'\nthe real path is \\\\KOR-302N\\KorStandardDetails\nEOF"));        // quoted
-        Assert.Null(D("Bash", "cat > a.md <<EOF\nthe real path is \\\\\\\\KOR-302N\\\\x\nEOF"));                       // doubled on purpose
-        Assert.Null(D("Bash", "cat > a.md <<EOF\nscratchpad parkade\\\\diag and \\n\nEOF"));                         // a relative path
-        Assert.Null(D("Bash", "echo \"<<EOF \\\\KOR-302N\\x\""));                                                    // no heredoc
-        Assert.Null(D("PowerShell", "@\"\n\\\\KOR-302N\\x\n\"@ | Set-Content a.md"));
-    }
-
-    // ---- publish / deploy piped ----------------------------------------------------------------------------------------
-
-    [Fact]
-    public void APipedDeployIsRefusedAMentionAndAnExitReadPass()
-    {
-        Assert.NotNull(D("Bash", "pwsh -NoProfile -File \"C:\\x\\deploy-v36.ps1\" 2>&1 | Select-Object -First 5"));
-        Assert.NotNull(D("PowerShell", ".\\build\\publish.ps1 2>&1 | Select-String error"));
-        Assert.NotNull(D("Bash", "pwsh -Command \"& ./build/publish.ps1 | Select-Object -Last 2\""));
-        Assert.Null(D("Bash", "kor.exe record --says \"deploy to KOR-302N: pwsh -File deploy.ps1 | tail\" | tail -1"));   // 16115
-        Assert.Null(D("PowerShell", ".\\build\\publish.ps1 2>&1 | Select-String error; \"exit $LASTEXITCODE\""));
-        Assert.Null(D("PowerShell", "Select-String -Path .\\build\\publish.ps1 -Pattern x | ForEach-Object { $_ }"));
-    }
-
-    // ---- App suites and the slow Core suite ------------------------------------------------------------------------------
-
-    [Fact]
-    public void TheAppSuitesAndTheirNarrowings()
-    {
-        const string app = "dotnet test Kor.Operations.App/Kor.Transmittals.App.Tests/Kor.Operations.App.Tests.csproj --no-build";
-        Assert.NotNull(D("Bash", app));
-        Assert.Null(D("Bash", "FULL_SUITE=1 " + app));
-        Assert.NotNull(D("Bash", app + " --logger trx"));                  // since 27 Dec a whole run says its question (RunGateTests)
-        Assert.Null(D("Bash", "KOR_RUN_BECAUSE=\"does the whole App suite pass\" " + app + " > C:/x/full.txt 2>&1"));   // 12516
-        Assert.Null(D("Bash", app + " --filter \"FullyQualifiedName~BdReports\""));
-        const string hang = "dotnet test EngineeringTools.Tests/Kor.Operations.EngineeringTools.Tests.csproj --no-build -nologo";
-        Assert.NotNull(D("Bash", hang));
-        Assert.Null(D("Bash", hang + " --filter \"FullyQualifiedName~PdfToSafe\" --blame-hang-timeout 120s"));
-    }
-
-    [Fact]
-    public void ASlowCoreRunWithMissingInputsIsRefusedUnlessFilteredOrDeliberate()
-    {
-        var tree = Path.Combine(_tmp, "KOR.Drafter");
-        Directory.CreateDirectory(Path.Combine(tree, ".git"));
-        var intake = Path.Combine(tree, "Kor.Operations.EngineeringTools.Core.Tests", "Intake");
-        Directory.CreateDirectory(intake);
-        File.WriteAllText(Path.Combine(intake, "SixSetsBuildAsBankedTests.cs"), "var p = @\"\\\\Kor-fs01\\Projects\\x\\a.pdf\";");
-        var ctx = Ctx(cwd: tree);
-        const string run = "dotnet test Kor.Operations.EngineeringTools.Core.Tests";
-        var r = D("Bash", run, ctx);
-        Assert.NotNull(r);
-        Assert.Contains("a.pdf", r!.Reason);
-        Assert.Equal(BashGuard.SlowCoreReason, r.Rule);
-        Assert.Null(D("Bash", run + " --filter \"Speed!=Slow\"", ctx));
-        Assert.Null(D("Bash", run + " --filter \"FullyQualifiedName~ATakeoffPinIsKeptOnFs01Tests\"", ctx));   // 15335
-        Assert.NotNull(D("Bash", run + " --filter \"FullyQualifiedName~SixSetsBuildAsBankedTests\"", ctx));
-        Assert.Null(D("Bash", "KOR_RUN_BECAUSE=\"which tests fail on the base\" " + run + " --logger \"trx;LogFileName=base-full.trx\"", ctx));   // 16127
-    }
 
     // ---- discard and hard reset: a real git repo and a fake transcript --------------------------------------------------
 
@@ -326,91 +159,6 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"cd \"{repo}\" && git reset --hard origin/develop", Ctx()));
         Assert.NotNull(D("Bash", "git clean -fdx", Ctx(cwd: repo)));
         Assert.Null(D("Bash", "node ctx.js unj.txt bash \"git reset --hard\" 3 260", Ctx()));                      // 18446
-    }
-
-    // ---- W8, the run records and the overdue warning ----------------------------------------------------------------------
-
-    private (string Root, string Proj) Tree()
-    {
-        var root = Path.Combine(_tmp, "Repo");
-        Directory.CreateDirectory(Path.Combine(root, ".git"));
-        var proj = Path.Combine(root, "App.Tests");
-        Directory.CreateDirectory(proj);
-        File.WriteAllText(Path.Combine(proj, "App.Tests.csproj"), "<Project/>");
-        return (root.ToLowerInvariant(), proj.ToLowerInvariant());
-    }
-
-    [Fact]
-    public void W8RefusesABuildOfATreeItsOwnProjectIsTestingIn()
-    {
-        var (root, proj) = Tree();
-        var host = new Proc("13784", "testhost.exe", $"\"C:\\x\\testhost.exe\" --runtimeconfig \"{proj}\\bin\\Debug\\App.Tests.runtimeconfig.json\"", DateTimeOffset.UtcNow.ToString("o"));
-        var r = D("Bash", "dotnet build App.Tests", Ctx(cwd: root, procs: new[] { host }));
-        Assert.NotNull(r);
-        Assert.StartsWith($"W8: the tree you are building ({root}) is busy", r!.Reason);
-        Assert.Contains("pid 13784 testhost.exe", r.Reason);
-        Assert.StartsWith("owner session unknown; dotnet build", r.Matched);
-        Assert.Null(D("Bash", "dotnet build App.Tests", Ctx(cwd: root)));                                         // nothing running
-        Assert.Null(D("Bash", "dotnet build App.Tests", Ctx(cwd: _tmp, procs: new[] { host })));                   // another tree
-        Assert.Null(D("Bash", "echo \"dotnet build App.Tests\"", Ctx(cwd: root, procs: new[] { host })));          // a mention
-    }
-
-    [Fact]
-    public void ARunIsRememberedNamedAsItsOwnerAndWarnedWhenOverdue()
-    {
-        var (root, proj) = Tree();
-        var dir = Path.Combine(_tmp, "runs");
-        var start = DateTimeOffset.UtcNow.AddMinutes(-10);
-        new RunRecords("s1", root, start, () => Array.Empty<Proc>(), dir).Remember("dotnet test App.Tests", Shell.Bash, "~2 min: test", 600000, false);
-        var rec = JsonNode.Parse(File.ReadAllText(Assert.Single(Directory.GetFiles(dir, "*.json"))))!.AsObject();
-        Assert.Equal(2.0, rec["promised_minutes"]!.GetValue<double>());
-        Assert.Equal("description", rec["promise_source"]!.ToString());
-        Assert.Equal(proj, Assert.Single(rec["targets"]!.AsArray())!.ToString());
-        var host = new Proc("77", "testhost.exe", $"testhost.exe {proj}\\bin\\x.dll", start.AddSeconds(3).ToString("o"));
-        // another session's build of the same tree names the owner
-        var other = new BashGuard.Context(root, "s2", null, new RunRecords("s2", root, null, () => new[] { host }, dir));
-        Assert.Contains("owner session s1; start folder", BashGuard.Decide("Bash", "dotnet build App.Tests", other)!.Reason);
-        // the owner, past twice its promise, is told once per 30 minutes
-        var w = new RunRecords("s1", root, null, () => new[] { host }, dir).Warnings();
-        Assert.Contains("other sessions are blocked", Assert.Single(w));
-        Assert.Contains("promised 2 min", w[0]);
-        Assert.Empty(new RunRecords("s1", root, null, () => new[] { host }, dir).Warnings());
-        Assert.Empty(new RunRecords("s2", root, DateTimeOffset.UtcNow.AddHours(1), () => new[] { host }, dir).Warnings());  // not s2's run
-        // a successful snapshot without the observed process prunes the record
-        _ = new RunRecords("s1", root, null, () => Array.Empty<Proc>(), dir).Snapshot();
-        Assert.Empty(Directory.GetFiles(dir, "*.json"));
-    }
-
-    // ---- rule 7: the description fill (claude_bash_guard_test.py duration_cases) ---------------------------------------------
-
-    [Theory]
-    [InlineData(600000, null, "up to 10 min: command")]
-    [InlineData(600000, "Run the App suite (~3 min)", "up to 10 min: Run the App suite (~3 min)")]
-    [InlineData(600000, "~3 min: run the App suite", null)]
-    [InlineData(600000, "~1-2 min: run the viewer check", null)]
-    [InlineData(600000, "~1-2: run the viewer check", "up to 10 min: ~1-2: run the viewer check")]
-    [InlineData(180000, "90 s: build and test", null)]
-    [InlineData(150001, "x", "up to 3 min: x")]
-    [InlineData(60000, null, null)]
-    [InlineData(600000, "up to 10 min: Run the suite", null)]                // filled once only (the Python filled it twice)
-    public void ALongCallGetsItsCeilingWrittenIntoTheDescription(int timeout, string? description, string? expected)
-    {
-        var input = new JsonObject { ["command"] = "dotnet build -c Release", ["timeout"] = timeout, ["run_in_background"] = false };
-        if (description is not null) input["description"] = description;
-        using var doc = JsonDocument.Parse(input.ToJsonString());
-        var fill = BashGuard.DescriptionFill(doc.RootElement);
-        Assert.Equal(expected, fill?["description"]?.ToString());
-        if (fill is null) return;
-        Assert.Equal("dotnet build -c Release", fill["command"]!.ToString());   // every other field carried
-        Assert.Equal(timeout, fill["timeout"]!.GetValue<int>());
-        Assert.False(fill["run_in_background"]!.GetValue<bool>());
-    }
-
-    [Fact]
-    public void ADefaultTimeoutIsNotFilled()
-    {
-        using var doc = JsonDocument.Parse("{\"command\":\"dotnet build\",\"description\":\"Run the Data suite\"}");
-        Assert.Null(BashGuard.DescriptionFill(doc.RootElement));
     }
 
     // ---- D9 W15 (D9B-FIX-LIST; Codex response 5 F5.3-F5.6), on real git -------------------------------------------------------
@@ -537,11 +285,24 @@ public sealed class BashGuardTests : IDisposable
         Assert.NotNull(D("Bash", $"cd \"{main}\" && git checkout -- never.txt", Ctx()));
     }
 
+    // ---- /tmp in a Git Bash path (CommandSegments, which the discard and reset rules read) ----
+
     [Fact]
-    public void D9_ThePipefailCaseOf21375_PassesAtThePin()
+    public void GitBashTmpIsReadThroughItsOwnMountTable()
     {
-        // F5.6: 21375 does not reproduce here (BashGuard.Pipes.cs reads the grep of Passed!|Failed! as no status keeper only when
-        // pipefail is off - the logged row came from the 21 Dec binary); fixture only, as the fix list says
-        Assert.Null(D("Bash", "cd \"/c/VIsual Studio Projects/Operations-sd-9677/Kor.Operations.App/EngineeringTools.Tests\" && set -o pipefail && for i in 1 2 3; do dotnet test --no-build --filter \"FullyQualifiedName~PublishCaptureChurnTests\" -nologo 2>&1 | grep -E \"Passed!|Failed!\"; grep -E \"previewed|preview |differs:\" \"$TEMP/kor-sd-churn/churn.txt\" | grep -v \"^content\\|^resources\" | cut -c1-200; done", Ctx()));
+        const string root = @"C:\Program Files\Git", ut = @"C:\Users\u\AppData\Local\Temp\";
+        Assert.Equal(ut, CommandSegments.TmpFromFstab("none / cygdrive binary,posix=0,noacl,user 0 0\nnone /tmp usertemp binary,posix=0,noacl 0 0\n", root, ut));
+        Assert.Equal("D:/scratch", CommandSegments.TmpFromFstab("D:/scratch /tmp ntfs binary 0 0", root, ut));
+        Assert.Equal(Path.Combine(root, "tmp"), CommandSegments.TmpFromFstab("# none /tmp usertemp\n", root, ut));
+        Assert.Null(CommandSegments.TmpFromFstab("//server/share /tmp smbfs binary 0 0", root, ut));
+        // this workstation has Git for Windows (cygpath -w /tmp = the user's TEMP, read 26 Dec)
+        var tmp = CommandSegments.GitBashTmp();
+        Assert.NotNull(tmp);
+        Assert.Equal(Path.GetFullPath(Path.Combine(tmp!, "x.ps1")), CommandSegments.ResolvePath("/tmp/x.ps1", _tmp, Shell.Bash));
+        Assert.Equal(Path.GetFullPath(tmp!.TrimEnd('\\') + "\\"), CommandSegments.ResolvePath("/tmp", _tmp, Shell.Bash));
+        // no shell (a file tool's path) and PowerShell: the drive's \tmp, unchanged
+        Assert.Equal(Path.GetFullPath("/tmp/x.ps1"), CommandSegments.ResolvePath("/tmp/x.ps1", _tmp));
+        Assert.Equal(Path.GetFullPath("/tmp/x.ps1"), CommandSegments.ResolvePath("/tmp/x.ps1", _tmp, Shell.PowerShell));
+        Assert.Equal(Path.GetFullPath("/tmpx/a"), CommandSegments.ResolvePath("/tmpx/a", _tmp, Shell.Bash));
     }
 }

@@ -406,17 +406,14 @@ public sealed partial class AskedGuardTests : IDisposable
     }
 
     [Fact]
-    public void OnlyTheThree_StillRunsAllThree_AndOnlyTwoLeavesAskedOut()
+    public void OnlyTheTwo_StillRunsBoth_AndOnlyBashLeavesAskedOut()
     {
         var transcript = Transcript("thanks");
         string Out(string command, string tool, string only) => Run(Payload(command, transcript, tool), true, "--only", only, "--no-log").Output;
+        // the personal folders' line still names sql-schema, which is gone: an unknown name is ignored
         Assert.Contains("NOT ASKED", Out(Create, "PowerShell", "bash,sql-schema,asked"));
-        Assert.Contains("pipefail", Out("dotnet build x.csproj | tail -3", "Bash", "bash,sql-schema,asked"));
-        // SqlSchemaGuardTests.Origin: a write whose columns were not read first
-        const string sql = "sqlcmd -S \"KOR-APP01\\SQLEXPRESS\" -d KorOpportunitiesDb -t 30 -Q \"INSERT INTO opportunities.JobTriggerRequests (Id, JobName, Status) VALUES (NEWID(), N'DataHealthAuditJob', N'Pending');\"";
-        Assert.Contains("deny", Out(sql, "Bash", "sql-schema"));
-        Assert.Contains("deny", Out(sql, "Bash", "bash,sql-schema,asked"));
+        Assert.Contains("git clean", Out("git clean -fdx", "Bash", "bash,sql-schema,asked"));
         Assert.Equal("", Out(Create, "PowerShell", "bash,sql-schema"));
-        Assert.Equal("", Out("dotnet build x.csproj | tail -3", "Bash", "asked"));
+        Assert.Equal("", Out("git clean -fdx", "Bash", "asked"));
     }
 }

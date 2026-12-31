@@ -10,13 +10,13 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// D9 rules 3 and 2 for board closes (Ian 26 Dec #164099): <see cref="BoardClose"/> (the one close detector and the pointer
-/// check, kor enforce) and <see cref="CloseReview"/> (a close's oq.py -i file owes a GO; its review runs the pointer check
+/// check) and <see cref="CloseReview"/> (a close's oq.py -i file owes a GO; its review runs the pointer check
 /// first). MustRefuse: a close citing a sha that does not exist; a close with no pointer. MustAllow: the real closes of rows
 /// 2251, 9725, 9680 (Framework lanes/2026-12-26, copied to Fixtures/board-close 27 Dec, sha256-equal at the copy; git may change line ends) as written.
-/// COMPARES: what is a close (done/dropped, N'' prefix, alias, MERGE, lane_row, kor_task), which text is a pointer and of
-/// which kind, the verdict and the names in a refusal, the hook's slot, the gate's GO and the review's exit and spend.
-/// DOES NOT: read the live board, brain or git (a stand-in resolver answers; kor board-time close-check is the live replay,
-/// and BoardTimeHookTests runs one live close); judge a reviewer's answer. SAME-CLASS MISS: a sha the stand-in calls real.
+/// COMPARES: what is a close (done/dropped, N'' prefix, alias, MERGE), which text is a pointer and of
+/// which kind, the verdict and the names in a refusal, the gate's GO and the review's exit and spend.
+/// DOES NOT: read the live board, brain or git (a stand-in resolver answers);
+/// judge a reviewer's answer. SAME-CLASS MISS: a sha the stand-in calls real.
 /// </summary>
 [Collection(LiveDb.Name)]
 public sealed class BoardCloseTests : IDisposable
@@ -85,6 +85,10 @@ public sealed class BoardCloseTests : IDisposable
         $"UPDATE KorStandards.oversight.Commitment SET State = N'{state}', Evidence = CONCAT(ISNULL(Evidence + N' | ', N''), N'{evidence.Replace("'", "''")}'), " +
         $"ClosedAtUtc = SYSDATETIMEOFFSET() WHERE Id = {id} AND State = N'open';";
 
+    /// <summary>Every refusal for the closes in a SQL text, or null.</summary>
+    private static string? JudgeSql(string sql, BoardClose.IResolver resolve, Action<string>? warn = null) =>
+        BoardClose.InSql(sql).Select(c => BoardClose.Judge(c, resolve, warn)).Where(r => r is not null).ToList() is { Count: > 0 } r ? string.Join("\n", r) : null;
+
     // ---- the detector --------------------------------------------------------------------------------------------------
 
     [Theory]
@@ -113,7 +117,7 @@ public sealed class BoardCloseTests : IDisposable
     public void EvidenceTextCommentsAndOtherStatesAreNotACloseSoTheyPass(string sql)
     {
         Assert.Empty(BoardClose.InSql(sql));
-        Assert.Null(BoardClose.JudgeCommand($"python -I oq.py -q \"{sql}\"", new Fake()));
+        Assert.Null(JudgeSql($"python -I oq.py -q \"{sql}\"", new Fake()));
     }
 
     [Fact]
@@ -124,23 +128,6 @@ public sealed class BoardCloseTests : IDisposable
         var f = new Fake { Commits = { "1a2b3c4d" } };
         Assert.Null(BoardClose.Judge(closes[0], f));
         Assert.Contains("names no pointer", BoardClose.Judge(closes[1], f));
-    }
-
-    [Fact]
-    public void LaneRowAndKorTaskClosesAreRead()
-    {
-        var lane = BoardClose.InCommand("python -I tools/lane_row.py report 9657 --lane GB --state done --evidence \"built; Operations develop 1a2b3c4d\"");
-        var c = Assert.Single(lane);
-        Assert.Equal(("lane_row", "done", 9657), (c.Route, c.State, c.Rows.Single()));
-        Assert.Contains(c.Evidence, e => e.Contains("1a2b3c4d", StringComparison.Ordinal));
-        Assert.Empty(BoardClose.InCommand("python -I tools/lane_row.py report 9657 --lane GB --state doing --evidence \"x\""));
-        var task = Assert.Single(BoardClose.InCommand("python -I tools/kor_task.py accept 4242 --repo-root ."));
-        Assert.Equal(("kor_task", 4242), (task.Route, task.Rows.Single()));
-        // kor_task's close writes the judge's text: the pointer check reads the row's stored Evidence
-        var f = new Fake { Stored = { [4242] = "RETURNED by h: review 7260 approve" }, Reviews = { 7260 } };
-        Assert.Null(BoardClose.Judge(task, f));
-        f.Stored[4242] = "RETURNED by h: it works";
-        Assert.Contains("stored Evidence", BoardClose.Judge(task, f));
     }
 
     // ---- the pointers ----------------------------------------------------------------------------------------------------
@@ -174,7 +161,7 @@ public sealed class BoardCloseTests : IDisposable
     public void MustRefuse_ACloseCitingAShaThatDoesNotExistNamesIt()
     {
         var f = new Fake { Commits = { "1a2b3c4d" }, Reviews = { 7260 } };
-        var why = BoardClose.JudgeCommand("python -I oq.py -q \"" + Close("Operations develop 1a2b3c4d and deadbee1; review 7260") + "\"", f);
+        var why = JudgeSql("python -I oq.py -q \"" + Close("Operations develop 1a2b3c4d and deadbee1; review 7260") + "\"", f);
         Assert.NotNull(why);
         Assert.StartsWith("BOARD CLOSE PROOF", why);
         Assert.Contains("commit deadbee1", why);
@@ -184,10 +171,10 @@ public sealed class BoardCloseTests : IDisposable
     [Fact]
     public void MustRefuse_ACloseWithNoPointer()
     {
-        var why = BoardClose.JudgeCommand("python -I oq.py -q \"" + Close("built and tested, all green (session e40d5064)") + "\"", new Fake { All = true });
+        var why = JudgeSql("python -I oq.py -q \"" + Close("built and tested, all green (session e40d5064)") + "\"", new Fake { All = true });
         Assert.Contains("names no pointer a machine can check", why);
         // its own row is no pointer either
-        Assert.Contains("names no pointer", BoardClose.JudgeCommand(Close("row 2091 is done", 2091), new Fake { All = true }));
+        Assert.Contains("names no pointer", JudgeSql(Close("row 2091 is done", 2091), new Fake { All = true }));
     }
 
     [Fact]
@@ -195,12 +182,12 @@ public sealed class BoardCloseTests : IDisposable
     {
         // lead's ruling 27 Dec (rule 4): "could not check" never refuses; it is said in one line
         string? warned = null;
-        Assert.Null(BoardClose.JudgeCommand(Close("Operations develop 1a2b3c4d; review 7260"), new Fake { Down = true }, warn: w => warned = w));
+        Assert.Null(JudgeSql(Close("Operations develop 1a2b3c4d; review 7260"), new Fake { Down = true }, warn: w => warned = w));
         Assert.Contains("NOT checked", warned);
         Assert.Contains("1a2b3c4d", warned);
         Assert.Contains("7260", warned);
         // a definitely-absent pointer still refuses beside one that could not be checked
-        Assert.Contains("do not exist", BoardClose.JudgeCommand(Close("Operations develop 1a2b3c4d; GuardRefusal #5591"), new PartlyDown()));
+        Assert.Contains("do not exist", JudgeSql(Close("Operations develop 1a2b3c4d; GuardRefusal #5591"), new PartlyDown()));
     }
 
     /// <summary>git cannot be read; the GuardRefusal table answers that nothing exists.</summary>
@@ -216,18 +203,18 @@ public sealed class BoardCloseTests : IDisposable
     public void ARecordUsedAsProofMustBeCurrentOneCitedAsHistoryNeedOnlyExist()
     {
         var f = new Fake { Records = { [151047] = new(false, 162464), [162464] = new(true, null) } };
-        Assert.Contains("superseded by #162464", BoardClose.JudgeCommand(Close("proof: #151047"), f));
-        Assert.Null(BoardClose.JudgeCommand(Close("#151047 superseded by #162464"), f));
-        Assert.Null(BoardClose.JudgeCommand(Close("#151047 text refused live; its successor #162464 current"), f));
-        Assert.Contains("no such record", BoardClose.JudgeCommand(Close("proof: #999999"), f));
+        Assert.Contains("superseded by #162464", JudgeSql(Close("proof: #151047"), f));
+        Assert.Null(JudgeSql(Close("#151047 superseded by #162464"), f));
+        Assert.Null(JudgeSql(Close("#151047 text refused live; its successor #162464 current"), f));
+        Assert.Contains("no such record", JudgeSql(Close("proof: #999999"), f));
     }
 
     [Fact]
     public void DroppedRowsAndEvidenceOnlyUpdatesPass()
     {
         var f = new Fake();
-        Assert.Null(BoardClose.JudgeCommand(Close("not wanted any more", state: "dropped"), f));
-        Assert.Null(BoardClose.JudgeCommand("UPDATE oversight.Commitment SET Evidence = N'no pointer' WHERE Id = 1", f));
+        Assert.Null(JudgeSql(Close("not wanted any more", state: "dropped"), f));
+        Assert.Null(JudgeSql("UPDATE oversight.Commitment SET Evidence = N'no pointer' WHERE Id = 1", f));
         Assert.Equal(0, f.Calls);
     }
 
@@ -243,21 +230,6 @@ public sealed class BoardCloseTests : IDisposable
         // the records as the brain held them 27 Dec (read with oq.py): 151047 and 151597 superseded by 162464; 162172, 162488 stale (live)
         var f = new Fake { All = true, Records = { [151047] = new(false, 162464), [151597] = new(false, 162464) } };
         Assert.Null(BoardClose.Judge(c, f));
-        // and through the hook's command reader, as the lead runs them
-        Assert.Null(BoardClose.JudgeCommand($"python -I oq.py -i \"{Path.Combine(Fixtures, file)}\"", f, oq: (_, _) => new List<string> { text }));
-    }
-
-    // ---- the hook's slot ---------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void KorEnforceRunsItBesideW7AndTheReplayBoardSwitchesItOff()
-    {
-        using var input = JsonDocument.Parse(JsonSerializer.Serialize(new { command = "python -I oq.py -q \"" + Close("Operations develop deadbee1") + "\"" }));
-        var empty = (BoardTimeGuard.BoardReader)(_ => Array.Empty<IReadOnlyDictionary<string, object?>>());
-        var r = BoardTimeGuard.Decide("Bash", input.RootElement, new BoardTimeGuard.Context(DateTime.Now, Board: empty, Oq: (_, _) => new(), Close: new Fake()));
-        Assert.NotNull(r);
-        Assert.StartsWith("BOARD CLOSE PROOF", r!.Rule);
-        Assert.Null(BoardTimeGuard.Decide("Bash", input.RootElement, new BoardTimeGuard.Context(DateTime.Now, Board: BoardTimeGuard.NoBoard, Oq: (_, _) => new(), Close: new Fake())));
     }
 
     // ---- rule 2: the close review ------------------------------------------------------------------------------------------
@@ -327,8 +299,8 @@ public sealed class BoardCloseTests : IDisposable
         Assert.Equal("Refusal:5591", Kinds("GuardRefusals #5591"));
         Assert.Equal("", Kinds("issue #1234 and job #782 and ticket #55555"));
         var f = new Fake { Refusals = { 16659, 16660 } };   // no brain record has either id
-        Assert.Null(BoardClose.JudgeCommand(Close("caught live: GuardRefusal #16659, #16660"), f));
-        Assert.Null(BoardClose.JudgeCommand(Close("GuardRefusal #16659; see issue #1234"), f));
+        Assert.Null(JudgeSql(Close("caught live: GuardRefusal #16659, #16660"), f));
+        Assert.Null(JudgeSql(Close("GuardRefusal #16659; see issue #1234"), f));
     }
 
     private static string FakeCheckout()
@@ -348,7 +320,7 @@ public sealed class BoardCloseTests : IDisposable
             var r = new BoardCloseResolver(root, fs01: null);
             Assert.False(r.Commits(new[] { ("abc1234", (string?)"Operations") }).ContainsKey("abc1234"));
             string? warned = null;
-            Assert.Null(BoardClose.JudgeCommand(Close("Operations develop abc1234"), new Delegating(r), warn: w => warned = w));
+            Assert.Null(JudgeSql(Close("Operations develop abc1234"), new Delegating(r), warn: w => warned = w));
             Assert.Contains("commit abc1234", warned);
             Assert.Contains("a longer one settles it", warned);
             Git.TestRunner.Value = (_, _, _) => new Git.Result(0, "abc1234^{commit} missing\n", false);
@@ -391,7 +363,7 @@ public sealed class BoardCloseTests : IDisposable
             Assert.True(c["1a2b3c4d"]);                 // found in the fast store: kept although the slow one missed the deadline
             Assert.False(c.ContainsKey("beef123"));     // the slow store may hold it: could not check, not "does not exist"
             string? warned = null;
-            Assert.Null(BoardClose.JudgeCommand(Close("Operations develop 1a2b3c4d, beef123"), new Delegating(r), warn: w => warned = w));
+            Assert.Null(JudgeSql(Close("Operations develop 1a2b3c4d, beef123"), new Delegating(r), warn: w => warned = w));
             Assert.Contains("commit beef123", warned);
             Assert.DoesNotContain("1a2b3c4d", warned);
         }

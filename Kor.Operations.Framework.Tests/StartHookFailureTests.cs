@@ -128,12 +128,12 @@ public class StartHookFailureTests
         // The parser may move to the library; the contract is pinned by the explicit list below as well.
         var names = valued?.GetValue(null) as string[] ?? new[]
         {
-            "--module", "--prompts-dir", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
+            "--module", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
             "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue", "--kinds", "--restates", "--timeout",
             "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff", "--tool", "--pattern", "--memory", "--hits", "--command",
-            "--path", "--cwd", "--file", "--what", "--days", "--tag", "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window",
+            "--path", "--cwd", "--file", "--what", "--days", "--tag", "--replay", "--enforce", "--since", "--auto-compact-window",
             "--auto-compact-model", "--ceiling", "--spend-root", "--budget", "--top", "--as-of", "--floor", "--job", "--base-sequence", "--new-sequence",
-            "--root", "--pick", "--row", "--step", "--ref", "--projects-dir"
+            "--root", "--pick", "--row", "--projects-dir"
         };
         foreach (var name in names.Concat(new[] { "--owner", "--refuse", "--allow", "--doc", "--plan" }))
             yield return new[] { "--module", "M", "--part", "board", name, "--ownr" };
@@ -175,19 +175,19 @@ public class StartHookFailureTests
     {
         private static readonly string[] Valued =
         {
-            "--module", "--prompts-dir", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
+            "--module", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
             "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
             "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
             "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
-            "--replay", "--enforce", "--since", "--window-hours", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
+            "--replay", "--enforce", "--since", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
             "--budget", "--top", "--as-of", "--floor", "--job",
-            "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--step", "--ref", "--projects-dir",
+            "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--projects-dir",
         };
 
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
         private static readonly string[] Repeated = { "--refuse", "--allow", "--doc", "--plan" };
 
-        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--never-records", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
+        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
 
         /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
         public List<string> Owners { get; init; } = new();

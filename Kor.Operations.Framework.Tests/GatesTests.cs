@@ -103,9 +103,7 @@ public class GatesTests
         Assert.True(Of(r, "claude_asked_guard.py").LogsNothing);
         Assert.True(Of(r, "kor_handover.py guard").LogsNothing);
         // kor enforce: its compiled gates, never the kor-enforce umbrella (split per check)
-        foreach (var n in new[] { DrafterPythonGuard.GuardName, DrafterPythonGuard.EnrolledGuardName, AppZipGuard.GuardName,
-                                  NetopsScratchGuard.GuardName, SqlWriteCutGuard.GuardName, SqlWriteCutGuard.PinGuardName,
-                                  Budget.BudgetStore.GuardName, CoordinatorRoleGuard.GuardName, BashGuard.GuardName })
+        foreach (var n in new[] { AppZipGuard.GuardName, AskedGuard.GuardName, BashGuard.GuardName })
             Assert.Contains("kor enforce", Of(r, n).Carriers);
         Assert.DoesNotContain(CheckStore.Guard, names);
         // kor context carries three logged gates
@@ -333,7 +331,7 @@ public class GatesTests
     {
         var compiled = GateCatalog.Compiled(typeof(CheckStore).Assembly, typeof(Program).Assembly);
         var carried = GateCatalog.KorVerbGates.Values.SelectMany(v => v).Where(g => g.Logs).Select(g => g.Name).ToHashSet();
-        Assert.True(compiled.Count >= 18, $"{compiled.Count} compiled guard names");
+        Assert.True(compiled.Count >= 16, $"{compiled.Count} compiled guard names");
         foreach (var c in compiled)
         {
             Assert.True(carried.Contains(c.Name), $"{c.Name} ({c.Type}) is compiled into kor but no verb in GateCatalog.KorVerbGates carries it");

@@ -236,9 +236,7 @@ public class PlanStepGateTests
         Deny(Hook(Json("SendMessage", new { to = "VirtualDrafter", message = go }, fw), fw).Out);
         Allows(Hook(Json("SendMessage", new { to = "VirtualDrafter", message = go + "\nServes: IAN'S PLAN item 6." }, fw), fw));
         // a worker's message to a peer is not an order (order_target)
-        var cache = Path.Combine(Path.GetTempPath(), "kor-planstep-cache-" + Guid.NewGuid().ToString("N"));
-        CheckCache.SaveRole(cache, "test-planstep-worker", new CheckCache.RoleSnapshot(DateTimeOffset.UtcNow, null, new SessionRoles.Role("worker", "test"), null));
-        Allows(Hook(Json("SendMessage", new { to = "VirtualDrafter", message = go }, fw, "test-planstep-worker"), fw, "--cache-dir", cache));
+        Assert.Null(PlanStepGate.Judge("SendMessage", JsonSerializer.SerializeToElement(new { to = "VirtualDrafter", message = go }), () => "worker"));
     }
 
     /// <summary>The 7-day replay's two wrong refusals (14 Dec): status notices to a peer lead from session 3d0a3a55 (9 Dec 01:57Z

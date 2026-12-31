@@ -211,11 +211,11 @@ public sealed class WorktreeModuleTests : IClassFixture<WorktreeModuleRepos>
         using (var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board))
         {
             var raw = JsonSerializer.Serialize(new { session_id = session, cwd = repos.PathOf("KOR.Drafter-etabs"),
-                tool_name = "Bash", tool_input = new { command = "sqlcmd -S h -Q \"UPDATE example SET flag=1\" | tail -1" } });
+                tool_name = "Bash", tool_input = new { command = "git clean -fdx" } });
             var output = new StringWriter();
-            Program.Run(new[] { "enforce", "--module", "KOR.Drafter", "--hook", "--cache-dir", repos.Root, "--prompts-dir", repos.Root }, () => raw,
+            Program.Run(new[] { "enforce", "--module", "KOR.Drafter", "--hook", "--cache-dir", repos.Root }, () => raw,
                 output, new StringWriter(), Path.Combine(repos.Root, "errors.log"), board: board);
-            Assert.Contains("A SQL write read through a cut", output.ToString());
+            Assert.Contains("git clean destroys uncommitted work", output.ToString());
             using var q = board.Command("SELECT Repo FROM oversight.GuardRefusal WHERE Session=@s");
             q.Parameters.AddWithValue("@s", session);
             Assert.Equal("KOR.Drafter", q.ExecuteScalar());
@@ -226,29 +226,18 @@ public sealed class WorktreeModuleTests : IClassFixture<WorktreeModuleRepos>
         Assert.Equal(0, count.ExecuteScalar());
     }
 
-    [Fact]
-    public void NewPythonRefusalInWorktreeNamesMainRepo()
-    {
-        var wt = repos.PathOf("KOR.Drafter-etabs");
-        var refusal = DrafterPythonGuard.Decide("Write", Path.Combine(wt, "work", "newjob", "x.py"), wt);
-        Assert.Equal("KOR.Drafter", refusal?.Module);
-    }
-
     [Theory]
-    [InlineData("Kor.Operations.Framework.Cli/Program.Enforce.cs", "repo", 4)]   // row 1215: AppZipRefusal's writer is the third; row 1793: NetopsScratchRefusal's the fourth
+    [InlineData("Kor.Operations.Framework.Cli/Program.Enforce.cs", "repo", 2)]   // the live checks' row and AppZipRefusal's
     [InlineData("Kor.Operations.Framework.Cli/Program.Context.cs", "repo", 2)]
     [InlineData("Kor.Operations.Framework.Cli/Program.Start.cs", "repo", 1)]
-    [InlineData("Kor.Operations.Framework.Cli/Program.Stall.cs", "repo", 1)]
     [InlineData("Kor.Operations.Framework.Cli/Program.Knowledge.cs", "repo", 1)]   // D9: capture-check's block row (Program.Repeat.cs is cut)
     [InlineData("Kor.Operations.Framework.Cli/Program.Whole.cs", "repo", 1)]
-    [InlineData("Kor.Operations.Framework/Enforce/DrafterPythonGuard.cs", "module", 1)]
     public void EveryKnownGuardRepoWriterUsesTheSharedResolver(string file, string variable, int sites)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "Kor.Operations.Framework.Cli"))) root = root.Parent;
         Assert.NotNull(root);
         var lines = File.ReadAllLines(Path.Combine(root.FullName, file));
-        // The Python guard resolves the target's module before the CLI logs Refusal.Module as Repo.
         var writers = lines.Where(l => l.Contains($"var {variable} =")).ToArray();
         Assert.Equal(sites, writers.Length);
         Assert.All(writers, l => Assert.Contains("Git.ModuleOf(", l));
