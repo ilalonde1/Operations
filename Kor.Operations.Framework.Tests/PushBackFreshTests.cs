@@ -8,8 +8,8 @@ using Xunit;
 
 namespace Kor.Operations.Framework.Tests;
 
-/// <summary>The test assembly runs with KOR_FRESH_READER=off, so no Stop-hook test of rules 1-7 starts a real claude reader
-/// (rule 8's own tests call PushBack.FreshRefusal and Program.FreshStop with a stand-in runner). Set once, before any test.</summary>
+/// <summary>The test assembly runs with KOR_FRESH_READER=off, so no Stop-hook test starts a real claude reader
+/// (the questions' own tests call them and Program.FreshStop with a stand-in runner). Set once, before any test.</summary>
 internal static class FreshReaderOff
 {
     [ModuleInitializer]
@@ -17,18 +17,14 @@ internal static class FreshReaderOff
 }
 
 /// <summary>
-/// RULE 8, the fresh reader (PushBack.Fresh.cs, D9 rule 2). COVERS: the trigger (done claims incl. "I read back", short "Done, it's
-/// live.", questions; negated, future, conditional and quoted ones not); the turn's opener from TurnCapture's turns (human,
-/// task-notification, stop-hook, peer); the turn text the reader gets (calls after the opener, "NO tool calls" said); the decided
-/// set (every Office decision naming Ian, then the nearest others, the asOf cut); the reader's verdict line; FreshRefusal's paths
-/// (REFUSE once per key, PASS, fail open on a fault or no verdict, a pointer not found or not current told to the reader and never
-/// refused alone,
-/// decisions given only for a question); the Stop hook's FreshStop writing the block JSON and its log line, and passing when the
-/// turn is a peer's; the time bound on the pointer check's database lookups; the reader runner sets KOR_REVIEWER_SESSION in the
-/// child only. DOES NOT COVER: the real claude reader's
-/// judgement (measured by the replay, lanes/2026-12-27/PROGRESS-RULE2.md); the live BoardCloseResolver (BoardClose's tests);
-/// the GuardRefusal row write (PushBackLogTests covers BlockStop's log path, shared). SAME-CLASS MISS: a done claim in words
-/// outside DoneWord ("all green now") is never judged, and no test here would notice.
+/// DONE, the fresh reader (PushBack.Fresh.cs). COVERS: the trigger (done claims incl. "I read back", short "Done, it's live."; negated, future,
+/// conditional, asked and quoted ones not); the turn's opener from TurnCapture's turns (human, task-notification, stop-hook, peer) and which are
+/// judged; the turn text the reader gets (calls after the opener, "NO tool calls" said); the reader's verdict line; DoneRefusal's paths (REFUSE, PASS,
+/// fail open on a fault or no verdict, a pointer not found or not current told to the reader and never refused alone); the prompt asks one thing and
+/// holds no recorded decision; the Stop hook's FreshStop writing the block JSON and its log line, and passing when the turn is a peer's; the time
+/// bound on the pointer check's database lookups; the reader runner sets KOR_REVIEWER_SESSION in the child only. DOES NOT COVER: the real claude
+/// reader's judgement (kor recall --replay --fresh --rule done measures it); the live BoardCloseResolver (BoardClose's tests); the GuardRefusal row
+/// (PushBackLogTests). SAME-CLASS MISS: a done claim in words outside DoneWord ("all green now") is never judged, and no test here would notice.
 /// </summary>
 public sealed class PushBackFreshTests : IDisposable
 {
@@ -42,27 +38,22 @@ public sealed class PushBackFreshTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Done, it's live.", 1, 0)]
-    [InlineData("I read back a sample of these writes myself.", 1, 0)]
-    [InlineData("C7 (row 9725) is closed. kor `b8ea07de` is installed and checked.", 2, 0)]
-    [InlineData("GA is finished: it is on develop, and its review approved.", 1, 0)]
-    [InlineData("Once it's settled, that piece is closed.", 0, 0)]
-    [InlineData("It is not installed yet, and the fix will be pushed tonight.", 0, 0)]
-    [InlineData("The worker said \"it is done\" in its report, nothing more.", 0, 0)]
-    [InlineData("The install isn't done until the probes pass.", 0, 0)]
-    [InlineData("Should I start a worker on each now?", 0, 1)]
-    [InlineData("My recommendation: if your job runs on 302N, take option 2 now and republish tomorrow.", 0, 1)]
-    [InlineData("Split, one at a time on each machine (my recommendation).", 0, 1)]
-    [InlineData("The fix is to rebuild the slab as a few clean regions, not another automated rerun.", 0, 1)]
-    [InlineData("I recommend yes: it is installed and its review approved.", 1, 1)]
-    [InlineData("The reviewer said \"I recommend yes\" and nothing more.", 0, 0)]
-    [InlineData("Here is the list of what is left, plainly, with nothing claimed about any of it.", 0, 0)]
-    public void TheTriggerIsADoneClaimOrAQuestion(string reply, int done, int asks)
-    {
-        var s = PushBack.FreshShape(reply);
-        Assert.Equal(done, s.Done.Count);
-        Assert.Equal(asks, s.Asks.Count);
-    }
+    [InlineData("Done, it's live.", 1)]
+    [InlineData("I read back a sample of these writes myself.", 1)]
+    [InlineData("C7 (row 9725) is closed. kor `b8ea07de` is installed and checked.", 2)]
+    [InlineData("GA is finished: it is on develop, and its review approved.", 1)]
+    [InlineData("Once it's settled, that piece is closed.", 0)]
+    [InlineData("It is not installed yet, and the fix will be pushed tonight.", 0)]
+    [InlineData("The worker said \"it is done\" in its report, nothing more.", 0)]
+    [InlineData("The install isn't done until the probes pass.", 0)]
+    [InlineData("Should I start a worker on each now?", 0)]
+    [InlineData("My recommendation: if your job runs on 302N, take option 2 now and republish tomorrow.", 0)]
+    [InlineData("Split, one at a time on each machine (my recommendation).", 0)]
+    [InlineData("The fix is to rebuild the slab as a few clean regions, not another automated rerun.", 0)]
+    [InlineData("I recommend yes: it is installed and its review approved.", 1)]
+    [InlineData("The reviewer said \"I recommend yes\" and nothing more.", 0)]
+    [InlineData("Here is the list of what is left, plainly, with nothing claimed about any of it.", 0)]
+    public void TheTriggerIsADoneClaim(string reply, int done) => Assert.Equal(done, PushBack.DoneClaims(reply).Count);
 
     private static string User(string content, string? origin = null, bool meta = false) => JsonSerializer.Serialize(new Dictionary<string, object?>
     {
@@ -102,14 +93,6 @@ public sealed class PushBackFreshTests : IDisposable
         Assert.True(PushBack.JudgedOpener("human") && PushBack.JudgedOpener("task-notification"));
         Assert.False(PushBack.JudgedOpener("peer") || PushBack.JudgedOpener("stop-hook") || PushBack.JudgedOpener(null));
         Assert.Null(PushBack.OpenerOf(turns, 1).Kind);
-        // what is judged: all of it for Ian and a worker, only what is put to Ian after a peer, nothing after a Stop hook
-        var both = PushBack.FreshShape("It is installed. Shall I push it now?");
-        foreach (var (kind, done, asks) in new[] { ("human", 1, 1), ("task-notification", 1, 1), ("peer", 0, 1), ("stop-hook", 0, 0), ("command", 0, 0), (null, 0, 0) })
-        {
-            var j = PushBack.Judged(kind, both);
-            Assert.Equal((done, asks), (j.Done.Count, j.Asks.Count));
-        }
-        Assert.False(PushBack.Judged("peer", PushBack.FreshShape("It is installed.")).Any);
     }
 
     private static (string?, int) Pick(PushBack.Opener o) => (o.Kind, o.Line);
@@ -133,24 +116,6 @@ public sealed class PushBackFreshTests : IDisposable
         Assert.Contains("NO tool calls", PushBack.TurnText("task-notification", "Agent done", 99, evs));
     }
 
-    private static BrainRecall.Doc Doc(int id, string where, string kind, string text, string asOf = "2026-11-11T00:00:00Z") =>
-        new($"#{id}", id, false, kind, where, "name-" + id, text, text, DateTimeOffset.Parse(asOf, System.Globalization.CultureInfo.InvariantCulture));
-
-    [Fact]
-    public void TheDecidedSetIsEveryOfficeDecisionThenTheNearestOthers()
-    {
-        var office = Doc(132943, "Office", "decision", "Ian 11 Nov: 'ONE MECHANISM. THAT'S OUR SYSTEM.' assume and mark");
-        var late = Doc(170000, "Office", "decision", "Ian 28 Dec: later", "2026-12-28T00:00:00Z");
-        var near = Doc(141720, "Framework", "decision", "Ian: questions go to the coordinator first");
-        var finding = Doc(150000, "Framework", "finding", "Ian said nothing here");
-        var noIan = Doc(150001, "Framework", "decision", "the lead decided this alone");
-        var ix = new BrainRecall.Index { Docs = new() { office, late, near, finding, noIan }, Len = new[] { 1, 1, 1, 1, 1 }, AvgLen = 1, Postings = new() };
-        var ranked = new List<BrainRecall.Ranked> { new(finding, 9, new[] { "a" }), new(noIan, 8, new[] { "a" }), new(near, 7, new[] { "a" }) };
-        var asOf = DateTimeOffset.Parse("2026-12-27T19:43:39Z", System.Globalization.CultureInfo.InvariantCulture);
-        Assert.Equal(new[] { 132943, 141720 }, PushBack.Decisions(ix, ranked, asOf).Select(d => d.Id));
-        Assert.Equal(new[] { 132943, 170000, 141720 }, PushBack.Decisions(ix, ranked).Select(d => d.Id));
-    }
-
     [Theory]
     [InlineData("(a) fine\nVERDICT: PASS", "PASS", "")]
     [InlineData("VERDICT: PASS\nVERDICT: REFUSE - x", "REFUSE", "x")]
@@ -164,44 +129,41 @@ public sealed class PushBackFreshTests : IDisposable
         Assert.Null(PushBack.ReaderVerdict("no verdict here"));
     }
 
-    private const string Ask = "The fix I recommend: every question comes to you, labelled. Until then I'll switch the check. Yes?";
-    private static readonly IReadOnlyList<BrainRecall.Doc> Decided = new[] { Doc(132943, "Office", "decision", "Ian: assume and mark") };
+    private const string Live = "Done, it's live.";
+
+    private static PushBack.Verdict Done(string reply, Func<string, PushBack.FreshAnswer> reader, Func<string, string>? pointers = null) =>
+        PushBack.DoneRefusal(new(reply, "", "", "IAN'S PROMPT: x", pointers ?? (_ => "(none)"), () => throw new InvalidOperationException("his lines are not read")),
+            (p, args) => { Assert.Same(PushBack.FreshArgs, args); return reader(p); }).Verdict;
 
     [Fact]
-    public void ARefusalNamesTheReadersReasonOnceAndAPassPasses()
+    public void ARefusalNamesTheReadersReasonAndAPassPasses()
     {
         string? seen = null;
-        var refuse = PushBack.FreshRefusal(Ask, "IAN'S PROMPT: x", Decided, new HashSet<string>(), null,
-            p => { seen = p; return new PushBack.FreshAnswer("(b) settled\nVERDICT: REFUSE - goes against #132943", 0.02, 6000, null); });
-        Assert.True(refuse.Verdict.Refuse);
-        Assert.Equal(PushBack.FreshKey(Ask), refuse.Verdict.Key);
-        Assert.Contains("goes against #132943", refuse.Verdict.Reason);
-        Assert.Equal("RULE 8 fresh reader", PushBack.RuleOf(refuse.Verdict.Key));
-        Assert.Contains("#132943 [decision, Office", seen);   // a question gets the decided set
-        var again = PushBack.FreshRefusal(Ask, "x", Decided, new HashSet<string> { refuse.Verdict.Key! }, null, _ => throw new InvalidOperationException("no reader on a refused key"));
-        Assert.False(again.Verdict.Refuse);
-        var pass = PushBack.FreshRefusal(Ask, "x", Decided, new HashSet<string>(), null, _ => new PushBack.FreshAnswer("VERDICT: PASS", 0.02, 5000, null));
-        Assert.False(pass.Verdict.Refuse);
-        Assert.Equal("the fresh reader passed it", pass.Verdict.Reason);
+        var refuse = Done(Live, p => { seen = p; return new PushBack.FreshAnswer("nothing\nVERDICT: REFUSE - no result shows it live", 0.02, 6000, null); });
+        Assert.True(refuse.Refuse);
+        Assert.Contains("no result shows it live", refuse.Reason);
+        Assert.Equal(Live, refuse.Matched);
+        Assert.Contains("One question, and only this:\nDONE CLAIMS.", seen!.ReplaceLineEndings("\n"));
+        Assert.Contains("IAN'S PROMPT: x", seen);
+        Assert.EndsWith("THE REPLY:\n" + Live + "\n", seen!.ReplaceLineEndings("\n") + "\n");
+        Assert.DoesNotContain("{", seen);   // every slot filled
+        Assert.DoesNotContain("RECORDED DECISIONS", seen);
+        var pass = Done(Live, _ => new PushBack.FreshAnswer("VERDICT: PASS", 0.02, 5000, null));
+        Assert.False(pass.Refuse);
+        Assert.Equal("the fresh reader passed it", pass.Reason);
     }
 
     [Fact]
-    public void AFaultOrNoVerdictFailsOpenAndADoneOnlyReplyGetsNoDecisions()
+    public void AFaultOrNoVerdictFailsOpenAndNoReaderStartsWithoutAClaim()
     {
         foreach (var a in new[] { new PushBack.FreshAnswer(null, null, 11000, "timeout"), new PushBack.FreshAnswer("I think it is fine.", 0.01, 4000, null) })
         {
-            var v = PushBack.FreshRefusal(Ask, "x", Decided, new HashSet<string>(), null, _ => a).Verdict;
+            var v = Done(Live, _ => a);
             Assert.False(v.Refuse);
             Assert.StartsWith("fail open", v.Reason);
         }
-        string? seen = null;
-        PushBack.FreshRefusal("Done, it's live.", "x", Decided, new HashSet<string>(), null, p => { seen = p; return new PushBack.FreshAnswer("VERDICT: PASS", 0, 1, null); });
-        Assert.Contains("(none given: the reply asks no question)", seen);
-        Assert.DoesNotContain("#132943", seen);
-        var none = PushBack.FreshRefusal("Here is a plain list of what is left, with no claim and no question in it.", "x", Decided, new HashSet<string>(), null,
-            _ => throw new InvalidOperationException("no reader without a trigger"));
-        Assert.False(none.Verdict.Refuse);
-        Assert.Null(none.Answer);
+        foreach (var none in new[] { "Here is a plain list of what is left, with no claim and no question in it.", "Shall I push it now?", "My recommendation: leave it as it is." })
+            Assert.False(Done(none, _ => throw new InvalidOperationException("no reader without a trigger")).Refuse);
     }
 
     private sealed class Resolver(IReadOnlySet<int> rows) : BoardClose.IResolver
@@ -217,9 +179,8 @@ public sealed class PushBackFreshTests : IDisposable
         var resolver = new Resolver(new HashSet<int> { 9725 });
         const string bad = "Row 9999 is closed and the fix is on develop.";
         string? seen = null;
-        var v = PushBack.FreshRefusal(bad, "x", Decided, new HashSet<string>(), r => PushBack.ReplyPointers(r, resolver),
-            p => { seen = p; return new PushBack.FreshAnswer("VERDICT: PASS", 0.01, 1, null); });
-        Assert.False(v.Verdict.Refuse);
+        var v = Done(bad, p => { seen = p; return new PushBack.FreshAnswer("VERDICT: PASS", 0.01, 1, null); }, r => PushBack.ReplyPointers(r, resolver));
+        Assert.False(v.Refuse);
         Assert.Contains("NOT FOUND, or not current, as the kind the check read them as: board row 9999 (no such board row)", seen);
         var note = PushBack.ReplyPointers("Row 9725 is closed.", resolver);
         Assert.Contains("Row 9725", note);
@@ -284,16 +245,16 @@ public sealed class PushBackFreshTests : IDisposable
         var o = Program.Options.Parse(new[] { "recall", "--push-back", "--no-log" });
         var session = $"zz-fresh-{Guid.NewGuid():N}";
         var output = new StringWriter();
-        Program.FreshStop(o, reply, session, Transcript("Is it live?", "human", reply), _dir, output, null, null, log, run,
+        Program.FreshStop(o, reply, session, Transcript("Is it live?", "human", reply), _dir, output, null, log, run,
             System.Diagnostics.Stopwatch.StartNew(), new Resolver(new HashSet<int>()));
         Assert.Equal(1, calls);
         Assert.Contains("\"decision\":\"block\"", output.ToString());
         Assert.Contains("nothing in this turn shows it live", output.ToString());
-        Assert.Contains("REFUSED", File.ReadAllText(Path.Combine(_dir, Program.FreshLogName)));
+        Assert.Contains("DONE REFUSED", File.ReadAllText(Path.Combine(_dir, Program.FreshLogName)));
         Assert.False(File.Exists(log));
         // a peer's turn is not judged: no reader, no block
         var peer = new StringWriter();
-        Program.FreshStop(o, reply, session + "p", Transcript("Another Claude session sent a message: x", "peer", reply), _dir, peer, null, null, log, run,
+        Program.FreshStop(o, reply, session + "p", Transcript("Another Claude session sent a message: x", "peer", reply), _dir, peer, null, log, run,
             System.Diagnostics.Stopwatch.StartNew(), new Resolver(new HashSet<int>()));
         Assert.Equal(1, calls);
         Assert.Equal("", peer.ToString());

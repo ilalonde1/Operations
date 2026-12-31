@@ -1,17 +1,19 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Kor.Operations.Framework.Cli;
+using Kor.Operations.Framework.PlanReview;
 using Kor.Operations.Framework.Recall;
 using Xunit;
 
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// D9 W8.3 (record #151939: kor recall --push-back refused and logged nothing; row 2318's live judging needs rows). The Stop hook,
-/// driven with real hook JSON, a transcript on disk and a fixture index file, writing to live KorStandards in a rolled-back board
-/// transaction. COVERS: a refusal writes ONE oversight.GuardRefusal row under PushBack.GuardName with its rule
-/// (RULE 7 routed here) and session; the second Stop on the same reply (the ledger's once) writes none; --no-log writes none;
-/// RuleOf names each rule's key prefix. DOES NOT COVER: rules 1-4 through the hook (their Decide paths are PushBack*Tests'; the
-/// log line is the same for every key); a refusal whose row fails to write (logged to the hook error file, the block stands).
+/// The one look's log and its once-only (record #151939: the push-back once refused and logged nothing). The Stop hook's FreshStop with stand-in
+/// readers, writing to live KorStandards in a rolled-back board transaction. COVERS: a reply two questions refuse gives ONE block and ONE
+/// oversight.GuardRefusal row under PushBack.GuardName, its Rule naming both and its session; the same reply again starts no reader, blocks nothing
+/// and writes nothing, even when another question would now refuse it; --no-log blocks and writes no row; each question's name in the row.
+/// DOES NOT COVER: the hook's own reading of its JSON (its readers are off in this assembly: the live marks show it); a refusal whose row fails to write
+/// (logged to the hook error file, the block stands).
 /// </summary>
 [Collection(LiveDb.Name)]
 public sealed class PushBackLogTests : IDisposable
@@ -25,22 +27,28 @@ public sealed class PushBackLogTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
-    private string Stop(string session, string reply, BrainDb board, bool noLog = false)
+    private const string Handed = "The handover is written and pushed.";
+
+    private (string Output, int Readers) Stop(string session, string reply, BrainDb board, string done, string handover, bool noLog = false)
     {
         var path = Path.Combine(_dir, session + ".jsonl");
         File.WriteAllLines(path, new[]
         {
-            JsonSerializer.Serialize(new { type = "user", message = new { content = "Do whatever you can tonight" } }),
+            JsonSerializer.Serialize(new { type = "user", origin = new { kind = "human" }, message = new { role = "user", content = "Do whatever you can tonight" } }),
             JsonSerializer.Serialize(new { type = "assistant", isSidechain = false, message = new { content = new[] { new { type = "text", text = reply } } } }),
         });
-        var payload = JsonSerializer.Serialize(new { hook_event_name = "Stop", session_id = session, transcript_path = path, cwd = _dir,
-                                                     last_assistant_message = reply, stop_hook_active = false });
+        var readers = 0;
+        Reviewer.RunProcess run = (_, args, _, _, _) =>
+        {
+            Interlocked.Increment(ref readers);
+            return (0, JsonSerializer.Serialize(new { result = args[^1] == PushBack.HandoverArgs[^1] ? handover : done }), "");
+        };
         var output = new StringWriter();
         var log = Path.Combine(_dir, "errors.log");
         var args = noLog ? new[] { "recall", "--hook", "--push-back", "--no-log" } : new[] { "recall", "--hook", "--push-back" };
-        Assert.Equal(0, Program.Run(args, () => payload, output, new StringWriter(), log, null, board));
+        Program.FreshStop(Program.Options.Parse(args), reply, session, path, _dir, output, board, log, run, Stopwatch.StartNew());
         Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
-        return output.ToString();
+        return (output.ToString(), readers);
     }
 
     private static List<(string Rule, string? Matched)> Rows(BrainDb board, string session)
@@ -55,49 +63,41 @@ public sealed class PushBackLogTests : IDisposable
     }
 
     [Fact]
-    public void ARefusalWritesOneRowUnderTheGuardNameOnceAndNotWithNoLog()
+    public void ARefusalWritesOneRowUnderTheOneNameOnceAndNotWithNoLog()
     {
-        // the index from a one-row fixture file (KOR_RECALL_INDEX is process-wide: BrainRecallTests, RecallVariantTrapTests,
-        // PushBackActionTests and PushBackSearchTests, its other users, share this LiveDb collection); no brain read, so the only
-        // transaction is the board's
-        var index = Path.Combine(_dir, "index.txt");
-        BrainRecall.Save(new BrainRecall.Index
-        {
-            BuiltUtc = DateTime.UtcNow,
-            Docs = new() { new("board row 1", 1, true, "open", "Framework", "", "an unrelated row", "", null) },
-            Len = new[] { 3 }, AvgLen = 3,
-            Postings = new() { ["unrelated"] = new() { (0, 1) } },
-        }, index);
-        var before = Environment.GetEnvironmentVariable("KOR_RECALL_INDEX");
-        Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", index);
-        try
-        {
-            using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
-            var session = $"zz-pushback-{Guid.NewGuid():N}";
-            Assert.Contains("\"decision\":\"block\"", Stop(session, PushBackRoutedTests.JmDriftRdRo, board));
-            var row = Assert.Single(Rows(board, session));
-            Assert.Equal("RULE 7 routed", row.Rule);
-            Assert.Contains("Engineer: Which reading do you want the report to use?", row.Matched);
-            // the ledger refuses once per question set: the second Stop says nothing and writes nothing
-            Assert.DoesNotContain("block", Stop(session, PushBackRoutedTests.JmDriftRdRo, board));
-            Assert.Single(Rows(board, session));
+        const string unproven = "VERDICT: REFUSE - nothing shows the push", passed = "VERDICT: PASS", no = "\"written\"\nNO", yes = "\"written\"\nYES";
+        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
+        var session = $"zz-look-{Guid.NewGuid():N}";
+        var both = Stop(session, Handed, board, unproven, yes);
+        using (var block = JsonDocument.Parse(both.Output))   // one JSON object: a second block would not parse
+            Assert.Equal("block", block.RootElement.GetProperty("decision").GetString());
+        Assert.Equal(2, both.Readers);
+        var row = Assert.Single(Rows(board, session));
+        Assert.Equal("DONE + HANDOVER TEXT", row.Rule);
+        Assert.Contains(Handed, row.Matched);
+        // never twice for one reply
+        Assert.Equal(("", 0), Stop(session, Handed, board, unproven, yes));
+        Assert.Single(Rows(board, session));
 
-            var quiet = $"zz-pushback-{Guid.NewGuid():N}";
-            Assert.Contains("\"decision\":\"block\"", Stop(quiet, PushBackRoutedTests.JmDriftRdRo, board, noLog: true));
-            Assert.Empty(Rows(board, quiet));
-        }
-        finally { Environment.SetEnvironmentVariable("KOR_RECALL_INDEX", before); }
+        // one question refuses: the reply is still never read again, by either
+        var one = $"zz-look-{Guid.NewGuid():N}";
+        Assert.Contains("\"decision\":\"block\"", Stop(one, Handed, board, passed, yes).Output);
+        Assert.Equal("HANDOVER TEXT", Assert.Single(Rows(board, one)).Rule);
+        Assert.Equal(("", 0), Stop(one, Handed, board, unproven, no));
+
+        var quiet = $"zz-look-{Guid.NewGuid():N}";
+        Assert.Contains("\"decision\":\"block\"", Stop(quiet, Handed, board, unproven, no, noLog: true).Output);
+        Assert.Empty(Rows(board, quiet));
     }
 
+    [Fact]
+    public void TheThreeQuestionsHaveTheirNames() =>
+        Assert.Equal(new[] { ("done", "DONE"), ("already-said", "ALREADY SAID"), ("handover", "HANDOVER TEXT") }, PushBack.OneQuestionRules.All.Select(q => (q.Key, q.Rule)));
+
+    /// <summary>What no question reads any more (#168665): with no trigger, no reader starts and the reply passes.</summary>
     [Theory]
-    [InlineData("record:131858", "RULE 1 decided (record:131858)")]
-    [InlineData("seen:ABCD", "RULE 2 seen")]
-    [InlineData("did:ABCD", "RULE 3 did")]
-    [InlineData("searched:ABCD", "RULE 4 searched")]
-    [InlineData("routed:ABCD", "RULE 7 routed")]
-    [InlineData("handover:ABCD", "RULE 9 handover text")]
-    [InlineData("already-said:ABCD", "RULE 10 already said")]
-    [InlineData("other", "push-back other")]
-    [InlineData(null, "push-back (no key)")]
-    public void EachRuleIsNamedByItsKey(string? key, string rule) => Assert.Equal(rule, PushBack.RuleOf(key));
+    [InlineData("You have seen the sheets.")]
+    [InlineData("I'll build a new check for this.")]
+    [InlineData("I read the whole brief and I opened the drawing.")]
+    public void ACutRulesReplyStartsNoReader(string reply) => Assert.DoesNotContain(PushBack.OneQuestionRules.All, q => q.Named(reply));
 }

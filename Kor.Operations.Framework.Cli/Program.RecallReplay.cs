@@ -20,7 +20,7 @@ namespace Kor.Operations.Framework.Cli;
 ///   3. With --judged (lines {"pair","relevant","why"}): the report - baseline X of Y relevant with a 95% Wilson interval, per split; per
 ///      variant and split precision (relevant of judged injected) and recall (relevant pooled pairs it injected, of relevant pooled pairs).
 /// WHAT IT DOES NOT DO: judge (a fresh reader does); rebuild the index as it was (an as-of build is today's text of older rows, minus
-/// rows retired or closed since); replay the Stop push-back (plain --replay does).
+/// rows retired or closed since); replay the look at the message (--replay --fresh does).
 /// </summary>
 public static partial class Program
 {

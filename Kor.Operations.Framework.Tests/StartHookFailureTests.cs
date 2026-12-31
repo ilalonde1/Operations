@@ -182,7 +182,7 @@ public class StartHookFailureTests
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
         private static readonly string[] Repeated = { "--refuse", "--allow" };   // --plan, --doc and the options of kor context's and kor whole's replays are cut (31 Dec, #168665): unknown in both
 
-        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
+        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--rebuild", "--test", "--list", "--dry-run", "--index" };
 
         /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
         public List<string> Owners { get; init; } = new();

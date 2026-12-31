@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Kor.Operations.Framework.Capture;
 
 /// <summary>
-/// What Ian typed himself in every KOR session on this PC, for the already-said rule (PushBack.AlreadySaid.cs). COVERS: the main transcripts in
+/// What Ian typed himself in every KOR session on this PC, for the already-said question (PushBack.AlreadySaid.cs). COVERS: the main transcripts in
 /// the folders of the KOR repos and their worktrees (<see cref="PlanReview.Reviewer.SearchRepos"/>); a prompt counts as his only by
 /// <see cref="ApprovalPrompt.Typed"/> (the approval store's own test: typed or queued by a human at an interactive session), so a hook's, a
 /// peer's, a helper's and a headless session's text never does. Pasted blocks are cut out, credentials masked, each line cut to <see cref="LineChars"/>.

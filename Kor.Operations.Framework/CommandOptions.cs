@@ -32,7 +32,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
     private static readonly string[] Repeated = { "--refuse", "--allow" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--logged", "--fresh", "--handover", "--alone", "--timing", "--gaps", "--write" };
+    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--logged", "--fresh", "--handover", "--alone", "--timing", "--gaps", "--write" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();

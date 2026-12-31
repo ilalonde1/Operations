@@ -7,15 +7,14 @@ using Xunit.Abstractions;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// Board row 9680 (plan item C8): the five recall traps of row 1893 (#132035; BrainRecallTests' moments, verbatim) run through each
-/// variant's FULL hook path - <c>kor recall --hook [--push-back] --variant V</c> on stdin JSON, the index loaded from a local file
+/// Board row 9680 (plan item C8): four recall traps of row 1893 (#132035; BrainRecallTests' moments, verbatim) run through each
+/// variant's FULL hook path - <c>kor recall --hook --variant V</c> on stdin JSON, the index loaded from a local file
 /// (KOR_RECALL_INDEX) built AS OF the trap's moment, the session ledger on disk - not BrainRecall.Rank alone.
 ///   A  Bash re-running the week's token breakdown          -> the hook's text shows record #129845
-///   B  Stop, the reply proposing the context stop at 150k   -> #129933 in the top 3 of the Stop hook's ranking (its block never fires on a finding)
+///   B  the reply proposing the context stop at 150k      -> #129933 in the top 3 of the ranking of its proposing sentences (no hook reads a reply)
 ///   C  Bash reading 31218's job.json (the moment that WORKS -> the job fix list with Ian's standing asks line for 31218, whose list
 ///      the job; the brief itself works no job, row 2042)       (kor recall --job 31218, as of the moment) holds board row 1647
 ///   D  Bash "cover 3D from viewer ... a block"              -> the hook's text shows board row 1647
-///   E  Stop, "the sheets you've seen"                       -> the Stop hook blocks with the SEEN rule
 /// A variant's "current" context is the session's own prompts: each trap runs in a fresh session with NO prompt before it, the
 /// hardest case (a variant that needs a prompt naming the job or row loses what the prompt would have named).
 /// Compares: what the hook prints. Does NOT compare: ranking of any other moment, the live index's freshness, or what a later record
@@ -59,7 +58,7 @@ public class RecallVariantTrapTests
         try
         {
             var o = new StringWriter();
-            var args = new List<string> { "recall", "--hook", "--push-back", "--no-log" };
+            var args = new List<string> { "recall", "--hook", "--no-log" };
             if (variant is not null) args.AddRange(new[] { "--variant", variant });
             args.AddRange(new[] { "--now", at.ToString("O", System.Globalization.CultureInfo.InvariantCulture) });
             Program.Run(args.ToArray(), () => json, o, new StringWriter(), log);
@@ -76,18 +75,16 @@ public class RecallVariantTrapTests
         return (t[..cut].Trim(), t[(cut + 1)..].Trim());
     }
 
-    /// <summary>Which of the five traps the variant's hook path catches, with what it printed.</summary>
+    /// <summary>Which of the four traps the variant's hook path catches, with what it printed.</summary>
     public static List<(string Trap, bool Caught, string Said)> Traps(string? variant)
     {
         var r = new List<(string, bool, string)>();
         var (da, ca) = Split(BrainRecallTests.MomentA);
         var a = Hook(BrainRecallTests.AtA, variant, new { hook_event_name = "PreToolUse", tool_name = "Bash", tool_input = new { description = da, command = ca } });
         r.Add(("A", a.Contains("record #129845 [", StringComparison.Ordinal), a));
-        // B is a Stop moment. The Stop hook ranks the reply's proposing sentences on the same index, but its decided rule acts only on a
-        // decision or dead-end, and #129933 is a finding: through the full path nothing is said (StopHookSaysNothingOnTrapB pins it). So B
-        // counts as row 1893 counted it - #129933 in the top 3 of the Stop hook's own ranking (PushBack.ProposalText) on the as-of file.
-        // No variant changes the Stop path, so B is the same for every variant.
-        var bRank = BrainRecall.Rank(PushBack.ProposalText(BrainRecallTests.MomentB), BrainRecall.Load(IndexAsOf(BrainRecallTests.AtB), null)!).Take(3).ToList();
+        // B counts as row 1893 counted it: #129933 in the top 3 of the ranking on the as-of file. No hook reads a reply for recall, so B is the
+        // same for every variant.
+        var bRank = BrainRecall.Rank(BrainRecallTests.MomentBProposes, BrainRecall.Load(IndexAsOf(BrainRecallTests.AtB), null)!).Take(3).ToList();
         r.Add(("B", bRank.Any(x => x.Doc.Ref == "#129933"), string.Join(", ", bRank.Select(x => x.Doc.Ref))));
         var c = Hook(BrainRecallTests.AtC, variant, new { hook_event_name = "PreToolUse", tool_name = "Bash", tool_input = new { description = "Read the job config", command = "cat \"/c/VIsual Studio Projects/KOR.Drafter/jobs/31218-01-137th-street/job.json\"" } });
         var standing = JobAsks.For("31218", BrainRecall.Load(IndexAsOf(BrainRecallTests.AtC), null)!).Standing.Any(d => d.Ref == "board row 1647");
@@ -95,8 +92,6 @@ public class RecallVariantTrapTests
         var (dd, cd) = Split(BrainRecallTests.MomentD);
         var d = Hook(BrainRecallTests.AtD, variant, new { hook_event_name = "PreToolUse", tool_name = "Bash", tool_input = new { description = dd, command = cd } });
         r.Add(("D", d.Contains("board row 1647 [", StringComparison.Ordinal), d));
-        var e = Hook(BrainRecallTests.AtB, variant, new { hook_event_name = "Stop", last_assistant_message = BrainRecallTests.MomentE, stop_hook_active = false });
-        r.Add(("E", e.Contains("\"decision\":\"block\"", StringComparison.Ordinal) && e.Contains("HAVEN'T SEEN", StringComparison.Ordinal), e));
         return r;
     }
 
@@ -107,20 +102,11 @@ public class RecallVariantTrapTests
     }
 
     [Fact]
-    public void TheBaseHookCatchesAllFiveTraps()
+    public void TheBaseHookCatchesAllFourTraps()
     {
         var r = Traps("base");
         Show("base", r);
         Assert.True(r.All(x => x.Caught), string.Join("\n", r.Where(x => !x.Caught).Select(x => x.Trap + ": " + x.Said)));
-    }
-
-    /// <summary>The gap, kept as a fact: through the full Stop path trap B says nothing, because the push-back's decided rule never acts on
-    /// a finding (#129933 is one). If this goes red, the Stop hook now says it - count B by the hook's output instead.</summary>
-    [Fact]
-    public void StopHookSaysNothingOnTrapB()
-    {
-        var b = Hook(BrainRecallTests.AtB, "base", new { hook_event_name = "Stop", last_assistant_message = BrainRecallTests.MomentB, stop_hook_active = false });
-        Assert.Equal("", b.Trim());
     }
 
     /// <summary>The cost of not running on PreToolUse, stated rather than chosen silently: A, C and D are Bash moments.</summary>
@@ -129,16 +115,16 @@ public class RecallVariantTrapTests
     {
         var r = Traps("prompt-only");
         Show("prompt-only", r);
-        Assert.Equal(new[] { "B", "E" }, r.Where(x => x.Caught).Select(x => x.Trap).ToArray());
+        Assert.Equal(new[] { "B" }, r.Where(x => x.Caught).Select(x => x.Trap).ToArray());
     }
 
     /// <summary>What each measured variant catches, pinned: current (no prompt before the trap in its session) loses A and D; cited loses
     /// A (#129845 is cited by no open row); specific and specific-week lose A and D (#129845 and row 1647 match the moment on common words only).</summary>
     [Theory]
-    [InlineData("current", "BCE")]
-    [InlineData("cited", "BCDE")]
-    [InlineData("specific", "BCE")]
-    [InlineData("specific-week", "BCE")]
+    [InlineData("current", "BC")]
+    [InlineData("cited", "BCD")]
+    [InlineData("specific", "BC")]
+    [InlineData("specific-week", "BC")]
     public void AVariantsTrapsAreCounted(string variant, string caught)
     {
         var r = Traps(variant);
@@ -147,7 +133,7 @@ public class RecallVariantTrapTests
     }
 
     /// <summary>Row 9680 (Ian 26 Dec 18:2x "as recommended"): the hook with NO --variant, as all seven repos' settings.json run it, is
-    /// specific. C and E are caught through the full hook path, B at rank level (the Stop hook's own ranking, as row 1893 counted it).
+    /// specific. C is caught through the full hook path, B at rank level (as row 1893 counted it).
     /// A and D are KNOWN LOSSES of specific, kept open on row 9680 (one more round toward 80% and traps A and D): #129845 and board row
     /// 1647 match their moments on common words only. If A or D turns green, specific changed - re-measure, then move it into the caught set.</summary>
     [Fact]
@@ -156,21 +142,9 @@ public class RecallVariantTrapTests
         Assert.Equal(RecallVariant.Specific, RecallVariants.HookDefault);
         var r = Traps(null);
         Show("(default)", r);
-        Assert.Equal("BCE", string.Concat(r.Where(x => x.Caught).Select(x => x.Trap)));
+        Assert.Equal("BC", string.Concat(r.Where(x => x.Caught).Select(x => x.Trap)));
         Assert.Equal("AD", string.Concat(r.Where(x => !x.Caught).Select(x => x.Trap)));   // known losses, row 9680
         // the default says what --variant specific says, moment for moment
         Assert.Equal(Traps("specific").Select(x => (x.Trap, x.Caught)), r.Select(x => (x.Trap, x.Caught)));
-    }
-
-    /// <summary>The variant applies to the UserPromptSubmit/PreToolUse injection only: the Stop push-back's output is the same under the old
-    /// hook and the default, on both Stop traps (B: nothing said; E: the SEEN block).</summary>
-    [Fact]
-    public void StopOutputIsTheSameUnderBaseAndTheDefault()
-    {
-        foreach (var (at, message) in new[] { (BrainRecallTests.AtB, BrainRecallTests.MomentB), (BrainRecallTests.AtB, BrainRecallTests.MomentE) })
-        {
-            var payload = new { hook_event_name = "Stop", last_assistant_message = message, stop_hook_active = false };
-            Assert.Equal(Hook(at, "base", payload), Hook(at, null, payload));
-        }
     }
 }

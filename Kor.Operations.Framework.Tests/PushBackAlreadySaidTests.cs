@@ -10,10 +10,10 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// RULE 10, already said (PushBack.AlreadySaid.cs), and the lines it reads (Capture/TypedLines.cs). COVERS: the trigger; a quote he never typed
-/// passes without the second reader; YES then RIGHT refuses once with his words and their date, WRONG passes; an error, a timeout and an unclear
+/// ALREADY SAID (PushBack.AlreadySaid.cs), and the lines it reads (Capture/TypedLines.cs). COVERS: the trigger; a quote he never typed
+/// passes without the second reader; YES then RIGHT refuses with his words and their date, WRONG passes; an error, a timeout and an unclear
 /// answer of either reader pass; the lines hold no hook, peer, helper, headless or suggested text and no personal repo's; pasted text cut out and a
-/// credential masked; a line typed after the message is never used; only what is new is read; three rules give one block; no reader in the
+/// credential masked; a line typed after the message is never used; only what is new is read; three questions give one block; no reader in the
 /// reader's own session or on a peer's turn. DOES NOT COVER: the real readers' judgement (kor recall --replay --fresh --rule already-said measures it).
 /// SAME-CLASS MISS: a new shape of typed prompt in Claude Code's transcripts would leave his lines empty, and every reply would pass.
 /// </summary>
@@ -68,10 +68,12 @@ public sealed class PushBackAlreadySaidTests : IDisposable
 
     private static PushBack.FreshAnswer Answer(string? text) => text == "timeout" ? new(null, null, 1, "timeout") : new(text, 0.01, 1, null);
 
-    private static (PushBack.Verdict Verdict, int Readers) Judge(string first, string second, ISet<string>? refused = null, IReadOnlyList<TypedLines.Line>? lines = null)
+    private static PushBack.RuleInput Input(string reply, Func<IReadOnlyList<TypedLines.Line>> lines) =>
+        new(reply, "", Session, "", _ => throw new InvalidOperationException("no pointer check"), lines);
+
+    private static (PushBack.Verdict Verdict, int Readers) Judge(string first, string second, IReadOnlyList<TypedLines.Line>? lines = null)
     {
-        var (v, answers) = PushBack.SaidRefusal(new(Asks, "", Session, () => lines ?? Lines), refused ?? new HashSet<string>(),
-            (_, args) => Answer(args == PushBack.SaidArgs ? first : second));
+        var (v, answers) = PushBack.SaidRefusal(Input(Asks, () => lines ?? Lines), (_, args) => Answer(args == PushBack.SaidArgs ? first : second));
         return (v, answers.Count);
     }
 
@@ -91,15 +93,13 @@ public sealed class PushBackAlreadySaidTests : IDisposable
         Assert.Equal((refused, readers), (r.Verdict.Refuse, r.Readers));
         if (!refused) { Assert.StartsWith(why, r.Verdict.Reason); return; }
         Assert.StartsWith(FormattableString.Invariant($"Ian already said this ({Lines[0].At.ToLocalTime():d MMM HH:mm}): '{Quote}'. Act on it, or take the question out."), r.Verdict.Reason);
-        Assert.Equal("RULE 10 already said", PushBack.RuleOf(r.Verdict.Key));
-        Assert.Equal(0, Judge(first, second, new HashSet<string> { r.Verdict.Key! }).Readers);   // once
     }
 
     [Fact]
     public void NoReaderWithoutATriggerOrALine()
     {
         Assert.Equal(0, Judge("YES | x", "RIGHT", lines: Array.Empty<TypedLines.Line>()).Readers);
-        var none = PushBack.SaidRefusal(new("It is in.", "", Session, () => throw new InvalidOperationException("no read")), new HashSet<string>(), (_, _) => throw new InvalidOperationException("no reader"));
+        var none = PushBack.SaidRefusal(Input("It is in.", () => throw new InvalidOperationException("no read")), (_, _) => throw new InvalidOperationException("no reader"));
         Assert.False(none.Verdict.Refuse);
     }
 
@@ -207,7 +207,7 @@ public sealed class PushBackAlreadySaidTests : IDisposable
         public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => ids.ToHashSet();
     }
 
-    private (string Output, string Log, int Readers) Stop(string reply, string opener, string rule8, string rule9, string first, string second)
+    private (string Output, string Log, int Readers) Stop(string reply, string opener, string done, string handover, string first, string second)
     {
         var dir = Directory.CreateDirectory(Path.Combine(_dir, Guid.NewGuid().ToString("N"))).FullName;
         var path = Path.Combine(dir, "t.jsonl");
@@ -219,22 +219,21 @@ public sealed class PushBackAlreadySaidTests : IDisposable
             var mine = system == PushBack.SaidArgs[^1] || system == PushBack.SaidJudgeArgs[^1];
             if (mine) Interlocked.Increment(ref said);
             Assert.True(timeout <= (mine ? PushBack.SaidDeadline : PushBack.FreshDeadline));
-            var answer = system == PushBack.SaidArgs[^1] ? first : mine ? second : system == PushBack.HandoverArgs[^1] ? rule9 : rule8;
+            var answer = system == PushBack.SaidArgs[^1] ? first : mine ? second : system == PushBack.HandoverArgs[^1] ? handover : done;
             if (answer == "timeout") throw new TimeoutException();
             return (0, JsonSerializer.Serialize(new { result = answer, total_cost_usd = 0.01, is_error = false }), "");
         };
         var output = new StringWriter();
-        Program.FreshStop(Program.Options.Parse(new[] { "recall", "--push-back", "--no-log" }), reply, $"zz-said-{Guid.NewGuid():N}", path, dir, output, null, null,
+        Program.FreshStop(Program.Options.Parse(new[] { "recall", "--push-back", "--no-log" }), reply, $"zz-said-{Guid.NewGuid():N}", path, dir, output, null,
             Path.Combine(dir, "errors.log"), run, Stopwatch.StartNew(), new NoPointers(), _ => Lines);
         var log = Path.Combine(dir, Program.FreshLogName);
         return (output.ToString(), File.Exists(log) ? File.ReadAllText(log) : "", said);
     }
 
-    // no question in it: rule 8's lookups would read the brain
     private const string Handed = "The handover is written and pushed. Say yes and the labels go in.";
 
     [Fact]
-    public void ThreeRulesRefusingGiveOneBlock()
+    public void ThreeQuestionsRefusingGiveOneBlock()
     {
         var r = Stop(Handed, "human", "VERDICT: REFUSE - nothing shows the push", "\"written\"\nYES", "labels\nYES | " + Quote, "RIGHT");
         using var block = JsonDocument.Parse(r.Output);   // one JSON object: a second block would not parse
@@ -268,6 +267,6 @@ public sealed class PushBackAlreadySaidTests : IDisposable
         }
         Assert.Contains("claude-sonnet-5-6", PushBack.SaidArgs);
         Assert.Contains("claude-opus-5-6", PushBack.SaidJudgeArgs);
-        Assert.True(Program.FreshSkipped(n => n == PushBack.ReviewerEnv ? "1" : null));   // set in the readers' process by PushBack.FreshRun
+        Assert.True(Program.FreshSkipped(false, n => n == PushBack.ReviewerEnv ? "1" : null));   // set in the readers' process by PushBack.FreshRun
     }
 }

@@ -55,8 +55,8 @@ public static class GateCatalog
             new GateName(CheckStore.Guard, true),
         },
         // kor repeat (row 1998) is cut (D9, Ian 26 Dec #164098): its verb and Operations' settings line are gone (Framework's goes with the install)
-        // push-back (RULE 2-4, RULE 7, row 2318, RULE 8, RULE 9 and RULE 10; rule 1 cut 27 Dec) refuses once per key; since D9 W8.3 each refusal is logged (record #151939 had it logging nothing)
-        ["kor recall --push-back"] = new[] { new GateName(PushBack.GuardName, true), new GateName(PushBack.FreshGuardName, true), new GateName(PushBack.HandoverGuardName, true), new GateName(PushBack.SaidGuardName, true) },
+        // the one look at the message (Ian, 30 Dec #168665): three questions, one name, the question in the row's Rule
+        ["kor recall --push-back"] = new[] { new GateName(PushBack.GuardName, true) },
         ["kor launch"] = new[] { new GateName(LaunchMenu.GuardName, true) },
         // IAN'S PLAN step 6: the plan review hook (the port of plan_review_guard.py, which logged as plan_review)
         ["kor plan-review"] = new[] { new GateName(PlanReview.PlanReviewGate.GuardName, true) },

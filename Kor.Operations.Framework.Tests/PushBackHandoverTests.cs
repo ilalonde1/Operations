@@ -10,10 +10,10 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// RULE 9, handover text (PushBack.Fresh.cs). COVERS: the trigger's words; YES refuses once and NO passes; an error, a timeout and an
+/// HANDOVER TEXT (PushBack.Fresh.cs). COVERS: the trigger's words; YES refuses and NO passes; an error, a timeout and an
 /// answer without YES or NO pass; the message before and the reply in the prompt; no reader without the trigger or on a peer's turn;
 /// the Stop hook's one block when both readers refuse, with a log line for each; one reader timing out leaving the other standing; the
-/// reader's own session skipped; the rule's name; the context guard's text giving Ian the text to paste. DOES NOT COVER: the real
+/// reader's own session skipped. DOES NOT COVER: the real
 /// reader's judgement (kor recall --replay --fresh --handover measures it) or the GuardRefusal row (PushBackLogTests covers the shared log path).
 /// SAME-CLASS MISS: a handover told in words outside the trigger is never read, and no test here would notice.
 /// </summary>
@@ -23,7 +23,6 @@ public sealed class PushBackHandoverTests : IDisposable
                                   "The next step is the review's answer, and after it the push.";
     private const string Ready = "The handover to the fresh session, in docs/HANDOVER.md.";
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"zz-handover-{Guid.NewGuid():N}");
-    private readonly HashSet<string> _none = new();
 
     public PushBackHandoverTests() => Directory.CreateDirectory(_dir);
 
@@ -55,15 +54,17 @@ public sealed class PushBackHandoverTests : IDisposable
 
     private static PushBack.FreshAnswer Answer(string? text, string? fault = null) => new(text, 0.01, 3000, fault);
 
+    private static (PushBack.Verdict Verdict, IReadOnlyList<PushBack.FreshAnswer> Answers) Judge(string reply, Func<PushBack.FreshAnswer> reader) =>
+        PushBack.HandoverRefusal(new(reply, Before, "", "", _ => throw new InvalidOperationException("no pointer check"), () => throw new InvalidOperationException("his lines are not read")),
+            (_, args) => { Assert.Same(PushBack.HandoverArgs, args); return reader(); });
+
     [Fact]
-    public void YesRefusesOnceAndNoPasses()
+    public void YesRefusesAndNoPasses()
     {
-        var yes = PushBack.HandoverRefusal(Ready, Before, _none, _ => Answer("\"handover\"\nYES")).Verdict;
+        var yes = Judge(Ready, () => Answer("\"handover\"\nYES")).Verdict;
         Assert.True(yes.Refuse);
         Assert.Equal(PushBack.HandoverReason, yes.Reason);
-        Assert.Equal("RULE 9 handover text", PushBack.RuleOf(yes.Key));
-        Assert.False(PushBack.HandoverRefusal(Ready, Before, new HashSet<string> { yes.Key! }, _ => throw new InvalidOperationException("no reader on a refused key")).Verdict.Refuse);
-        Assert.False(PushBack.HandoverRefusal(Ready, Before, _none, _ => Answer("\"paste this\"\nNO")).Verdict.Refuse);
+        Assert.False(Judge(Ready, () => Answer("\"paste this\"\nNO")).Verdict.Refuse);
     }
 
     [Fact]
@@ -71,15 +72,14 @@ public sealed class PushBackHandoverTests : IDisposable
     {
         foreach (var a in new[] { Answer(null, "timeout"), Answer("YES", "reader error (exit 1)"), Answer("I am not sure."), Answer("") })
         {
-            var v = PushBack.HandoverRefusal(Ready, Before, _none, _ => a).Verdict;
+            var v = Judge(Ready, () => a).Verdict;
             Assert.False(v.Refuse);
             Assert.StartsWith("fail open", v.Reason);
         }
     }
 
     [Fact]
-    public void NoReaderStartsWithoutTheTrigger() =>
-        Assert.Null(PushBack.HandoverRefusal("Done, it's live.", Before, _none, _ => throw new InvalidOperationException("no reader")).Answer);
+    public void NoReaderStartsWithoutTheTrigger() => Assert.Empty(Judge("Done, it's live.", () => throw new InvalidOperationException("no reader")).Answers);
 
     [Fact]
     public void TheMessageBeforeReachesThePrompt()
@@ -111,35 +111,35 @@ public sealed class PushBackHandoverTests : IDisposable
         public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => ids.ToHashSet();
     }
 
-    /// <summary>One run of the hook's rules 8 and 9: its output, its log, and the prompts each reader got.</summary>
-    private (string Output, string Log, List<string> Rule8, List<string> Rule9) Stop(string reply, string opener, string rule8, string rule9)
+    /// <summary>One run of the hook's look: its output, its log, and the prompts each reader got.</summary>
+    private (string Output, string Log, List<string> Done, List<string> Handover) Stop(string reply, string opener, string done, string handover)
     {
         var dir = Directory.CreateDirectory(Path.Combine(_dir, Guid.NewGuid().ToString("N"))).FullName;
         var path = Path.Combine(dir, "t.jsonl");
         File.WriteAllLines(path, new[] { User("What is left?", "human"), Said(Before), User("Go on.", opener), Said(reply) });
-        List<string> p8 = new(), p9 = new();
+        List<string> pDone = new(), pHandover = new();
         Reviewer.RunProcess run = (_, args, input, _, timeout) =>
         {
             Assert.True(timeout <= PushBack.FreshDeadline);
             var nine = args.Contains("claude-sonnet-5-6");
-            lock (p8) (nine ? p9 : p8).Add(input!);
-            var said = nine ? rule9 : rule8;
+            lock (pDone) (nine ? pHandover : pDone).Add(input!);
+            var said = nine ? handover : done;
             if (said == "timeout") throw new TimeoutException();
             return (0, JsonSerializer.Serialize(new { result = said, total_cost_usd = 0.01, is_error = false }), "");
         };
         var output = new StringWriter();
-        Program.FreshStop(Program.Options.Parse(new[] { "recall", "--push-back", "--no-log" }), reply, $"zz-handover-{Guid.NewGuid():N}", path, dir, output, null, null,
+        Program.FreshStop(Program.Options.Parse(new[] { "recall", "--push-back", "--no-log" }), reply, $"zz-handover-{Guid.NewGuid():N}", path, dir, output, null,
             Path.Combine(dir, "errors.log"), run, Stopwatch.StartNew(), new NoPointers());
         var log = Path.Combine(dir, Program.FreshLogName);
-        return (output.ToString(), File.Exists(log) ? File.ReadAllText(log) : "", p8, p9);
+        return (output.ToString(), File.Exists(log) ? File.ReadAllText(log) : "", pDone, pHandover);
     }
 
     [Fact]
     public void TheHookRefusesAHandoverWithNoDoneClaimOrQuestion()
     {
         var r = Stop(Ready, "human", "VERDICT: REFUSE - not asked", "\"the handover\"\nYES");
-        Assert.Empty(r.Rule8);
-        Assert.Contains(Before, Assert.Single(r.Rule9));
+        Assert.Empty(r.Done);
+        Assert.Contains(Before, Assert.Single(r.Handover));
         using var block = JsonDocument.Parse(r.Output);
         Assert.Equal("block", block.RootElement.GetProperty("decision").GetString());
         Assert.Equal(PushBack.HandoverReason, block.RootElement.GetProperty("reason").GetString());
@@ -150,8 +150,8 @@ public sealed class PushBackHandoverTests : IDisposable
     public void BothReadersRefusingGivesOneBlockWithBothReasons()
     {
         var r = Stop("The handover is written and pushed.", "task-notification", "VERDICT: REFUSE - nothing shows the push", "\"written\"\nYES");
-        Assert.Single(r.Rule8);
-        Assert.Single(r.Rule9);
+        Assert.Single(r.Done);
+        Assert.Single(r.Handover);
         using var block = JsonDocument.Parse(r.Output);   // one JSON object: a second block would not parse
         var reason = block.RootElement.GetProperty("reason").GetString()!;
         Assert.Contains("nothing shows the push", reason);
@@ -164,30 +164,31 @@ public sealed class PushBackHandoverTests : IDisposable
     [InlineData("VERDICT: PASS", "timeout", null)]
     [InlineData("timeout", "\"written\"\nYES", "nothing to paste")]
     [InlineData("VERDICT: REFUSE - nothing shows the push", "timeout", "nothing shows the push")]
-    public void EachReaderStandsAlone(string rule8, string rule9, string? reason)
+    public void EachReaderStandsAlone(string done, string handover, string? reason)
     {
-        var r = Stop("The handover is written and pushed.", "human", rule8, rule9);
+        var r = Stop("The handover is written and pushed.", "human", done, handover);
         if (reason is null) Assert.Equal("", r.Output);
         else Assert.Contains(reason, r.Output);
-        Assert.Equal(rule9 == "timeout", r.Log.Contains("HANDOVER FAILOPEN"));
+        Assert.Equal(handover == "timeout", r.Log.Contains("HANDOVER FAILOPEN"));
     }
 
     [Fact]
     public void NoReaderOnAPeersTurnOrWithoutTheTrigger()
     {
-        Assert.Empty(Stop(Ready, "peer", "VERDICT: PASS", "YES").Rule9);
-        var done = Stop("Done, it's live.", "human", "VERDICT: PASS", "YES");
-        Assert.Single(done.Rule8);
-        Assert.Empty(done.Rule9);
-        Assert.Equal("", done.Output);
+        Assert.Empty(Stop(Ready, "peer", "VERDICT: PASS", "YES").Handover);
+        var live = Stop("Done, it's live.", "human", "VERDICT: PASS", "YES");
+        Assert.Single(live.Done);
+        Assert.Empty(live.Handover);
+        Assert.Equal("", live.Output);
     }
 
     [Fact]
     public void TheReadersOwnSessionNeverReEnters()
     {
-        Assert.True(Program.FreshSkipped(n => n == PushBack.ReviewerEnv ? "1" : null));   // set in the child by PushBack.FreshRun
-        Assert.True(Program.FreshSkipped(n => n == Program.FreshOffEnv ? "off" : null));
-        Assert.False(Program.FreshSkipped(_ => null));
+        Assert.True(Program.FreshSkipped(false, n => n == PushBack.ReviewerEnv ? "1" : null));   // set in the child by PushBack.FreshRun
+        Assert.True(Program.FreshSkipped(false, n => n == Program.FreshOffEnv ? "off" : null));
+        Assert.False(Program.FreshSkipped(false, _ => null));
+        Assert.True(Program.FreshSkipped(true, _ => null));   // a Stop hook already sent this message back
     }
 
 }

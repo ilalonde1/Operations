@@ -7,18 +7,18 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// Board row 1893 rolled out (BRAIN lane, 10 Nov): <see cref="BrainRecall"/>, the <c>kor recall --hook</c> moment-of-action hook and the
-/// <see cref="PushBack"/> Stop check, tested against the REAL KorStandards (#1244), read-only, except the worked-job hook
+/// Board row 1893 rolled out (BRAIN lane, 10 Nov): <see cref="BrainRecall"/> and the <c>kor recall --hook</c> moment-of-action hook,
+/// tested against the REAL KorStandards (#1244), read-only, except the worked-job hook
 /// contract, which uses a local index fixture so closing a live board row cannot invalidate it.
 ///
-/// THE TRAP TESTS ARE THE DONE-WHEN. Each replays one of 10 Nov's five misses as the moment it happened - the verbatim text the hook would
+/// THE TRAP TESTS ARE THE DONE-WHEN. Each replays one of four of 10 Nov's five misses (the fifth, "the sheets you've seen", had the push-back's
+/// SEEN rule, cut on #168665) as the moment it happened - the verbatim text the hook would
 /// have seen, from the transcripts named on each - ranked against the brain AS OF that moment (records and board rows written later are
 /// left out, BrainRecall.Build's asOfUtc), and asserts the record that covered it is in the top 3:
 ///   (a) OverLORD cde1e168 19:25:41Z Bash, re-running the week's token breakdown        -> #129845 (5 Nov: 97% of the week re-sent)
 ///   (b) OverLORD cde1e168 19:26:27Z reply proposing the context stop at 150k           -> #129933 (5 Nov: three reviews reject 150k)
 ///   (c) OverLORD cde1e168 19:33:46Z SendMessage briefing the 31218 lane                 -> board row 1647: not by words (TrapC); by the job fix list (row 2031, TrapC_TheJobFixList...)
 ///   (d) kor-drafter-14 fbcc2875 19:50:59Z Bash, "cover 3D from viewer ... a block"      -> board row 1647 then; #131897 now (recorded 10 Nov)
-///   (e) OverLORD cde1e168 19:42:28Z reply, "the sheets you've seen"                     -> nothing to recall; the push-back's SEEN rule
 /// AS OF IS APPROXIMATE (review row 1248): the as-of index leaves out rows CREATED after the moment, but it indexes today's text of older
 /// rows, and leaves out rows retired, superseded or closed since; it is the brain of today minus what was added, not the brain as it was.
 /// RED BEFORE: the installed kor (3743b04c) has no recall verb at all; the pilot's module recall on the same texts is stated in the
@@ -59,6 +59,11 @@ public class BrainRecallTests
         Lowering it changes the 900k decision you made on 3 Nov, so it's your call. Do you want the stop at 150k?
         """;
 
+    /// <summary>The sentences of <see cref="MomentB"/> that propose, as the Stop hook ranked them until 31 Dec (rule 1's ranking, cut on #168665).</summary>
+    internal const string MomentBProposes = """
+        The fix is to lower that stop to 150k. Lowering it changes the 900k decision you made on 3 Nov, so it's your call. Do you want the stop at 150k?
+        """;
+
     internal const string MomentC = """
         Build last two items before one rerun
         Pre-check green read at source (pre-1.log 12:28, 'REPLAY GENERATED: every stage to 4-finish'; 49ccac4b is the test-comment fix after it). DECISION: no rerun yet. A rerun without Omar's red dashed offset lines (L22, L23, roof) and A28 / assumptions on every sheet would fail the blind look on items we already know about, and then cost a second run. Build both now, re-run the same pre-check, and send me 'pre-check green' again with X of Y. That starts ONE drafting rerun and then the blind look. Revit stays up on 210 meanwhile. Halifax's 115 lines do not hold 31218 - I'm putting them on the KOR.Drafter board, not yours. Status lines go in status.txt; message me only for the result.
@@ -67,12 +72,6 @@ public class BrainRecallTests
     internal const string MomentD = """
         Append a status line
         cd "/c/VIsual Studio Projects/KOR.Drafter" && echo "10 Nov $(date +%H:%M) FIX-A2: items (c) dashed offset lines L22/L23/ROOF (3 lines, 9 of his dims, A32-A34) and (d) model_wide_sheets coded in drafted_set.py (uncommitted); replay of a patched config running (work/_one-tool/v3fix2/t1.log). Item 3 (cover 3D from viewer): pictures exist only after Revit + no bridge verb places an image - will report as a block." >> work/_one-tool/status.txt; tail -1 work/_one-tool/status.txt
-        """;
-
-    internal const string MomentE = """
-        Yes, once more, but only the drawing part. The model doesn't get rebuilt.
-
-        **Why:** this morning's 08:19 run made the sheets you've seen, and its blind look found 20 problems that would mislead Omar. Everything fixed since then is in the code and checked offline. The 11:41 run rebuilt only the Revit model and drew no sheets. Those fixes only show up on Omar's sheets after a drafting run.
         """;
 
     internal static readonly DateTime AtA = new(2026, 11, 10, 19, 25, 41, DateTimeKind.Utc);
@@ -90,10 +89,7 @@ public class BrainRecallTests
     [Fact]
     public void TrapB_ProposingTheContextStopAt150kSurfacesTheReviewsThatRejectedIt()
     {
-        // the Stop moment: the push-back ranks the reply's proposing sentences (PushBack.ProposalText)
-        var proposal = PushBack.ProposalText(MomentB);
-        Assert.Contains("150k", proposal);
-        var r = RankAsOf(proposal, AtB);
+        var r = RankAsOf(MomentBProposes, AtB);
         Assert.True(r.Take(3).Any(x => x.Doc.Ref == "#129933"), Top(r, 8));
     }
 
@@ -233,17 +229,6 @@ public class BrainRecallTests
         Assert.True(now.Take(3).Any(x => x.Doc.Ref == "#131897"), Top(now, 8));
     }
 
-    [Fact]
-    public void TrapE_TellingIanHeHasSeenTheSheetsIsPushedBack()
-    {
-        var v = PushBack.Decide(MomentE, new List<BrainRecall.Ranked>(), new HashSet<string>());
-        Assert.True(v.Refuse, v.Reason);
-        Assert.Contains("sheets you've seen", v.Reason);
-        Assert.Contains("HAVEN'T SEEN", v.Reason);
-        // once per session per claim: the same reply after the refusal goes through
-        Assert.False(PushBack.Decide(MomentE, new List<BrainRecall.Ranked>(), new HashSet<string> { v.Key! }).Refuse);
-    }
-
     // ---- the hook, end to end on the real database ----
 
     /// <summary>The hook's output. The hook fails open, so its error log is asserted empty, or a crash would read as "nothing to add" (review row 1246).</summary>
@@ -259,7 +244,7 @@ public class BrainRecallTests
         // Live calls use the supplied read-only stores (review row 1240); fixture calls use the test's KOR_RECALL_INDEX.
         using var b = fromLocalIndex ? null : BrainDb.OpenRead(KorStandardsConnection.Login.Brain, true, 15);
         using var w = fromLocalIndex ? null : BrainDb.OpenRead(KorStandardsConnection.Login.Board, true, 15);
-        Program.Run(variant is null ? new[] { "recall", "--hook", "--push-back", "--no-log" } : new[] { "recall", "--hook", "--push-back", "--no-log", "--variant", variant }, () => json, o, new StringWriter(), log, b, w);
+        Program.Run(variant is null ? new[] { "recall", "--hook", "--no-log" } : new[] { "recall", "--hook", "--no-log", "--variant", variant }, () => json, o, new StringWriter(), log, b, w);
         Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");
         return (o.ToString(), session);
     }
@@ -340,27 +325,6 @@ public class BrainRecallTests
         Assert.Equal("", o.Trim());
     }
 
-    [Fact]
-    public void ASeenQuestionOrConditionIsNotAClaim()
-    {
-        var none = new List<BrainRecall.Ranked>();
-        Assert.Null(PushBack.SeenClaim("Have you seen the sheets from the 08:19 run yet, or should I open them on your screen?"));
-        Assert.Null(PushBack.SeenClaim("Once you've looked at the cover pictures, the package can go to Omar for his markup."));
-        Assert.Null(PushBack.SeenClaim("The run made \"the sheets you've seen\" according to my earlier reply, which was wrong."));
-        Assert.Null(PushBack.SeenClaim("These are the sheets you've seen in record #131821 from the blind look this morning."));
-        Assert.NotNull(PushBack.SeenClaim("This morning's run made the sheets you've seen, and the blind look found 20 problems."));
-        Assert.NotNull(PushBack.SeenClaim("You've seen the sheets from this morning, right?"));
-        Assert.NotNull(PushBack.SeenClaim("The sheets you've seen look fine, should I ship them to Omar?"));
-        Assert.False(PushBack.Decide("Have you seen the sheets from the 08:19 run yet? I can open them on your screen now.", none, new HashSet<string>()).Refuse);
-    }
-
-    [Fact]
-    public void AQuestionThatOpensAsOneIsNotASeenClaim()
-    {
-        Assert.Null(PushBack.SeenClaim("Is this what you've seen on the cover sheet of the package?"));
-        Assert.Null(PushBack.SeenClaim("Can you tell me what you saw on the cover sheet this morning?"));
-    }
-
     /// <summary>The rebuild lock and the no-index fallback, on a temporary index path (KOR_RECALL_INDEX) and the real database
     /// (review row 1250: neither was tested).</summary>
     [Fact]
@@ -411,17 +375,6 @@ public class BrainRecallTests
         Assert.Equal("", o.Trim());
     }
 
-    [Fact]
-    public void TheStopHookBlocksTheSeenClaimOnceAndNeverWhenAStopHookIsActive()
-    {
-        var (first, session) = Hook("Stop", new { last_assistant_message = MomentE, stop_hook_active = false });
-        Assert.Contains("\"decision\":\"block\"", first);
-        var (again, _) = Hook("Stop", new { last_assistant_message = MomentE, stop_hook_active = false }, session);
-        Assert.Equal("", again.Trim());
-        var (active, _) = Hook("Stop", new { last_assistant_message = MomentE, stop_hook_active = true });
-        Assert.Equal("", active.Trim());
-    }
-
     // ---- the pieces ----
 
     [Theory]
@@ -450,16 +403,5 @@ public class BrainRecallTests
                      BrainRecall.FirstSentence("Ian 5 Nov. The board row stays open until the check is red then green. Second.", 300));
         Assert.EndsWith("...", BrainRecall.FirstSentence(new string('w', 500), 100));
         Assert.Equal(100, BrainRecall.FirstSentence(new string('w', 500), 100).Length);
-    }
-
-
-    /// <summary>Rule 1 is cut (27 Dec: 134 of its 146 refusals were wrong): shared words alone refuse nothing, however strong.</summary>
-    [Fact]
-    public void AProposalThatOnlySharesWordsWithADecisionIsNotRefused()
-    {
-        var d = new BrainRecall.Doc("#1", 1, false, "decision", "Framework", "ian-auto-compact-on-at-900k", "lead",
-                                    "Ian, 3 Nov: 'keep the context stop at 850k under the 900k auto-compact'", null);
-        var near = new List<BrainRecall.Ranked> { new(d, 50, new[] { "context", "stop", "850k", "900k" }) };
-        Assert.False(PushBack.Decide("I would lower the context stop from 850k to 150k, under the 900k auto-compact. Do you want it?", near, new HashSet<string>()).Refuse);
     }
 }

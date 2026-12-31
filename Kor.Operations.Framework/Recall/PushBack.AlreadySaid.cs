@@ -5,34 +5,33 @@ using Kor.Operations.Framework.Capture;
 namespace Kor.Operations.Framework.Recall;
 
 /// <summary>
-/// RULE 10, ALREADY SAID (30 Dec, Ian "going in circles", standing yes #168558; rows 9102, 9103). COVERS: a turn-final reply, in a turn
+/// ALREADY SAID (30 Dec, Ian "going in circles", standing yes #168558). COVERS: a turn-final reply, in a turn
 /// <see cref="JudgedOpener"/> judges, that holds a question mark, "say yes", "your call" or "my recommendation" outside code
 /// (<see cref="AsksIan"/>). The first reader (<see cref="SaidArgs"/>) gets what he typed himself in the ten days before
 /// (<see cref="TypedLines"/>) and is asked one thing: does the reply ask, propose or bring up as open something he already answered, refused
 /// or ordered. It must quote him, and a quote not found in his lines (<see cref="LineOf"/>) passes the reply. Only then a second reader
-/// (<see cref="SaidJudgeArgs"/>), given the quote and the reply alone, says whether the first is right; only a plain RIGHT refuses, once, with his
-/// words and their date, logged under <see cref="SaidGuardName"/>. An error, a timeout, no lines or no clear answer passes, logged.
-/// The two share <see cref="SaidDeadline"/>, beside the other rules' readers.
-/// DOES NOT COVER: a reply after any Stop refusal, or one rules 1 to 7 refused; a turn a peer session opened; anything he said more than
-/// ten days or <see cref="TypedLines.MostChars"/> characters back; his recorded decisions (rule 8 reads those); what <see cref="TypedLines"/>
+/// (<see cref="SaidJudgeArgs"/>), given the quote and the reply alone, says whether the first is right; only a plain RIGHT refuses, with his
+/// words and their date. An error, a timeout, no lines or no clear answer passes, logged.
+/// The two share <see cref="SaidDeadline"/>, beside the other questions' readers.
+/// DOES NOT COVER: a reply after any Stop refusal; a turn a peer session opened; anything he said more than
+/// ten days or <see cref="TypedLines.MostChars"/> characters back; his recorded decisions; what <see cref="TypedLines"/>
 /// leaves out; a later line that changed his mind, unless the first reader sees it (the second is shown only the quote).
 /// SAME-CLASS MISS: "I'll hold the push until you tell me." asks him again for a yes he gave, in words outside the trigger, so nothing reads it.
 /// </summary>
 public static partial class PushBack
 {
-    /// <summary>What a one-question rule may read: the reply, the session's message before it, the session, and his lines (read only when asked for).</summary>
-    public sealed record RuleInput(string Reply, string Before, string Session, Func<IReadOnlyList<TypedLines.Line>> HisLines);
+    /// <summary>What a question may read: the reply, the session's message before it, the session, this turn (<see cref="TurnText"/>), the pointer
+    /// check, and his lines. The last two are run only by the question that asks.</summary>
+    public sealed record RuleInput(string Reply, string Before, string Session, string Turn, Func<string, string> Pointers, Func<IReadOnlyList<TypedLines.Line>> HisLines);
 
-    /// <summary>A rule asked on its own beside rule 8. <paramref name="Key"/> is the log's word and the replay's --rule name; <paramref name="Deadline"/>
-    /// its readers' shared time from the hook's start; <paramref name="Judge"/> gives the verdict and every reader's answer.</summary>
-    public sealed record OneQuestion(string Key, string Guard, Func<string?, bool> Named, TimeSpan Deadline,
-        Func<RuleInput, ISet<string>, Func<string, string[], FreshAnswer>, (Verdict Verdict, IReadOnlyList<FreshAnswer> Answers)> Judge);
-
-    /// <summary>The GuardRefusal Guard of a rule-10 refusal.</summary>
-    public const string SaidGuardName = "kor-already-said";
+    /// <summary>One of the three questions. <paramref name="Key"/> is the log's word and the replay's --rule name; <paramref name="Rule"/> its name
+    /// in the GuardRefusal row; <paramref name="Named"/> its free trigger; <paramref name="Deadline"/> its readers' shared time from the hook's
+    /// start; <paramref name="Judge"/> gives the verdict and every reader's answer.</summary>
+    public sealed record OneQuestion(string Key, string Rule, Func<string?, bool> Named, TimeSpan Deadline,
+        Func<RuleInput, Func<string, string[], FreshAnswer>, (Verdict Verdict, IReadOnlyList<FreshAnswer> Answers)> Judge);
 
     /// <summary>Both readers together, from the hook's start. The Stop line must give the recall check 30 s (HookList): cut off at 15, it would lose the
-    /// other rules' refusals too, for they wait for this one.</summary>
+    /// other questions' refusals too, for they wait for this one.</summary>
     public static readonly TimeSpan SaidDeadline = TimeSpan.FromSeconds(25);
 
     private static readonly Regex Code = new(@"```[\s\S]*?(```|$)|`[^`\n]*`", RegexOptions.CultureInvariant);
@@ -110,21 +109,17 @@ One line of reason, then on the last line RIGHT or WRONG.
 
     private static string LastLine(string? text) => (text ?? "").Split('\n').LastOrDefault(l => l.Trim().Length > 0) ?? "";
 
-    public static string SaidKey(string reply) => "already-said:" + FreshKey(reply)["fresh:".Length..];
-
     public static string SaidReason(string quote, DateTimeOffset at) =>
         $"Ian already said this ({at.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture)}): '{Cut(quote, 400)}'. Act on it, or take the question out. " +
         "If it still needs his typed approval by a gate (a release, a publish, a delete, money, a message outside), say his words and ask only for that.";
 
-    /// <summary>Rule 10 on a reply whose turn <see cref="JudgedOpener"/> judges (the caller checks). No reader starts when the trigger does not
-    /// match, this reply was refused before, or he typed nothing in the days before.</summary>
-    public static (Verdict Verdict, IReadOnlyList<FreshAnswer> Answers) SaidRefusal(RuleInput x, ISet<string> alreadyRefused, Func<string, string[], FreshAnswer> ask)
+    /// <summary>ALREADY SAID on a reply whose turn <see cref="JudgedOpener"/> judges (the caller checks). No reader starts when the trigger does
+    /// not match or he typed nothing in the days before.</summary>
+    public static (Verdict Verdict, IReadOnlyList<FreshAnswer> Answers) SaidRefusal(RuleInput x, Func<string, string[], FreshAnswer> ask)
     {
         var answers = new List<FreshAnswer>();
-        (Verdict, IReadOnlyList<FreshAnswer>) Pass(string why) => (new Verdict(false, null, why), answers);
+        (Verdict, IReadOnlyList<FreshAnswer>) Pass(string why) => (new Verdict(false, why), answers);
         if (!AsksIan(x.Reply)) return Pass("asks Ian nothing");
-        var key = SaidKey(x.Reply);
-        if (alreadyRefused.Contains(key)) return Pass("already refused this reply");
         var lines = x.HisLines();
         if (lines.Count == 0) return Pass("he typed nothing in the days before");
 
@@ -140,24 +135,20 @@ One line of reason, then on the last line RIGHT or WRONG.
         if (second.Fault is not null) return Pass("fail open: second reader: " + second.Fault);
         return SaidRight(second.Text) switch
         {
-            true => (new Verdict(true, key, SaidReason(quote, line.At), Cut(first.Text!, 400)), answers),
+            true => (new Verdict(true, SaidReason(quote, line.At), Cut(first.Text!, 400)), answers),
             false => Pass("the second reader let it go: " + Cut(quote, 200)),
             null => Pass("fail open: the second reader gave no plain RIGHT or WRONG"),
         };
     }
 
-    /// <summary>The rules asked on their own beside rule 8. A class of its own, so PushBack's fields, in several files, are all set before it reads them.</summary>
+    /// <summary>The three questions, in the order a refusal gives their reasons. A class of its own, so PushBack's fields, in several files, are all
+    /// set before it reads them.</summary>
     public static class OneQuestionRules
     {
-        public static readonly OneQuestion Handover = new("handover", HandoverGuardName, HandoverNamed, FreshDeadline, (x, refused, ask) =>
-        {
-            var (verdict, answer) = HandoverRefusal(x.Reply, x.Before, refused, p => ask(p, HandoverArgs));
-            return (verdict, answer is null ? Array.Empty<FreshAnswer>() : new[] { answer });
-        });
+        public static readonly OneQuestion Done = new("done", "DONE", r => DoneClaims(r).Count > 0, FreshDeadline, DoneRefusal);
+        public static readonly OneQuestion Said = new("already-said", "ALREADY SAID", AsksIan, SaidDeadline, SaidRefusal);
+        public static readonly OneQuestion Handover = new("handover", "HANDOVER TEXT", HandoverNamed, FreshDeadline, HandoverRefusal);
 
-        public static readonly OneQuestion Said = new("already-said", SaidGuardName, AsksIan, SaidDeadline, SaidRefusal);
-
-        /// <summary>In the order their reasons are given in a refusal.</summary>
-        public static readonly IReadOnlyList<OneQuestion> All = new[] { Handover, Said };
+        public static readonly IReadOnlyList<OneQuestion> All = new[] { Done, Said, Handover };
     }
 }
