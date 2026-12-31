@@ -203,7 +203,7 @@ public sealed class PlanReviewPortTests : IDisposable
         else if (want == "GO") Assert.Equal(go, settled);
         else
         {
-            // the exact form WholeGate.WithoutReviewQuotes takes out, and the place in the verdict
+            // the exact form, and the place in the verdict
             Assert.Contains($"\nSETTLED BY THE GUARD: the answer says 'SEARCH: NOT DONE - {place}' about its own search, so absence of existing work is unproven.\n", settled);
             Assert.Contains($"VERDICT: CHANGE - finish the search for existing work ({place})", settled);
         }

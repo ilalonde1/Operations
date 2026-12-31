@@ -182,8 +182,7 @@ THE TEXT:
     /// <summary>settle(): the reviewer's last SEARCH line decides, not its prose. GO with NOT DONE becomes CHANGE naming the place it gave; GO with DONE
     /// stays GO whatever stands above it; GO with no such line stands, and one line says it was left out (until 30 Dec prose with no section marks failed closed).
     /// COVERS: a GO whose reviewer says its search for existing work was not finished. DOES NOT COVER: whether that word is true, or a CHANGE (left as it is).
-    /// Same-class fault it would miss: a search that timed out, or skipped a repo, under a line that says DONE.
-    /// The "SETTLED BY THE GUARD" line is matched word for word by WholeGate.WithoutReviewQuotes: change both or neither.</summary>
+    /// Same-class fault it would miss: a search that timed out, or skipped a repo, under a line that says DONE.</summary>
     public static string Settle(string output)
     {
         if (LastVerdict(output) != "GO") return output;

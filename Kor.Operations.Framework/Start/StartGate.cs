@@ -17,12 +17,5 @@ public static class StartGate
     /// <summary>KOR_START_GATE=off: lifts start-docs for reviewer and judge sessions, which have no start.</summary>
     public static bool Lifted(Func<string, string?> env) => string.Equals(env("KOR_START_GATE"), "off", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whole lines of a transcript being written by Claude Code (opened for shared read).</summary>
-    public static IEnumerable<string> ReadLines(string path)
-    {
-        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var sr = new StreamReader(fs);
-        for (var line = sr.ReadLine(); line is not null; line = sr.ReadLine()) yield return line;
-    }
 
 }

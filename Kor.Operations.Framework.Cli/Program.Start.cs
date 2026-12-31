@@ -241,7 +241,7 @@ public static partial class Program
         // would find the doc 'not on disk' and pass without the read); Claude Code sets CLAUDE_PROJECT_DIR for hooks
         var projectRoot = Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") is { Length: > 0 } pd ? pd : cwd;
         var docs = docArgs.Select(a => StartDocs.ParseDoc(a, projectRoot)).ToList();
-        var d = StartDocs.Decide(docs, StartDocs.Scan(StartGate.ReadLines(transcript), docs), p => File.Exists(p) ? File.ReadAllLines(p) : null);
+        var d = StartDocs.Decide(docs, StartDocs.Scan(Whole.WholeTranscript.ReadLines(transcript), docs), p => File.Exists(p) ? File.ReadAllLines(p) : null);
         var deniedPath = StartDocs.DeniedMarker(cacheDir, session);
         void Mark(string path, string text)
         {

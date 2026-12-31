@@ -93,7 +93,6 @@ public static partial class Program
                 "start-docs" => StartDocsVerb(o, stdin, output, hook, board, hookErrorLog),
                 "context" => ContextVerb(o, stdin, output, hook, board, hookErrorLog),
                 "pretool" => PreToolVerb(o, stdin, output, error, hook, hookErrorLog, db, board),
-                "whole" => WholeVerb(o, stdin, output, hook, board, hookErrorLog),
                 "spend" => SpendVerb(o, output, db),
                 "board" => BoardVerb(args, output, error, board),
                 "lane" => LaneVerb(args, output, error, board),
@@ -699,7 +698,6 @@ public static partial class Program
         error.WriteLine("       kor baseline add --repo R --line L --project P --test NAME --row N --reason TEXT | review ID | retire ID --because TEXT | list --repo R --line L   (see baseline --help)");
         error.WriteLine("       kor machine take|free|show   (database machine ownership; see kor machine --help)");
         error.WriteLine("       kor jobs add|list|show|retire   (row 1793: a module's repeatable jobs, each a C# command, in brain.Job; see kor jobs --help)");
-        error.WriteLine("       kor whole --hook | kor whole --replay <transcript.jsonl|list.txt> [--until LINE] [--quiet] [--enforce all|cut-record]   (row 2139, defaults to cut-record; also accepted by kor context --hook; the replay reads only)");
         error.WriteLine($"       kor context --module M --hook   (PreToolUse every tool, UserPromptSubmit, Stop: G5 context line, board row 1474 - WARN {Context.ContextGuard.N(Context.ContextGuard.WarnTokens)} and every {Context.ContextGuard.N(Context.ContextGuard.WarnStepTokens)} after, STOP {Context.ContextGuard.N(Context.ContextGuard.StopTokens)})");
         error.WriteLine("       kor context --replay <transcript.jsonl|list.txt> [--since ISO-UTC] [--auto-compact-window N [--auto-compact-model M]]   (row 1474 dry run; reads only)");
         error.WriteLine("       kor pretool --check VERB [its arguments] --when MATCHER --within SECONDS [--check ...] --hook   (BRIEF-ONE-PROCESS: the PreToolUse checks enforce|plan-review|context|start-docs|recall in ONE process, each on its own matcher and limit, at once; deny wins, contexts joined)");

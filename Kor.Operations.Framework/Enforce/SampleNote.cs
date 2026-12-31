@@ -5,22 +5,19 @@ using Kor.Operations.Framework.Capture;
 
 namespace Kor.Operations.Framework.Enforce;
 
-/// <summary>
-/// The ways a shell command cuts its output, one list for its two readers: <see cref="SampleNote"/> takes Pattern as it is, case
-/// as typed; <see cref="Whole.WholeGate"/> ignores case, appends NotFromLine (tail -n +N drops no end, so it is no cut there) and
-/// adds cut -c and Get-Content limits of its own. How each decides that a cut kept everything stays separate, on purpose.
+/// <summary>The ways a shell command cuts its output, and what each is called in the note.
 /// </summary>
 internal static class OutputCuts
 {
-    internal static readonly (string Pattern, string NotFromLine, string How)[] All =
+    internal static readonly (string Pattern, string How)[] All =
     {
-        (@"\|\s*head\b", "", "head"),
-        (@"\|\s*tail\b", @"(?!\s+-n\s*\+)(?!\s+\+)", "tail"),
-        (@"(?:^|[;&|]\s*)head\s+-", "", "head"),
-        (@"(?:^|[;&|]\s*)tail\s+-", @"(?!n\s*\+)", "tail"),
-        (@"grep\b[^|;]*\s-\w*m\s*\d+", "", "grep -m"),
-        (@"sed\s+-n\s+['""]?\d+\s*,\s*\d+p", "", "sed -n range"),
-        (@"Select-Object\s+-First\b", "", "Select-Object -First"),
+        (@"\|\s*head\b", "head"),
+        (@"\|\s*tail\b", "tail"),
+        (@"(?:^|[;&|]\s*)head\s+-", "head"),
+        (@"(?:^|[;&|]\s*)tail\s+-", "tail"),
+        (@"grep\b[^|;]*\s-\w*m\s*\d+", "grep -m"),
+        (@"sed\s+-n\s+['""]?\d+\s*,\s*\d+p", "sed -n range"),
+        (@"Select-Object\s+-First\b", "Select-Object -First"),
     };
 }
 

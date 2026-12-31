@@ -181,10 +181,10 @@ public static partial class Program
 
     /// <summary>A transcript of a claude -p session: its first line that names an entrypoint says so.</summary>
     private static bool Headless(string path) =>
-        Start.StartGate.ReadLines(path).Take(50).FirstOrDefault(l => l.Contains("\"entrypoint\":\"", StringComparison.Ordinal))?.Contains("\"entrypoint\":\"sdk", StringComparison.Ordinal) == true;
+        Whole.WholeTranscript.ReadLines(path).Take(50).FirstOrDefault(l => l.Contains("\"entrypoint\":\"", StringComparison.Ordinal))?.Contains("\"entrypoint\":\"sdk", StringComparison.Ordinal) == true;
 
     private static Dictionary<int, DateTimeOffset> TimesOf(string path, IReadOnlySet<int> lines) =>
-        Start.StartGate.ReadLines(path).Select((text, i) => (text, Line: i + 1)).Where(l => lines.Contains(l.Line)).ToDictionary(l => l.Line, l =>
+        Whole.WholeTranscript.ReadLines(path).Select((text, i) => (text, Line: i + 1)).Where(l => lines.Contains(l.Line)).ToDictionary(l => l.Line, l =>
         {
             using var d = JsonDocument.Parse(l.text);
             return DateTimeOffset.Parse(d.RootElement.GetProperty("timestamp").GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);

@@ -93,7 +93,7 @@ public class StartDocsTests : IDisposable
         var bytes = System.Text.Encoding.UTF8.GetBytes("first\r\nsecond\nlast");
         writer.Write(bytes);
         writer.Flush();
-        Assert.Equal(new[] { "first", "second", "last" }, StartGate.ReadLines(transcript));
+        Assert.Equal(new[] { "first", "second", "last" }, Whole.WholeTranscript.ReadLines(transcript));
     }
 
     // JSON spacing must not preserve pre-compaction coverage. Malformed result metadata earns no coverage.

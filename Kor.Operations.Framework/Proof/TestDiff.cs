@@ -22,8 +22,8 @@ namespace Kor.Operations.Framework.Proof;
 /// returns early (passes, asserts nothing) on one side.
 /// Baseline mode compares the new run with live reviewed allowed failures for one repo/line/project, not another TRX.
 /// Baseline project/repo/line match case-insensitively; test names match ordinally.
-/// It does not establish coverage of tests absent from that run. Its output deliberately cannot serve as WholeGate's
-/// two-file attestation. Same-class miss: a filtered run supplied as a full TRX can hide failures it never executed.
+/// It does not establish coverage of tests absent from that run.
+/// Same-class miss: a filtered run supplied as a full TRX can hide failures it never executed.
 /// </summary>
 public static class TestDiff
 {
@@ -127,7 +127,6 @@ public static class TestDiff
             $"run: {run.Path}",
             $"  {run.Outcomes.Count} distinct test names; {failures.Length} failing; {allowed.Length} reviewed allowances",
             "  compares reported names and outcomes; does not prove absent tests ran or test assertions are sufficient",
-            "  WholeGate two-file attestation: NOT PROVIDED (this baseline has no base TRX)",
             run.Unfinished is null ? "  started-but-unfinished: NOT MEASURED (no blame sequence)"
                 : $"  started-but-unfinished: {run.Unfinished.Count}"
         };

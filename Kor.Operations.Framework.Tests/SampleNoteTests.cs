@@ -16,8 +16,7 @@ namespace Kor.Operations.Framework.Tests;
 /// COVERS: the 28 cases of the bash test (13 noted, 14 silent, 1 with no tool_response; 4 went silent on 15 Dec, #156654; that one gains the event and tool name every
 /// hook payload carries) and the 16 checks of the grep test, the two origins among them; Python's search window, splitlines and
 /// case; which cuts are of a search or list (#156654), groups, loops and quoted words among them; a failed call; --only sample touching no database and writing no event; a full capture recording what it did, with the note
-/// as one JSON object beside it; the note standing when the capture throws, and out before a database that does not answer;
-/// WholeGate's cut patterns unchanged by the shared list.
+/// as one JSON object beside it; the note standing when the capture throws, and out before a database that does not answer.
 /// DOES NOT COVER: the installed kor.exe under the real settings; Claude Code showing the note to the model; a hook killed at its
 /// timeout (what Claude Code does with text already printed). Same-class fault it would miss: a matcher that never reaches kor.
 /// </summary>
@@ -376,19 +375,4 @@ public sealed class SampleNoteTests
         Assert.Equal(missing, Enroll.EnrollCheck.SettingsFindings(settings, "X").Any(f => f.StartsWith("missing PostToolUse (Bash|PowerShell) kor capture-tool")));
     }
 
-    // ---- the shared list ----------------------------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void WholeGatesCutPatterns_AreWhatTheyWereBeforeTheListWasShared()
-    {
-        var before = new (string, string)[]
-        {
-            (@"\|\s*head\b", "head"), (@"\|\s*tail\b(?!\s+-n\s*\+)(?!\s+\+)", "tail"), (@"(?:^|[;&|]\s*)head\s+-", "head"),
-            (@"(?:^|[;&|]\s*)tail\s+-(?!n\s*\+)", "tail"), (@"grep\b[^|;]*\s-\w*m\s*\d+", "grep -m"),
-            (@"sed\s+-n\s+['""]?\d+\s*,\s*\d+p", "sed -n range"), (@"Select-Object\s+-First\b", "Select-Object -First"),
-            (@"\bcut\s+-c", "cut -c"), (@"\b(?:Get-Content|gc)\b[^;|\r\n]*\s-(?:Tail|TotalCount)\b", "Get-Content limit"),
-        };
-        Assert.Equal(before, Whole.WholeGate.Cuts.Select(c => (c.Re.ToString(), c.How)));
-        Assert.All(Whole.WholeGate.Cuts, c => Assert.True(c.Re.Options.HasFlag(RegexOptions.IgnoreCase)));
-    }
 }

@@ -230,17 +230,6 @@ public sealed class LaneCases : IDisposable
             Assert.Contains(text, output.ToString());
         Assert.Equal("", error.ToString());
     }
-
-    [Theory]
-    [InlineData("Bash")]
-    [InlineData("PowerShell")]
-    public void LauncherVerbsAreNotRawSqlEvidence(string tool)
-    {
-        foreach (var command in new[] { "kor lane start --name L --row 2092 --brief B --cwd C", "kor lane exit --name L --row 2092 --rc 0" })
-        {
-            Assert.Equal(WholeGate.DoorKind.None, WholeGate.DoorOf(tool, command, null, _ => null).Kind);
-        }
-    }
 }
 
 internal sealed class LaneFixture : IDisposable

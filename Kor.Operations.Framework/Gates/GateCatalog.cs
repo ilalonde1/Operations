@@ -7,7 +7,6 @@ using Kor.Operations.Framework.Enroll;
 using Kor.Operations.Framework.Launch;
 using Kor.Operations.Framework.Recall;
 using Kor.Operations.Framework.Start;
-using Kor.Operations.Framework.Whole;
 
 namespace Kor.Operations.Framework.Gates;
 
@@ -58,8 +57,7 @@ public static class GateCatalog
             new GateName(CheckStore.Guard, true),
         },
         // the promise and board checks it carried on Stop are cut (D9, Ian 26 Dec #164098)
-        ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true), new GateName(WholeGate.GuardName, true) },
-        ["kor whole"] = new[] { new GateName(WholeGate.GuardName, true) },
+        ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true) },
         ["kor start-docs"] = new[] { new GateName(StartDocs.GuardName, true) },
         // kor repeat (row 1998) is cut (D9, Ian 26 Dec #164098): its verb and Operations' settings line are gone (Framework's goes with the install)
         // capture-check blocks a turn until its findings are recorded, logged as 'capture-check' since D9 item (d) (it logged

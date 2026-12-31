@@ -42,7 +42,6 @@ public static class EphemeralReadScan
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Enforce.cs", 3, 1, "support", "Takes the hook payload's transcript field only as metadata (subagent detection) and to ingest the session's own typed prompts into brain.Event; the session origin now comes from brain.Event session-start.", "metadata + capture/ingest (row 2092 item 3)"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Recall.cs", 3, 1, "support", "Stop guard reads its own session to check repeated proposals and claims.", "Stop guard"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Start.cs", 3, 1, "support", "Session start recovers its own latest compact summary before capture finishes.", "compact summary"),
-        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Whole.cs", 3, 1, "support", "Stop guard checks the ending session's evidence against its own transcript.", "Stop guard"),
         new Allow("Operations", "Kor.Operations.Framework/Capture/ApprovalStore.cs", 3, 1, "support", "Ingests the calling session's own transcript into brain.Event before the approval query.", "capture/ingest"),
         new Allow("Operations", "Kor.Operations.Framework/Capture/ClaudeCapture.cs", 3, 2, "support", "Hook payload parsing supplies the transcript to database capture.", "capture/ingest"),
         new Allow("Operations", "Kor.Operations.Framework/Capture/SessionCapture.cs", 3, 2, "support", "Session capture ingests the ending turn into durable records.", "capture/ingest"),

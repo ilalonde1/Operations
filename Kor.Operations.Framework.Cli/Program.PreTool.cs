@@ -276,7 +276,7 @@ public static partial class Program
         foreach (var file in ReplayFiles(spec))
         {
             if (calls >= max || allowed >= allowedMax) break;
-            var lines = Start.StartGate.ReadLines(file).ToList();
+            var lines = Whole.WholeTranscript.ReadLines(file).ToList();
             var real = SessionOfLines(lines);
             var all = ReplayCalls(lines).Where(c => (since is null || c.At >= since) && (until is null || c.At < until) && c.Cwd is not null
                                                     && (tools is null || tools.Contains(c.Tool))).ToList();
@@ -420,7 +420,7 @@ public static partial class Program
         var gaps = new Dictionary<string, List<long>>(StringComparer.Ordinal);
         foreach (var file in ReplayFiles(spec))
         {
-            var lines = Start.StartGate.ReadLines(file).ToList();
+            var lines = Whole.WholeTranscript.ReadLines(file).ToList();
             var calls = ReplayCalls(lines).Where(c => (since is null || c.At >= since) && (until is null || c.At < until)).ToList();
             var lone = calls.GroupBy(c => c.Line).Where(g => g.Count() == 1).ToDictionary(g => g.First().Id, g => g.First(), StringComparer.Ordinal);
             for (var i = 0; i < lines.Count; i++)

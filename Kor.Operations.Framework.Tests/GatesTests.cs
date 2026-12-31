@@ -106,8 +106,8 @@ public class GatesTests
         foreach (var n in new[] { AppZipGuard.GuardName, AskedGuard.GuardName, BashGuard.GuardName })
             Assert.Contains("kor enforce", Of(r, n).Carriers);
         Assert.DoesNotContain(CheckStore.Guard, names);
-        // kor context carries three logged gates
-        foreach (var n in new[] { Context.ContextGuard.GuardName, Context.ReadGuard.GuardName, Whole.WholeGate.GuardName })
+        // kor context carries two logged gates
+        foreach (var n in new[] { Context.ContextGuard.GuardName, Context.ReadGuard.GuardName })
             Assert.Equal(new[] { "PreToolUse[*]" }, Of(r, n).Fires);
         // capture-check: its own block, logged as 'capture-check' since D9 item (d) (the absence guard it carried is cut, D9);
         // push-back logs under its constant (D9 W8.3)

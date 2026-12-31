@@ -13,7 +13,7 @@ public static partial class Program
         Compares two TRXs by name, or a run with the live reviewed baseline in KorStandards.
         --line file mode infers P only when the TRX identifies one assembly. Commit mode selects the newest unfiltered run
         and only its current result rows; displaced rows refuse as INCOMPLETE. No filtered run stands for a full project.
-        --line output is deliberately NOT a WholeGate two-file attestation. It does not compare absent tests or assertions.
+        --line output does not compare absent tests or assertions.
         Same-class miss: a passing test that silently returns early. Exit 0 only for NO NEW FAILURES; otherwise 1.
         """;
 
