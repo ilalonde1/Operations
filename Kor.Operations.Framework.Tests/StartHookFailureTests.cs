@@ -127,14 +127,14 @@ public class StartHookFailureTests
         // The parser may move to the library; the contract is pinned by the explicit list below as well.
         var names = valued?.GetValue(null) as string[] ?? new[]
         {
-            "--module", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
+            "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
             "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue", "--kinds", "--restates", "--timeout",
             "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff", "--tool", "--pattern", "--memory", "--hits", "--command",
-            "--path", "--cwd", "--file", "--what", "--days", "--tag", "--replay", "--enforce", "--since", "--auto-compact-window",
-            "--auto-compact-model", "--ceiling", "--spend-root", "--budget", "--top", "--as-of", "--floor", "--job", "--base-sequence", "--new-sequence",
+            "--path", "--cwd", "--file", "--what", "--days", "--tag", "--replay", "--since",
+            "--spend-root", "--budget", "--top", "--as-of", "--floor", "--job", "--base-sequence", "--new-sequence",
             "--root", "--pick", "--row", "--projects-dir"
         };
-        foreach (var name in names.Concat(new[] { "--owner", "--refuse", "--allow", "--doc" }))
+        foreach (var name in names.Concat(new[] { "--owner", "--refuse", "--allow" }))
             yield return new[] { "--module", "M", "--part", "board", name, "--ownr" };
     }
 
@@ -170,17 +170,17 @@ public class StartHookFailureTests
     {
         private static readonly string[] Valued =
         {
-            "--module", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
+            "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
             "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
             "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
             "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
-            "--replay", "--enforce", "--since", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
+            "--replay", "--since", "--spend-root",
             "--budget", "--top", "--as-of", "--floor", "--job",
             "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--projects-dir",
         };
 
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
-        private static readonly string[] Repeated = { "--refuse", "--allow", "--doc" };   // --plan is cut (31 Dec, #168665): an unknown option in both
+        private static readonly string[] Repeated = { "--refuse", "--allow" };   // --plan, --doc and the options of kor context's and kor whole's replays are cut (31 Dec, #168665): unknown in both
 
         private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index" };
 

@@ -139,37 +139,15 @@ public class SpendTests : IDisposable
     public void ARecordWithNoReadingGivesNone(string? says) => Assert.Null(SpendMeter.ParseReading(says));
 
     [Fact]
-    public void AToolCallTriesOncePerTenMinutesPerSession()
+    public void ASessionTriesOncePerItsTimeAndNeverWhenTheMarkerCannotBeWritten()
     {
-        var t = DateTime.UtcNow;
-        Assert.True(SpendMeter.ShouldTry(CacheDir, "s1", t));
-        Assert.False(SpendMeter.ShouldTry(CacheDir, "s1", t.AddMinutes(9)));
-        Assert.True(SpendMeter.ShouldTry(CacheDir, "s2", t.AddMinutes(9)));
-        Assert.True(SpendMeter.ShouldTry(CacheDir, "s1", t.AddMinutes(11)));
-        SpendMeter.Stamp(CacheDir, "s1", t.AddMinutes(20));                    // a prompt restarts the ten minutes
-        Assert.False(SpendMeter.ShouldTry(CacheDir, "s1", t.AddMinutes(29)));
-    }
-
-    [Fact]
-    public void AMarkerThatCannotBeWrittenStillLetsAPromptSpeakAndNeverCostsEveryToolCall()
-    {
-        File.WriteAllText(CacheDir, "a file where the cache folder goes");
-        var transcript = Path.Combine(_root, "session.jsonl");
-        File.WriteAllText(transcript, Line("m", DateTimeOffset.Now.AddMinutes(-1), 5_000) + "\n");
-        string Hook(string ev, string? tool = null)
-        {
-            var output = new StringWriter();
-            var input = JsonSerializer.Serialize(new { session_id = "zz-g6-disk", transcript_path = transcript, cwd = Path.GetTempPath(), hook_event_name = ev, tool_name = tool, tool_input = new { command = "dotnet build" } });
-            Assert.Equal(0, Program.Run(new[] { "context", "--spend-root", _root, "--hook" }, () => input, output, new StringWriter(), Path.Combine(_root, "log")));
-            return output.ToString();
-        }
-        Assert.Contains(SpendMeter.Marker, Hook("UserPromptSubmit"));
-        Assert.Equal("", Hook("PreToolUse", "Bash").Trim());                    // a real tool call past the transcript check: no marker, no try
-        Assert.False(SpendMeter.ShouldTry(CacheDir, "zz-g6-disk", DateTime.UtcNow));   // a file where the cache folder goes
-        // the folder is there and the marker is not writable: a folder stands where the marker goes
-        File.Delete(CacheDir);
-        Directory.CreateDirectory(Path.Combine(CacheDir, "said-zz-g6-disk2"));
-        Assert.False(SpendMeter.ShouldTry(CacheDir, "zz-g6-disk2", DateTime.UtcNow.AddDays(1)));
+        var (t, ten) = (DateTime.UtcNow, TimeSpan.FromMinutes(10));
+        Assert.True(SpendMeter.ShouldTry(CacheDir, "s1", t, ten));
+        Assert.False(SpendMeter.ShouldTry(CacheDir, "s1", t.AddMinutes(9), ten));
+        Assert.True(SpendMeter.ShouldTry(CacheDir, "s2", t.AddMinutes(9), ten));
+        Assert.True(SpendMeter.ShouldTry(CacheDir, "s1", t.AddMinutes(11), ten));
+        Directory.CreateDirectory(Path.Combine(CacheDir, "said-s3"));   // a folder stands where the marker goes
+        Assert.False(SpendMeter.ShouldTry(CacheDir, "s3", t.AddDays(1), ten));
     }
 
     [Fact]
@@ -236,14 +214,10 @@ public class SpendTests : IDisposable
         }
         var prompt = Hook("UserPromptSubmit", null);
         Assert.Contains(SpendMeter.Marker, prompt);
+        Assert.DoesNotContain("nearly full", prompt);
         Assert.Contains(SpendMeter.Marker, Hook("UserPromptSubmit", null));   // every prompt
-        Assert.Equal("", Hook("PreToolUse", "Bash").Trim());                  // the prompt started this session's ten minutes
-        var call = Hook("PreToolUse", "Bash", "zz-g6-long-turn");
-        Assert.Contains(SpendMeter.Marker, call);
-        Assert.DoesNotContain("permissionDecision", call);
-        Assert.Equal("", Hook("PreToolUse", "Bash", "zz-g6-long-turn").Trim());   // once per ten minutes on a tool call
+        Assert.Equal("", Hook("PreToolUse", "Bash").Trim());                  // a tool call never (31 Dec, #168665)
         // a session's first prompt: no transcript exists yet, and the line is still said
         Assert.Contains(SpendMeter.Marker, Hook("UserPromptSubmit", null, "zz-g6-first", Path.Combine(_root, "not-yet.jsonl")));
-        Assert.Equal("", Hook("PreToolUse", "Bash", "zz-g6-other", Path.Combine(_root, "not-yet.jsonl")).Trim());   // a tool call with no transcript stays silent
     }
 }

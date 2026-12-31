@@ -268,6 +268,6 @@ public sealed class PushBackAlreadySaidTests : IDisposable
         }
         Assert.Contains("claude-sonnet-5-6", PushBack.SaidArgs);
         Assert.Contains("claude-opus-5-6", PushBack.SaidJudgeArgs);
-        Assert.True(Program.FreshSkipped(n => n == Context.ReadGuard.ReviewerEnv ? "1" : null));   // set in the readers' process by PushBack.FreshRun
+        Assert.True(Program.FreshSkipped(n => n == PushBack.ReviewerEnv ? "1" : null));   // set in the readers' process by PushBack.FreshRun
     }
 }

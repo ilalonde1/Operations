@@ -43,7 +43,7 @@ public static partial class Program
     internal static bool FreshSkipped() => FreshSkipped(Environment.GetEnvironmentVariable);
 
     internal static bool FreshSkipped(Func<string, string?> env) =>
-        env(ReadGuard.ReviewerEnv) == "1"
+        env(PushBack.ReviewerEnv) == "1"
         || string.Equals(env(FreshOffEnv), "off", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The Stop hook's rules 8, 9 and 10. Never throws: any fault is logged and the reply passes.</summary>

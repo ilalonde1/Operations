@@ -7,7 +7,7 @@ namespace Kor.Operations.Framework.Enroll;
 /// <summary>
 /// THE ONE LIST of the kor hook lines in the KOR repos' .claude/settings.json (IAN'S PLAN item 1, row 2138; Framework
 /// lanes/2026-12-27/BRIEF-ONE-SETTINGS.md): <see cref="Hooks"/> says each line once, <see cref="Repos"/> says what a repo has of its
-/// own and WHY. Started from the live files of 27 Dec; no check was added or dropped to make the repos alike. A line changed since is named in its repo's Why.
+/// own and WHY. Started from the live files of 27 Dec; no check was added or dropped to make the repos alike. On 31 Dec (Ian, #168665) context left PreToolUse and Stop, and start-docs went. A line changed since is named in its repo's Why.
 /// WHO READS IT: <c>kor pretool --rewrite DIR [--write]</c> makes a repo's kor lines from it (<see cref="Rewrite"/>), and
 /// <c>kor enroll-check</c> fails when the file differs from what it makes, naming the difference (<see cref="Differences"/>).
 /// TO CHANGE A LINE: change it here, INSTALL kor (the installed kor carries the list), then run the rewrite in each repo. A hand
@@ -26,47 +26,39 @@ public static class HookList
 
     /// <summary>What one repo has of its own. Every Why is the reason it is not as the others'.</summary>
     /// <param name="Board">the arguments that name its rows on the board.</param>
-    /// <param name="Docs">what its sessions must read before any other tool; empty = no start-docs line.</param>
     /// <param name="Checks">its per-call checks, in the order their reasons are printed.</param>
     /// <param name="ShellCapture">the matchers of its capture-tool lines for the shells.</param>
-    /// <param name="Owed">a check it lacks and is asked for: a finding until it is on, and the rewrite never adds it.</param>
-    public sealed record RepoHooks(string Module, string[] Board, string[] Docs, string[] Checks, string[] ShellCapture,
-                                   (string Verb, string Why)[] Owed, params string[] Why);
+    public sealed record RepoHooks(string Module, string[] Board, string[] Checks, string[] ShellCapture, params string[] Why);
 
     private const string Edits = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
     private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief): row 9679 had wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
         "Enforce came off SendMessage there with it; since 31 Dec plan-review reads a helper's launch alone (#168665), so no message is read";
 
-    private static readonly string[] HandoverDocs = { "docs/HANDOVER.md#STATE NOW", "docs/HANDOVER.md#Five questions" };
     private static readonly string[] BothShells = { "Bash|PowerShell" };
-    private static readonly string[] FiveChecks = { "enforce", "plan-review", "context", "start-docs", "recall" };
-    private static readonly (string, string)[] Nothing = Array.Empty<(string, string)>();
+    private static readonly string[] ThreeChecks = { "enforce", "plan-review", "recall" };
 
     public static readonly IReadOnlyList<RepoHooks> Repos = new[]
     {
         new RepoHooks("Framework",
             new[] { "--owner", "Framework" },
-            new[] { "docs/HANDOVER.md#IAN'S PLAN", "docs/HANDOVER.md#STATE NOW", "docs/HANDOVER.md#Five questions", "docs/BUILD-PLAN.md" },
-            FiveChecks, new[] { "Bash", "PowerShell" }, Nothing,
-            "its docs are the plan and BUILD-PLAN.md too: IAN'S PLAN is kept in this repo (its board pages carried the plan's steps until 31 Dec, #168665)",
+            ThreeChecks, new[] { "Bash", "PowerShell" },
             "capture-tool is two lines, Bash and PowerShell, as first wired on 3 Nov: the same calls, one process a call"),
-        new RepoHooks("Operations", new[] { "--owner", "Operations" }, HandoverDocs,
-            new[] { "plan-review", "enforce", "context", "start-docs", "recall" }, BothShells, Nothing,
+        new RepoHooks("Operations", new[] { "--owner", "Operations" },
+            new[] { "plan-review", "enforce", "recall" }, BothShells,
             "plan-review is first, where its Python guard's line was: the order only sets the order of the reasons"),
-        new RepoHooks("KOR.Drafter", new[] { "--owner", "Virtual Drafter" }, Array.Empty<string>(),
-            new[] { "plan-review", "enforce", "context", "recall" }, BothShells,
-            new[] { ("start-docs", "row 2166: turning it on is the Framework lead's call") },
+        new RepoHooks("KOR.Drafter", new[] { "--owner", "Virtual Drafter" },
+            new[] { "plan-review", "enforce", "recall" }, BothShells,
             "its rows on the board are Virtual Drafter's",
             "the checks stand in the order they were wired: the order only sets the order of the reasons"),
-        new RepoHooks("KOR.RevitTools", new[] { "--tag", "Revit Tools" }, HandoverDocs, FiveChecks, BothShells, Nothing,
+        new RepoHooks("KOR.RevitTools", new[] { "--tag", "Revit Tools" }, ThreeChecks, BothShells,
             "its rows are the ones tagged Revit Tools: one product owner, a tag-filtered board (3 Nov)", GetsPlanReview),
-        new RepoHooks("NetworkOps", new[] { "--owner", "NetworkOps" }, HandoverDocs, FiveChecks, BothShells, Nothing,
+        new RepoHooks("NetworkOps", new[] { "--owner", "NetworkOps" }, ThreeChecks, BothShells,
             GetsPlanReview),
-        new RepoHooks("KOR Inspections Bookings", new[] { "--owner", "Inspections Bookings" }, HandoverDocs, FiveChecks, BothShells, Nothing,
+        new RepoHooks("KOR Inspections Bookings", new[] { "--owner", "Inspections Bookings" }, ThreeChecks, BothShells,
             GetsPlanReview),
-        new RepoHooks("KOR Website", new[] { "--owner", "KOR Website" }, HandoverDocs, FiveChecks, BothShells, Nothing,
+        new RepoHooks("KOR Website", new[] { "--owner", "KOR Website" }, ThreeChecks, BothShells,
             GetsPlanReview),
-        new RepoHooks("StandardDetails", new[] { "--owner", "Standard Details" }, HandoverDocs, FiveChecks, BothShells, Nothing,
+        new RepoHooks("StandardDetails", new[] { "--owner", "Standard Details" }, ThreeChecks, BothShells,
             GetsPlanReview),
     };
 
@@ -82,17 +74,13 @@ public static class HookList
         /// <summary>Its lines' <see cref="KeyOf"/>, the same in every repo that has it.</summary>
         public string Key => Repos.SelectMany(Make).Select(l => KeyOf(new KorCall(Event, l.Matcher, Verb, l.Args, l.Timeout))).First();
 
-        /// <summary>Is this repo asked for it: it has such a line, or it owes one. <paramref name="repo"/> null = a module not listed.</summary>
-        public bool AskedOf(RepoHooks? repo) => !Paired && (repo is null || Make(repo).Any() || repo.Owed.Any(o => o.Verb == Verb) && Event == PreToolEntry.ToolEvent);
+        /// <summary>Is this repo asked for it: it has such a line. <paramref name="repo"/> null = a module not listed.</summary>
+        public bool AskedOf(RepoHooks? repo) => !Paired && (repo is null || Make(repo).Any());
     }
 
     public sealed record Line(string? Matcher, string[] Args, int Timeout);
 
     private static readonly string[] Shells = { "Bash", "PowerShell" };
-
-    // every work tool: the matcher must reach them all; one MCP tool's name stands for them
-    private static readonly string[] AllTools = { "Bash", "PowerShell", "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "Agent",
-                                                  "WebFetch", "WebSearch", "SendMessage", "NotebookEdit", "mcp__networkops__networkops_run" };
 
     private static Func<RepoHooks, IEnumerable<Line>> All(int timeout, params string[] args) => _ => new[] { new Line(null, args, timeout) };
 
@@ -137,12 +125,6 @@ public static class HookList
         // a helper's launch alone since 31 Dec (Ian, #168665: one plan review by a fresh reader before work starts)
         new Hook("PreToolUse (Agent) kor plan-review", PreToolEntry.ToolEvent, "plan-review", Any,
                  PerCall("plan-review", 20, _ => "Agent", _ => Array.Empty<string>()), "", new[] { "Agent" }),
-        // G5 (row 1474): WARN and STOP on every tool, the same on each prompt, and the Stop block that asks for the handover - all three
-        new Hook("PreToolUse (*) kor context (G5 context cliff, row 1474)", PreToolEntry.ToolEvent, "context", Any,
-                 PerCall("context", 10, _ => "*", Module), "", AllTools),
-        // W1/W6 (Framework lanes/2026-11-19/PLAN-W1-W9-CHECKS.md check 1): no work tool until the start routine's docs are read
-        new Hook("PreToolUse (*) kor start-docs --doc ... (W1/W6, the start routine's docs read first)", PreToolEntry.ToolEvent, "start-docs", c => c.Opt("--doc") is not null,
-                 PerCall("start-docs", 10, _ => "*", r => r.Docs.SelectMany(d => new[] { "--doc", d }).ToArray()), "", AllTools),
         // row 1893 (the brain): the records nearest the act, before it
         new Hook("PreToolUse (Bash|PowerShell|Write|Agent|SendMessage) kor recall (row 1893)", PreToolEntry.ToolEvent, "recall", c => !c.Has("--push-back"),
                  PerCall("recall", 15, _ => "Bash|PowerShell|Write|Agent|SendMessage", _ => Array.Empty<string>()), "",
@@ -150,9 +132,8 @@ public static class HookList
 
         // row 1393: it reads the ending turn off the transcript (1.15 s warm on a 789 MB one), so a cold read must not be cut off
         new Hook("Stop kor capture-check", "Stop", "capture-check", Any, All(StopCheckMinTimeout), "", MinTimeout: StopCheckMinTimeout),
-        new Hook("Stop kor context (G5 context cliff, row 1474)", "Stop", "context", Any, r => new[] { new Line(null, Module(r), 10) }, ""),
         new Hook("Stop kor recall --push-back (row 1893, push back on Ian's decisions)", "Stop", "recall", c => c.Has("--push-back"), All(30, "--push-back"), ""),   // rule 10's two readers share 25 s (PushBack.SaidDeadline)
-        new Hook("UserPromptSubmit kor context (G5 context cliff, row 1474)", "UserPromptSubmit", "context", Any, r => new[] { new Line(null, Module(r), 10) }, ""),
+        new Hook("UserPromptSubmit kor context (the spend line, and the nearly-full line, row 1474)", "UserPromptSubmit", "context", Any, r => new[] { new Line(null, Module(r), 10) }, ""),
         new Hook("UserPromptSubmit kor recall", "UserPromptSubmit", "recall", c => !c.Has("--push-back"), All(15), "", Paired: true),
 
         // the Grep entry (IAN'S PLAN step 6): --only sample makes the cut-output note alone and records nothing
@@ -249,7 +230,7 @@ public static class HookList
     /// <summary>The settings text with the repo's kor lines as the list makes them; null when nothing changes. An event whose kor lines
     /// already are the list's is left as it is but for the crash notice. In any other event the kor lines are made anew, where the
     /// first of them was; one that is already right is kept as written. Every line that is not kor's stays, in its own group.
-    /// <paramref name="changed"/> is the changed commands, one a line. A check the repo owes (<see cref="RepoHooks.Owed"/>) is not added.</summary>
+    /// <paramref name="changed"/> is the changed commands, one a line.</summary>
     public static string? Rewrite(string settingsJson, string module, out string? changed)
     {
         changed = null;

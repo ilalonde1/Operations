@@ -13,11 +13,8 @@ namespace Kor.Operations.Framework.Tests;
 /// K4 - discoveries are captured (Framework docs/KNOWLEDGE-IDE-SPEC-K4-K7.md, the spec's 13 tests and more). LIVE on
 /// KorStandards as korbrain_app, each test in its own <see cref="BrainDb.OpenRolledBack"/>; module zz-test-k4-&lt;time&gt;,
 /// a session id of its own per test.
-/// Covers: capture-check allows with no commit, blocks once per commit naming the sha and the command, never touches the
-/// DB under stop_hook_active, ignores the reply text, ignores another session's commit and another module's sessionless
-/// commit, asks about THIS session's commit in another module (the spec's same-class miss, closed), allows when the
-/// marker cannot be written; kor record's git/run/query sources and refusals; same name supersedes; a record moves the
-/// marker; capture-start and the K3 verbs carry Session.
+/// Covers: a Stop with nothing to record touches no database; kor record's git/run/query sources and refusals; same name supersedes;
+/// capture-start and the K3 verbs carry Session. (The background runs a Stop records: TurnCaptureTests.)
 /// Does NOT cover: the Stop hook's wiring in settings.json and Claude Code's own continuation (the live proof in Framework
 /// does); a git hook run with a scrubbed environment (no CLAUDE_CODE_SESSION_ID).
 /// </summary>
@@ -62,197 +59,16 @@ public class K4Tests
         Assert.True(code == 0, e);
     }
 
-    /// <summary>A real post-commit event for this repo's HEAD, filed under a module and session of the test's choosing.</summary>
-    private static int Commit(BrainDb db, string module, string? session)
-    {
-        var args = new List<string> { "capture-git", "post-commit", "--dir", RepoDir(), "--module", module };
-        if (session is not null) { args.Add("--session"); args.Add(session); }
-        var (code, o, e) = Run(db, null, args.ToArray());
-        Assert.True(code == 0, e);
-        var id = int.Parse(Regex.Match(o, @"brain\.Event (\d+)").Groups[1].Value);
-        if (session is null)
-        {
-            // a commit outside any session: capture-git takes CLAUDE_CODE_SESSION_ID, which this test run inherits - so the
-            // sessionless commit is written directly, the way a human's terminal commit lands
-            var ev = BrainStore.EventById(id, db)!;
-            return BrainStore.Insert(new BrainEvent(module, "commit", ev.Repo, ev.Commit, ev.Ref, null, ev.Detail, "a human", null), db);
-        }
-        return id;
-    }
-
-    private static string Check(BrainDb db, string session, bool hook = true, bool active = false, string? reply = null) =>
-        Run(db, StopJson(session, active, reply), hook ? new[] { "capture-check", "--module", Module, "--hook" } : new[] { "capture-check", "--module", Module }).Out;
-
     private static string Head() => Git.Run(RepoDir(), "rev-parse", "HEAD")!.Trim();
 
-    // 1
+    // 1 - a Stop with no background run to record touches no database (it asks for nothing since 31 Dec, #168665)
     [Fact]
-    public void LiveNoCommitAllows()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);
-        Assert.Equal("", Check(db, s));
-        Assert.StartsWith("allow: no commit to ask about", Check(db, s, hook: false));
-        Assert.DoesNotContain(BrainStore.Last(Module, 50, "capture-ask", db), e => e.Session == s);
-    }
-
-    // D9 item (d): the capture-ask block logged nothing; its row now goes to oversight.GuardRefusal (rolled back here)
-    [Fact]
-    public void LiveACaptureAskBlockIsOneGuardRefusalRow()
-    {
-        using var board = BrainDb.OpenRolledBack(KorStandardsConnection.Login.Board);
-        var s = NewSession();
-        var h = new ClaudeCapture.HookInput(s, null, RepoDir(), "Stop", null, null, null, null, null, null, null);
-        var d = new SessionCapture.Decision(true, "K4 test: what did this turn find? password is Vt7#kLm2pQ", 424242, Array.Empty<StoredEvent>(), "test");
-        var id = Program.LogCaptureAsk(board, h, d);
-        using var c = board.Command($"SELECT Guard, [Rule], [Session], Repo, Matched FROM oversight.GuardRefusal WHERE Id = {id}");
-        using var r = c.ExecuteReader();
-        Assert.True(r.Read());
-        Assert.Equal((SessionCapture.GuardName, "row 1393 capture-ask brain.Event #424242", s, "Operations"),
-                     (r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3)));
-        Assert.DoesNotContain("Vt7#kLm2pQ", r.GetString(4));   // Matched goes through SecretGuard.ForGuardLog
-    }
-
-    // the lead, 26 Dec 22:2x: capture-check listed helpers' commits (same CLAUDE_CODE_SESSION_ID) as the lead's own
-    private static StoredEvent CommitEvent(int id, string repo, string? session, DateTimeOffset at) =>
-        new(id, at, "Operations", "commit", repo, "abcdef1234567890", "x.cs", null, null, "Ian Lalonde", session);
-
-    private static TurnCapture.ToolCall Shell(string command, string cwd, DateTimeOffset? done) =>
-        new TurnCapture.ToolCall(1, "t", "Bash", command, cwd, false, null, false, null) { CompletedAt = done };
-
-    [Fact]
-    public void OwnCommitsKeepsTheCallersCommitAndDropsAHelpersWithTheSameSession()
-    {
-        var s = "e40d5064-5977-48e4-a8b8-2077dc57e54a";
-        var t = new DateTimeOffset(2026, 12, 26, 22, 20, 0, TimeSpan.Zero);
-        var h = new ClaudeCapture.HookInput(s, "x.jsonl", "C:/VIsual Studio Projects/Framework", "Stop", null, null, null, null, null, null, null);
-        var own = CommitEvent(1, "Operations", s, t);            // the lead's: its own call ran git commit in Operations
-        var helper = CommitEvent(2, "Operations-fb", s, t);      // a worker's: same session id, a worktree the lead never committed in
-        var human = CommitEvent(3, "Operations", null, t);       // sessionless: kept as before
-        var calls = new[]
-        {
-            Shell("cd \"/c/VIsual Studio Projects/Operations\" && git add -A && git commit -q -F msg.txt", "C:/VIsual Studio Projects/Framework", t.AddSeconds(5)),
-            Shell("git -C \"/c/VIsual Studio Projects/Operations-fb\" log --oneline -3", "C:/VIsual Studio Projects/Framework", t.AddSeconds(9)),   // a read, no commit step
-        };
-        var kept = SessionCapture.OwnCommits(new List<StoredEvent> { own, helper, human }, s, h, _ => calls);
-        Assert.Equal(new[] { 1, 3 }, kept.Select(c => c.Id));
-        // MustRefuse twin: the helper's commit IS kept once the caller's own call committed in that worktree
-        var mine = SessionCapture.OwnCommits(new List<StoredEvent> { helper }, s, h,
-            _ => new[] { Shell("git -C \"C:/VIsual Studio Projects/Operations-fb\" commit -m x", "C:/VIsual Studio Projects/Framework", null) });
-        Assert.Single(mine);
-        // a call that finished before the commit made it is not its maker; no transcript keeps every commit (the old ask)
-        Assert.Empty(SessionCapture.OwnCommits(new List<StoredEvent> { own }, s, h, _ => new[] { Shell(calls[0].Command!, calls[0].Cwd!, t.AddMinutes(-5)) }));
-        Assert.Equal(2, SessionCapture.OwnCommits(new List<StoredEvent> { own, helper }, s, h, _ => null).Count);
-        // review 7068: a commit message's word and git merge-base are no maker; a background commit is open-ended
-        Assert.Empty(SessionCapture.OwnCommits(new List<StoredEvent> { helper }, s, h,
-            _ => new[] { Shell("git commit -m \"fix Operations-fb docs\"", "C:/x", t.AddSeconds(5)),
-                         Shell("git -C C:/p/Operations-fb merge-base HEAD origin/develop", "C:/x", t.AddSeconds(5)) }));
-        var bg = new TurnCapture.ToolCall(1, "b", "Bash", "dotnet test && git -C \"C:/p/Operations\" commit -qm x", "C:/x", true, null, false, "task1") { CompletedAt = t.AddMinutes(-9) };
-        Assert.Single(SessionCapture.OwnCommits(new List<StoredEvent> { own }, s, h, _ => new[] { bg }));
-    }
-
-    // 2
-    [Fact]
-    public void LiveACommitBlocksNamingTheShaAndTheRecordCommand()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);
-        Commit(db, Module, s);
-        var o = Check(db, s);
-        using var j = JsonDocument.Parse(o);
-        Assert.Equal("block", j.RootElement.GetProperty("decision").GetString());
-        var reason = j.RootElement.GetProperty("reason").GetString()!;
-        Assert.Contains(Head()[..10], reason);
-        Assert.Contains($"kor.exe record --session {s} --module {Module} --kind finding|decision|dead-end|lesson", reason);
-        Assert.Single(BrainStore.Last(Module, 50, "capture-ask", db), e => e.Session == s);
-    }
-
-    // 3
-    [Fact]
-    public void LiveItAsksOncePerCommit()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);
-        Commit(db, Module, s);
-        Assert.Contains("\"decision\":\"block\"", Check(db, s));
-        Assert.Equal("", Check(db, s));                    // the capture-ask is the new marker
-        Commit(db, Module, s);
-        Assert.Contains("\"decision\":\"block\"", Check(db, s));   // a NEW commit asks again
-    }
-
-    // 4 - since row 1393 a continuation Stop IS judged when its turn can be read (TurnAskLiveTests); with no turn to read
-    // (this transcript does not exist) it is still allowed without one database call
-    [Fact]
-    public void StopHookActiveTouchesNoDatabase()
+    public void AStopWithNothingToRecordTouchesNoDatabase()
     {
         var dead = BrainDb.OpenRolledBack();
         dead.Dispose();   // any database call on it throws - and without --hook a throw is exit 1
         var (code, o, e) = Run(dead, StopJson(NewSession(), active: true), "capture-check", "--module", Module);
-        Assert.Equal((0, ""), (code, e));
-        Assert.Equal("allow: stop_hook_active and no turn read - allowed", o.Trim());
-    }
-
-    // 5
-    [Theory]
-    [InlineData("rows 1182-1189 are closed")]
-    [InlineData("I will render the drawing now")]
-    [InlineData("done-when met: all green")]
-    public void LiveTheReplyTextChangesNothing(string reply)
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);
-        Assert.Equal("", Check(db, s, reply: reply));                       // no commit: allowed whatever the reply says
-        Commit(db, Module, s);
-        var withReply = Check(db, s, reply: reply);
-        Assert.Contains("\"decision\":\"block\"", withReply);               // a commit: blocked whatever the reply says
-        Assert.DoesNotContain(reply, withReply);
-    }
-
-    // 6
-    [Fact]
-    public void LiveAnotherModulesSessionlessCommitAndAnotherSessionsCommitDoNotBlock()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);
-        Commit(db, Module + "-other", null);         // a human's commit in another module
-        Commit(db, Module, NewSession());            // another Claude session's commit in this module: that session's to record
-        Assert.Equal("", Check(db, s));
-        Commit(db, Module, null);                    // a human's commit in THIS module: asked
-        Assert.Contains("\"decision\":\"block\"", Check(db, s));
-    }
-
-    // 6b: the spec's same-class miss, CLOSED
-    [Fact]
-    public void LiveThisSessionsCommitInAnotherModuleIsAsked()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);                                // a Framework-like session (module = Module) ...
-        Commit(db, Module + "-ops", s);              // ... that commits in another repo (Operations-like)
-        var o = Check(db, s);
-        Assert.Contains("\"decision\":\"block\"", o);
-        Assert.Contains($"[{Module}-ops]", o);
-        Assert.Contains($"--module {Module}-ops", o);
-    }
-
-    // 7
-    [Fact]
-    public void LiveAMarkerThatCannotBeWrittenAllows()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);
-        Commit(db, Module, s);
-        var h = ClaudeCapture.Parse(StopJson(s));
-        var d = SessionCapture.Check(db, h, Module, _ => throw new InvalidOperationException("db refused"));
-        Assert.False(d.Block);
-        Assert.Contains("could not be written", d.Why);
-        Assert.Single(d.Commits);   // it saw the commit - and still did not block without its marker
+        Assert.Equal((0, "nothing to record", ""), (code, o.Trim(), e));
     }
 
     // 8
@@ -344,21 +160,6 @@ public class K4Tests
         var old = RecordStore.Get(db, first)!;
         Assert.Equal(("superseded", (int?)second), (old.Status, old.SupersededBy));
         Assert.Equal("second", RecordStore.LiveByName(db, Module, "k4-same")!.Description);
-    }
-
-    // 13
-    [Fact]
-    public void LiveARecordMovesTheMarker()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Start(db, s);
-        Commit(db, Module, s);
-        var (code, o, e) = Run(db, null, "record", "--module", Module, "--session", s, "--kind", "lesson", "--name", "k4-marker",
-                               "--says", "the commit taught this", "--check", "row:1997", "--source", "git:docs/KNOWLEDGE-IDE.md", "--dir", FrameworkDir());
-        Assert.True(code == 0, e);
-        Assert.Contains("record event #", o);
-        Assert.Equal("", Check(db, s));   // the record event is newer than the commit: nothing left to ask
     }
 
     // 13b - board row 1997, Office decision #131857: a lesson ships with its check, or with the board row that builds it.

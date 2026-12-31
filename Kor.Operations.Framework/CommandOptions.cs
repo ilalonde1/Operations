@@ -9,11 +9,11 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
 {
     private static readonly string[] Valued =
     {
-        "--module", "--read-replay", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
+        "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
         "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
         "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--newest", "--cutoff",
         "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
-        "--replay", "--enforce", "--since", "--auto-compact-window", "--auto-compact-model", "--ceiling", "--spend-root",
+        "--replay", "--since", "--spend-root",
         "--budget", "--top", "--as-of", "--floor", "--job", "--since-hours",
         "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--projects-dir",
         "--repo", "--sha", "--project", "--filter", "--sequence", "--line", "--reason",
@@ -30,9 +30,9 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
-    private static readonly string[] Repeated = { "--refuse", "--allow", "--doc" };
+    private static readonly string[] Repeated = { "--refuse", "--allow" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--logged", "--fresh", "--handover", "--alone", "--timing", "--gaps", "--write", "--docs-read" };
+    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--proposal", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--logged", "--fresh", "--handover", "--alone", "--timing", "--gaps", "--write" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();

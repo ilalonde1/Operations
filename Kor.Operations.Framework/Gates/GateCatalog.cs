@@ -1,12 +1,10 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Kor.Operations.Framework.Context;
 using Kor.Operations.Framework.Enforce;
 using Kor.Operations.Framework.Enroll;
 using Kor.Operations.Framework.Launch;
 using Kor.Operations.Framework.Recall;
-using Kor.Operations.Framework.Start;
 
 namespace Kor.Operations.Framework.Gates;
 
@@ -56,13 +54,7 @@ public static class GateCatalog
             new GateName(BashGuard.GuardName, true),    // a discard, a hard reset, a walk of the share, logged as 'bash'
             new GateName(CheckStore.Guard, true),
         },
-        // the promise and board checks it carried on Stop are cut (D9, Ian 26 Dec #164098)
-        ["kor context"] = new[] { new GateName(ContextGuard.GuardName, true), new GateName(ReadGuard.GuardName, true) },
-        ["kor start-docs"] = new[] { new GateName(StartDocs.GuardName, true) },
         // kor repeat (row 1998) is cut (D9, Ian 26 Dec #164098): its verb and Operations' settings line are gone (Framework's goes with the install)
-        // capture-check blocks a turn until its findings are recorded, logged as 'capture-check' since D9 item (d) (it logged
-        // nothing before); the absence claim guard it ran is cut (D9, #164098)
-        ["kor capture-check"] = new[] { new GateName(Capture.SessionCapture.GuardName, true) },
         // push-back (RULE 2-4, RULE 7, row 2318, RULE 8, RULE 9 and RULE 10; rule 1 cut 27 Dec) refuses once per key; since D9 W8.3 each refusal is logged (record #151939 had it logging nothing)
         ["kor recall --push-back"] = new[] { new GateName(PushBack.GuardName, true), new GateName(PushBack.FreshGuardName, true), new GateName(PushBack.HandoverGuardName, true), new GateName(PushBack.SaidGuardName, true) },
         ["kor launch"] = new[] { new GateName(LaunchMenu.GuardName, true) },

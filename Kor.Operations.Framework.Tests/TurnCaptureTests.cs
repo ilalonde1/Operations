@@ -7,21 +7,15 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// Board row 1393 - the brain is written automatically: pipeline runs are events (part 1), a turn that produced something
-/// is asked for its record at Stop (part 2), Ian's decisions are asked for with his words (part 3).
+/// Board row 1393: pipeline runs are events, and a background run is one when its result ends a turn.
 /// Pure tests read transcripts written here (the shapes are the real ones: origin.kind human / peer / task-notification,
-/// isMeta Stop-hook feedback, entrypoint cli / sdk-cli, tool_result with toolUseResult.backgroundTaskId); the Live tests run
+/// isMeta Stop-hook feedback, tool_result with toolUseResult.backgroundTaskId); the Live tests run
 /// the whole verb (kor capture-check, a real transcript file, the live KorStandards inside a rolled-back transaction).
 /// Covers: the pipeline classifier (virtual_drafter verbs, *_check.py, outcomes, gate lines, "0 FAIL", grep / py_compile
 /// not runs); a background launch is not an event at PostToolUse; turn boundaries (Stop-hook feedback continues the turn,
-/// peers and notifications start one, batched notifications); a `claude -p` turn is never asked; Ian's decisions and the
-/// false ones the dry run found; diagnosis and hypotheticals; a failed test cleared by a later pass; a failure READ in
-/// output, and its re-read in a later turn not asked; a background run recorded once from its notification and output
-/// file; once per turn (the second Stop allows, the loop is impossible); a record in the turn satisfies the ask; the ask
-/// quotes Ian and names this ask's event as the decision's source; a credential in his words never reaches the brain;
-/// commit and turn asks are ONE ask.
-/// Does NOT cover: Claude Code's own Stop continuation (the hook's JSON is asserted, not a live session); the 30-day dry
-/// run (kor capture-check --replay, run by hand: board row 1393's evidence); a SubagentStop (not wired).
+/// peers and notifications start one, batched notifications); a background run recorded once from its notification and output file;
+/// a Stop is silent, whatever the turn held.
+/// Does NOT cover: a SubagentStop (not wired).
 /// </summary>
 public class TurnCaptureTests
 {
@@ -67,14 +61,6 @@ public class TurnCaptureTests
         var p = Path.Combine(Path.GetTempPath(), $"kor-1393-{Guid.NewGuid():N}.jsonl");
         File.WriteAllText(p, string.Join("\n", lines) + "\n");
         return p;
-    }
-
-    private static List<TurnCapture.Reason> Reasons(params string[] lines)
-    {
-        var turns = TurnCapture.Turns(Write(lines));
-        var t = turns[^1];
-        var launches = turns.SelectMany(x => x.Tools).ToDictionary(x => x.Id, x => x);
-        return TurnCapture.Evaluate(t, TurnCapture.ForegroundRuns(t).Concat(TurnCapture.BackgroundRuns(t, launches, _ => null)).ToList());
     }
 
     // ---- part 1: pipeline runs -----------------------------------------------------------------------------------------
@@ -180,23 +166,6 @@ public class TurnCaptureTests
         finally { Directory.Delete(root, true); }
     }
 
-    /// <summary>run / check-plot / promote are asked whatever they are (even with a .py named in the arguments), check only when it
-    /// fails, and a later pass clears no failure of them, check included.</summary>
-    [Fact]
-    public void AKorDrafterOutcomeIsAskedAsVirtualDraftersIs()
-    {
-        ToolClassifier.ToolEvent E(string cmd) => ToolClassifier.Classify(cmd, "done: x", null)!;
-        foreach (var verb in new[] { "run", "check-plot", "promote" }) Assert.True(TurnCapture.IsPipeline(E($"kor-drafter {verb} j.json --note a.py")));
-        Assert.False(TurnCapture.IsPipeline(E("kor-drafter check j.json")));
-        Assert.False(TurnCapture.IsPipeline(E("kor-drafter check")));
-        foreach (var name in new[] { "kor-drafter", "python tools/virtual_drafter.py" })
-        {
-            var r = Reasons(User("Here is the log."), Tool("t1", $"{name} check j.json"), Result("t1", "Exit code 1\npreflight failed", error: true),
-                            Tool("t2", $"{name} check j.json"), Result("t2", "done: ok"), Say("ok."));
-            Assert.Equal("failed-run", Assert.Single(r).Kind);
-        }
-    }
-
     [Fact]
     public void ABackgroundLaunchIsNotAnEventAtPostToolUse()
     {
@@ -220,8 +189,7 @@ public class TurnCaptureTests
         var launches = turns.SelectMany(x => x.Tools).ToDictionary(x => x.Id, x => x);
         var runs = TurnCapture.BackgroundRuns(turns[^1], launches, f => f == @"C:\out\b77.output" ? "== drafting\nSTEP FAILED: drafted set (exit 1) - see run.json" : null);
         var r = Assert.Single(runs);
-        Assert.Equal(("gate", "fail", "b77"), (r.Event.Kind, r.Event.Outcome, r.Note!.TaskId));
-        Assert.Empty(TurnCapture.ForegroundRuns(turns[0]));   // the launch turn ran nothing yet
+        Assert.Equal(("gate", "fail", "b77"), (r.Event.Kind, r.Event.Outcome, r.Note.TaskId));
     }
 
     // review row 364: no exit code is invented - a run stopped from outside (no code in its summary) is no outcome
@@ -283,29 +251,13 @@ public class TurnCaptureTests
         Assert.Equal(new[] { ("a1", 0), ("a2", 2) }, turns[2].Notifications.Select(n => (n.TaskId, n.ExitCode ?? -1)));
     }
 
-    [Fact]
-    public void AClaudeDashPTurnIsNeverAsked() =>
-        Assert.Empty(Reasons(User("You are an independent code reviewer. Don't approve unless ... Never ...", origin: null, entry: "sdk-cli"),
-                             Tool("t1", "dotnet test x.csproj"), Result("t1", "Failed!  - Failed: 2, Passed: 1", error: true),
-                             Say("The root cause was a static.")));
-
     // ---- part 2: what a turn produced ------------------------------------------------------------------------------------
-    [Fact]
-    public void AFailedTestClearedByALaterPassIsNotAsked()
-    {
-        Assert.Empty(Reasons(User("fix it"), Tool("a", "dotnet test x.csproj"), Result("a", "Failed!  - Failed: 1", error: true),
-                             Tool("b", "dotnet test x.csproj"), Result("b", "Passed!  - Failed: 0, Passed: 3"), Say("Fixed a typo.")));
-        var r = Assert.Single(Reasons(User("fix it"), Tool("a", "dotnet build x.csproj"), Result("a", "x.cs(1,1): error CS0103: nope", error: true), Say("It does not build.")));
-        Assert.Equal("failed-run", r.Kind);
-    }
-
     [Fact]
     public void ACommandAHookRefusedIsNoRun()
     {
         const string refused = "PreToolUse:Bash hook error: A dotnet build/test/publish piped without pipefail";
         Assert.True(ToolClassifier.IsHookRefusal(refused));
-        Assert.Empty(Reasons(User("build it"), Tool("a", "dotnet build x.csproj | tail -3"), Result("a", refused, error: true), Say("Re-running.")));
-        // and capture-tool records nothing for it (it was recorded as a failed build before row 1393)
+        // capture-tool records nothing for it (it was recorded as a failed build before row 1393)
         Assert.Null(ClaudeCapture.Tool(ClaudeCapture.Parse(JsonSerializer.Serialize(new
         {
             session_id = "s", cwd = @"C:\x", hook_event_name = "PostToolUseFailure", tool_name = "Bash",
@@ -315,75 +267,14 @@ public class TurnCaptureTests
         Assert.Equal("pass", ToolClassifier.Classify("dotnet build x.csproj -v q; grep foo bar", "    0 Warning(s)\n    0 Error(s)", 1)!.Outcome);
     }
 
-    [Fact]
-    public void AFailureReadInOutputIsAskedOnceNotOnItsReRead()
-    {
-        const string log = "== drafting\nstage_gate: STOPPED at stage 3 of 3 'Revit run'\nDIMTEXT FAIL: 1 finding(s) over 702 dimension values";
-        var turns = TurnCapture.Turns(Write(
-            User("Status?"), Tool("a", "tail -20 work/v5.log"), Result("a", log), Say("It stopped on one finding."),
-            User("and now?"), Tool("b", "grep -n FAIL work/v5.log"), Result("b", log), Say("Same as before.")));
-        var first = TurnCapture.Evaluate(turns[0], TurnCapture.ForegroundRuns(turns[0]));
-        Assert.Equal("failed-gate-seen", Assert.Single(first).Kind);
-        Assert.Empty(TurnCapture.Evaluate(turns[1], TurnCapture.ForegroundRuns(turns[1])));   // history
-        // a grep of the SOURCE is not a failure read
-        Assert.Empty(Reasons(User("where?"), Tool("c", "grep -n GATE tools/v.py"), Result("c", "86:            raise SystemExit(f\"GATE FAILED: {name}\")"), Say("Line 86.")));
-    }
-
-    [Theory]
-    [InlineData("The root cause was the agent targeted net48.", true)]
-    [InlineData("It stopped because the 5'-0\" text touches the tick, which is why the gate failed.", true)]
-    [InlineData("I'll delete them all if they turn out to be old build leftovers.", false)]
-    [InlineData("Clean means the bug is in the reload.", false)]
-    [InlineData("Done: 3 files changed.", false)]
-    // judged false in the dry run (3 Nov): a design or the session's own method, a hedged or absent cause
-    // a design explained with "which is why" IS asked - words cannot tell it from a cause (pass 4 tried: lost ~85 real
-    // diagnoses to save ~40 of these); the session answers it in one line
-    [InlineData("That code runs live for the first time here, which is why it dry-runs before deleting anything.", true)]
-    [InlineData("That's why I ran the hashes.", false)]
-    [InlineData("The root cause is still unknown.", false)]
-    [InlineData("So Kor's APC account now signs in as Islam, which is why bdalerts@ was rejected.", true)]
-    [InlineData("You've hit your monthly spend limit. The root cause was X.", false)]
-    public void ADiagnosisIsACauseNotAHypothetical(string reply, bool asked) => Assert.Equal(asked, TurnCapture.Diagnosis(reply) is not null);
-
     // ---- part 3: Ian's decisions -----------------------------------------------------------------------------------------
-    [Theory]
-    // from the dry run (3 Nov), the real messages
-    [InlineData("Holy fuck - if this thing is hung or is going to take another hour - maybe? - then let's use v4 as the base from which to compare the fixed app.", null, true)]
-    [InlineData("FIXED MEANS IT\"S ALL FUCKING FIXED AND WE DON\"T NEED TO KEEP FUCKING DOING THIS", null, true)]
-    [InlineData("Don't write the dossier until all this is immaculate.", null, true)]
-    [InlineData("yes add the hook", null, true)]
-    [InlineData("Go", null, true)]
-    [InlineData("OK", "Shall I start the rerun?", true)]
-    [InlineData("OK - it's running", "Started.", false)]
-    [InlineData("Other session still running. I don't remember another clusterfuck this bad.", null, false)]
-    [InlineData("Seems like a never ending path to get there", null, false)]
-    [InlineData("Status?", null, false)]
-    [InlineData("What are you asking? I want this done intelligently for once?", null, false)]
-    [InlineData("<pasted_content id=\"1\">Never ship it. Use v2 as the base.</pasted_content>", null, false)]
-    [InlineData("<system-reminder>Don't do X.</system-reminder>", null, false)]
-    [InlineData("Stop patronizing me", null, false)]
-    [InlineData("Don't get off track. What's next", null, false)]
-    [InlineData("NO GUESSING", null, false)]
-    [InlineData("No", "Should I push it now?", true)]
-    [InlineData("Fix the Financials engine faults, then please go ahead", null, true)]
-    [InlineData("We'll use 302N", null, true)]
-    [InlineData("Make the colors KOR palette. Go", null, true)]
-    public void IansDecisionIsWhatHeTypedAndChooses(string message, string? previousReply, bool decided) =>
-        Assert.Equal(decided, TurnCapture.IsDecision(message, previousReply) is not null);
-
-    [Fact]
-    public void APeerRelayingIanIsNotIansDecisionInTheReceiver() =>
-        Assert.DoesNotContain(Reasons(User("Another Claude session sent a message:\n<cross-session-message from=\"x\">OverLORD, from Ian: \"don't run v6 yet\"</cross-session-message>",
-                                           origin: "peer", meta: true, peer: "OverLORD"), Say("Holding v6.")),
-                              r => r.Kind == "ian-decision");
 }
 
 /// <summary>Row 1393, live: the whole Stop verb on a real transcript file, against KorStandards in a rolled-back transaction.</summary>
 [Collection(LiveDb.Name)]
-public class TurnAskLiveTests
+public class BackgroundRunLiveTests
 {
     private static readonly string Module = $"zz-test-1393-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..4]}";
-    private const string Planted = "Vt7#kLm2pQ";   // synthetic, as SecretGuardTests
 
     private static string NewSession() => "zz-1393-" + Guid.NewGuid().ToString("N");
 
@@ -400,127 +291,10 @@ public class TurnAskLiveTests
         return (o.ToString(), e.ToString());
     }
 
-    private static string? Block(string output)
-    {
-        if (output.Trim().Length == 0) return null;
-        using var j = JsonDocument.Parse(output);
-        Assert.Equal("block", j.RootElement.GetProperty("decision").GetString());
-        return j.RootElement.GetProperty("reason").GetString();
-    }
-
-    private static string FailedRunTurn() => TurnCaptureTests.Write(
-        TurnCaptureTests.User("Run the check.", minutesAgo: 1),
-        TurnCaptureTests.Tool("t1", "python -I tools/plot_dim_text_check.py a.pdf"),
-        TurnCaptureTests.Result("t1", "DIMTEXT FAIL: 1 finding(s) over 702 dimension values", error: true),
-        TurnCaptureTests.Say("One dimension touches linework on S2.01."));
+    private static IReadOnlyList<StoredEvent> Events(BrainDb db, string session) => BrainStore.Last(Module, 50, null, db).Where(e => e.Session == session).ToList();
 
     [Fact]
-    public void LiveATurnWithAFailedRunIsAskedOnceAndTheSecondStopAllows()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        var t = FailedRunTurn();
-        var reason = Block(Stop(db, s, t).Out)!;
-        Assert.Contains("record what it found (kor record ...), or say in one line why there is nothing", reason);
-        Assert.Contains("- a failed run: gate fail: plot_dim_text_check.py a.pdf", reason);
-        Assert.EndsWith("\n" + SessionCapture.MethodAsk(s), reason);   // the method: once, last, in an ask that is made anyway
-        Assert.Equal(2, reason.Split("Did you have to work out how").Length);
-        Assert.Equal("", SessionCapture.Reason(Array.Empty<StoredEvent>(), s));   // it makes no ask of its own
-        var ask = Assert.Single(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
-        Assert.Contains("\"failed-run\"", ask.Detail);
-        Assert.Equal("", Stop(db, s, t).Out);                 // asked already in this turn: allowed, whatever else holds
-        Assert.Equal("", Stop(db, s, t, active: true).Out);   // and a continuation Stop is allowed by the same marker
-        Assert.Single(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
-    }
-
-    /// <summary>A continuation Stop (another Stop hook blocked first) is judged: the work after that block was never asked
-    /// before row 1393 (the dry run found failed runs, a migration among them, only in such continuations).</summary>
-    [Fact]
-    public void LiveAContinuationStopIsAskedWhenTheTurnWasNotYet()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        Assert.Contains("- a failed run:", Block(Stop(db, s, FailedRunTurn(), active: true).Out)!);
-        Assert.Equal("", Stop(db, s, FailedRunTurn(), active: true).Out);   // and once only
-    }
-
-    /// <summary>The loop guard that does not depend on reading the turn right: on a continuation, an ask of this session in
-    /// the last 10 minutes allows, even when the turn read looks new (a prompt written after that ask).</summary>
-    [Fact]
-    public void LiveOnAContinuationARecentAskAllowsWhateverTurnWasRead()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        BrainStore.Insert(new BrainEvent(Module, "capture-ask", null, null, "turn: failed-run", "asked", "{}", "test", s), db);
-        var newer = TurnCaptureTests.Write(
-            TurnCaptureTests.User("Run the check.", minutesAgo: -1),   // a prompt timed after that ask: read as a new turn
-            TurnCaptureTests.Tool("t1", "python -I tools/plot_dim_text_check.py a.pdf"),
-            TurnCaptureTests.Result("t1", "DIMTEXT FAIL: 1 finding(s) over 702 dimension values", error: true),
-            TurnCaptureTests.Say("One dimension touches linework."));
-        Assert.Equal("", Stop(db, s, newer, active: true).Out);
-        Assert.Contains("- a failed run:", Block(Stop(db, s, newer, active: false).Out)!);   // not a continuation: a new turn is asked
-    }
-
-    // review row 364: a repeated tool_use id in a turn with a notification must not throw (it would lose the whole Stop check)
-    [Fact]
-    public void LiveARepeatedToolIdDoesNotLoseTheCheck()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        // the notification STARTS the turn; the repeated id and a missing id are tool calls IN it (review row 370: placed
-        // before it, they were the previous turn's and the test could not fail). A swallowed exception in hook mode would
-        // print nothing, so the test asserts the ASK: only a check that ran to the end can name the failed run.
-        var t = TurnCaptureTests.Write(
-            TurnCaptureTests.User(TurnCaptureTests.NoteBlock("bz9", "elsewhere", 0), origin: "task-notification", minutesAgo: 1),
-            TurnCaptureTests.Tool("dup", "python -I tools/plot_dim_text_check.py a.pdf"),
-            TurnCaptureTests.Result("dup", "DIMTEXT FAIL: 1 finding(s) over 702 dimension values", error: true),
-            TurnCaptureTests.Tool("dup", "git status"), TurnCaptureTests.Result("dup", "clean"),
-            TurnCaptureTests.Tool("", "git log -1"),
-            TurnCaptureTests.Say("done"));
-        Assert.Contains("- a failed run: gate fail: plot_dim_text_check.py a.pdf", Block(Stop(db, s, t).Out)!);
-    }
-
-    [Fact]
-    public void LiveARecordInTheTurnSatisfiesTheAsk()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        BrainStore.Insert(new BrainEvent(Module, "record", null, null, "brain.Memory #1 finding x", "recorded", "{}", "test", s), db);
-        Assert.Equal("", Stop(db, s, FailedRunTurn()).Out);
-        Assert.Empty(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
-    }
-
-    [Fact]
-    public void LiveATurnThatProducedNothingIsNotAsked()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        var t = TurnCaptureTests.Write(TurnCaptureTests.User("Status?"), TurnCaptureTests.Tool("a", "git status"), TurnCaptureTests.Result("a", "clean"),
-                                       TurnCaptureTests.Say("Clean tree, nothing running."));
-        Assert.Equal("", Stop(db, s, t).Out);
-        Assert.Empty(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
-    }
-
-    [Fact]
-    public void LiveIansDecisionIsAskedWithHisWordsAndTheAskIsItsSourceAndNoCredentialIsKept()
-    {
-        using var db = BrainDb.OpenRolledBack();
-        var s = NewSession();
-        var t = TurnCaptureTests.Write(TurnCaptureTests.Say("Should I rerun v5, or patch it?", 3),
-                                       TurnCaptureTests.User($"No - let's use v4 as the base. The demo box password is {Planted}"),
-                                       TurnCaptureTests.Say("Using v4 as the base."));
-        var (o, _) = Stop(db, s, t);
-        var reason = Block(o)!;
-        var ask = Assert.Single(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
-        Assert.Contains("- Ian decided: \"No - let's use v4 as the base.", reason);
-        Assert.Contains($"--kind decision --name <short-slug> --says \"Ian: <his words>\" --source run:{ask.Id}", reason);
-        Assert.Contains("let's use v4 as the base", ask.Detail);
-        Assert.DoesNotContain(Planted, ask.Detail);
-        Assert.DoesNotContain(Planted, o);
-    }
-
-    [Fact]
-    public void LiveABackgroundRunIsRecordedOnceWhenItsResultArrives()
+    public void LiveABackgroundRunIsRecordedOnceWhenItsResultArrivesAndTheStopIsSilent()
     {
         using var db = BrainDb.OpenRolledBack();
         var s = NewSession();
@@ -533,37 +307,49 @@ public class TurnAskLiveTests
             TurnCaptureTests.Say("Started.", 30),
             TurnCaptureTests.User(TurnCaptureTests.NoteBlock("bq1", "t1", 1, outFile), origin: "task-notification"),
             TurnCaptureTests.Say("v5 stopped on plan text."));
-        var reason = Block(Stop(db, s, t).Out)!;
-        Assert.Contains("- a failed run: gate fail: virtual_drafter run jobs/x/job.json (background, its result arrived in this turn)", reason);
-        var run = Assert.Single(BrainStore.SessionEventsSince(s, new[] { "gate" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
-        Assert.Equal(("fail", "virtual_drafter run jobs/x/job.json"), (run.Outcome, run.Ref));
+        Assert.Equal(("", ""), Stop(db, s, t));
+        var run = Assert.Single(Events(db, s));
+        Assert.Equal(("gate", "fail", "virtual_drafter run jobs/x/job.json"), (run.Kind, run.Outcome, run.Ref));
         Assert.Contains("\"task\":\"bq1\"", run.Detail);
         Assert.Contains("GATE FAILED: plan text", run.Detail);
-        Assert.Contains($"#{run.Id} gate fail", reason);   // the ask names the run event to cite
-        Stop(db, s, t);                                        // a second Stop in the same turn
-        Assert.Single(BrainStore.SessionEventsSince(s, new[] { "gate" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
+        Assert.Equal(("", ""), Stop(db, s, t, active: true));   // a second Stop in the same turn
+        Assert.Single(Events(db, s));
     }
 
+    // review row 364: a repeated or missing tool_use id in the turn must not lose the run
     [Fact]
-    public void LiveACommitAndATurnFindingAreOneAsk()
+    public void LiveARepeatedToolIdDoesNotLoseTheRun()
     {
         using var db = BrainDb.OpenRolledBack();
         var s = NewSession();
-        var start = BrainStore.Insert(new BrainEvent(Module, "session-start", null, null, "startup", null, "{}", "test", s), db);
-        BrainStore.Insert(new BrainEvent(Module, "commit", "Operations", new string('a', 40), "x.cs", null,
-                                         "{\"message\":\"a fix\",\"files\":[{\"path\":\"x.cs\"}]}", "test", s), db);
-        // the commit is this session's own (SessionCapture.OwnCommits, D9): its transcript ran the git commit in Operations
-        var turn = TurnCaptureTests.Write(
-            TurnCaptureTests.User("Run the check, then commit the fix.", minutesAgo: 1),
+        var t = TurnCaptureTests.Write(
+            TurnCaptureTests.User("Run it."),
+            TurnCaptureTests.Tool("bg", "dotnet test x.csproj", background: true), TurnCaptureTests.Result("bg", "started", backgroundTask: "bz9"),
+            TurnCaptureTests.User(TurnCaptureTests.NoteBlock("bz9", "bg", 0), origin: "task-notification"),
+            TurnCaptureTests.Tool("dup", "git status"), TurnCaptureTests.Result("dup", "clean"),
+            TurnCaptureTests.Tool("dup", "git log -1"), TurnCaptureTests.Tool("", "git log -2"),
+            TurnCaptureTests.Say("done"));
+        Assert.Equal(("", ""), Stop(db, s, t));
+        Assert.Contains("\"task\":\"bz9\"", Assert.Single(Events(db, s)).Detail);
+    }
+
+    /// <summary>What a Stop asked about until 31 Dec (#168665): a failed run, a commit nobody recorded, a decision of Ian's, a cause in the reply.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LiveAStopAsksNothingAndWritesNothing(bool active)
+    {
+        using var db = BrainDb.OpenRolledBack();
+        var s = NewSession();
+        BrainStore.Insert(new BrainEvent(Module, "session-start", null, null, "startup", null, "{}", "test", s), db);
+        BrainStore.Insert(new BrainEvent(Module, "commit", "Operations", new string('a', 40), "x.cs", null, "{\"message\":\"a fix\"}", "test", s), db);
+        var t = TurnCaptureTests.Write(
+            TurnCaptureTests.User("Yes - let's use v4 as the base."),
             TurnCaptureTests.Tool("t1", "python -I tools/plot_dim_text_check.py a.pdf"),
             TurnCaptureTests.Result("t1", "DIMTEXT FAIL: 1 finding(s) over 702 dimension values", error: true),
-            TurnCaptureTests.Tool("t2", "git -C \"C:/VIsual Studio Projects/Operations\" commit -q -m \"a fix\""),
-            TurnCaptureTests.Result("t2", ""),
-            TurnCaptureTests.Say("One dimension touches linework on S2.01."));
-        var reason = Block(Stop(db, s, turn).Out)!;
-        Assert.Contains("- a failed run:", reason);
-        Assert.Contains("1 commit(s) since you last recorded", reason);
-        Assert.Single(BrainStore.SessionEventsSince(s, new[] { "capture-ask" }, DateTimeOffset.UtcNow.AddMinutes(-5), db));
-        Assert.True(start > 0);
+            TurnCaptureTests.Tool("t2", "git -C \"C:/VIsual Studio Projects/Operations\" commit -q -m \"a fix\""), TurnCaptureTests.Result("t2", ""),
+            TurnCaptureTests.Say("The root cause was a missing input file."));
+        Assert.Equal(("", ""), Stop(db, s, t, active, "The root cause was a missing input file."));
+        Assert.Equal(new[] { "commit", "session-start" }, Events(db, s).Select(e => e.Kind).Order());
     }
 }

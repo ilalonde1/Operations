@@ -302,11 +302,11 @@ public sealed class PushBackFreshTests : IDisposable
     [Fact]
     public void TheReaderRunnerSetsTheReviewerFlagInTheChildOnly()
     {
-        var before = Environment.GetEnvironmentVariable(Context.ReadGuard.ReviewerEnv);
+        var before = Environment.GetEnvironmentVariable(PushBack.ReviewerEnv);
         var cmd = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\cmd.exe");
-        var (code, so, _) = PushBack.FreshRun(cmd, new[] { "/c", "echo", "%" + Context.ReadGuard.ReviewerEnv + "%" }, null, _dir, TimeSpan.FromSeconds(20));
+        var (code, so, _) = PushBack.FreshRun(cmd, new[] { "/c", "echo", "%" + PushBack.ReviewerEnv + "%" }, null, _dir, TimeSpan.FromSeconds(20));
         Assert.Equal(0, code);
         Assert.Equal("1", so!.Trim());
-        Assert.Equal(before, Environment.GetEnvironmentVariable(Context.ReadGuard.ReviewerEnv));
+        Assert.Equal(before, Environment.GetEnvironmentVariable(PushBack.ReviewerEnv));
     }
 }

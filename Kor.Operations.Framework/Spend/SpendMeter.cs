@@ -13,8 +13,7 @@ public sealed record SpendCount(DateTimeOffset WeekStart, long Raw, long RawSinc
 
 /// <summary>
 /// G6, the spend line (Framework board row 1559; Ian, 4 Nov: "We MUST learn to be more efficient with token usage. That does
-/// NOT mean we restrict functionality"). One line, seen by every session through <c>kor context</c>'s hooks (every prompt, and
-/// at most once per <see cref="SayEvery"/> in a session's tool calls, so the line does not itself become the cost). WARN ONLY:
+/// NOT mean we restrict functionality"). One line, seen by every session through <c>kor context</c> at every prompt. WARN ONLY:
 /// nothing is ever refused on a percentage (Ian, 4 Nov 09:3x, record #124879). So row 1559's refusal at a cap is not built.
 ///
 /// WHAT IT READS: every *.jsonl under ~/.claude/projects, this PC only; message.usage's input, cache read, cache creation and
@@ -38,8 +37,7 @@ public sealed record SpendCount(DateTimeOffset WeekStart, long Raw, long RawSinc
 /// DOES NOT COVER: other machines and claude.ai, which spend the same allowance; the provider's weighting (raw counts a cache
 /// read like an output token, which the provider does not); usage in a transcript deleted before it was read; a screen reading
 /// nobody recorded (the line then gives raw tokens and says so; a DB that cannot answer is said as that, not as none recorded).
-/// In a hook the DB gets 1 s and the scan 1.5 s, and the whole line 3 s; past that it is left out until the next prompt or ten
-/// minutes on (those count attempts), and G5's text still goes.
+/// In a hook the DB gets 1 s and the scan 1.5 s, and the whole line 3 s; past that it is left out until the next prompt.
 /// Same-class fault it would miss: the provider changes how it counts cache reads mid-week. The raw count goes on looking
 /// right, and only the two slopes, measured on 4 Nov, go wrong. Only a new reading of Ian's screen shows it.
 /// </summary>
@@ -48,7 +46,6 @@ public static class SpendMeter
     public const string ReadingRecord = "usage-screen-reading";
     public const long SteepRawPerPoint = 15_000_000;
     public const long FlatRawPerPoint = 68_000_000;
-    public static readonly TimeSpan SayEvery = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan ScanEvery = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan StaleTemp = TimeSpan.FromMinutes(10);
     public const string Marker = "[kor spend] ";
@@ -276,31 +273,21 @@ public static class SpendMeter
         return new SpendCount(weekStart, raw, since, c.Seen.Count, c.FilesLeft);
     }
 
-    /// <summary>Should a session's tool call try to say the line? Once per <see cref="SayEvery"/> per session, counted from its last
-    /// attempt, by a marker file's time.</summary>
-    public static bool ShouldTry(string cacheDir, string? session, DateTime nowUtc, TimeSpan? every = null)
+    /// <summary>Should a session try now? Once per <paramref name="every"/> per session, counted from its last attempt, by a marker
+    /// file's time (the status line's store).</summary>
+    public static bool ShouldTry(string cacheDir, string? session, DateTime nowUtc, TimeSpan every)
     {
         try
         {
-            var marker = Marker_(cacheDir, session);
-            if (File.Exists(marker) && nowUtc - File.GetLastWriteTimeUtc(marker) < (every ?? SayEvery)) return false;
-            Stamp(cacheDir, session, nowUtc);   // a marker that cannot be written: false, so a failing disk never tries on every call
+            var marker = Path.Combine(cacheDir, "said-" + Regex.Replace(session ?? "none", "[^A-Za-z0-9-]", "_"));
+            if (File.Exists(marker) && nowUtc - File.GetLastWriteTimeUtc(marker) < every) return false;
+            Directory.CreateDirectory(cacheDir);
+            File.WriteAllBytes(marker, Array.Empty<byte>());   // a marker that cannot be written: false, so a failing disk never tries on every call
+            File.SetLastWriteTimeUtc(marker, nowUtc);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
-
-    /// <summary>The session tried to say its line now: the next tool call waits <see cref="SayEvery"/> from here.</summary>
-    public static void Stamp(string cacheDir, string? session, DateTime nowUtc)
-    {
-        Directory.CreateDirectory(cacheDir);
-        var marker = Marker_(cacheDir, session);
-        File.WriteAllBytes(marker, Array.Empty<byte>());
-        File.SetLastWriteTimeUtc(marker, nowUtc);
-    }
-
-    private static string Marker_(string cacheDir, string? session) =>
-        Path.Combine(cacheDir, "said-" + Regex.Replace(session ?? "none", "[^A-Za-z0-9-]", "_"));
 
     public static string DefaultProjectsRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
     public static string DefaultCacheDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KOR", "spend");

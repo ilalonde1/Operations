@@ -12,7 +12,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// K4 (capture-start, capture-check, record, memory) and K5b (issue, check, resolve) - Framework
 /// docs/KNOWLEDGE-IDE-SPEC-K4-K7.md and KNOWLEDGE-IDE-SPEC-K5-K6.md. Every record write goes through RecordStore; every
-/// write of a record also writes a 'record' event, which is the K4 marker capture-check measures from.
+/// write of a record also writes a 'record' event.
 /// </summary>
 public static partial class Program
 {
@@ -28,122 +28,13 @@ public static partial class Program
         return 0;
     }
 
-    /// <summary>
-    /// Stop hook. stop_hook_active with no transcript to read -> allow before ANY database call (a continuation whose turn
-    /// can be read is judged - SessionCapture.Check). Otherwise one unit of work: read the marker and the
-    /// commits, write the capture-ask, commit; only then print the block. Any failure allows (hook mode exits 0 silent).
-    /// </summary>
-    private static int CaptureCheck(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, string hookErrorLog,
-                                    Func<string, BrainDb, (int AgeSeconds, bool NeverSaved)?>? readResumeAge = null)
+    /// <summary>Stop hook: the background runs whose result ended this turn become events (<see cref="SessionCapture.RecordBackgroundRuns"/>).
+    /// In hook mode nothing is printed.</summary>
+    private static int CaptureCheck(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
     {
-        if (o.Get("--replay") is { } replay) return CaptureCheckReplay(replay, o.Get("--since"), output);
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-check reads the Stop JSON on stdin"));
-        // row 1393: a continuation Stop is judged too (SessionCapture.Check) - only with no transcript to read is it allowed
-        // here without a database call
-        if (h.StopHookActive && string.IsNullOrWhiteSpace(h.TranscriptPath))
-        {
-            if (!hook) output.WriteLine("allow: stop_hook_active - no database call");
-            return 0;
-        }
-        // the turn is read ONCE, here (the absence Stop rule that shared it, #150931, is cut: D9, Ian 26 Dec #164098)
-        TurnCapture.Turn? turn = null;
-        try { turn = TurnCapture.LastTurn(h.TranscriptPath); } catch (Exception) { turn = null; }
-        if (turn is not null && h.LastAssistantMessage is { Length: > 0 } last) turn = turn with { FinalReply = last };
-        var d = BrainDb.Use(db, x => SessionCapture.Check(x, h, o.Get("--module"), readTurn: _ => turn, readResumeAge: readResumeAge));
-        if (d.FreshnessError is { } fault) LogHookError(hookErrorLog, o, fault);
-        if (d.Block)
-        {
-            // D9 item (d): the block is one oversight.GuardRefusal row, after the ask is committed; a caller's own brain session
-            // (tests: rolled back) means a test - never logged to the live table. Logging never changes the block.
-            if (db is null)
-                try { BrainDb.Use3s(KorStandardsConnection.Login.Board, b => LogCaptureAsk(b, h, d)); }
-                catch (Exception e) when (e is not OutOfMemoryException) { LogHookError(hookErrorLog, o, e); }
-            output.WriteLine(hook ? SessionCapture.BlockJson(d.Reason!) : $"block (capture-ask brain.Event {d.AskEventId}): {d.Reason}");
-        }
-        else if (!hook) output.WriteLine($"allow: {d.Why}");
-        return 0;
-    }
-
-    /// <summary>The capture-ask block's oversight.GuardRefusal row (Guard <see cref="SessionCapture.GuardName"/>): the rule names
-    /// its brain.Event ask, Matched is the reason's start (masked by LogGuardRefusal). Returns the row id.</summary>
-    internal static int LogCaptureAsk(BrainDb board, ClaudeCapture.HookInput h, SessionCapture.Decision d)
-    {
-        var repo = h.Cwd is not null && Directory.Exists(h.Cwd) && Git.TopLevelFast(h.Cwd) is { } top ? Git.ModuleOf(top) : null;
-        return CheckStore.LogGuardRefusal(board, SessionCapture.GuardName, $"row 1393 capture-ask brain.Event #{d.AskEventId}", h.SessionId, repo,
-                                          d.Reason ?? "");   // ForGuardLog masks, then cuts to 400 (review 7064)
-    }
-
-    /// <summary>
-    /// Row 1393's dry run: <c>kor capture-check --replay &lt;transcript.jsonl | list.txt&gt; [--since 2026-10-04T07:00Z]</c>.
-    /// Every turn of each transcript (a .txt names one transcript per line) through the SAME rules the Stop hook uses
-    /// (<see cref="TurnCapture.Evaluate"/>); "recorded" is read off the turn's own commands (a kor record / kor issue /
-    /// kor_brain.py note that did not fail), because the DB rows of an old turn are not tied to it by time here. One JSON
-    /// line per turn at or after --since, then one summary line. Reads only; writes nothing anywhere. The commit ask is not
-    /// replayed (it is unchanged, and keyed on DB events). Resume freshness is an ESTIMATE from completed non-test save
-    /// results and transcript timestamps, not evidence that a LaneState row exists; live Stop reads only the database.
-    /// </summary>
-    private static int CaptureCheckReplay(string what, string? sinceText, TextWriter output)
-    {
-        var files = what.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
-            ? File.ReadAllLines(what).Select(l => l.Trim()).Where(l => l.Length > 0).ToList()
-            : new List<string> { what };
-        DateTimeOffset? since = sinceText is null ? null : DateTimeOffset.Parse(sinceText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
-        int turns = 0, asked = 0, recorded = 0, unreadable = 0, staleResumes = 0;
-        var byKind = new Dictionary<string, int>();
-        foreach (var f in files)
-        {
-            List<TurnCapture.Turn> all;
-            // a transcript that is not there is unreadable, not "no turns" (review row 364)
-            if (!File.Exists(f)) { unreadable++; output.WriteLine(JsonSerializer.Serialize(new { transcript = f, error = "not found" })); continue; }
-            try { all = TurnCapture.Turns(f); }
-            catch (Exception e) { unreadable++; output.WriteLine(JsonSerializer.Serialize(new { transcript = f, error = e.Message })); continue; }
-            var launches = all.SelectMany(t => t.Tools).GroupBy(t => t.Id).ToDictionary(g => g.Key, g => g.First());
-            var startedAt = all.Select(t => t.Start.At).FirstOrDefault(at => at is not null);
-            DateTimeOffset? lastSavedAt = null;
-            foreach (var whole in all)
-            {
-                var previousSave = lastSavedAt;
-                lastSavedAt = TurnCapture.ReplayResumeSavedAt(whole, previousSave); // keep history before --since too
-                if (since is { } s && (whole.Start.At is null || whole.Start.At < s)) continue;
-                // as the live hook sees it: first at the turn's FIRST Stop (what was done and said up to the first Stop-hook
-                // feedback); if nothing is asked there and another hook blocked, again at the continuation's Stop, over the
-                // whole turn (its replies at both Stops). Asked at most once either way.
-                var t = whole.AtFirstStop();
-                turns++;
-                var runs = TurnCapture.ForegroundRuns(t).Concat(TurnCapture.BackgroundRuns(t, launches)).ToList();
-                var reasons = TurnCapture.Evaluate(t, runs);
-                var rec = TurnCapture.RecordedInTranscript(t);
-                if (reasons.Count == 0 && whole.FirstStopLine is not null)
-                {
-                    t = whole with { FinalReply = (whole.FirstStopReply ?? "") + "\n" + whole.FinalReply };
-                    runs = TurnCapture.ForegroundRuns(t).Concat(TurnCapture.BackgroundRuns(t, launches)).ToList();
-                    reasons = TurnCapture.Evaluate(t, runs);
-                    rec = TurnCapture.RecordedInTranscript(t);
-                }
-                if (rec) recorded++;
-                var asks = reasons.Count > 0 && !rec;
-                var savedAtStop = TurnCapture.ReplayResumeSavedAt(t, previousSave);
-                var resumeFrom = savedAtStop ?? startedAt;
-                var resumeStale = asks && t.EndAt is { } stopAt && resumeFrom is { } from && stopAt - from > SessionCapture.ResumeStaleAfter;
-                if (resumeStale) staleResumes++;
-                if (asks)
-                {
-                    asked++;
-                    foreach (var k in reasons.Select(r => r.Kind).Distinct()) byKind[k] = byKind.GetValueOrDefault(k) + 1;
-                }
-                output.WriteLine(JsonSerializer.Serialize(new
-                {
-                    transcript = f, line = t.Start.Line, end = t.EndLine, at = t.Start.At, origin = t.Start.Origin, peer = t.Start.PeerName, entry = t.Start.Entrypoint,
-                    asks, recorded = rec, resume_stale = resumeStale, resume_clock = "transcript",
-                    // masked like the prompt and reply heads: a replay prints transcript text, never a credential value
-                    reasons = reasons.Select(r => new { kind = r.Kind, line = r.Line, text = SecretGuard.Mask(r.Text) }),
-                    prompt = Head(t.Start.Text, 300), reply = Head(t.FinalReply, 300), runs = runs.Count,
-                }, ReplayJson));
-            }
-        }
-        output.WriteLine($"replay: {files.Count} transcript(s), {unreadable} unreadable; {turns} turn(s){(since is null ? "" : $" since {since:O}")}; " +
-                         $"asked {asked} of {turns}; stale resume {staleResumes} (transcript clock estimate); {recorded} recorded something themselves; by reason (a turn can have several): " +
-                         string.Join(", ", byKind.OrderBy(k => k.Key).Select(k => $"{k.Key} {k.Value}")));
+        var ids = SessionCapture.RecordBackgroundRuns(h, o.Get("--module"), db);
+        if (!hook) output.WriteLine(ids.Count == 0 ? "nothing to record" : $"recorded brain.Event {string.Join(", ", ids)}");
         return 0;
     }
 

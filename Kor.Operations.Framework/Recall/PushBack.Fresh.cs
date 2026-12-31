@@ -241,9 +241,13 @@ THE REPLY:
     /// no usable answer (then the rule fails open).</summary>
     public sealed record FreshAnswer(string? Text, double? CostUsd, long Ms, string? Fault);
 
+    /// <summary>Set to "1" by Framework tools/kor_review.py (no_bash_session_env, FW-RESET M8) in every one-shot reviewer and
+    /// kor_task judge session it starts; the hook inherits it. Such a session has Read, Grep and Glob only.</summary>
+    public const string ReviewerEnv = "KOR_REVIEWER_SESSION";
+
     /// <summary>The reader's process runner: the plan review's <see cref="Reviewer.Run"/> with KOR_REVIEWER_SESSION=1 in the
     /// CHILD's environment only, so the reader's own session never re-enters this rule.</summary>
-    public static readonly Reviewer.RunProcess FreshRun = Reviewer.RunWith(new Dictionary<string, string> { [Context.ReadGuard.ReviewerEnv] = "1" });
+    public static readonly Reviewer.RunProcess FreshRun = Reviewer.RunWith(new Dictionary<string, string> { [ReviewerEnv] = "1" });
 
     /// <summary>One reader call through <paramref name="run"/> (<see cref="FreshRun"/> live; tests pass a stand-in). Never throws.</summary>
     public static FreshAnswer AskReader(string prompt, Reviewer.RunProcess run, TimeSpan deadline, string? cwd = null, string[]? args = null)

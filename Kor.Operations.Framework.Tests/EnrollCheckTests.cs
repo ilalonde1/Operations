@@ -164,41 +164,22 @@ public class EnrollCheckTests
         Assert.All(EnrollCheck.SettingsFindings(RealSettings(), This.Module), f => Assert.Contains("separate kor line(s), one process each", f));
     }
 
-    /// <summary>The real settings carry no kor context hook until install, so the removal theory below never reaches G5's three
-    /// requirements (review row 514). These do, on a file that holds only them: other requirements' findings are not looked at.</summary>
-    private static string ContextSettings(string preMatcher = "*", string module = "M", string pre = "--hook", string prompt = "--hook", bool stop = true)
+    /// <summary>kor context's one hook (row 1474), on a file that holds only it: other requirements' findings are not looked at.</summary>
+    private static List<string> ContextFindings(string arguments) =>
+        EnrollCheck.SettingsFindings("{\"hooks\":{\"UserPromptSubmit\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"kor.exe " + arguments + "\"}]}]}}", "M")
+            .Where(f => f.Contains("row 1474", StringComparison.Ordinal)).ToList();
+
+    [Theory]
+    [InlineData("context --module M --hook", null)]
+    [InlineData("state --module M --hook", "missing UserPromptSubmit")]
+    [InlineData("context --module Other --hook", "names --module Other")]
+    [InlineData("context --module M", "has no --hook")]
+    public void TheContextHookIsOwedAtThePromptAlone(string arguments, string? finding)
     {
-        string Group(string? matcher, string flag) => "{" + (matcher is null ? "" : $"\"matcher\":\"{matcher}\",") +
-            $"\"hooks\":[{{\"type\":\"command\",\"command\":\"kor.exe context --module {module} {flag}\"}}]}}";
-        var stopHook = stop ? "," + "\"Stop\":[" + Group(null, "--hook") + "]" : "";
-        return "{\"hooks\":{\"PreToolUse\":[" + Group(preMatcher, pre) + "],\"UserPromptSubmit\":[" + Group(null, prompt) + "]" + stopHook + "}}";
+        var found = ContextFindings(arguments);
+        if (finding is null) Assert.Empty(found);
+        else Assert.Contains(finding, Assert.Single(found));
     }
-
-    private static List<string> ContextFindings(string settings) =>
-        EnrollCheck.SettingsFindings(settings, "M").Where(f => f.Contains("row 1474", StringComparison.Ordinal)).ToList();
-
-    [Fact]
-    public void G5sThreeHooksPassWhenAllAreWired() => Assert.Empty(ContextFindings(ContextSettings()));
-
-    [Fact]
-    public void AMissingG5HookIsAFinding()
-    {
-        Assert.Contains(ContextFindings(ContextSettings(stop: false)), f => f.StartsWith("missing Stop", StringComparison.Ordinal));
-        var noPrompt = ContextSettings().Replace("kor.exe context --module M --hook\"}]}],\"Stop", "kor.exe state --module M --hook\"}]}],\"Stop");
-        Assert.Contains(ContextFindings(noPrompt), f => f.StartsWith("missing UserPromptSubmit", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void ANarrowedG5MatcherIsAFinding() =>
-        Assert.Contains(ContextFindings(ContextSettings(preMatcher: "Bash")), f => f.Contains("does not cover", StringComparison.Ordinal));
-
-    [Fact]
-    public void AWrongModuleOnG5sHooksIsAFinding() =>
-        Assert.Equal(3, ContextFindings(ContextSettings(module: "Other")).Count(f => f.Contains("names --module Other", StringComparison.Ordinal)));
-
-    [Fact]
-    public void AG5HookWithoutHookFlagIsAFinding() =>
-        Assert.Contains(ContextFindings(ContextSettings(pre: "")), f => f.Contains("has no --hook", StringComparison.Ordinal));
 
     /// <summary>Row 1893 (RESET step 1): the small start drops the records pages at start; kor recall --hook on UserPromptSubmit brings
     /// the matching records at the moment of acting. Without recall, no records pages is a finding; a partial set is one either way.</summary>

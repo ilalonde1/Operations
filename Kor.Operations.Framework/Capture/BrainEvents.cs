@@ -38,26 +38,6 @@ public static class BrainStore
 
     public static bool IsTestState(string? writtenBy) => writtenBy?.EndsWith(TestStateWrittenBy, StringComparison.Ordinal) == true;
 
-    /// <summary>Age on the database's clock of this session's newest real save, or its OLDEST session-start if never
-    /// saved. One read on the caller's connection/transaction, including its uncommitted rows. Neither a test state nor
-    /// compaction is a save; both kor state and kor_brain.py state are. No history returns null.</summary>
-    public static (int AgeSeconds, bool NeverSaved)? ResumeAge(string session, BrainDb db)
-    {
-        using var c = db.Command("""
-            SELECT DATEDIFF(second, COALESCE(s.SavedAt, e.StartedAt), SYSDATETIMEOFFSET()),
-                   CAST(CASE WHEN s.SavedAt IS NULL THEN 1 ELSE 0 END AS bit)
-            FROM (SELECT MAX(WrittenAtUtc) AS SavedAt FROM brain.LaneState
-                  WHERE Session = @s AND WrittenBy NOT LIKE '%' + @test AND WrittenBy NOT LIKE 'compaction %') s
-            CROSS APPLY (SELECT MIN(AtUtc) AS StartedAt FROM brain.Event
-                         WHERE s.SavedAt IS NULL AND Session = @s AND Kind = 'session-start') e
-            WHERE COALESCE(s.SavedAt, e.StartedAt) IS NOT NULL;
-            """);
-        c.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = session;
-        c.Parameters.Add("@test", System.Data.SqlDbType.NVarChar, 100).Value = TestStateWrittenBy;
-        using var r = c.ExecuteReader();
-        return r.Read() ? (r.GetInt32(0), r.GetBoolean(1)) : null;
-    }
-
     /// <summary>THE 16 kinds of 171's CK_Event_Kind (168's 12 + K4's 3 + K5b's check).</summary>
     public static readonly string[] Kinds =
     {
@@ -189,48 +169,6 @@ public static class BrainStore
         Exec(db, $"SELECT {EventColumns} FROM brain.Event WHERE Id = @id",
             cmd => cmd.Parameters.Add("@id", System.Data.SqlDbType.Int).Value = id,
             ReadEvents).SingleOrDefault();
-
-    /// <summary>The newest event of this session with one of the kinds (any module), or null.</summary>
-    public static StoredEvent? NewestOfSession(string session, string[] kinds, BrainDb? db = null) =>
-        Exec(db,
-            $"SELECT TOP (1) {EventColumns} FROM brain.Event WHERE Session = @s AND Kind IN (SELECT value FROM OPENJSON(@k)) ORDER BY Id DESC",
-            cmd =>
-            {
-                cmd.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = session;
-                cmd.Parameters.Add("@k", System.Data.SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(kinds);
-            },
-            ReadEvents).SingleOrDefault();
-
-    /// <summary>
-    /// K4: the commit events after <paramref name="afterId"/> that this session must be asked about - made by this
-    /// session in ANY module (Session = it), or made in its module with no session at all (a human at a terminal). A
-    /// commit by ANOTHER Claude session is that session's to record.
-    /// </summary>
-    public static IReadOnlyList<StoredEvent> CommitsToAsk(string session, string module, int afterId, BrainDb? db = null) =>
-        Exec(db,
-            $"SELECT TOP (50) {EventColumns} FROM brain.Event WHERE Kind = N'commit' AND Id > @after " +
-            "AND (Session = @s OR (Module = @m AND Session IS NULL)) ORDER BY Id",
-            cmd =>
-            {
-                cmd.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = session;
-                cmd.Parameters.Add("@m", System.Data.SqlDbType.NVarChar, 60).Value = module;
-                cmd.Parameters.Add("@after", System.Data.SqlDbType.Int).Value = afterId;
-            },
-            ReadEvents);
-
-    /// <summary>Row 1393: this session's events of these kinds written at or after <paramref name="sinceUtc"/> (the turn's
-    /// start, read off the transcript), oldest first, at most 50.</summary>
-    public static IReadOnlyList<StoredEvent> SessionEventsSince(string session, string[] kinds, DateTimeOffset sinceUtc, BrainDb? db = null) =>
-        Exec(db,
-            $"SELECT TOP (50) {EventColumns} FROM brain.Event WHERE Session = @s AND Kind IN (SELECT value FROM OPENJSON(@k)) " +
-            "AND AtUtc >= @since ORDER BY Id",
-            cmd =>
-            {
-                cmd.Parameters.Add("@s", System.Data.SqlDbType.NVarChar, 64).Value = session;
-                cmd.Parameters.Add("@k", System.Data.SqlDbType.NVarChar, -1).Value = System.Text.Json.JsonSerializer.Serialize(kinds);
-                cmd.Parameters.Add("@since", System.Data.SqlDbType.DateTimeOffset).Value = sinceUtc;
-            },
-            ReadEvents);
 
     /// <summary>Row 1393: has this session already recorded the background task <paramref name="taskId"/>'s run (its
     /// Detail carries "task":"&lt;id&gt;")?</summary>

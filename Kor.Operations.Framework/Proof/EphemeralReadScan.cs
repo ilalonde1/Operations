@@ -38,7 +38,7 @@ public static class EphemeralReadScan
     public static IReadOnlyList<Allow> Allowlist { get; } = Array.AsReadOnly(new[]
     {
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Asked.cs", 3, 1, "support", "claude_asked_guard.py's port (IAN'S PLAN step 6): AskedGuard reads the last three prompts Ian typed from its OWN session's transcript named by the hook payload (ApprovalPrompt.Typed), only when a rule matched; no other session's or machine's state.", "own-session gate (row 2092 item 3)"),
-        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Context.cs", 3, 1, "support", "Context meter reads its OWN session's transcript from the hook payload (line 47) to size that session; no other session's or machine's state.", "context meter (row 2092 item 3, verified 2 Dec)"),
+        new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Context.cs", 3, 1, "support", "Context meter reads its OWN session's transcript from the hook payload to size that session; no other session's or machine's state.", "context meter (row 2092 item 3, verified 2 Dec)"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Enforce.cs", 3, 1, "support", "Takes the hook payload's transcript field only as metadata (subagent detection) and to ingest the session's own typed prompts into brain.Event; the session origin now comes from brain.Event session-start.", "metadata + capture/ingest (row 2092 item 3)"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Recall.cs", 3, 1, "support", "Stop guard reads its own session to check repeated proposals and claims.", "Stop guard"),
         new Allow("Operations", "Kor.Operations.Framework.Cli/Program.Start.cs", 3, 1, "support", "Session start recovers its own latest compact summary before capture finishes.", "compact summary"),
@@ -46,7 +46,6 @@ public static class EphemeralReadScan
         new Allow("Operations", "Kor.Operations.Framework/Capture/ClaudeCapture.cs", 3, 2, "support", "Hook payload parsing supplies the transcript to database capture.", "capture/ingest"),
         new Allow("Operations", "Kor.Operations.Framework/Capture/SessionCapture.cs", 3, 2, "support", "Session capture ingests the ending turn into durable records.", "capture/ingest"),
         new Allow("Operations", "Kor.Operations.Framework/Capture/TurnCapture.cs", 3, 1, "support", "Turn capture ingests the current session's ending assistant turn.", "capture/ingest"),
-        new Allow("Operations", "Kor.Operations.Framework/Context/ContextGuard.cs", 1, 1, "support", "Comment describes path recognition; this hit does not read scratch state.", "lexical false positive"),
         new Allow("Operations", "Kor.Operations.Framework/Recall/BrainRecall.cs", 1, 1, "support", "Search stop-word vocabulary contains both tokens; no file is read.", "lexical false positive"),
         new Allow("Operations", "Kor.Operations.Framework/Spend/SpendMeter.cs", 3, 2, "support", "Spend meter sums transcript usage and documents its local scope.", "spend meter"),
         new Allow("Operations", "Kor.Operations.Framework/Start/ModuleState.cs", 3, 3, "support", "Recognizes imported memory citations and reads the session's compact summary.", "capture/compact summary"),

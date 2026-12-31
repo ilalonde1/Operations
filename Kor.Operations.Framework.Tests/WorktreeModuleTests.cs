@@ -81,22 +81,10 @@ public sealed class WorktreeModuleTests : IClassFixture<WorktreeModuleRepos>
     [InlineData("KOR.Drafter-etabs", "c2ad5988-6082-4890-b0bb-2a69792f929d")]
     [InlineData("KOR.Drafter-wt-selfcheck-core", "dd6412f2")]
     [InlineData("KOR.Drafter-comparison", "cd2499ed-046a-4e0b-9392-a3e8c95f0137")]
-    public void TranscriptCommitAsksNameMainModuleAndWorktreeSource(string folder, string session)
+    public void TranscriptCommitsNameMainModuleAndWorktreeSource(string folder, string session)
     {
         var wt = repos.PathOf(folder);
         var e = GitCapture.Build("post-commit", Array.Empty<string>(), wt, null, null, null, session);
-        var stored = new StoredEvent(1, DateTimeOffset.UtcNow, e.Module, e.Kind, e.Repo, e.Commit, e.Ref,
-            e.Outcome, e.Detail, e.Actor, e.Session);
-        var ask = SessionCapture.Reason(new[] { stored }, session);
-        using var db = BrainDb.OpenRolledBack();
-        var uniqueSession = "zz-worktree-" + Guid.NewGuid().ToString("N");
-        BrainStore.Insert(e with { Session = uniqueSession }, db);
-        var decision = Project(wt, () => SessionCapture.Check(db, Hook(wt, uniqueSession), null, readTurn: _ => null));
-        Assert.True(decision.Block);
-        Assert.Contains("--module KOR.Drafter --kind", decision.Reason);
-        Assert.Equal("KOR.Drafter", BrainStore.EventById(decision.AskEventId!.Value, db)!.Module);
-        Assert.Contains($"--session {session} --module KOR.Drafter --kind", ask);
-        Assert.Contains($"--dir <the {folder} checkout>", ask);
         Assert.Equal("KOR.Drafter", e.Module);
         Assert.Equal(folder, e.Repo);
         Assert.Equal(Git.Run(wt, "rev-parse", "HEAD")!.Trim(), e.Commit);
@@ -228,9 +216,6 @@ public sealed class WorktreeModuleTests : IClassFixture<WorktreeModuleRepos>
 
     [Theory]
     [InlineData("Kor.Operations.Framework.Cli/Program.Enforce.cs", "repo", 2)]   // the live checks' row and AppZipRefusal's
-    [InlineData("Kor.Operations.Framework.Cli/Program.Context.cs", "repo", 2)]
-    [InlineData("Kor.Operations.Framework.Cli/Program.Start.cs", "repo", 1)]
-    [InlineData("Kor.Operations.Framework.Cli/Program.Knowledge.cs", "repo", 1)]   // D9: capture-check's block row (Program.Repeat.cs is cut)
     public void EveryKnownGuardRepoWriterUsesTheSharedResolver(string file, string variable, int sites)
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);

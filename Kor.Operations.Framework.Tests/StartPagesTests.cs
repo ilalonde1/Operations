@@ -14,7 +14,7 @@ namespace Kor.Operations.Framework.Tests;
 /// resume priority, whole-row paging, wired-page warnings, cache isolation and enrollment. No database writes or real
 /// hook changes. Does not prove live SQL selection or installed wiring. Same-class misses: a single board row larger
 /// than a page cannot stay whole at the full width; a missing hook cannot emit the warning tested here. Oversized
-/// newest-ten names are tested, but arbitrarily long module/owner headers are not. The older StartGate cases stay here.
+/// newest-ten names are tested, but arbitrarily long module/owner headers are not.
 /// </summary>
 public class StartPagesTests
 {
@@ -475,23 +475,5 @@ public class StartPagesTests
             Assert.DoesNotContain("START PART NEAR FULL", Cli(cache, boardArgs, board: () => Board(70), hook: false));
         }
         finally { if (Directory.Exists(cache)) Directory.Delete(cache, true); }
-    }
-
-    [Fact]
-    public void ParallelCallsOfOneTurnAreOneRefusal()
-    {
-        var now = new DateTime(2026, 11, 5, 22, 0, 0);
-        Assert.Equal(1, StartGate.NextDenied(0, null, now));
-        Assert.Equal(1, StartGate.NextDenied(1, now, now.AddSeconds(1)));
-        Assert.Equal(2, StartGate.NextDenied(1, now, now + StartGate.SameRefusal));
-    }
-
-    [Fact]
-    public void KorStartGateOffLiftsItForASessionWithNoBash()
-    {
-        Assert.True(StartGate.Lifted(_ => "off"));
-        Assert.True(StartGate.Lifted(_ => "OFF"));
-        Assert.False(StartGate.Lifted(_ => null));
-        Assert.False(StartGate.Lifted(_ => "on"));
     }
 }

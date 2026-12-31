@@ -106,15 +106,10 @@ public class GatesTests
         foreach (var n in new[] { AppZipGuard.GuardName, AskedGuard.GuardName, BashGuard.GuardName })
             Assert.Contains("kor enforce", Of(r, n).Carriers);
         Assert.DoesNotContain(CheckStore.Guard, names);
-        // kor context carries two logged gates
-        foreach (var n in new[] { Context.ContextGuard.GuardName, Context.ReadGuard.GuardName })
-            Assert.Equal(new[] { "PreToolUse[*]" }, Of(r, n).Fires);
-        // capture-check: its own block, logged as 'capture-check' since D9 item (d) (the absence guard it carried is cut, D9);
-        // push-back logs under its constant (D9 W8.3)
-        Assert.DoesNotContain("absence", names);
-        Assert.Contains("kor capture-check", Of(r, Capture.SessionCapture.GuardName).Carriers);
+        // capture-check records and refuses nothing (#168665); push-back logs under its constant (D9 W8.3)
+        Assert.True(Of(r, "kor capture-check").LogsNothing);
         // a logged gate: "logs nothing" only until its first row (GateList: a name with no row ever)
-        Assert.False(Of(Build(new[] { Row(Capture.SessionCapture.GuardName) }), Capture.SessionCapture.GuardName).LogsNothing);
+        Assert.False(Of(Build(new[] { Row(Recall.PushBack.GuardName) }), Recall.PushBack.GuardName).LogsNothing);
         Assert.Equal(new[] { "kor recall --push-back" }, Of(r, Recall.PushBack.GuardName).Carriers);
         Assert.Equal(new[] { "Stop[*]" }, Of(r, Recall.PushBack.GuardName).Fires);
         Assert.DoesNotContain(r.Gates, g => g.Name == "kor recall --push-back");

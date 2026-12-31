@@ -30,6 +30,13 @@ public sealed class MachineLockLiveTests
         WhollyFree(db); Assert.Equal(0, Events(db, session));
     }
 
+    private static StoredEvent Newest(BrainDb db, string session)
+    {
+        using var c = db.Command("SELECT MAX(Id) FROM brain.Event WHERE Session=@s AND Kind=N'gate'");
+        c.Parameters.AddWithValue("@s", session);
+        return BrainStore.EventById((int)c.ExecuteScalar()!, db)!;
+    }
+
     [Fact]
     public void TakeSecondTakeAndFreeShareTheCallerUnitAndLeaveNothing()
     {
@@ -45,7 +52,7 @@ public sealed class MachineLockLiveTests
                 Assert.True(r.Read()); Assert.Equal("test lane", r.GetString(0)); Assert.Equal(session, r.GetString(1));
                 Assert.Equal("test purpose", r.GetString(2)); Assert.False(r.IsDBNull(3)); Assert.Equal("test user", r.GetString(4));
             }
-            var take = BrainStore.NewestOfSession(session, new[] { "gate" }, db)!;
+            var take = Newest(db, session);
             Assert.Equal("machine-take", take.Outcome); Assert.Equal("machine KOR-302N", take.Ref);
             Assert.Equal(1, Events(db, session));
             using (var observer = BrainDb.OpenRead(KorStandardsConnection.Login.Brain, snapshot: true))
@@ -56,7 +63,7 @@ public sealed class MachineLockLiveTests
             Assert.Equal(4, f.Call("Free", "KOR-302N", "wrong", null, false, null, "test user", session).Exit);
             Assert.Equal(0, f.Call("Free", "KOR-302N", "test purpose", null, false, null, "test user", session).Exit);
             WhollyFree(db); Assert.Equal(2, Events(db, session));
-            var freed = BrainStore.NewestOfSession(session, new[] { "gate" }, db)!;
+            var freed = Newest(db, session);
             Assert.Equal("machine-free", freed.Outcome);
             using var detail = JsonDocument.Parse(freed.Detail!);
             Assert.Equal("test lane", detail.RootElement.GetProperty("holder").GetString());
@@ -92,7 +99,7 @@ public sealed class MachineLockLiveTests
             Assert.Equal(0, f.Call("Free", "KOR-302N", null, force ? null : session, force,
                 force ? reason : null, "user", session).Exit);
             WhollyFree(db); Assert.Equal(2, Events(db, session));
-            var freed = BrainStore.NewestOfSession(session, new[] { "gate" }, db)!;
+            var freed = Newest(db, session);
             using var detail = JsonDocument.Parse(freed.Detail!);
             Assert.Equal(force, detail.RootElement.GetProperty("forced").GetBoolean());
             Assert.Equal("original lane", detail.RootElement.GetProperty("holder").GetString());

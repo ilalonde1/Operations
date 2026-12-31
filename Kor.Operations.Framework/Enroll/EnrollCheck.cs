@@ -216,14 +216,14 @@ public static class EnrollCheck
             if (!need.AskedOf(repo)) continue;
             var fit = calls.Where(c => c.Event == need.Event && c.Verb == need.Verb && need.Fits(c)).ToList();
             var key = need.Key;
-            if (fit.Count == 0) { Say($"missing {need.Name} --hook" + (repo?.Owed.FirstOrDefault(o => o.Verb == need.Verb) is { Why: { } why } && need.Event == PreToolEntry.ToolEvent ? $" ({why})" : ""), key); continue; }
+            if (fit.Count == 0) { Say($"missing {need.Name} --hook", key); continue; }
             var hooked = fit.Where(c => c.Has("--hook")).ToList();
             if (hooked.Count == 0) { Say($"{need.Name} has no --hook (a failure would fail the session)", key); continue; }
             var wrong = hooked.Where(c => c.Opt("--module") is { } m && m != module).Select(c => c.Opt("--module")).Distinct().ToList();
             if (wrong.Count > 0) Say($"{need.Name} names --module {string.Join(", ", wrong)}, not {module}", key);
             if (need.MinTimeout is { } min && hooked.All(c => (c.Timeout ?? DefaultHookTimeout) < min))
                 Say($"{need.Name} has a timeout of {hooked.Max(c => c.Timeout ?? DefaultHookTimeout)} s, under {min} s - it reads the " +
-                             "turn from the transcript and asks for the turn's findings (row 1393); a hook cut off by its timeout asks nothing", key);
+                             "turn from the transcript and records its background runs (row 1393); a hook cut off by its timeout records nothing", key);
             var uncovered = (need.Tools ?? Array.Empty<string>()).Where(t => !hooked.Any(c => Covers(c.Matcher, t))).ToList();
             if (uncovered.Count > 0) Say($"{need.Name} does not cover {string.Join(", ", uncovered)}", key);
         }

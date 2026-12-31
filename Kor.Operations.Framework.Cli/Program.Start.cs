@@ -88,10 +88,6 @@ public static partial class Program
         var start = new ModuleState.Start(session, source, transcript);
         if (part is "record" or "all")
         {
-            if (source == "compact" && session is not null)
-            {
-                StartDocs.Rearm(cacheDir, session);   // ... and the start docs (W1/W6)
-            }
             (string, IReadOnlyList<string>) Show(ModuleState s)
             {
                 // the hook's record part is split (board row 1198): STATE NOW and LEGACY MEMORY are their own parts
@@ -203,90 +199,4 @@ public static partial class Program
         else output.WriteLine(string.Join("\n\n", texts));
         return 0;
     }
-
-    /// <summary>
-    /// W1/W6: <c>kor start-docs --doc P [--doc P ...] --hook</c> on PreToolUse, every tool. The rules, what it reads and what it
-    /// does not are <see cref="StartDocs"/>'s header. Relative --doc paths resolve against the hook's cwd. Bad input, a subagent,
-    /// no transcript, KOR_START_GATE=off, a reading tool: allow. Exit 0 always in hook mode; never reads the database, and a
-    /// refusal writes one oversight.GuardRefusal row (<see cref="LogStartRefusal"/>, 3 s cap, a failure never changes the decision).
-    /// </summary>
-    private static int StartDocsVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? board = null,
-                                     string? hookErrorLog = null)
-    {
-        void Say(string text) { if (!hook) output.WriteLine(text); }
-        var docArgs = o.All("--doc");
-        if (docArgs.Count == 0) throw new ArgumentException("start-docs needs --doc <path> (one or more)");
-        if (StartGate.Lifted(Environment.GetEnvironmentVariable)) { Say("allow: KOR_START_GATE=off"); return 0; }
-        var raw = stdin();
-        if (string.IsNullOrWhiteSpace(raw)) { Say("allow: no hook input"); return 0; }
-        string? tool, session, transcript, agent, cwd;
-        try
-        {
-            using var doc = JsonDocument.Parse(raw);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) { Say("allow: the input is not a JSON object"); return 0; }
-            tool = Str(root, "tool_name");
-            session = Str(root, "session_id");
-            transcript = Str(root, "transcript_path");
-            agent = Str(root, "agent_id");
-            cwd = Str(root, "cwd");
-        }
-        catch (JsonException) { Say("allow: the input is not JSON"); return 0; }
-        if (tool is null || session is null || agent is not null || transcript is null || !File.Exists(transcript)) { Say("allow: no session transcript, or a subagent"); return 0; }
-        if (StartDocs.ReadingTools.Contains(tool)) { Say($"allow: {tool} only reads"); return 0; }
-        var cacheDir = o.Get("--cache-dir") ?? StartCache.DefaultDir;
-        var open = StartDocs.OpenMarker(cacheDir, session);
-        if (File.Exists(open)) { Say("allow: this session's start docs are read"); return 0; }
-        // relative docs belong to the PROJECT, not wherever the session has cd'd to (review 2291: a session in a subfolder
-        // would find the doc 'not on disk' and pass without the read); Claude Code sets CLAUDE_PROJECT_DIR for hooks
-        var projectRoot = Environment.GetEnvironmentVariable("CLAUDE_PROJECT_DIR") is { Length: > 0 } pd ? pd : cwd;
-        var docs = docArgs.Select(a => StartDocs.ParseDoc(a, projectRoot)).ToList();
-        var d = StartDocs.Decide(docs, StartDocs.Scan(Whole.WholeTranscript.ReadLines(transcript), docs), p => File.Exists(p) ? File.ReadAllLines(p) : null);
-        var deniedPath = StartDocs.DeniedMarker(cacheDir, session);
-        void Mark(string path, string text)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, text);
-        }
-        if (d.Allow)
-        {
-            Mark(open, d.Reason);
-            Say("allow: " + d.Reason);
-            return 0;
-        }
-        var denied = File.Exists(deniedPath) && int.TryParse(File.ReadAllText(deniedPath), out var n) ? n : 0;
-        if (denied >= StartGate.MaxDenials)
-        {
-            Mark(open, "gave up: " + d.Reason);
-            var text = $"START DOCS GATE OPENED after {denied} refusals WITHOUT the read it asks for: {d.Reason} What those docs hold is NOT read: answer it 'not checked'.";
-            output.WriteLine(hook ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = text } }) : "allow: " + text);
-            return 0;
-        }
-        var lastAt = File.Exists(deniedPath) ? File.GetLastWriteTime(deniedPath) : (DateTime?)null;
-        var next = StartGate.NextDenied(denied, lastAt, DateTime.Now);
-        if (next != denied || lastAt is null) Mark(deniedPath, next.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        output.WriteLine(hook
-            ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PreToolUse", permissionDecision = "deny", permissionDecisionReason = d.Reason } })
-            : "deny: " + d.Reason);
-        if (hook) LogStartRefusal(board, hookErrorLog, o, StartDocs.GuardName, "start docs unread", session, cwd, d.Reason);
-        return 0;
-    }
-
-    /// <summary>
-    /// W7 (Framework handover 19 Nov): a start gate's refusal is one oversight.GuardRefusal row, so a guard row can close citing a
-    /// live refusal. Hook mode only (a by-hand run is a test, not a refusal). The decision stands whether or not it is logged:
-    /// any failure goes to the hook error log. Pattern: Program.Context.cs LogRefusal.
-    /// </summary>
-    private static void LogStartRefusal(BrainDb? board, string? hookErrorLog, Options o, string guard, string rule, string? session,
-                                        string? cwd, string reason)
-    {
-        try
-        {
-            var repo = cwd is not null && Directory.Exists(cwd) && Git.TopLevelFast(cwd) is { } top ? Git.ModuleOf(top) : null;
-            if (board is not null) CheckStore.LogGuardRefusal(board, guard, rule, session, repo, reason);
-            else BrainDb.Use3s(KorStandardsConnection.Login.Board, b => CheckStore.LogGuardRefusal(b, guard, rule, session, repo, reason));
-        }
-        catch (Exception e) { if (hookErrorLog is not null) LogHookError(hookErrorLog, o, e); }
-    }
-
 }

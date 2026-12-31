@@ -185,18 +185,9 @@ public sealed class PushBackHandoverTests : IDisposable
     [Fact]
     public void TheReadersOwnSessionNeverReEnters()
     {
-        Assert.True(Program.FreshSkipped(n => n == Context.ReadGuard.ReviewerEnv ? "1" : null));   // set in the child by PushBack.FreshRun
+        Assert.True(Program.FreshSkipped(n => n == PushBack.ReviewerEnv ? "1" : null));   // set in the child by PushBack.FreshRun
         Assert.True(Program.FreshSkipped(n => n == Program.FreshOffEnv ? "off" : null));
         Assert.False(Program.FreshSkipped(_ => null));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TheContextGuardOrdersTheTextToPaste(bool written)
-    {
-        var said = Context.ContextGuard.StopText(new Context.ContextReading(900_000, "claude-opus-5-6", null, 1), false, "Operations", written, Context.CompactSettings.Off);
-        Assert.Contains("give him the text to paste into the fresh session, whole, in the same message", said);
-        Assert.DoesNotContain("one plain line", said);
-    }
 }

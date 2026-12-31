@@ -11,7 +11,7 @@ namespace Kor.Operations.Framework.Enroll;
 /// entry that runs the repo's per-tool-call kor checks in one process instead of one kor start each. Its arguments are the old
 /// lines themselves, one group per check: <c>--check VERB [the verb's own arguments] --when MATCHER --within SECONDS</c>, e.g.
 /// <c>kor pretool --check enforce --module Framework --when "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit" --within 15
-/// --check start-docs --doc docs/BUILD-PLAN.md --when "*" --within 10 --hook</c>. So each repo keeps its own set of checks, each
+/// --check recall --when "Bash|Write" --within 15 --hook</c>. So each repo keeps its own set of checks, each
 /// check its own matcher (<see cref="Fires"/>, Claude Code's rule), its own arguments and its own time limit.
 /// The checks whose matcher fires run CONCURRENTLY (Claude Code runs matching hooks in parallel, code.claude.com/docs/en/hooks),
 /// each through kor's own dispatcher with the same stdin, so each logs under its own guard name and its own verb in the hook log.
@@ -26,8 +26,8 @@ namespace Kor.Operations.Framework.Enroll;
 /// NOT TOLD TO THE SESSION: a fault that kills the whole process (a stack overflow, out of memory), with nothing left to say it; a
 /// check that faulted or ran over while another came back (logged, as its own hook's was). When the line cannot be read, the input
 /// names no tool, or every fired check ran over its limit, the session is told that no check ran.
-/// OTHER EVENTS (BRIEF-RUN-GATE item 3, 27 Dec): the same entry at Stop (capture-check, context, recall) and at UserPromptSubmit
-/// (context, recall), <c>kor pretool --event Stop --check capture-check --within 30 --check context ... --hook</c>. Those events have no
+/// OTHER EVENTS (BRIEF-RUN-GATE item 3, 27 Dec): the same entry at Stop (capture-check, recall) and at UserPromptSubmit
+/// (context, recall), <c>kor pretool --event Stop --check capture-check --within 30 --check recall ... --hook</c>. Those events have no
 /// matcher in Claude Code, so --when is refused there and every check fires. A Stop block is top-level (decision, reason): any
 /// check's block blocks, every reason kept in check order. A line whose --event is not the event it is wired or called on is refused.
 /// CRASH NOTICE (item 2): the settings line may end in <see cref="Notice"/>, a shell fallback that prints one JSON line when kor
@@ -40,7 +40,7 @@ public static class PreToolEntry
     public const string Verb = "pretool";
 
     /// <summary>The per-tool-call checks this entry may carry: the PreToolUse kor verbs.</summary>
-    public static readonly IReadOnlyList<string> Verbs = new[] { "enforce", "plan-review", "context", "start-docs", "recall" };
+    public static readonly IReadOnlyList<string> Verbs = new[] { "enforce", "plan-review", "recall" };
 
     public const string ToolEvent = "PreToolUse";
 
@@ -48,7 +48,7 @@ public static class PreToolEntry
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> VerbsAt = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
     {
         [ToolEvent] = Verbs,
-        ["Stop"] = new[] { "capture-check", "context", "recall" },
+        ["Stop"] = new[] { "capture-check", "recall" },
         ["UserPromptSubmit"] = new[] { "context", "recall" },
     };
 

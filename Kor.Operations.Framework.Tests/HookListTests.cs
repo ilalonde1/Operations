@@ -6,7 +6,7 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// The one settings list (<see cref="HookList"/>, BRIEF-ONE-SETTINGS item 2). COVERS: the live file of every enrolled repo on this PC is
-/// what the list makes, but for the start-docs KOR.Drafter owes and the plan-review five repos get; a file made from nothing is it too; each kind of difference the
+/// what the list makes, but for the plan-review five repos get; a file made from nothing is it too; each kind of difference the
 /// summary says is compared is a finding that names the line, and the rewrite puts it right and leaves every other line as it was;
 /// Operations' file of before 27 Dec (its cut `repeat` line) fails by name. DOES NOT COVER: that Claude Code runs the lines; what the
 /// summary says is not compared. SAME-CLASS MISS: a fault in the list itself that the live files share.
@@ -54,16 +54,15 @@ public class HookListTests
         if (!File.Exists(Live(module))) return;   // no checkout of it on this PC
         var live = File.ReadAllText(Live(module));
         var findings = EnrollCheck.SettingsFindings(live, module);
-        if (module == "KOR.Drafter") Assert.Contains("kor start-docs", Assert.Single(findings));
         // the five that get plan-review (a change of 27 Dec): a difference until the rewrite is run there, and only that one
-        else if (GetPlanReview.Contains(module) && findings.Count > 0)
+        if (GetPlanReview.Contains(module) && findings.Count > 0)
         {
             Assert.All(findings, f => Assert.True(f.StartsWith("missing PreToolUse") && f.Contains("kor plan-review") || f.StartsWith("PreToolUse kor enforce has the matcher") || f.StartsWith("PreToolUse kor pretool has a time limit of 20 s, the list 25 s"), f));
             Assert.Contains(findings, f => f.StartsWith("missing PreToolUse") && f.Contains("kor plan-review"));
             Assert.Empty(EnrollCheck.SettingsFindings(HookList.Rewrite(live, module, out _), module));
             return;
         }
-        else Assert.Empty(findings);
+        Assert.Empty(findings);
         // the rewrite of a file that is right changes the crash notice at most
         var again = HookList.Rewrite(live, module, out _);
         if (again is null) return;
@@ -78,13 +77,12 @@ public class HookListTests
     public void AFileMadeFromNothingPassesEveryRuleAndIsNotMadeAgain(string module)
     {
         var made = Made(module);
-        var findings = EnrollCheck.SettingsFindings(made, module);
-        Assert.Equal(HookList.RepoOf(module)!.Owed.Length, findings.Count);
+        Assert.Empty(EnrollCheck.SettingsFindings(made, module));
         Assert.Empty(HookList.Notes(EnrollCheck.KorCalls(made).Calls));
         Assert.Null(HookList.Rewrite(made, module, out _));
         // three entries, one process each, and the notice names this repo's own checks
         Assert.Equal(3, EnrollCheck.KorCalls(made).Calls.Where(c => c.Entry is not null).Select(c => c.Entry).Distinct().Count());
-        Assert.Contains("plan-review, context", made);
+        Assert.Contains("enforce, plan-review, recall", made);
     }
 
     [Fact]
@@ -121,10 +119,9 @@ public class HookListTests
     [InlineData("a wider matcher", "PostToolUse kor capture-tool --only sample has the matcher Grep|Glob, the list Grep")]
     [InlineData("another kor", "SessionEnd kor capture-end runs C:/other/kor.exe")]
     [InlineData("the enforce matcher", "PreToolUse kor enforce has the matcher Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|SendMessage")]
-    [InlineData("another doc", "PreToolUse kor start-docs has the arguments")]
     [InlineData("the entry's own limit", "Stop kor pretool has a time limit of 90 s, the list 35 s")]
     [InlineData("the entry's order", "UserPromptSubmit kor pretool runs recall, context, the list's order is context, recall")]
-    [InlineData("a line of its own beside the entry", "Stop kor context is a separate line beside the one entry")]
+    [InlineData("a line of its own beside the entry", "Stop kor capture-check is a separate line beside the one entry")]
     [InlineData("a second entry", "Stop has 2 one-entry lines")]
     [InlineData("the event dropped", "missing PostCompact kor capture-compact")]
     [InlineData("a page dropped", "missing SessionStart kor start --part memory --page 4")]
@@ -153,11 +150,10 @@ public class HookListTests
             case "a wider matcher": root["hooks"]!["PostToolUse"]!.AsArray().First(g => g!["matcher"]!.GetValue<string>() == "Grep")!["matcher"] = "Grep|Glob"; break;
             case "another kor": Say(HookOf(root, "SessionEnd", "capture-end"), HookList.Program, "C:/other/kor.exe"); break;
             case "the enforce matcher": Say(HookOf(root, "PreToolUse", "pretool"), "|NotebookEdit\"", "|NotebookEdit|SendMessage\""); break;
-            case "another doc": Say(HookOf(root, "PreToolUse", "pretool"), "#Five questions", "#Six questions"); break;
             case "the entry's own limit": HookOf(root, "Stop", "pretool")["timeout"] = 90; break;
             case "the entry's order": Say(HookOf(root, "UserPromptSubmit", "pretool"), "--check context --module Operations --within 10 --check recall --within 15", "--check recall --within 15 --check context --module Operations --within 10"); break;
-            case "a line of its own beside the entry": Add("Stop", Line("context --module Operations")); break;
-            case "a second entry": Add("Stop", Line("pretool --event Stop --check context --module Operations --within 10")); break;
+            case "a line of its own beside the entry": Add("Stop", Line("capture-check")); break;
+            case "a second entry": Add("Stop", Line("pretool --event Stop --check capture-check --within 30")); break;
             case "the event dropped": root["hooks"]!.AsObject().Remove("PostCompact"); break;
             case "a page dropped": { var h = HookOf(root, "SessionStart", "--index --page 4"); h.Parent!.AsArray().Remove(h); break; }
             default: throw new ArgumentException(way);
@@ -180,11 +176,10 @@ public class HookListTests
             var root = JsonNode.Parse(Made("KOR.Drafter"))!;
             Say(HookOf(root, "PreToolUse", "pretool"), own, instead);
             var text = root.ToJsonString();
-            Assert.Contains("kor start-docs", Assert.Single(EnrollCheck.SettingsFindings(text, "KOR.Drafter")));   // the one it owes, nothing about the notice
+            Assert.Empty(EnrollCheck.SettingsFindings(text, "KOR.Drafter"));
             Assert.Contains(said, Assert.Single(HookList.Notes(EnrollCheck.KorCalls(text).Calls)));
             Assert.Equal(JsonNode.Parse(Made("KOR.Drafter"))!.ToJsonString(), JsonNode.Parse(HookList.Rewrite(text, "KOR.Drafter", out _)!)!.ToJsonString());
         }
-        Assert.DoesNotContain("start-docs", own);
     }
 
     [Fact]
