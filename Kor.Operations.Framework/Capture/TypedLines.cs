@@ -105,7 +105,8 @@ public static class TypedLines
             return session is not null && ApprovalPrompt.Typed(doc.RootElement, session, now, out var at, out var text, out _) && His(text) is { } his
                 ? new Line(at, session, his) : null;
         }
-        catch (JsonException) { return null; }
+        // InvalidOperationException: valid JSON whose text is not (half of a surrogate pair); that line is skipped, the rest are read
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return null; }
     }
 
     /// <summary>His own words in a typed prompt; null when none are left.</summary>

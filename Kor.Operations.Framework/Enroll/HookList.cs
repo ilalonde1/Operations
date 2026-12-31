@@ -155,7 +155,7 @@ public static class HookList
         // row 1393: it reads the ending turn off the transcript (1.15 s warm on a 789 MB one), so a cold read must not be cut off
         new Hook("Stop kor capture-check", "Stop", "capture-check", Any, All(StopCheckMinTimeout), "", MinTimeout: StopCheckMinTimeout),
         new Hook("Stop kor context (G5 context cliff, row 1474)", "Stop", "context", Any, r => new[] { new Line(null, Module(r), 10) }, ""),
-        new Hook("Stop kor recall --push-back (row 1893, push back on Ian's decisions)", "Stop", "recall", c => c.Has("--push-back"), All(15, "--push-back"), ""),
+        new Hook("Stop kor recall --push-back (row 1893, push back on Ian's decisions)", "Stop", "recall", c => c.Has("--push-back"), All(30, "--push-back"), ""),   // rule 10's two readers share 25 s (PushBack.SaidDeadline)
         new Hook("UserPromptSubmit kor context (G5 context cliff, row 1474)", "UserPromptSubmit", "context", Any, r => new[] { new Line(null, Module(r), 10) }, ""),
         new Hook("UserPromptSubmit kor recall", "UserPromptSubmit", "recall", c => !c.Has("--push-back"), All(15), "", Paired: true),
 

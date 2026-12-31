@@ -150,7 +150,7 @@ public static partial class Program
     private static double? Cost(IReadOnlyList<PushBack.FreshAnswer> answers) => answers.Any(a => a.CostUsd is not null) ? answers.Sum(a => a.CostUsd ?? 0) : null;
 
     /// <summary>A resolver whose database lookups share one time budget: BoardCloseResolver allows each 3 s to connect and 10 s to
-    /// read, up to four in a row, which would outlast the 15 s hook line. A lookup still running when the budget ends is left behind
+    /// read, up to four in a row, which would outlast rule 8's 11 s. A lookup still running when the budget ends is left behind
     /// and reported "could not check"; Commits passes through (the inner resolver has its own git deadlines).</summary>
     internal sealed class SqlBound(BoardClose.IResolver inner, TimeSpan budget) : BoardClose.IResolver
     {

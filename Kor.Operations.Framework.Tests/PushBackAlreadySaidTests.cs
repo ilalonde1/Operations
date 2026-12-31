@@ -90,7 +90,7 @@ public sealed class PushBackAlreadySaidTests : IDisposable
         var r = Judge(first, second);
         Assert.Equal((refused, readers), (r.Verdict.Refuse, r.Readers));
         if (!refused) { Assert.StartsWith(why, r.Verdict.Reason); return; }
-        Assert.StartsWith($"Ian already said this ({Lines[0].At.ToLocalTime():d MMM HH:mm}): '{Quote}'. Act on it, or take the question out.", r.Verdict.Reason);
+        Assert.StartsWith(FormattableString.Invariant($"Ian already said this ({Lines[0].At.ToLocalTime():d MMM HH:mm}): '{Quote}'. Act on it, or take the question out."), r.Verdict.Reason);
         Assert.Equal("RULE 10 already said", PushBack.RuleOf(r.Verdict.Key));
         Assert.Equal(0, Judge(first, second, new HashSet<string> { r.Verdict.Key! }).Readers);   // once
     }
@@ -145,6 +145,19 @@ public sealed class PushBackAlreadySaidTests : IDisposable
         Write("C--VIsual-Studio-Projects-KOR-Drafter-loop-joints", "b", User("From a worktree, joints first.", at.AddMinutes(2)));
         Write("C--VIsual-Studio-Projects-IanBrain", "c", User("A personal line, not for the office.", at));
         Assert.Equal(new[] { His, "And the door tags as well.", "From a worktree, joints first." }, Read().Select(l => l.Text));
+    }
+
+    [Fact]
+    public void ALineWithABrokenCharacterIsSkippedAndTheOthersAreRead()
+    {
+        var at = Now.AddHours(-2);
+        var broken = User("BROKEN and the rest of it.", at).Replace("BROKEN", "\\ud83d");   // half of a surrogate pair: valid JSON, no valid text
+        Write("C--VIsual-Studio-Projects-Framework", "a", User(His, at), broken, User("And the door tags as well.", at.AddMinutes(1)));
+        Write("C--VIsual-Studio-Projects-Operations", "b", User("From the other file.", at.AddMinutes(2)));
+        Assert.Contains("\\ud83d", File.ReadAllText(Path.Combine(_dir, "C--VIsual-Studio-Projects-Framework", "a.jsonl")));
+        var keep = Path.Combine(_dir, "kept", "typed.json");
+        for (var i = 0; i < 2; i++)   // the second time from the kept file
+            Assert.Equal(new[] { His, "And the door tags as well.", "From the other file." }, Read(keep).Select(l => l.Text));
     }
 
     [Fact]

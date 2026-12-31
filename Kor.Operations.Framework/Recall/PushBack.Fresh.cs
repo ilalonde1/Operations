@@ -33,7 +33,7 @@ namespace Kor.Operations.Framework.Recall;
 /// quote him, the push-back's decided set). It answers (a) is every done-claim backed by a tool result in this turn or a cited
 /// pointer that exists; (b) has Ian already decided the question - then the reply must cite his decision, not ask. NO = the
 /// reply is refused ONCE (key "fresh:" + hash) with the reader's one-line reason; YES passes. FAIL OPEN: an error, a timeout
-/// (<see cref="FreshDeadline"/>, under the 15 s Stop hook line) or no verdict lets the reply through, logged.
+/// (<see cref="FreshDeadline"/>, well under the Stop line's 30 s for the recall check) or no verdict lets the reply through, logged.
 /// HOW THE DECIDED SET REACHES THE READER, AND ITS COST: for a reply with a question only, the prompt carries EVERY Office-scope
 /// decision/dead-end record naming Ian (86 on 27 Dec, by Id, each cut to 350 characters, about 30 KB) and then the 12 nearest other
 /// decisions by shared words from the hook's local recall index - shared words alone ranked #132943 156th of 422 on the reply that
@@ -71,7 +71,7 @@ public static partial class PushBack
     /// <summary>The GuardRefusal Guard of a rule-8 refusal (one oversight.GuardRefusal row each).</summary>
     public const string FreshGuardName = "kor-fresh-reader";
 
-    /// <summary>The reader's wall-clock budget: the Stop hook line is 15 s (Framework .claude/settings.json); item 0 measured a
+    /// <summary>The reader's wall-clock budget: it was set when the Stop line gave the recall check 15 s (30 since rule 10); item 0 measured a
     /// one-turn no-tools reader at 5.6-8.8 s on 5 real replies (27 Dec).</summary>
     public static readonly TimeSpan FreshDeadline = TimeSpan.FromSeconds(11);
 

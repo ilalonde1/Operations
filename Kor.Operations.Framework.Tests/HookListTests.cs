@@ -32,6 +32,17 @@ public class HookListTests
         return other;
     }
 
+    /// <summary>Every rule's refusal waits for the already-said readers, so a Stop line that cuts the recall check off sooner loses them all.</summary>
+    [Theory]
+    [MemberData(nameof(Listed))]
+    public void TheStopLineOutlastsTheAlreadySaidReaders(string module)
+    {
+        var stop = EnrollCheck.KorCalls(Made(module)).Calls.Single(c => c.Event == "Stop" && c.Verb == "recall");
+        Assert.Equal(30, stop.Timeout);
+        Assert.True(stop.Timeout >= Recall.PushBack.SaidDeadline.TotalSeconds + 5);
+        Assert.Equal(35, stop.Wire!.EntryTimeout);
+    }
+
     [Fact]
     public void TheListAndTheEnrolledReposAreTheSame() =>
         Assert.Equal(EnrollCheck.Repos.Select(r => r.Module).Order(), HookList.Repos.Select(r => r.Module).Order());
