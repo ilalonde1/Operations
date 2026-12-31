@@ -27,7 +27,11 @@ public sealed record SweepPlaces(string Scratch, string Codex, string Kor, strin
 
 /// <summary>One leftover. <paramref name="Stays"/> null = it goes, else why not. <paramref name="Files"/> = the files of a group
 /// (kor's .old- files of one install). <paramref name="Repo"/> = the repo a worktree belongs to.</summary>
-public sealed record SweepItem(int Kind, string Path, long Bytes, DateTime Newest, string? Stays, IReadOnlyList<string>? Files = null, string? Repo = null);
+public sealed record SweepItem(int Kind, string Path, long Bytes, DateTime Newest, string? Stays, IReadOnlyList<string>? Files = null, string? Repo = null)
+{
+    /// <summary>Judges the same thing again, from the disk as it is now: asked just before it is taken.</summary>
+    internal Func<SweepItem>? Again { get; init; }
+}
 
 /// <summary>
 /// What sessions, helpers and Codex leave on the disk (Ian, 31 Dec 2026), a part of <c>kor capture-end</c>. Four kinds, by age and
@@ -117,6 +121,7 @@ public sealed class Sweep
     {
         var look = Look(dir);
         var files = (owners ?? new()).SelectMany(o => transcripts.GetValueOrDefault(o) ?? new()).ToList();
+        files.ForEach(f => f.Refresh());
         var stays = look.Problem
             ?? (owners is null || files.Count == 0 ? "no transcript says whose it is" : null)
             ?? (owners!.Any(o => _live.Any(l => Same(l.Session, o))) ? "its session is running" : null)
@@ -124,7 +129,7 @@ public sealed class Sweep
             ?? Hands(dir, look, ScratchAge)
             ?? (look.Rollback is { } r ? $"holds a bundle or a rollback ({r})" : null)
             ?? look.Gits.Select(g => Unsaved(g) is { } u ? $"{Path.GetRelativePath(dir, g)}: {u}" : null).FirstOrDefault(u => u is not null);
-        return new SweepItem(1, dir, look.Bytes, look.Newest, stays);
+        return new SweepItem(1, dir, look.Bytes, look.Newest, stays) { Again = () => Scratch(dir, owners, transcripts) };
     }
 
     private IEnumerable<SweepItem> Worktrees()
@@ -137,18 +142,23 @@ public sealed class Sweep
             {
                 var dir = Path.GetFullPath(c.Path);
                 if (!Directory.Exists(dir)) continue;
-                var look = Look(dir);
-                var hands = look.Problem ?? (InsideARepo(dir) ? "inside a repo's own folder" : null)
-                    ?? (Git.RepositoryFiles(dir) is not { } files ? "its .git could not be read" : File.Exists(Path.Combine(files.GitDir, "locked")) ? "locked in git" : null)
-                    ?? Hands(dir, look, CopyAge)
-                    ?? (look.Links > 0 ? "holds a link to another folder" : null);
-                var why = hands ?? Unsaved(dir, worktree: true);
-                yield return new SweepItem(2, dir, look.Bytes, look.Newest, why, Repo: repo);
-                if (hands is null && why is not null)
+                var (tree, handsOff) = Tree(dir, repo);
+                yield return tree;
+                if (!handsOff && tree.Stays is not null)
                     foreach (var b in Inside(dir, d => IsBuild(d, inRepo: true)))
-                        yield return Copy(4, b, null, repo);
+                        yield return Copy(4, b, () => null, repo);
             }
         }
+    }
+
+    private (SweepItem Item, bool HandsOff) Tree(string dir, string repo)
+    {
+        var look = Look(dir);
+        var hands = look.Problem ?? (InsideARepo(dir) ? "inside a repo's own folder" : null)
+            ?? (Git.RepositoryFiles(dir) is not { } files ? "its .git could not be read" : File.Exists(Path.Combine(files.GitDir, "locked")) ? "locked in git" : null)
+            ?? Hands(dir, look, CopyAge)
+            ?? (look.Links > 0 ? "holds a link to another folder" : null);
+        return (new SweepItem(2, dir, look.Bytes, look.Newest, hands ?? Unsaved(dir, worktree: true), Repo: repo) { Again = () => Tree(dir, repo).Item }, hands is not null);
     }
 
     private IEnumerable<SweepItem> Runs()
@@ -158,23 +168,24 @@ public sealed class Sweep
         {
             var look = Look(run);
             var stays = look.Problem ?? (!Answered(run) ? "no answer found, so the run may not be done" : null)
-                ?? (look.Newest > _now - CopyAge ? "written in the last day" : null);
+                ?? Hands(run, look, CopyAge);   // a note that names the run, or a file in it, keeps the whole run
             if (stays is not null) { yield return new SweepItem(3, run, look.Bytes, look.Newest, stays); continue; }
             foreach (var c in Inside(run, d => IsGit(d) || IsSource(d) || IsBuild(d) || IsCache(d) || IsPictures(d)))
             {
-                var unsaved = IsGit(c) ? Unsaved(c) : IsSource(c) ? "a copy of source with no .git: nothing shows its files are saved" : null;
-                yield return Copy(3, c, unsaved, null);
-                if (unsaved is not null)
+                string? NotSaved() => IsGit(c) ? Unsaved(c) : IsSource(c) ? "a copy of source with no .git: nothing shows its files are saved" : null;
+                var copy = Copy(3, c, NotSaved, null);
+                yield return copy;
+                if (copy.Stays is not null && !File.Exists(Path.Combine(c, ".git")))   // a worktree's builds are the worktree part's to judge
                     foreach (var b in Inside(c, d => IsBuild(d, inRepo: IsGit(c)) || !IsGit(c) && IsCache(d)))
-                        yield return Copy(3, b, null, null);
+                        yield return Copy(3, b, () => null, null);
             }
         }
     }
 
-    private SweepItem Copy(int kind, string dir, string? stays, string? repo)
+    private SweepItem Copy(int kind, string dir, Func<string?> notSaved, string? repo)
     {
         var look = Look(dir);
-        return new SweepItem(kind, dir, look.Bytes, look.Newest, look.Problem ?? Hands(dir, look, CopyAge) ?? stays, Repo: repo);
+        return new SweepItem(kind, dir, look.Bytes, look.Newest, look.Problem ?? Hands(dir, look, CopyAge) ?? notSaved(), Repo: repo) { Again = () => Copy(kind, dir, notSaved, repo) };
     }
 
     private IEnumerable<SweepItem> OldFiles()
@@ -257,14 +268,14 @@ public sealed class Sweep
     private static bool IsSource(string d) =>
         new[] { "*.sln", "*.csproj", "Directory.Build.props", ".gitignore", "global.json" }.Any(p => Directory.EnumerateFiles(d, p).Any());
 
-    /// <summary>bin or obj beside its project file, with nothing git tracks in it; elsewhere also a folder of a built program that
-    /// holds no writing at its top.</summary>
+    /// <summary>bin or obj beside its project file, with nothing git tracks in it; elsewhere also a folder of a built program. Never
+    /// one with writing at its top.</summary>
     private static bool IsBuild(string d, bool inRepo = false)
     {
+        if (Directory.EnumerateFiles(d).Any(f => Writing.Contains(Path.GetExtension(f)))) return false;
         var project = IsBuildName(Path.GetFileName(d)) && Directory.EnumerateFiles(Path.GetDirectoryName(d)!, "*.*proj").Any();
         if (inRepo) return project && Run(Path.GetDirectoryName(d)!, "ls-files", "--", Path.GetFileName(d)) is { Ok: true, Stdout.Length: 0 };
-        return project || (Directory.EnumerateFiles(d, "*.deps.json").Any() || IsBuildName(Path.GetFileName(d)) && Directory.EnumerateFiles(d, "*.dll").Any())
-            && !Directory.EnumerateFiles(d).Any(f => Writing.Contains(Path.GetExtension(f)));
+        return project || Directory.EnumerateFiles(d, "*.deps.json").Any() || IsBuildName(Path.GetFileName(d)) && Directory.EnumerateFiles(d, "*.dll").Any();
     }
 
     private static bool IsCache(string d) =>
@@ -428,14 +439,23 @@ public sealed class Sweep
     {
         foreach (var path in i.Files ?? new[] { i.Path })
             if (Refusal(i, path) is { } no) throw new InvalidOperationException(no);
-        if (i.Files is null && Look(i.Path) is var now && (now.Problem is not null || now.Newest > i.Newest)) throw new InvalidOperationException("written since it was listed");
+        if (i.Again is not null)
+        {
+            _live = LiveSessions();
+            _named = NamedText();
+            var now = i.Again();
+            if (now.Stays is not null) throw new InvalidOperationException(now.Stays);
+            if (now.Newest > i.Newest || now.Bytes != i.Bytes) throw new InvalidOperationException("changed since it was listed");
+        }
         Directory.CreateDirectory(_p.Swept);
         var to = Path.Combine(_p.Swept, Guid.NewGuid().ToString("N"));
         if (i.Kind == 2)
         {
             // git's own move and remove, without --force: it refuses a dirty or locked one, and keeps its list right
             Must(Run(i.Repo!, "worktree", "move", i.Path, to), "move");
-            Must(Run(i.Repo!, "worktree", "remove", to), "remove");
+            var removed = Run(i.Repo!, "worktree", "remove", to);
+            if (!removed.Ok) Must(Run(i.Repo!, "worktree", "move", to, i.Path), "remove, nor the move back from " + to);
+            Must(removed, "remove (it is back in its place)");
             return;
         }
         if (i.Files is null) { Directory.Move(i.Path, to); return; }   // fails while a file in it is open
@@ -455,7 +475,7 @@ public sealed class Sweep
         if (!Same(RealPath(full), full)) return $"refused: reached through a link, it lies in {RealPath(full)}";
         var never = _p.Homes.Concat(_p.Never);
         if (InsideARepo(full) || never.Any(n => Under(full, n, orSame: true) || Under(n, full))
-            || _p.Repos.Any(r => Under(Path.Combine(_p.ReposRoot, r), full, orSame: true))) return "refused: a place the sweep never touches";
+            || _p.Repos.Any(r => Under(Path.Combine(_p.ReposRoot, r), full))) return "refused: a place the sweep never touches";
         var place = i.Kind switch
         {
             1 => Under(full, _p.Scratch),
@@ -487,7 +507,8 @@ public sealed class Sweep
     {
         var swept = new DirectoryInfo(_p.Swept);
         if (!swept.Exists || IsLink(swept)) return;
-        foreach (var d in swept.EnumerateDirectories("*", AllThere))
+        // a worktree here (its sweep was killed) goes by git, as the worktree part finds it; never as plain files
+        foreach (var d in swept.EnumerateDirectories("*", AllThere).Where(d => IsLink(d) || !File.Exists(Path.Combine(d.FullName, ".git"))))
             try { Delete(d); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Say($"not yet deleted  {d.FullName}: {e.Message}"); }
     }
@@ -512,7 +533,7 @@ public sealed class Sweep
     /// <summary>The list by kind: totals, then what goes and what stays, largest first, each with its last write.</summary>
     public static string Report(IReadOnlyList<SweepItem> items)
     {
-        var s = new StringBuilder("What the Framework's sessions, helpers and Codex left. The Drafter's part is NOT in it: no list came from the Drafter.\n");
+        var s = new StringBuilder("What sessions, helpers and Codex left. The Drafter's own part (its jobs, work, kor-suite, kor-drawings) is NOT in it: no list came from the Drafter. Worktrees of every KOR repo are, KOR.Drafter's too.\n");
         for (var k = 1; k < Kinds.Length; k++)
         {
             var goes = items.Where(i => i.Kind == k && i.Stays is null).ToList();

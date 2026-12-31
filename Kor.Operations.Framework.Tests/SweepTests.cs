@@ -250,6 +250,7 @@ public sealed class SweepTests : IDisposable
         var cache = Path.Combine(run, "packages"); Write(Path.Combine(cache, "P.1.0", "P.nupkg"));
         var export = Path.Combine(run, "snapshot"); Write(Path.Combine(export, ".gitignore"));
         Write(Path.Combine(export, "App", "App.csproj")); var bin = Path.GetDirectoryName(Write(Path.Combine(export, "App", "obj", "a.dll")))!;
+        words = words.Append(Write(Path.Combine(export, "App", "bin", "what-i-found.md"))).ToArray();
         Age(_p.Codex);
         foreach (var d in new[] { build, pics, cache, bin }) Goes(d);
         Stays(export, "nothing shows its files are saved");
@@ -396,6 +397,48 @@ public sealed class SweepTests : IDisposable
         var never = SweepPlaces.Live().Never;
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         Assert.Equal(new[] { local + @"\KOR\drafter-work", local + @"\Temp\kor-drawings", @"C:\VIsual Studio Projects\KOR.Drafter\work", @"C:\kor-suite" }, never);
+    }
+
+    [Fact]
+    public void WhatChangedAfterTheListingStays()
+    {
+        // the notes are read again before each take: this one names the scratch only from the second reading on
+        var d = Scratch("702", "s1"); var tree = Tree("late");
+        var reads = 0;
+        new Sweep(_p with { OpenRows = () => ++reads == 1 ? "nothing" : "Temp/claude/s/702 and " + tree }).Go(remove: true);
+        Assert.True(Directory.Exists(d) && Directory.Exists(tree));
+        Assert.Contains(File.ReadAllLines(_p.Log), l => l.Contains(" stays ") && l.Contains("702") && l.Contains("named in"));
+        new Sweep(_p).Go(remove: true);
+        Assert.False(Directory.Exists(d) || Directory.Exists(tree));
+    }
+
+    [Fact]
+    public void AWorktreeGitWillNotRemoveIsPutBack()
+    {
+        var tree = Tree("refused");
+        var real = Capture.Git.TestRunner.Value;
+        Capture.Git.TestRunner.Value = (_, _, args) => args.Contains("remove") ? new Capture.Git.Result(1, "", false) { Stderr = "refused" } : null;
+        try { new Sweep(_p).Go(remove: true); } finally { Capture.Git.TestRunner.Value = real; }
+        Assert.True(File.Exists(Path.Combine(tree, "App", "App.csproj")));
+        Assert.Contains("trees/refused", Git(Repo(), "worktree", "list"));
+        Assert.Contains(File.ReadAllLines(_p.Log), l => l.Contains(" stays ") && l.Contains("back in its place"));
+    }
+
+    [Fact]
+    public void ARunNamedInANoteStaysWholeAndItsWorktreesBuildsAreCountedOnce()
+    {
+        var run = Run("named"); Write(Path.Combine(run, "pages", "p.png"));
+        var held = Run("held"); var tree = Path.Combine(held, "wt");
+        Git(Repo(), "worktree", "add", "-q", "--detach", tree);
+        Write(Path.Combine(tree, "App", "bin", "a.dll"));
+        Age(_p.Codex);
+        _rows = "the answer is in KOR/codex/named/ANSWER.txt";
+        Stays(run, "named in");
+        Assert.DoesNotContain(List(), i => i.Path == Path.Combine(run, "pages"));
+        Assert.DoesNotContain(List(), i => i.Path == Path.Combine(tree, "App", "bin"));   // the worktree goes, and its build in it
+        Assert.Single(List(), i => i.Stays is null && i.Path.StartsWith(held));
+        Git(Repo(), "worktree", "lock", tree); Age(_p.Codex);
+        Assert.DoesNotContain(List(), i => i.Stays is null && i.Path.StartsWith(held));
     }
 
     // ---- the verb ---------------------------------------------------------------------------------------------------
