@@ -531,15 +531,19 @@ public static partial class Program
         {
             var dry = o.Get("--dry-run") is not null;
             if (!dry && !Sweep.Live) { output.WriteLine("the sweep is switched off (Sweep.Live): nothing was looked at or removed"); return 0; }
-            var sweep = new Sweep(TestSweepPlaces.Value ?? SweepPlaces.Live());
+            var places = TestSweepPlaces.Value ?? SweepPlaces.Here();
+            var sweep = new Sweep(places);
             output.Write(Sweep.Report(sweep.Go(remove: !dry)));
+            if (!dry && Sweep.NotAllowed(places, Environment.ProcessPath) is { } no) output.WriteLine($"NOTHING WAS REMOVED: {no}.");
             if (sweep.Late) output.WriteLine($"NOT WHOLE: stopped at its limit of {Sweep.Deadline.TotalMinutes:0} minutes.");
             return 0;
         }
         var h = ClaudeCapture.Parse(stdin() ?? throw new ArgumentException("capture-end reads the hook JSON on stdin"));
         var e = ClaudeCapture.End(h, o.Get("--module"));
-        var id = BrainStore.Insert(e, db);
-        if (!hook) output.WriteLine($"recorded brain.Event {id}: {e.Module} {e.Kind}");
+        // a session's end tried on a made-up tree is no session's end: its row is rolled back
+        using var trial = db is null && SweepPlaces.IsMadeUp ? BrainDb.OpenRolledBack() : null;
+        var id = BrainStore.Insert(e, db ?? trial);
+        if (!hook) output.WriteLine($"recorded brain.Event {id}: {e.Module} {e.Kind}{(trial is null ? "" : " (a made-up tree: rolled back)")}");
         // as the recall rebuild is started: only by the installed kor.exe, and without this hook's handles
         if (Sweep.Live && db is null && Environment.ProcessPath is { } exe && string.Equals(Path.GetFileName(exe), "kor.exe", StringComparison.OrdinalIgnoreCase))
             using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "capture-end --sweep --hook") { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden })) { }

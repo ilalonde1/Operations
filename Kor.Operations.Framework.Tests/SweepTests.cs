@@ -8,8 +8,8 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// The sweep of what sessions leave (Ian, 31 Dec 2026), on throwaway folders with real git; never on the live ones.
-/// Covers: each kind taken and kept; every reason to stay; links not followed; a killed sweep finished; the switch off.
-/// Does NOT cover: the detached start from a real SessionEnd; the live board read. SAME-CLASS MISS: a file open in a program that
+/// Covers: each kind taken and kept; every reason to stay; links not followed; a killed sweep finished; the switch off;
+/// who may delete where. Does NOT cover: the detached start from a real SessionEnd; the live board read. SAME-CLASS MISS: a file open in a program that
 /// lets its folder be renamed.
 /// </summary>
 public sealed class SweepTests : IDisposable
@@ -24,7 +24,7 @@ public sealed class SweepTests : IDisposable
         string D(params string[] parts) => Directory.CreateDirectory(Path.Combine(parts.Prepend(_root).ToArray())).FullName;
         _p = new SweepPlaces(D("Temp", "claude"), D("KOR", "codex"), D("inst", "kor"), Path.Combine(_root, "KOR", "swept"), Path.Combine(_root, "KOR", "sweep.log"),
             new[] { D("home", ".claude") }, D("repos"), new[] { "Operations", "KOR.Drafter" },
-            new[] { D("KOR", "drafter-work"), D("Temp", "kor-drawings"), D("repos", "KOR.Drafter", "work"), D("kor-suite") }, () => _rows);
+            new[] { D("KOR", "drafter-work"), D("Temp", "kor-drawings"), D("repos", "KOR.Drafter", "work"), D("kor-suite") }, () => _rows) { Root = _root };
         D("home", ".claude", "sessions");
         D("home", ".claude", "projects", "P");
     }
@@ -439,6 +439,178 @@ public sealed class SweepTests : IDisposable
         Assert.Single(List(), i => i.Stays is null && i.Path.StartsWith(held));
         Git(Repo(), "worktree", "lock", tree); Age(_p.Codex);
         Assert.DoesNotContain(List(), i => i.Stays is null && i.Path.StartsWith(held));
+    }
+
+    /// <summary>The places, with something done just before the second reading of the open rows: after the listing, before the first take.</summary>
+    private SweepPlaces AfterTheListing(Action then)
+    {
+        var reads = 0;
+        return _p with { OpenRows = () => { if (++reads == 2) then(); return _rows; } };
+    }
+
+    [Fact]
+    public void ABuildOrCopyStaysWhenWhatHoldsItIsTakenUpAfterTheListing()
+    {
+        var run = Run("late"); var pages = Path.GetDirectoryName(Write(Path.Combine(run, "pages", "p.png")))!; Age(_p.Codex);
+        new Sweep(AfterTheListing(() => _rows = "the answer is in KOR/codex/late/ANSWER.txt")).Go(remove: true);
+        Assert.True(Directory.Exists(pages));
+        Assert.Contains(File.ReadAllLines(_p.Log), l => l.Contains(" stays ") && l.Contains(pages) && l.Contains("what holds it stays: named in"));
+
+        var tree = Tree("late", d => Write(Path.Combine(d, "new.cs"))); var bin = Path.Combine(tree, "App", "bin");
+        new Sweep(AfterTheListing(() => Git(Repo(), "worktree", "lock", tree))).Go(remove: true);
+        Assert.True(Directory.Exists(bin));
+        Assert.Contains(File.ReadAllLines(_p.Log), l => l.Contains(" stays ") && l.Contains(bin) && l.Contains("what holds it stays: locked"));
+
+        Git(Repo(), "worktree", "unlock", tree); _rows = "nothing";
+        new Sweep(_p).Go(remove: true);
+        Assert.False(Directory.Exists(bin) || Directory.Exists(pages));
+    }
+
+    /// <summary>Sweeps while git's worktree remove does what <paramref name="remove"/> does to the moved folder.</summary>
+    private List<SweepItem> GoWhileRemove(Func<string, Capture.Git.Result?> remove)
+    {
+        var real = Capture.Git.TestRunner.Value;
+        Capture.Git.TestRunner.Value = (_, _, args) => args.Contains("remove") ? remove(args[^1]) : null;
+        try { return new Sweep(_p).Go(remove: true); } finally { Capture.Git.TestRunner.Value = real; }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWorktreeWhoseRemovalStopsPartWayIsNeverPutBackHalfDeleted(bool expired)
+    {
+        var tree = Tree("cut");
+        GoWhileRemove(to =>
+        {
+            if (!Directory.Exists(to)) return null;
+            File.Delete(Path.Combine(to, ".gitignore")); File.Delete(Path.Combine(to, "App", "App.csproj"));
+            return expired ? new Capture.Git.Result(null, null, true) : new Capture.Git.Result(255, "", false) { Stderr = "failed to delete" };
+        });
+        Assert.False(Directory.Exists(tree));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_p.Swept));
+        Assert.DoesNotContain("worktree ", Git(Repo(), "worktree", "list", "--porcelain")[9..]);
+    }
+
+    [Fact]
+    public void WhatIsLeftInSweptIsNamedAndTriedAgain()
+    {
+        Tree("held");
+        FileStream? open = null;
+        try
+        {
+            var items = GoWhileRemove(to => { open ??= new FileStream(Path.Combine(to, "App", "App.csproj"), FileMode.Open, FileAccess.Read, FileShare.Read); return new Capture.Git.Result(null, null, true); });
+            var left = Assert.Single(items, i => i.Kind == 5);
+            Assert.NotNull(left.Stays);
+            Assert.Contains($"{left.Path}: {left.Stays}", Sweep.Report(items));
+            Assert.Contains(File.ReadAllLines(_p.Log), l => l.Contains(" left ") && l.Contains(left.Path) && l.Contains("tried again"));
+            Assert.Contains(List(), i => i.Path == left.Path);
+        }
+        finally { open?.Dispose(); }
+        Assert.DoesNotContain(new Sweep(_p).Go(remove: true), i => i.Kind == 5);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_p.Swept));
+        Assert.DoesNotContain("swept", Git(Repo(), "worktree", "list"));
+    }
+
+    [Fact]
+    public void AWorktreeLeftInSweptGoesOnlyWithoutNewWorkAndOneGitDroppedGoes()
+    {
+        string Swept(string name) { var d = Path.Combine(_p.Swept, name); Directory.CreateDirectory(_p.Swept); Git(Repo(), "worktree", "add", "-q", "--detach", d); return d; }
+        var worked = Swept("worked"); var work = Write(Path.Combine(worked, "new.cs"));
+        var dropped = Swept("dropped"); Directory.Delete(Path.Combine(Repo(), ".git", "worktrees", "dropped"), true);
+        var loose = Write(Path.Combine(_p.Swept, "loose.txt"));
+        var folderGone = Swept("gone"); Directory.Move(folderGone, Path.Combine(_root, "elsewhere"));
+        var items = new Sweep(_p).Go(remove: true);
+        Assert.False(Directory.Exists(dropped) || File.Exists(loose));
+        Assert.DoesNotContain("swept/gone", Git(Repo(), "worktree", "list"));
+        Assert.True(File.Exists(work));
+        Assert.Contains("not committed", Assert.Single(items, i => i.Kind == 5).Stays);
+        Assert.DoesNotContain(items, i => i.Kind != 5 && i.Path.StartsWith(_p.Swept));
+        File.Delete(work);
+        new Sweep(_p).Go(remove: true);
+        Assert.False(Directory.Exists(worked));
+    }
+
+    [Fact]
+    public void AHalfWrittenSessionFileCountsAsRunningAndTheSweepGoesOn()
+    {
+        var its = Scratch("901", "s-half"); var other = Scratch("902", "s-other");
+        var file = Write(Path.Combine(_p.Homes[0], "sessions", "7.json"), "{\"pid\":7,\"sessionId\":\"s-half\",\"cwd\":\"C:\\\\x y\",\"star");
+        new Sweep(_p).Go(remove: true);
+        Assert.True(Directory.Exists(its));
+        Assert.False(Directory.Exists(other));
+        Assert.Contains(File.ReadAllLines(_p.Log), l => l.Contains(its) && l.Contains("its session is running"));
+
+        // nothing in it says whose it is: what any session could be using stays, and what none can goes
+        File.WriteAllText(file, "");
+        string Set(int days) => Write(Path.Combine(_p.Kor, $"kor.exe.old-{DateTime.Now.AddDays(-days):yyyyMMddHHmmss}"));
+        var older = Set(9); Set(5);
+        new Sweep(_p).Go(remove: true);
+        Assert.True(Directory.Exists(its));
+        Assert.False(File.Exists(older));
+
+        // half written only after the listing: the same, at the take
+        File.Delete(file);
+        new Sweep(_p with { OpenRows = () => { File.WriteAllText(file, "{\"pid\""); return _rows; } }).Go(remove: true);
+        Assert.True(Directory.Exists(its));
+        File.Delete(file);
+        new Sweep(_p).Go(remove: true);
+        Assert.False(Directory.Exists(its));
+    }
+
+    // ---- who may delete, and where ----------------------------------------------------------------------------------
+
+    [Fact]
+    public void FromTheRealDiskOnlyTheInstalledKorRemoves()
+    {
+        var live = SweepPlaces.Live();
+        Assert.Null(live.Root);
+        Assert.Null(Sweep.NotAllowed(live, @"C:\KOR-Operations\kor\kor.exe"));
+        foreach (var program in new[] { null, Environment.ProcessPath, @"C:\new-build\kor.exe", @"C:\KOR-Operations\kor\testhost.exe", @"C:\Program Files\dotnet\dotnet.exe" })
+            Assert.Contains("real disk", Sweep.NotAllowed(live, program));
+
+        // this test host, on places that are not said to be made up: listed, and nothing moved, deleted or logged
+        var d = Scratch("951", "s1"); var half = Write(Path.Combine(_p.Swept, "abc", "x.txt"));
+        var items = new Sweep(_p with { Root = null }).Go(remove: true);
+        Assert.Null(Assert.Single(items, i => i.Path == d).Stays);
+        Assert.True(Directory.Exists(d) && File.Exists(half));
+        Assert.False(File.Exists(_p.Log));
+    }
+
+    [Fact]
+    public void AMadeUpTreeIsSweptOnlyWithEveryPlaceUnderItsOneRoot()
+    {
+        var d = Scratch("952", "s1");
+        var outside = Path.Combine(Path.GetTempPath(), "kor-sweep-outside"); var gone = Path.Combine(_root, "not-there");
+        void Refused(SweepPlaces p) { Assert.NotNull(Sweep.NotAllowed(p, @"C:\KOR-Operations\kor\kor.exe")); Assert.NotNull(Sweep.NotAllowed(p, Environment.ProcessPath)); }
+        foreach (var bad in new[] { "", outside, _root, Path.Combine(_root, "..", "x") })
+            foreach (var p in new[] { _p with { Scratch = bad }, _p with { Codex = bad }, _p with { Kor = bad }, _p with { Swept = bad }, _p with { Log = bad }, _p with { ReposRoot = bad }, _p with { Homes = new[] { _p.Homes[0], bad } } })
+                Refused(p);
+        foreach (var p in new[] { _p with { Scratch = gone }, _p with { Codex = gone }, _p with { Kor = gone }, _p with { ReposRoot = gone }, _p with { Homes = new[] { gone } }, _p with { Homes = Array.Empty<string>() },
+                                  _p with { Repos = new[] { @"..\..\x" } }, _p with { Root = gone }, _p with { Root = "" }, _p with { Root = @"C:\" }, _p with { Root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) } })
+            Refused(p);
+        var link = Path.Combine(_root, "linked"); var led = Directory.CreateDirectory(_root + "-outside").FullName;   // an empty folder of our own: Dispose walks into links
+        Junction(link, led);
+        try { Refused(_p with { Codex = link }); } finally { Directory.Delete(link); Directory.Delete(led); }
+        new Sweep(_p with { Codex = gone }).Go(remove: true);
+        Assert.True(Directory.Exists(d));
+
+        var made = SweepPlaces.MadeUp(_root);
+        Assert.Null(Sweep.NotAllowed(made, Environment.ProcessPath));
+        Assert.Equal((_p.Scratch, _p.Codex, _p.Kor, _p.Swept, _p.Log, _p.Homes[0], _p.ReposRoot, _root), (made.Scratch, made.Codex, made.Kor, made.Swept, made.Log, made.Homes[0], made.ReposRoot, made.Root));
+        Assert.Throws<FileNotFoundException>(() => new Sweep(made).Go(remove: true));   // no open-rows.txt: what is needed is not known
+        Assert.True(Directory.Exists(d));
+        Write(Path.Combine(_root, "open-rows.txt"));
+        new Sweep(made).Go(remove: true);
+        Assert.False(Directory.Exists(d));
+    }
+
+    [Fact]
+    public void AWorktreeOutsideTheMadeUpTreeIsRefused()
+    {
+        var tree = Tree("far");
+        var inner = Path.Combine(_root, "inner"); Directory.CreateDirectory(inner);
+        Assert.Contains("outside the made-up tree", new Sweep(_p with { Root = inner }).Refusal(new SweepItem(2, tree, 0, Old, null, Repo: Repo()), tree));
+        Assert.Null(new Sweep(_p).Refusal(new SweepItem(2, tree, 0, Old, null, Repo: Repo()), tree));
     }
 
     // ---- the verb ---------------------------------------------------------------------------------------------------
