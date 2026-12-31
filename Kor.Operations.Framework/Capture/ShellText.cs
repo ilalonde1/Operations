@@ -169,7 +169,7 @@ public static class CommandSegments
         @"\s+(?<flag>-c|-Command|-EncodedCommand|-enc|-e|/c|/k)\s+(?<arg>[\s\S]+)\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    private static readonly Regex ChangeDir = new(@"\A(?:cd|Set-Location|sl|pushd|chdir)(?:\s+-(?:Path|LiteralPath))?\s+(?<d>.+)\z",
+    internal static readonly Regex ChangeDir = new(@"\A(?:cd|Set-Location|sl|pushd|chdir)(?:\s+-(?:Path|LiteralPath))?\s+(?<d>.+)\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly string[] ScriptExt = { ".ps1", ".psm1", ".sh", ".bash", ".cmd", ".bat" };

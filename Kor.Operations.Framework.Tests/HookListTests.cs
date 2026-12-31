@@ -6,7 +6,7 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// The one settings list (<see cref="HookList"/>, BRIEF-ONE-SETTINGS item 2). COVERS: the live file of every enrolled repo on this PC is
-/// what the list makes, but for the plan-review five repos get; a file made from nothing is it too; each kind of difference the
+/// what the list makes, but for plan-review's wider matcher until it is wired there (31 Dec); a file made from nothing is it too; each kind of difference the
 /// summary says is compared is a finding that names the line, and the rewrite puts it right and leaves every other line as it was;
 /// Operations' file of before 27 Dec (its cut `repeat` line) fails by name. DOES NOT COVER: that Claude Code runs the lines; what the
 /// summary says is not compared. SAME-CLASS MISS: a fault in the list itself that the live files share.

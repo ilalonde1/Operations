@@ -174,6 +174,8 @@ public sealed class PlanReviewLeadTests : IDisposable
     [InlineData("S=/c/x; sed -i \"1s/^[^,]*,/$(date '+%d %b'),/\" \"$S/state.md\"")]
     [InlineData("cp docs/a.md \"$(cygpath -u \"$TEMP\")/a.md\"; x=$(git log --format='%h > %s' | head -1)")]
     [InlineData("D=/c/x; cat > $D/b.js <<'E'\nconst D=process.argv[2]\nE\nnode -e 'var D=3'; cat $D/b.js > $D/../run.sh")]
+    [InlineData("sed -n '/=> Foo/p' docs/a.cs; perl -ne 'print if $. > 10' docs/a.md; sed -n '/Set-Content/p' docs/a.md")]
+    [InlineData("git -c core.quotepath=off add docs/a.md; git -c x=y log")]
     [InlineData("sed -n 's/-i/x/p' docs/a.md; sed 's/a/b/' docs/a.md; perl -pe 's/a/i/' docs/a.md")]
     [InlineData("cp docs/a.md /c/x/; H=\"$NOT_SET_HERE/a.md\"; sed -i s/a/b/ \"$H\"")]
     public void WhatWritesNothingInARepoIsNotRefused(string reads)
@@ -277,6 +279,8 @@ public sealed class PlanReviewLeadTests : IDisposable
         Assert.False(Refused("Bash", "git commit -m \"$(cat <<'EOF'\na (b) note\nEOF\n)\" && git log -1", staged: []));
         Assert.True(Refused("Bash", "P='lanes/n.md docs/a.md'; git commit -m x -- $P", staged: []));
         Assert.False(Refused("Bash", "P='lanes/n.md lanes/m.txt'; git commit -m x -- $P", staged: []));
+        Assert.False(Refused("Bash", "git -c user.name=x add lanes/n.md && git -c user.name=x commit -m x", staged: []));
+        Assert.True(Refused("Bash", "git -C \"C:/VIsual Studio Projects/Operations\" -c user.name=x commit -m x", staged: ["docs/a.md"], cwd: @"C:\x"));
         // a redirect and a heredoc's tag are no file names
         Assert.False(Refused("Bash", "git add lanes/n.md && git commit -q -F - <<'E' 2>/dev/null\nnote\nE", staged: []));
         Assert.True(Refused("Bash", "git add -u && git commit -q -F - <<'E'\nnote\nE", staged: []));

@@ -157,7 +157,7 @@ public class EnrollCheckTests
     }
 
     /// <summary>A settings file not yet rewritten since plan-review reads a lead's own changes too (31 Dec): wired by the lead after the install.</summary>
-    internal const string UntilWired = "PreToolUse (Agent|Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor plan-review ";
+    internal const string UntilWired = "PreToolUse (Agent|Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor plan-review does not cover ";
 
     [Fact]
     public void TheRealSettingsPass()

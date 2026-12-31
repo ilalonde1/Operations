@@ -152,15 +152,17 @@ public static class PlanReviewGate
     /// in the commit itself ("*" = not known by name); <paramref name="Only"/> = it names its files, so what else is staged stays out of it.</summary>
     internal sealed record Written(string Path, IReadOnlyList<string>? Added, bool Only = false);
 
-    private static readonly Regex GitCall = new(@"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+)|\s+-c\s+\S+|\s+--no-pager)*\s+(?<v>apply|commit|add|rm|mv|reset|stash|merge|cherry-pick)(?=\s|\z)(?<rest>[\s\S]*)\z", I, Rx);
+    private static readonly Regex GitCall = new(@"\Agit(?:\s+-C\s+(?<c>""[^""]*""|'[^']*'|\S+)|\s+-c\s+(?:""[^""]*""|'[^']*'|\S+)|\s+--no-pager)*\s+(?<v>apply|commit|add|rm|mv|reset|stash|merge|cherry-pick)(?=\s|\z)(?<rest>[\s\S]*)\z", RegexOptions.CultureInvariant, Rx);   // -C is a folder, -c a setting
     private static readonly Regex MayWrite = new(@">|\b(?:sed|perl|tee|cp|mv|apply|commit|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item)\b", I, Rx);
     // git commit's options that take the next word
     private static readonly Regex CommitValue = new(@"\A(?:-[A-Za-z]*[mFCct]|--(?:message|file|author|date|template|reuse-message|reedit-message|fixup|squash|trailer|cleanup))\z", RegexOptions.CultureInvariant, Rx);
+    // -i among the flags, never in the program text
+    private static readonly Regex SedInPlace = new(@"\A(?:-[nErsuz]*i|--in-place(?:=|\z))", RegexOptions.CultureInvariant, Rx);
+    private static readonly Regex PerlInPlace = new(@"\A-[0-9aclnpsStTuUwW]*i", RegexOptions.CultureInvariant, Rx);
     private static readonly Regex Lister = new(@"\A(?:xargs(?:\s+-[InPLsd]\s*\S+|\s+-\S+)*|find\s[\s\S]*?\s-exec(?:dir)?)\s+", RegexOptions.CultureInvariant, Rx);
-    private static readonly Regex ChangeDir = new(@"\A(?:cd|Set-Location|sl|pushd|chdir)(?:\s+-(?:Path|LiteralPath))?\s+(?<d>.+?)\s*\z", I | RegexOptions.Singleline, Rx);
 
     /// <summary>
-    /// The paths a command writes in the plain forms (as <see cref="BashGuard.WriteMarker"/> has them): sed -i, perl -i, a
+    /// The paths a command writes in the plain forms (those of BashGuard's WriteMarker, and perl -i and tee): sed -i, perl -i, a
     /// redirect, tee, Set-Content, Add-Content, Out-File, Copy-Item, Move-Item, cp, mv, git apply; and git commit. Only what the shell would
     /// run: a mention in quotes, a comment and a heredoc's body are none. The folder follows each cd; a variable is read by <see cref="Named"/>.
     /// A path that cannot be read is left out; sed -i and perl -i given their files by xargs or find count for the folder they run in.
@@ -216,7 +218,7 @@ public static class PlanReviewGate
             }
 
             var head = BashGuard.Head(command[piece.Start..first]);
-            if (ChangeDir.Match(head) is { Success: true } cd)
+            if (CommandSegments.ChangeDir.Match(head) is { Success: true } cd)
             {
                 dir = BashGuard.Words(cd.Groups["d"].Value, shell).FirstOrDefault(w => w != "--") is { } to ? At(to, dir) : dir;
                 continue;
@@ -263,7 +265,7 @@ public static class PlanReviewGate
             var plain = args.Where(w => !w.StartsWith('-') && w is not ("{}" or ";" or "+")).ToList();
             switch (program)
             {
-                case "sed" or "perl" when args.Any(w => w == "--in-place" || w.StartsWith("--in-place=", StringComparison.Ordinal) || BashGuard.WriteMarker.IsMatch(program + " " + w)):
+                case "sed" or "perl" when args.Any(w => (program == "sed" ? SedInPlace : PerlInPlace).IsMatch(w)):
                 {
                     // the program text: after each flag that ends in e (or sed's f), else sed's first plain word
                     var files = args.Where((w, k) => !w.StartsWith('-') && !(k > 0 && Regex.IsMatch(args[k - 1], program == "sed" ? @"\A-\w*[ef]\z" : @"\A-(?![MmI])\w*[eE]\z", RegexOptions.None, Rx))).ToList();
@@ -345,7 +347,7 @@ public static class PlanReviewGate
     /// <summary>The facts as they are now: git for the checkout, the session's review ledger, the transcript's end.</summary>
     public static readonly Facts Live = new(Checkout, Ignored, ReviewStore.PassedIn, LastTyped,
         root => Git.Exec(root, TimeSpan.FromSeconds(5), "-c", "core.quotepath=off", "diff", "--cached", "--name-only") is { Ok: true } r
-            ? r.Stdout!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null);
+            ? r.Stdout!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : throw new IOException($"git could not say what is staged in {root}"));
 
     internal static string? Checkout(string path)
     {
@@ -360,9 +362,13 @@ public static class PlanReviewGate
         return Path.GetRelativePath(root, path).Split('\\')[0].Equals(".git", StringComparison.OrdinalIgnoreCase) ? null : root;
     }
 
-    internal static IReadOnlySet<string> Ignored(string root, IReadOnlyList<string> rels) => rels.Count == 0 ? new HashSet<string>()
-        : (Git.ExecInput(root, TimeSpan.FromSeconds(5), string.Join('\0', rels) + '\0', "check-ignore", "-z", "--stdin").Stdout ?? "")
-            .Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    internal static IReadOnlySet<string> Ignored(string root, IReadOnlyList<string> rels)
+    {
+        if (rels.Count == 0) return new HashSet<string>();
+        var r = Git.ExecInput(root, TimeSpan.FromSeconds(5), string.Join('\0', rels) + '\0', "check-ignore", "-z", "--stdin");
+        if (r.ExitCode is not (0 or 1)) throw new IOException($"git could not say what is ignored in {root}");   // 1 = none of them
+        return (r.Stdout ?? "").Split('\0', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>Null = he typed nothing in this session. A transcript that is not there, or none of his messages in the part that is read
     /// (its last 32 MB), throws: the hook then allows the call and says that it could not look.</summary>
