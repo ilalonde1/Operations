@@ -209,7 +209,6 @@ public sealed class PushBackFreshTests : IDisposable
         public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => shas.ToDictionary(s => s.Sha, _ => true);
         public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => ids.ToDictionary(i => i, _ => new BoardClose.RecordState(true, null));
         public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => ids.Where(rows.Contains).ToHashSet();
-        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> r) => r.ToDictionary(i => i, _ => (string?)null);
     }
 
     [Fact]
@@ -235,7 +234,6 @@ public sealed class PushBackFreshTests : IDisposable
         public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => shas.ToDictionary(s => s.Sha, _ => true);
         public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => After(ids.ToDictionary(i => i, i => new BoardClose.RecordState(i != 101, null)));
         public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => After(ids.ToHashSet());
-        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> r) => After(r.ToDictionary(i => i, _ => (string?)null));
     }
 
     [Fact]

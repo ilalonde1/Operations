@@ -5,7 +5,7 @@ namespace Kor.Operations.Framework.Board;
 
 /// <summary>
 /// Appends one line, preserving existing Evidence, and checks that exactly one board row changed, on the caller's unit.
-/// And the board's read-only SELECT (<see cref="ReadBoard"/>). Does not change State or decide who may report. Same-class miss: false evidence supplied by a caller is still stored.
+/// And a SELECT's rows (<see cref="ReadRows"/>). Does not change State or decide who may report. Same-class miss: false evidence supplied by a caller is still stored.
 /// </summary>
 public static class BoardEvidenceStore
 {
@@ -30,17 +30,7 @@ public static class BoardEvidenceStore
             throw new InvalidOperationException($"board row {row} Evidence was not updated (expected exactly one row)");
     }
 
-    /// <summary>Rows of a SELECT against the board: each row a column -> value map (Id an int, text a string, NULL null).</summary>
-    public delegate IReadOnlyList<IReadOnlyDictionary<string, object?>> BoardReader(string select);
-
-    /// <summary>The live board reader: the SELECT in a read-only unit of work (rolled back) as the Board login, 3 s to connect.</summary>
-    public static IReadOnlyList<IReadOnlyDictionary<string, object?>> ReadBoard(string select)
-    {
-        using var db = BrainDb.OpenRead(KorStandardsConnection.Login.Board, snapshot: false, connectTimeoutSeconds: 3);
-        return ReadRows(db, select);
-    }
-
-    /// <summary>The SELECT's rows on an open connection (its transaction: a test's rolled-back rows are seen).</summary>
+    /// <summary>The SELECT's rows on an open connection (its transaction: a test's rolled-back rows are seen): each row a column -> value map (NULL null).</summary>
     public static IReadOnlyList<IReadOnlyDictionary<string, object?>> ReadRows(BrainDb db, string select, int commandTimeoutSeconds = 10)
     {
         using var c = db.Command(select, commandTimeoutSeconds);

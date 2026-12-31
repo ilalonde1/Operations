@@ -71,7 +71,7 @@ public static partial class Program
                 "resolve" => Resolve(o, output, db),
                 "start" => StartVerb(o, stdin, output, hook, db, hookErrorLog),
                 "enforce" => EnforceVerb(o, stdin, output, hook, db, board, hookErrorLog),
-                "plan-review" => PlanReviewVerb(o, stdin, output, error, hook, board, hookErrorLog),
+                "plan-review" => PlanReviewVerb(o, stdin, output, hook, board, hookErrorLog),
                 "approval" => ApprovalVerb(o, output, error, db),
                 "check-add" => CheckAdd(o, output, db),
                 "check-retire" => CheckRetire(o, output, db),

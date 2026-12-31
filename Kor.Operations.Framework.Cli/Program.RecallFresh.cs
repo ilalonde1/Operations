@@ -169,7 +169,6 @@ public static partial class Program
         public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => inner.Commits(shas);
         public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => Within(() => inner.Records(ids));
         public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => Within(() => inner.Existing(kind, ids));
-        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> rows) => Within(() => inner.StoredEvidence(rows));
     }
 
     /// <param name="Rules">the one-question rules that judge this reply.</param>

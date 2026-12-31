@@ -109,7 +109,6 @@ public sealed class PushBackHandoverTests : IDisposable
         public IReadOnlyDictionary<string, bool> Commits(IReadOnlyList<(string Sha, string? Repo)> shas) => shas.ToDictionary(s => s.Sha, _ => true);
         public IReadOnlyDictionary<int, BoardClose.RecordState> Records(IReadOnlyList<int> ids) => ids.ToDictionary(i => i, _ => new BoardClose.RecordState(true, null));
         public IReadOnlySet<int> Existing(BoardClose.Kind kind, IReadOnlyList<int> ids) => ids.ToHashSet();
-        public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> r) => r.ToDictionary(i => i, _ => (string?)null);
     }
 
     /// <summary>One run of the hook's rules 8 and 9: its output, its log, and the prompts each reader got.</summary>

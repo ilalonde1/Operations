@@ -20,7 +20,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--machine", "--holder", "--purpose", "--wait-seconds",
         "--input", "--owed-row", "--card", "--id", "--superseded-by",   // kor jobs (row 1793)
         "--judged",                                                      // kor recall --replay --logged (row 9680)
-        "--role", "--only",                                              // kor plan-review (IAN'S PLAN step 6)
+        "--only",                                                        // kor enforce, kor capture-tool
         "--emit-bash-replay",                       // kor enforce bash guard replay (IAN'S PLAN step 6)
         "--now",                                                         // a replay clock
         "--out",                                    // kor pretool --replay

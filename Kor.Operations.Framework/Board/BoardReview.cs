@@ -13,7 +13,7 @@ public static class BoardReview
     private static readonly UTF8Encoding Utf8 = new(false, true);
     // VERDICT's optional bold, period, dash explanation and CR before $. Python re.IGNORECASE also folds
     // dotted/dotless I into ASCII I, unlike .NET CultureInvariant; spell out that one differing letter.
-    private static readonly Regex Verdict = new(
+    public static readonly Regex Verdict = new(
         @"^[ \t]*(?:\*\*)?VERD[Iiİı]CT:[ \t]*(GO|CHANGE)\.?(?:\*\*)?(?:[ \t]*[-–—][^\r\n]*?)?(?:\*\*)?\.?[ \t]*\r?$",
         RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant);
 

@@ -11,9 +11,8 @@ namespace Kor.Operations.Framework.PlanReview;
 /// review: a fresh <c>claude -p</c> session with no context and read-only tools (Read, Grep, Glob; max 12 turns), given
 /// the text, a <c>kor recall</c> of the nearest records and the guard's own bounded prior-art search (git grep over the 7
 /// KOR repos' tracked files, 20 s per repo), answers (1) what already exists, (2) the cheapest way, (3) what is wrong,
-/// (4) VERDICT: GO or VERDICT: CHANGE. Stored as &lt;sha&gt;.txt in the review store. ONE REVIEW PER TARGET PER SESSION
-/// (row 2138): a second review of the same target in the same session is refused (exit 4) naming accept. A GO whose
-/// SEARCH line says NOT DONE is settled to CHANGE (<see cref="Settle"/>). Exit: 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed.
+/// (4) VERDICT: GO or VERDICT: CHANGE. Stored as &lt;sha&gt;.txt in the review store. A target may be reviewed again. A GO whose
+/// SEARCH line says NOT DONE is settled to CHANGE (<see cref="Settle"/>). Exit: 0 GO, 3 CHANGE, 2 no verdict.
 /// accept: certifies the exact reviewed text, or edited text at a target this session reviewed, with a reason of at least
 /// 8 words (appends "VERDICT: GO"). DOES NOT COVER: a review in another session; a path renamed between reviews; a path
 /// reused for a DIFFERENT brief (accepted on a reason alone); a cost line that is false.
@@ -21,6 +20,8 @@ namespace Kor.Operations.Framework.PlanReview;
 /// whole where a part is wrong. DOES NOT: see work done without a brief, or a repo with no kor plan-review line (<see cref="Enroll.HookList"/> says which have one).
 /// LOOP (29 Dec, Ian "YES!!!"; Framework docs/THE-LOOP.md) is another: a plan that changes how a program reads, measures or judges, to cure a kind of mistake,
 /// names its score, pass mark, job set aside and outside check, or why the loop does not fit. DOES NOT: check that the score was run, or that the job stayed unopened.
+/// ANSWERED, STOP and RUN (31 Dec, Ian #168665) are the questions that took the place of the refusals cut that day: brief boundaries, FIX ONCE,
+/// FRESH HELPER, WHOLE CHECK FIRST, PRODUCT RUN lines and the plan step.
 /// </summary>
 public static class Reviewer
 {
@@ -81,6 +82,9 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     without them when it says in one line why the loop does not fit: a typo, a crash with one cause, or a mend whose tests come
     from a finished review, which it names. Never ask this of a text that only reads, counts, looks, runs, installs, moves or
     writes documents, nor of a new feature that cures no mistake;
+    ANSWERED: has a saved result or an earlier run already done this work or answered its question? Then CHANGE, naming it;
+    STOP: are its cost, scope and done-when clear enough to stop on? CHANGE only if a helper could not tell when to stop;
+    RUN: does each product run it orders (Revit, ETABS, SAFE) prove something nothing cheaper does? If not, CHANGE, naming that;
 (4) the last line exactly 'VERDICT: GO' if it is sound enough to act on (list smaller improvements above as NOTES - they
 do not block), or 'VERDICT: CHANGE - <the change>' ONLY for a fault that would duplicate existing work, waste a run, ship a
 fault or break one of the owner's recorded decisions. Do not withhold GO for refinements: an endless CHANGE costs more than
@@ -190,12 +194,11 @@ THE TEXT:
         if (place.Length == 0) place = "the place was not named";
         return output.TrimEnd() + $"\n\nSETTLED BY THE GUARD: the answer says 'SEARCH: NOT DONE - {place}' about its own search, so absence of existing " +
                $"work is unproven.\nVERDICT: CHANGE - finish the search for existing work ({place}), then " +
-               "kor plan-review accept <path> --because \"<what was changed, in at least 8 words>\"; a second review of the same target " +
-               "in the same session is refused when CLAUDE_CODE_SESSION_ID is set\n";
+               "kor plan-review accept <path> --because \"<what was changed, in at least 8 words>\"\n";
     }
 
     public static string? LastVerdict(string output) =>
-        ReviewRules.Verdict.Matches(output) is { Count: > 0 } m ? m[^1].Groups[1].Value.ToUpperInvariant() : null;
+        Board.BoardReview.Verdict.Matches(output) is { Count: > 0 } m ? m[^1].Groups[1].Value.ToUpperInvariant() : null;
 
     /// <summary>The claude to start: npm's claude.exe under %APPDATA% (never claude.cmd: cmd.exe cuts a multi-line argument),
     /// else claude on PATH.</summary>
@@ -212,23 +215,11 @@ THE TEXT:
     public static readonly string[] ReviewerArgs = { "-p", "--disallowedTools", "Bash,Edit,Write,Agent,WebFetch,WebSearch,NotebookEdit",
         "--allowedTools", "Read", "Grep", "Glob", "--add-dir", SearchRoot, "--permission-mode", "dontAsk", "--max-turns", "12" };
 
-    /// <summary>review(): exit 0 GO, 3 CHANGE, 2 no verdict, 4 already reviewed in this session; a board close's file is
-    /// <see cref="CloseReview.Review"/>'s (5 = its pointer check refused, no reviewer started).</summary>
-    public static int Review(string path, string module, TextWriter output, string korExe, RunProcess? run = null, Func<string, string>? prior = null,
-                             Board.BoardClose.IResolver? close = null, Board.BoardEvidenceStore.BoardReader? board = null)
+    /// <summary>review(): exit 0 GO, 3 CHANGE, 2 no verdict.</summary>
+    public static int Review(string path, string module, TextWriter output, string korExe, RunProcess? run = null, Func<string, string>? prior = null)
     {
         run ??= Run;
-        var earlier = ReviewStore.CompletedReview(path);
-        if (earlier is not null)
-        {
-            output.WriteLine($"refused: a second review of the same target in the same session is refused. Earlier review: {earlier["review_file"]}\nNext: {ReviewStore.AcceptStep(path)}");
-            return 4;
-        }
         var text = Py.ReadText(path);
-        // D9 rule 2 for closes (CloseReview.cs): a board close is checked for pointers first (free), then read against DoneWhen
-        // - a .sql file only: a brief or plan (.md, .txt) that quotes a close is still a plan (review row 7270)
-        if (string.Equals(Path.GetExtension(path), ".sql", StringComparison.OrdinalIgnoreCase) && Board.BoardClose.InSql(text) is { Count: > 0 } closes)
-            return CloseReview.Review(path, text, closes, output, run, close ?? new Board.BoardCloseResolver(), board ?? Board.BoardEvidenceStore.ReadBoard);
         string recall;
         try { recall = run(korExe, new[] { "recall", "--module", module, Py.Head(Py.Collapse(text), 400), "--budget", "2500" }, null, null, TimeSpan.FromSeconds(120)).Out ?? ""; }
         catch (Exception e) when (e is not OutOfMemoryException) { recall = $"(recall failed: {e.Message})"; }
@@ -251,8 +242,7 @@ THE TEXT:
         if (verdict is null) return 2;
         ReviewStore.CompletedReview(path, new JsonObject { ["review_file"] = reviewFile, ["verdict"] = verdict });
         if (verdict == "CHANGE")
-            output.WriteLine($"Next: apply the changes, then {ReviewStore.AcceptStep(path)}. A second review of the same target in the same " +
-                             "session is refused when CLAUDE_CODE_SESSION_ID is set.");
+            output.WriteLine($"Next: apply the changes, then {ReviewStore.AcceptStep(path)}.");
         return verdict == "GO" ? 0 : 3;
     }
 
@@ -264,7 +254,7 @@ THE TEXT:
     {
         var text = Py.ReadText(path);
         var reviewFile = ReviewStore.ReviewFile(text);
-        var reviewed = File.Exists(reviewFile) && ReviewRules.Verdict.IsMatch(Py.ReadText(reviewFile));
+        var reviewed = File.Exists(reviewFile) && Board.BoardReview.Verdict.IsMatch(Py.ReadText(reviewFile));
         var earlier = reviewed ? null : ReviewStore.CompletedReview(path);
         if (!reviewed && earlier is null)
         {

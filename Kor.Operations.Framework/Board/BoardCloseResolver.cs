@@ -10,7 +10,7 @@ namespace Kor.Operations.Framework.Board;
 /// <see cref="Root"/>, then (only for shas still unfound) every bare repo under \\KOR-FS01\git in parallel, held to one 5 s
 /// deadline (about 1.6 s each, 27 Dec), the checkouts too in parallel under 3 s - kor enforce's hook line has 15 s;
 /// "missing" in every store read = does not exist; a store that failed or timed out while a sha is still unfound = could not
-/// check. Records: brain.Memory as korbrain_app; Review / Commitment / GuardRefusal ids and stored Evidence: oversight.* as the
+/// check. Records: brain.Memory as korbrain_app; Review / Commitment / GuardRefusal ids: oversight.* as the
 /// Board login - each a read-only, rolled-back unit of work, 3 s to connect, 10 s a command; a SQL fault = could not check.
 /// </summary>
 public sealed class BoardCloseResolver : BoardClose.IResolver
@@ -143,8 +143,4 @@ public sealed class BoardCloseResolver : BoardClose.IResolver
         };
         return Read(KorStandardsConnection.Login.Board, $"SELECT Id FROM {table} WHERE Id IN ({Ids(ids)})").Select(IdOf).ToHashSet();
     }
-
-    public IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> rows) =>
-        Read(KorStandardsConnection.Login.Board, $"SELECT Id, Evidence FROM oversight.Commitment WHERE Id IN ({Ids(rows)})")
-            .ToDictionary(IdOf, r => r["Evidence"]?.ToString());
 }

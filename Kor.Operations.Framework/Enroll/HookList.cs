@@ -35,7 +35,7 @@ public static class HookList
 
     private const string Edits = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
     private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief): row 9679 had wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
-        "With it, a message is read there, so enforce no longer runs on SendMessage (it did only where there was no plan-review, 14 Dec)";
+        "Enforce came off SendMessage there with it; since 31 Dec plan-review reads a helper's launch alone (#168665), so no message is read";
 
     private static readonly string[] HandoverDocs = { "docs/HANDOVER.md#STATE NOW", "docs/HANDOVER.md#Five questions" };
     private static readonly string[] BothShells = { "Bash|PowerShell" };
@@ -134,10 +134,9 @@ public static class HookList
         // the per-call checks, each repo's in its own order (RepoHooks.Checks)
         new Hook("PreToolUse (Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor enforce", PreToolEntry.ToolEvent, "enforce", Any,
                  PerCall("enforce", 15, _ => Edits, Module), "", Edits.Split('|')),
-        // --only runs one part of the check, so it is not the whole hook
-        new Hook("PreToolUse (Agent|Bash|PowerShell|SendMessage) kor plan-review (row 9679)", PreToolEntry.ToolEvent, "plan-review", c => c.Opt("--only") is null,
-                 PerCall("plan-review", 20, _ => "Agent|Bash|PowerShell|SendMessage", _ => Array.Empty<string>()), "",
-                 new[] { "Agent", "Bash", "PowerShell", "SendMessage" }),
+        // a helper's launch alone since 31 Dec (Ian, #168665: one plan review by a fresh reader before work starts)
+        new Hook("PreToolUse (Agent) kor plan-review", PreToolEntry.ToolEvent, "plan-review", Any,
+                 PerCall("plan-review", 20, _ => "Agent", _ => Array.Empty<string>()), "", new[] { "Agent" }),
         // G5 (row 1474): WARN and STOP on every tool, the same on each prompt, and the Stop block that asks for the handover - all three
         new Hook("PreToolUse (*) kor context (G5 context cliff, row 1474)", PreToolEntry.ToolEvent, "context", Any,
                  PerCall("context", 10, _ => "*", Module), "", AllTools),

@@ -10,7 +10,7 @@ namespace Kor.Operations.Framework.Recall;
 
 /// <summary>
 /// RULE 8, FRESH READER (D9 rule 2, Ian 26 Dec #164099: "judgement moments - telling Ian done, asking him a decision, closing a
-/// row - get a fresh reader, extending kor plan-review"; the close moment is <see cref="CloseReview"/>, this is the other two).
+/// row - get a fresh reader, extending kor plan-review"; the close moment's own review was cut on 31 Dec, #168665, this is the other two).
 /// Lane brief Framework lanes/2026-12-27/BRIEF-RULE2-REPLIES.md (row 9657, plan issues 4 and 6).
 ///
 /// TRIGGER, mechanical (<see cref="FreshShape"/>): the reply that ENDS a turn in Ian's session opened by his prompt or by a
@@ -26,7 +26,7 @@ namespace Kor.Operations.Framework.Recall;
 /// labelled commits, records, review rows, board rows, GuardRefusals) through <see cref="BoardClose.Judge"/>; what it found (each
 /// exists, or NOT FOUND as the kind it was read as) is given to the reader. It never refuses on its own: in the 27 Dec replay 2 of 2
 /// such refusals were wrong (a check id "#7400" read as a record, a file set's "sha" as a commit). One not checkable is said so.
-/// THE READER: one fresh claude -p (<see cref="Reviewer.ClaudeExe"/>, run by the close review's <see cref="Reviewer.RunProcess"/>),
+/// THE READER: one fresh claude -p (<see cref="Reviewer.ClaudeExe"/>, run by the plan review's <see cref="Reviewer.RunProcess"/>),
 /// one turn, no tools (<see cref="FreshArgs"/>), KOR_REVIEWER_SESSION=1 so its own Stop never re-enters this rule. It gets the reply,
 /// this turn's prompt, tool calls and results (<see cref="TurnText"/>, cut to <see cref="FreshTurnChars"/>), the pointer check's
 /// result, and for a question the nearest of Ian's recorded decisions (<see cref="Decisions"/>: decision and dead-end records that
@@ -241,7 +241,7 @@ THE REPLY:
     /// no usable answer (then the rule fails open).</summary>
     public sealed record FreshAnswer(string? Text, double? CostUsd, long Ms, string? Fault);
 
-    /// <summary>The reader's process runner: the close review's <see cref="Reviewer.Run"/> with KOR_REVIEWER_SESSION=1 in the
+    /// <summary>The reader's process runner: the plan review's <see cref="Reviewer.Run"/> with KOR_REVIEWER_SESSION=1 in the
     /// CHILD's environment only, so the reader's own session never re-enters this rule.</summary>
     public static readonly Reviewer.RunProcess FreshRun = Reviewer.RunWith(new Dictionary<string, string> { [Context.ReadGuard.ReviewerEnv] = "1" });
 
@@ -284,20 +284,19 @@ THE REPLY:
     }
 
     /// <summary>The pointer check on a done-claim reply: the note the reader is given; it never refuses. Reuses
-    /// <see cref="BoardClose.Judge"/> on the reply as Evidence; a reply need not cite a pointer.</summary>
+    /// <see cref="BoardClose.Judge"/> on the reply; a reply need not cite a pointer.</summary>
     public static string ReplyPointers(string reply, BoardClose.IResolver resolve)
     {
         var ps = BoardClose.Pointers(reply);
         if (ps.Count == 0) return "(the reply cites no commit, record, row or review)";
         var warnings = new List<string>();
         string? refused;
-        try { refused = BoardClose.Judge(new BoardClose.Close("reply", "done", Array.Empty<int>(), new[] { reply }, 0), resolve, warnings.Add); }
+        try { refused = BoardClose.Judge(reply, resolve, warnings.Add); }
         catch (Exception e) when (e is not OutOfMemoryException) { return $"(the pointer check failed: {e.GetType().Name}; nothing is claimed about the pointers)"; }
         var named = string.Join(", ", ps.Select(p => p.Kind + " " + p.Id));
         if (refused is not null && refused.Contains("do not exist", StringComparison.Ordinal))
         {
             var why = refused[(refused.IndexOf("do not exist: ", StringComparison.Ordinal) + "do not exist: ".Length)..];
-            why = why[..Math.Max(0, why.IndexOf(". Done means", StringComparison.Ordinal) is var k and >= 0 ? k : why.Length)];
             // Replay 27 Dec: 2 of 2 refusals made here were wrong ("check #7400" read as a brain record, a content set's "sha
             // 66d1f760" as a commit), so a pointer not found is said to the reader, never refused on its own
             return $"pointers read: {named}. NOT FOUND, or not current, as the kind the check read them as: {why}. The check takes any labelled " +

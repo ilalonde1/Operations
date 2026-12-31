@@ -1,20 +1,12 @@
 using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
-using Kor.Operations.Framework.Capture;
-using Kor.Operations.Framework.PlanReview;
 
 namespace Kor.Operations.Framework.Board;
 
 /// <summary>
-/// D9 rule 3 (Ian 26 Dec #164099: "done means a pointer a machine checks", building on the proof-to-close work, which was
-/// parked as overbuild - #141059, #141060 - and is NOT rebuilt here: no migration, no prove verb, no event kind). Two parts,
-/// one file, for kor plan-review and the push-back:
-/// THE CLOSE DETECTOR (<see cref="InSql"/>): a board write that sets oversight.Commitment.State to
-/// 'done' or 'dropped' - UPDATE [db.]oversight.Commitment SET, the alias form (UPDATE a SET ... FROM|JOIN oversight.Commitment
-/// a), MERGE ... oversight.Commitment ... UPDATE SET - read on <see cref="SqlText.Neutralise"/>'s copy, so "State='done'"
-/// quoted INSIDE an Evidence literal or a comment is data, never a close; an N'' prefix or [State] / a.State is read.
-/// THE POINTER CHECK (<see cref="Judge"/>): a close to 'done' is refused unless its Evidence names at least one pointer of a
+/// D9 rule 3 (Ian 26 Dec #164099: "done means a pointer a machine checks"): THE POINTER CHECK (<see cref="Judge"/>) the push-back
+/// runs on a reply that says done. The detector of a board close in SQL, and the close review that read it, were cut on 31 Dec
+/// (Ian, #168665); the class kept its name. A text passes when it names at least one pointer of a
 /// checkable kind that RESOLVES, and every pointer it names exists. Kinds: a git commit (hex 7-40 with a digit and a letter
 /// a-f, only when LABELLED - commit(s), sha(s), branch, repo, HEAD, origin, develop, main, a KOR repo's name, or a version
 /// 'N.N.N+' straight before it - in its clause, or continuing a list of such shas; never straight after session,
@@ -23,165 +15,15 @@ namespace Kor.Operations.Framework.Board;
 /// retired, not superseded) when used as proof, and need only exist when cited as history (a superseded/withdrawn/retired
 /// word beside it, or its successor cited in the same Evidence); an oversight.Review row (review(s) [rows] N, kor_review
 /// row N; lists and ranges); a board row (row(s) N); an oversight.GuardRefusal (GuardRefusal #N, as W7 reads it).
-/// The Evidence judged is the text the close writes; a close that writes no Evidence text is judged on the row's stored
-/// Evidence. Dropped rows and Evidence-only updates pass. A git, fs01 or SQL read that fails or times out is "could not
-/// check", never "does not exist" - and (lead's ruling 27 Dec, rule 4) it never refuses: the close passes with a one-line warning naming it.
-/// DOES NOT CHECK: that a pointer is about THIS row or proves its DoneWhen (kor plan-review's close review asks that); a
-/// sha's labelled repo when it exists in another; an unlabelled hex; times; an INSERT that creates a row
-/// already done; a close through any other client (SSMS, sqlcmd -Q, kor.exe, a script that builds the SQL).
-/// SAME-CLASS MISS: a close citing one real but unrelated commit passes ("Operations develop bf22e5c2" on any row).
+/// A git, fs01 or SQL read that fails or times out is "could not
+/// check", never "does not exist" - and (lead's ruling 27 Dec, rule 4) it never refuses: it is named in a one-line warning.
+/// DOES NOT CHECK: that a pointer is about the claim or proves it; a sha's labelled repo when it exists in another; an unlabelled hex; times.
+/// SAME-CLASS MISS: a reply citing one real but unrelated commit passes ("Operations develop bf22e5c2" on any claim).
 /// </summary>
 public static class BoardClose
 {
     private static readonly TimeSpan T = TimeSpan.FromSeconds(2);
     private const RegexOptions I = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-
-    /// <summary>One close: the route (sql, or reply for the push-back), the state it sets, the row ids its WHERE pins (none when it
-    /// pins none it can read), the Evidence text it writes (empty = it writes none) and where it starts in its text.</summary>
-    public sealed record Close(string Route, string State, IReadOnlyList<int> Rows, IReadOnlyList<string> Evidence, int At);
-
-    private const string Target = @"(?:\[?\w+\]?\.)?\[?oversight\]?\.\[?Commitment\]?";
-    private static readonly Regex UpdateDirect = new(@"\bUPDATE\s+(?:TOP\s*\(\s*\d+\s*\)\s*(?:PERCENT\s+)?)?" + Target + @"\s+(?:WITH\s*\([^)]*\)\s*)?SET\b", I, T);
-    private static readonly Regex UpdateAlias = new(@"\bUPDATE\s+(?:TOP\s*\(\s*\d+\s*\)\s*)?\[?(?<a>\w+)\]?\s+SET\b", I, T);
-    private const string FromAlias = @"\b(?:FROM|JOIN)\s+" + Target + @"\s+(?:AS\s+)?\[?{0}\]?(?!\w)";
-    private static readonly Regex MergeRe = new(@"\bMERGE\s+(?:TOP\s*\(\s*\d+\s*\)\s*)?(?:INTO\s+)?" + Target + @"(?!\w)", I, T);
-    private static readonly Regex MergeSet = new(@"\bUPDATE\s+SET\b", I, T);
-    private static readonly Regex StateAssign = new(@"(?<![\w.\]])(?:\[?\w+\]?\.)?\[?State\]?\s*=\s*N?'", I, T);
-    private static readonly Regex ClauseEnd = new(@"\b(?:WHERE|FROM|WHEN|OUTPUT|UPDATE|SELECT|INSERT|DELETE|MERGE|GO|COMMIT|IF|BEGIN|END|OPTION)\b|;", I, T);
-    private static readonly Regex WhereEnd = new(@";|\b(?:UPDATE|SELECT|INSERT|DELETE|MERGE|GO|COMMIT|IF|BEGIN|END|ROLLBACK|THROW|DECLARE|SET)\b", I, T);
-    private static readonly Regex IdEq = new(@"(?<![\w.])(?:\[?\w+\]?\.)?\[?Id\]?\s*=\s*(\d{1,9})\b", I, T);
-    private static readonly Regex IdIn = new(@"(?<![\w.])(?:\[?\w+\]?\.)?\[?Id\]?\s+IN\s*\(\s*(\d{1,9}(?:\s*,\s*\d{1,9})*)\s*\)", I, T);
-
-    /// <summary>Every close in a SQL text, in order (the shared detector; kor plan-review's close review uses it too).</summary>
-    public static List<Close> InSql(string? sql)
-    {
-        var found = new List<Close>();
-        if (string.IsNullOrEmpty(sql) || sql.IndexOf("commitment", StringComparison.OrdinalIgnoreCase) < 0) return found;
-        var n = SqlText.Neutralise(sql).Neutral;
-        var sets = new List<(int Update, int Set)>();
-        foreach (Match m in UpdateDirect.Matches(n)) sets.Add((m.Index, m.Index + m.Length));
-        foreach (Match m in UpdateAlias.Matches(n))
-        {
-            var a = m.Groups["a"].Value;
-            if (a.Equals("oversight", StringComparison.OrdinalIgnoreCase) || a.Equals("Commitment", StringComparison.OrdinalIgnoreCase)
-                || a.Equals("TOP", StringComparison.OrdinalIgnoreCase)) continue;
-            var stmtEnd = StatementEnd(n, m.Index + m.Length);
-            if (Regex.IsMatch(n[(m.Index + m.Length)..stmtEnd], string.Format(CultureInfo.InvariantCulture, FromAlias, Regex.Escape(a)), I, T))
-                sets.Add((m.Index, m.Index + m.Length));
-        }
-        foreach (Match m in MergeRe.Matches(n))
-        {
-            var stmtEnd = StatementEnd(n, m.Index + m.Length);
-            foreach (Match u in MergeSet.Matches(n[..stmtEnd], m.Index + m.Length)) sets.Add((m.Index, u.Index + u.Length));
-        }
-        foreach (var (update, set) in sets.Distinct().OrderBy(s => s.Set))
-        {
-            var end = ClauseEndAt(n, set);
-            string? state = null;
-            foreach (Match s in StateAssign.Matches(n[..end], set))
-            {
-                var open = s.Index + s.Length - 1;
-                var close = n.IndexOf('\'', open + 1);
-                if (close < 0) continue;
-                var value = sql[(open + 1)..close].Trim().ToLowerInvariant();
-                if (value is "done" or "dropped") state = value;
-            }
-            if (state is null) continue;
-            var rows = RowsOf(n, end);
-            found.Add(new Close("sql", state, rows, EvidenceAssigns(sql[set..end]).Where(e => e.Trim().Length > 1 || e.Trim().Any(char.IsLetterOrDigit)).ToList(), update));
-        }
-        return found;
-    }
-
-    /// <summary>True when the SQL text closes a board row (done or dropped).</summary>
-    public static bool IsClose(string? sql) => InSql(sql).Count > 0;
-
-    private static int StatementEnd(string n, int from)
-    {
-        var semi = n.IndexOf(';', from);
-        var go = Regex.Match(n[from..], @"^\s*GO\s*$", RegexOptions.Multiline | I, T);
-        var ends = new[] { semi, go.Success ? from + go.Index : -1 }.Where(x => x >= 0).ToList();
-        return ends.Count == 0 ? n.Length : ends.Min();
-    }
-
-    /// <summary>The SET clause's end: the first clause keyword or ';' at bracket depth 0 (literals are already blanked).</summary>
-    private static int ClauseEndAt(string n, int from)
-    {
-        var depth = 0;
-        for (var i = from; i < n.Length; i++)
-        {
-            var c = n[i];
-            if (c == '(') depth++;
-            else if (c == ')') depth = Math.Max(0, depth - 1);
-            else if (depth == 0 && (c == ';' || (char.IsLetter(c) && (i == 0 || !(char.IsLetterOrDigit(n[i - 1]) || n[i - 1] is '_' or '.' or '@' or '['))))
-                && ClauseEnd.Match(n, i) is { Success: true } m && m.Index == i)
-                return i;
-        }
-        return n.Length;
-    }
-
-    /// <summary>The Id = N / Id IN (...) pins of the WHERE right after a SET clause (none when there is no WHERE there).</summary>
-    private static List<int> RowsOf(string n, int end)
-    {
-        var w = Regex.Match(n[end..], @"\A\s*(?:FROM\s+[^;]*?)?\bWHERE\b", I | RegexOptions.Singleline, T);
-        if (!w.Success) return new List<int>();
-        var from = end + w.Index + w.Length;
-        var stop = WhereEnd.Match(n, from) is { Success: true } e ? e.Index : n.Length;
-        var where = n[from..stop];
-        var rows = new List<int>();
-        foreach (Match m in IdEq.Matches(where)) rows.Add(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture));
-        foreach (Match m in IdIn.Matches(where))
-            rows.AddRange(m.Groups[1].Value.Split(',').Select(x => int.Parse(x.Trim(), CultureInfo.InvariantCulture)));
-        return rows.Distinct().ToList();
-    }
-
-    private static readonly Regex LitRe = new(@"N?'((?:[^']|'')*)'", RegexOptions.CultureInvariant, T);
-
-    private static List<string> Literals(string sql) => LitRe.Matches(sql).Select(m => m.Groups[1].Value.Replace("''", "'")).ToList();
-
-    /// <summary>Split on commas outside quotes and parentheses.</summary>
-    private static List<string> SplitTop(string s)
-    {
-        var parts = new List<string>();
-        var cur = new StringBuilder();
-        int depth = 0;
-        var q = false;
-        for (var i = 0; i < s.Length; i++)
-        {
-            var c = s[i];
-            if (q)
-            {
-                cur.Append(c);
-                if (c == '\'')
-                {
-                    if (i + 1 < s.Length && s[i + 1] == '\'') { cur.Append('\''); i++; }
-                    else q = false;
-                }
-            }
-            else if (c == '\'') { q = true; cur.Append(c); }
-            else if (c == '(') { depth++; cur.Append(c); }
-            else if (c == ')') { depth--; cur.Append(c); }
-            else if (c == ',' && depth == 0) { parts.Add(cur.ToString()); cur.Clear(); }
-            else cur.Append(c);
-        }
-        parts.Add(cur.ToString());
-        return parts;
-    }
-
-    private static List<string> EvidenceAssigns(string clause)
-    {
-        var output = new List<string>();
-        foreach (var assign in SplitTop(clause))
-        {
-            var eq = assign.IndexOf('=');
-            if (eq < 0) continue;
-            var name = Py.Strip(assign[..eq]).Split('.')[^1].Trim('[', ']');
-            var expr = assign[(eq + 1)..];
-            if (name.ToLowerInvariant() == "evidence" && expr.Length > 0)
-                output.AddRange(Literals(expr));
-        }
-        return output;
-    }
 
     // ---- pointers ---------------------------------------------------------------------------------------------------------
 
@@ -307,40 +149,20 @@ public static class BoardClose
         IReadOnlyDictionary<int, RecordState> Records(IReadOnlyList<int> ids);
         /// <summary>The ids that exist in oversight.Review / oversight.Commitment / oversight.GuardRefusal.</summary>
         IReadOnlySet<int> Existing(Kind kind, IReadOnlyList<int> ids);
-        /// <summary>Per board row: its stored Evidence (null text = none).</summary>
-        IReadOnlyDictionary<int, string?> StoredEvidence(IReadOnlyList<int> rows);
     }
 
     /// <summary>A lookup that failed or timed out: the pointer is reported "could not check", never "does not exist".</summary>
     public sealed class CouldNotCheck(string message) : Exception(message);
 
-    /// <summary>One close's verdict: null = allowed; else the reason (its first line names rule 3). LEAD'S RULING 27 Dec (Ian
+    /// <summary>One text's verdict: null = its pointers stand; else what is wrong with them. LEAD'S RULING 27 Dec (Ian
     /// #164099 rule 4, a guard must not refuse legitimate work): a pointer that COULD NOT BE CHECKED (a timeout, a deadline,
-    /// an ambiguous short sha, a store or the database unreachable) never refuses - the close passes and
-    /// <paramref name="warn"/> gets one line naming it. Only a pointer read as definitely absent (or a record not current)
-    /// refuses, and a close needs at least one pointer that resolves or could not be checked.</summary>
-    public static string? Judge(Close close, IResolver resolve, Action<string>? warn = null)
+    /// an ambiguous short sha, a store or the database unreachable) is never "does not exist" - <paramref name="warn"/> gets one
+    /// line naming it. Only a pointer read as definitely absent (or a record not current) is wrong, and a text needs at
+    /// least one pointer that resolves or could not be checked.</summary>
+    public static string? Judge(string text, IResolver resolve, Action<string>? warn = null)
     {
-        if (close.State != "done") return null;   // dropped passes the pointer check (kor plan-review's close review still reads it)
-        var texts = close.Evidence.Where(e => e.Trim().Length > 0).ToList();
-        var source = "the Evidence this close writes";
-        if (texts.Count == 0)
-        {
-            if (close.Rows.Count == 0)
-                return Refuse(close, "it writes no Evidence text and pins no row by Id, so there is no Evidence to read a pointer from", new());
-            try { texts = resolve.StoredEvidence(close.Rows).Values.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).ToList(); }
-            catch (CouldNotCheck e)
-            {
-                warn?.Invoke($"BOARD CLOSE PROOF (rule 3): row {string.Join(", ", close.Rows)}'s stored Evidence could not be read ({e.Message}); its pointers were NOT checked - the close passes.");
-                return null;
-            }
-            source = $"row {string.Join(", ", close.Rows)}'s stored Evidence (this close writes none)";
-        }
-        // a close citing its own row ("row 9725 closed") points at nothing: that row is not counted, nor checked
-        var ps = Pointers(string.Join("\n", texts))
-            .Where(p => !(p.Kind == Kind.Row && close.Rows.Contains(int.Parse(p.Id, CultureInfo.InvariantCulture)))).ToList();
-        if (ps.Count == 0)
-            return Refuse(close, $"{source} names no pointer a machine can check", new());
+        var ps = Pointers(text);
+        if (ps.Count == 0) return "it names no pointer a machine can check";
         var bad = new List<string>();
         var unknown = new List<string>();
         var resolved = 0;
@@ -387,19 +209,12 @@ public static class BoardClose
             }
             catch (CouldNotCheck e) { unknown.Add($"{Name(kind)} {string.Join(", ", ids)} ({e.Message})"); }
         }
-        if (bad.Count > 0) return Refuse(close, "it names pointers that do not exist: " + string.Join("; ", bad), ps);
-        if (resolved == 0 && unknown.Count == 0) return Refuse(close, "none of its pointers resolves", ps);
+        if (bad.Count > 0) return "it names pointers that do not exist: " + string.Join("; ", bad);
+        if (resolved == 0 && unknown.Count == 0) return "none of its pointers resolves";
         if (unknown.Count > 0)
-            warn?.Invoke($"BOARD CLOSE PROOF (rule 3): row {string.Join(", ", close.Rows)} closes; NOT checked (nothing is claimed about them): {string.Join("; ", unknown)}.");
+            warn?.Invoke($"NOT checked (nothing is claimed about them): {string.Join("; ", unknown)}.");
         return null;
     }
 
     private static string Name(Kind k) => k switch { Kind.Review => "oversight.Review row", Kind.Row => "board row", Kind.Refusal => "GuardRefusal", _ => k.ToString() };
-
-    private static string Refuse(Close close, string why, List<Pointer> ps) =>
-        $"BOARD CLOSE PROOF (D9 rule 3, Ian #164099): this {close.Route} close of row {(close.Rows.Count == 0 ? "?" : string.Join(", ", close.Rows))} to " +
-        $"'{close.State}' is refused because {why}. Done means a pointer a machine checks: name at least one in the Evidence - a commit " +
-        "labelled with its repo or branch ('Operations develop 1a2b3c4d'), a current brain record (#N), an oversight.Review row " +
-        "('review 7260'), a board row ('row 9657') or 'GuardRefusal #N' - and only pointers that exist. A record cited as history " +
-        "('#N superseded by #M') need only exist." + (ps.Count > 0 ? $" Pointers read: {string.Join(", ", ps.Select(p => p.Kind + " " + p.Id))}." : "");
 }

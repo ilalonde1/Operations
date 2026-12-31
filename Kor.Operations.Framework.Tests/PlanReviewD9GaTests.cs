@@ -7,13 +7,10 @@ using Xunit;
 namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
-/// D9 E worker GA, item 1 (Framework lanes/2026-12-27/BRIEF-D9E-GA.md): the plan-review follow-ups of review 7143's six
-/// MINORs (FA's gaps 1-6) and the install probe (d) (lanes/2026-12-27/PROGRESS-D9-INSTALL.md).
-/// COMPARES: allow/deny of PlanReviewGate.Decide with a temporary review store (no ledger) and plan-step judged against the
-/// 14 Dec plan fixture; ReviewRules.WrapperAddsWork on count shapes; ReviewStore.DesignatedBrief.
-/// DOES NOT COMPARE: the hook's logging; the `--only plan-step` replay path (it reads the prompt alone, as before).
-/// SAME-CLASS FAULT IT WOULD MISS: a brief pointer whose file is on the next line designates none (refused, not wrongly
-/// allowed); a count of a noun outside CountValue's list ('5 Revit opens') added by a wrapper passes.
+/// A prompt that hands over a brief: 'your brief is &lt;file&gt;' passes on that one file's GO (<see cref="ReviewStore.DesignatedBrief"/>; D9 F1.1
+/// and GA item 1, 26-27 Dec). COMPARES: allow/deny of PlanReviewGate.Decide with a temporary review store, and which file is the brief.
+/// DOES NOT COMPARE: the hook's logging. ACCEPTED GAP (31 Dec, #168665): a prompt that names a passed brief may add work of its own.
+/// SAME-CLASS FAULT IT WOULD MISS: a brief pointer whose file is on the next line designates none (refused, not wrongly allowed).
 /// Runs in the LiveDb collection because it sets PLAN_REVIEW_DIR (process-wide).
 /// </summary>
 [Collection(LiveDb.Name)]
@@ -52,13 +49,8 @@ public sealed class PlanReviewD9GaTests : IDisposable
         return path;
     }
 
-    /// <summary>plan-review's decision with plan-step on (as a Framework session's hook runs it), against the fixture plan.</summary>
     private string? Why(string prompt) =>
-        PlanReviewGate.Decide(J(new { tool_name = "Agent", tool_input = new { description = "ga", prompt, subagent_type = "general-purpose" }, cwd = _dir }),
-            new PlanReviewGate.Lookups
-            {
-                Ledger = false,
-            }).Reason;
+        PlanReviewGate.Decide(J(new { tool_name = "Agent", tool_input = new { description = "ga", prompt, subagent_type = "general-purpose" }, cwd = _dir }));
 
     private const string Bounds = "Cost: 1) 90 minutes at most (an estimate, not measured); 2) 0 Revit runs; 3) 1 kor_review (about $0.3-0.6).\n" +
                                   "Scope, counted: 3 items.\nProgress: one line per item (item, X of 3, minutes to done) in PROGRESS-X.md.\n";
@@ -82,68 +74,23 @@ public sealed class PlanReviewD9GaTests : IDisposable
         Assert.Null(Why($"Your brief is {old}."));
     }
 
+    /// <summary>D9 F1.1's real launches (part A 22650, 22203, 22646), re-cut: the brief's file with / or \\, named before or after the pointer, or relative.</summary>
     [Fact]
-    public void Item1_CountsOnTheWrapperAreWholeValuesOfAnyShape()
+    public void F1_1_ALaunchThatHandsOverAGoBriefRidesOnItsGo()
     {
-        const string brief = "# BRIEF\nBudget: 2 hours, 1 build-and-test round, up to 4 live runs, about 6 review calls, 3 confirm runs, 12 Codex runs, $1.10.\n" +
-                             "Scope, counted: 4 steps.\nProgress: one line per step.\nADDED: also confirm runs 4 to 6.\n";
-        string? Adds(string budget) => ReviewRules.WrapperAddsWork($"Your brief is GO-FX.txt.\nBudget: {budget}", brief);
-        // review 7143 MINOR 2: a substring is not a match on a number boundary
-        Assert.NotNull(Adds("2 Codex runs"));
-        Assert.NotNull(Adds("1 run"));
-        Assert.Null(Adds("12 Codex runs"));
-        // MINOR 3: the other count shapes are read
-        Assert.NotNull(Adds("7 confirm runs"));
-        Assert.NotNull(Adds("10 live runs"));
-        Assert.NotNull(Adds("9 review calls"));
-        Assert.NotNull(Adds("$2"));
-        Assert.Null(Adds("3 confirm runs"));
-        Assert.Null(Adds("up to 4 live runs, about 6 review calls"));
-        Assert.Null(Adds("1 build-and-test round"));
-        Assert.Null(Adds("$1.10"));
-        // a count the brief states in another word order, in one sentence ("confirm runs 4 to 6")
-        Assert.Null(Adds("6 confirm runs"));
-        Assert.NotNull(Adds("8 confirm runs"));
-    }
-
-    private static JsonElement Bash(string c, string? cwd = null) => J(new { tool_name = "Bash", tool_input = new { command = c }, cwd });
-
-    private string? WhyBash(string command) => PlanReviewGate.Decide(Bash(command, _dir), new PlanReviewGate.Lookups { Ledger = false }).Reason;
-
-    private const string BoardRow = "SET NOCOUNT ON;\nINSERT INTO KorStandards.oversight.Commitment (Owner, What, DoneWhen, State, Budget) VALUES (N'Operations', N'x', N'y', N'open', N'1 h');\n";
-
-    [Fact]
-    public void Item1_ACopyChangedByALaterStepIsNotTheCopiedText()
-    {
-        var go = Path.Combine(_dir, "go.sql");
-        File.WriteAllText(go, BoardRow);
-        Go(Py.ReadText(go));
-        var d = _dir.Replace('\\', '/');
-        Assert.Null(WhyBash($"cd \"{d}\" && cp go.sql x.sql && python oq.py -i x.sql"));                                   // MustAllow, as before
-        // review 7143 MINOR 4: the copy changed after the cp is not the GO'd text
-        Assert.NotNull(WhyBash($"cd \"{d}\" && cp go.sql x.sql && sed -i s/N'x'/N'z'/ x.sql && python oq.py -i x.sql"));
-        Assert.NotNull(WhyBash($"cd \"{d}\" && cp go.sql x.sql && python gen.py > x.sql && python oq.py -i x.sql"));
-        Assert.NotNull(WhyBash($"cd \"{d}\" && cp go.sql x.sql && cat extra.sql >> x.sql && python oq.py -i x.sql"));
-        Assert.NotNull(WhyBash($"cd \"{d}\" && cp -u go.sql x.sql && python oq.py -i x.sql"));
-        // reading the copy changes nothing; writing it whole again makes it known again
-        Assert.Null(WhyBash($"cd \"{d}\" && cp go.sql x.sql && grep -c INSERT x.sql && cat x.sql && python oq.py -i x.sql > out.txt 2>&1"));
-        Assert.NotNull(WhyBash($"cd \"{d}\" && cp go.sql x.sql && sed -i s/a/b/ x.sql && cp go.sql x.sql && sed -i s/a/b/ x.sql && python oq.py -i x.sql"));
-        Assert.Null(WhyBash($"cd \"{d}\" && cp go.sql x.sql && sed -i s/a/b/ x.sql && cp go.sql x.sql && python oq.py -i x.sql"));
-        // cp -n onto a file that exists copies nothing: the file's own (unreviewed) text is what runs
-        File.WriteAllText(Path.Combine(_dir, "old.sql"), BoardRow.Replace("N'x'", "N'old'"));
-        Assert.NotNull(WhyBash($"cd \"{d}\" && cp -n go.sql old.sql && python oq.py -i old.sql"));
-        Assert.Null(WhyBash($"cd \"{d}\" && cp -n go.sql new.sql && python oq.py -i new.sql"));
-    }
-
-    [Fact]
-    public void Item1_AGroupMemberTheLexerCannotReadLeavesTheGroupUnknown()
-    {
-        var board = Path.Combine(_dir, "board.sql");
-        File.WriteAllText(board, BoardRow);
-        var d = _dir.Replace('\\', '/');
-        Go("SET NOCOUNT ON;\n" + BoardRow);
-        Assert.Null(WhyBash($"cd \"{d}\" && {{ echo \"SET NOCOUNT ON;\"; cat board.sql; }} > out.sql; python oq.py -i out.sql"));   // MustAllow, as before
-        // review 7143 MINOR 5: a member the quote lexer cannot read ("a\\" closes for the splitter, not for the lexer)
-        Assert.NotNull(WhyBash($"cd \"{d}\" && {{ echo \"SET NOCOUNT ON;\"; echo \"a\\\\\"; cat board.sql; }} > out.sql; python oq.py -i out.sql"));
+        var fx = Brief("GO-FX.txt", "# BRIEF - FX\n" + Bounds).Replace('\\', '/');
+        var launch = $"Your brief, accepted by plan review, is {fx}. Read it whole and carry it out exactly.\nGoal: branch fin-r17-fx holds origin/develop 9500eb41.\nBudget: 120 minutes.";
+        Assert.Null(Why(launch));
+        Assert.Null(Why("You are a temporary fix worker. Your whole brief, already plan-reviewed GO, is the file GO-FX.txt; its reviewer's notes, also binding, are NOTES-A.md in the same folder."));
+        Assert.Null(Why($"Read {fx} whole, and carry it out exactly. It is your full brief."));
+        Assert.NotNull(Why(launch.Replace("Your brief, accepted by plan review, is", "See")));   // named without 'your brief': lends no GO
+        File.AppendAllText(fx, "Edited after its GO.\n");
+        var why = Why(launch);
+        Assert.Contains("GO-FX.txt has not been reviewed by a fresh second reader", why);
+        Assert.Contains("kor plan-review review \"", why);
+        var change = Brief("GO-CH.txt", "# BRIEF - CH\n" + Bounds, verdict: "CHANGE");
+        why = Why($"Your brief is {change}.");
+        Assert.Contains($"said CHANGE on {change}", why);
+        Assert.Contains($"kor plan-review accept \"{change}\" --because", why);
     }
 }

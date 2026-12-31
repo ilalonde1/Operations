@@ -196,9 +196,8 @@ public class HookListTests
     private const string Brief = "Serves: a repo with no IAN'S PLAN and no job checks.\nCost: 1) 20 minutes at most (an estimate, not measured); 2) 0 runs.\n" +
         "Scope, counted: 2 items. Progress: one line per item (item, X of 2, minutes to done) in PROGRESS.md.\nFix the ETABS model of job 99999: 1) the two walls; 2) their loads.";
 
-    /// <summary>The hook's own path (kor plan-review --hook) in a repo with none of the files its rules read elsewhere: IAN'S PLAN (the plan
-    /// step judges Framework alone) and a job's check list (Rule C). An unreviewed brief gets as far as the last rule and is refused for its
-    /// review only; the same brief with a GO passes. DOES NOT COVER a paid reviewer's answer, nor a session's own hook run.</summary>
+    /// <summary>The hook's own path (kor plan-review --hook) in each of the five repos. An unreviewed brief is refused for its
+    /// review; the same brief with a GO passes. DOES NOT COVER a paid reviewer's answer, nor a session's own hook run.</summary>
     [Theory]
     [MemberData(nameof(TheFive))]
     public void InEachOfTheFiveABriefOwesItsReviewAndNothingElse(string module)
@@ -216,7 +215,7 @@ public class HookListTests
             Assert.Contains("has not been reviewed by a fresh second reader", o.ToString());
             Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");   // no rule faulted on a file that is not there
             using var doc = System.Text.Json.JsonDocument.Parse(payload);
-            Assert.Null(PlanReview.PlanReviewGate.Decide(doc.RootElement, new PlanReview.PlanReviewGate.Lookups { Verdict = _ => "GO", Ledger = false }).Reason);
+            Assert.Null(PlanReview.PlanReviewGate.Decide(doc.RootElement, _ => "GO"));
         }
         finally { try { Directory.Delete(parent, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
