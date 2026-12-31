@@ -477,8 +477,9 @@ public static class BashGuard
         internal static string Norm(string s) => s.Replace('\\', '/').ToLowerInvariant();
     }
 
-    private static readonly Regex WriteMarker = new(
-        @"\bsed\s+(?:-\w+\s+)*-i|Set-Content|Out-File|Add-Content|(?<![\d&<-])>{1,2}\s*[^\s&]|\bcp\s|\bmv\s|Copy-Item|Move-Item|\bgit\s+(?:apply|am|stash\s+(?:pop|apply)|cherry-pick|merge|checkout\s+[^-\s]\S*\s+--)|\bpatch\b",
+    /// <summary>The writing forms: also what <see cref="PlanReview.PlanReviewGate"/> reads a lead's own shell writes by.</summary>
+    internal static readonly Regex WriteMarker = new(
+        @"\bsed\s+(?:-\w+\s+)*-\w*i|\bperl\s+(?:-\S+\s+)*-(?![MmIe])\w*i|\btee\s|Set-Content|Out-File|Add-Content|(?<![\d&<-])>{1,2}\s*[^\s&]|\bcp\s|\bmv\s|Copy-Item|Move-Item|\bgit\s+(?:apply|am|stash\s+(?:pop|apply)|cherry-pick|merge|checkout\s+[^-\s]\S*\s+--)|\bpatch\b",
         I, Rx);
 
     internal static Own? OwnPaths(string? transcript, string command)

@@ -305,13 +305,20 @@ public static class AskedGuard
     /// <summary>The last <see cref="Lookback"/> prompts Ian typed in this session, oldest first; null when there is no
     /// transcript to read. The file's tail only (4 MB, then 32 MB), as the Python. A prompt typed mid-turn that is there both as
     /// an attachment and as a user entry counts once.</summary>
-    public static IReadOnlyList<string>? RecentPrompts(string? session, string? transcript, DateTimeOffset now)
+    public static IReadOnlyList<string>? RecentPrompts(string? session, string? transcript, DateTimeOffset now) =>
+        RecentTyped(session, transcript, now, Lookback)?.Select(p => p.Text).ToList();
+
+    /// <summary>How much of a transcript's end is read for his messages.</summary>
+    internal const long MostRead = 32L << 20;
+
+    /// <summary>The last <paramref name="want"/> of them, each with the time he sent it.</summary>
+    internal static IReadOnlyList<(DateTimeOffset At, string Text)>? RecentTyped(string? session, string? transcript, DateTimeOffset now, int want)
     {
         if (string.IsNullOrEmpty(session) || string.IsNullOrEmpty(transcript) || !File.Exists(transcript)) return null;
         using var f = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var size = f.Length;
-        var prompts = new List<(string Text, bool MidTurn)>();
-        foreach (var window in new[] { 4L << 20, 32L << 20 })
+        var prompts = new List<(DateTimeOffset At, string Text, bool MidTurn)>();
+        foreach (var window in new[] { 4L << 20, MostRead })
         {
             var start = Math.Max(0, size - window);
             var bytes = new byte[size - start];
@@ -325,16 +332,16 @@ public static class AskedGuard
                 try
                 {
                     using var doc = JsonDocument.Parse(line);
-                    if (!ApprovalPrompt.Typed(doc.RootElement, session, now, out _, out var text, out _)) continue;
+                    if (!ApprovalPrompt.Typed(doc.RootElement, session, now, out var at, out var text, out _)) continue;
                     var midTurn = ApprovalPrompt.S(doc.RootElement, "type") == "attachment";
                     if (prompts.Count > 0 && prompts[^1].Text == text && prompts[^1].MidTurn != midTurn) continue;
-                    prompts.Add((text, midTurn));
+                    prompts.Add((at, text, midTurn));
                 }
                 catch (JsonException) { }   // a half-written line is no prompt
             }
-            if (prompts.Count >= Lookback || start == 0) break;
+            if (prompts.Count >= want || start == 0) break;
         }
-        return prompts.TakeLast(Lookback).Select(p => p.Text).ToList();
+        return prompts.TakeLast(want).Select(p => (p.At, p.Text)).ToList();
     }
 
     // ---- the passes ---------------------------------------------------------------------------------------------------

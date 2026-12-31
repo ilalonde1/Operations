@@ -54,11 +54,10 @@ public class HookListTests
         if (!File.Exists(Live(module))) return;   // no checkout of it on this PC
         var live = File.ReadAllText(Live(module));
         var findings = EnrollCheck.SettingsFindings(live, module);
-        // the five that get plan-review (a change of 27 Dec): a difference until the rewrite is run there, and only that one
-        if (GetPlanReview.Contains(module) && findings.Count > 0)
+        // plan-review's wider matcher (a lead's own changes, 31 Dec): the one difference allowed until the rewrite is run there
+        if (findings.Count > 0)
         {
-            Assert.All(findings, f => Assert.True(f.StartsWith("missing PreToolUse") && f.Contains("kor plan-review") || f.StartsWith("PreToolUse kor enforce has the matcher") || f.StartsWith("PreToolUse kor pretool has a time limit of 20 s, the list 25 s"), f));
-            Assert.Contains(findings, f => f.StartsWith("missing PreToolUse") && f.Contains("kor plan-review"));
+            Assert.All(findings, f => Assert.StartsWith(EnrollCheckTests.UntilWired, f));
             Assert.Empty(EnrollCheck.SettingsFindings(HookList.Rewrite(live, module, out _), module));
             return;
         }
