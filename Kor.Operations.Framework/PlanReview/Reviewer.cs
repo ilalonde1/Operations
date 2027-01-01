@@ -51,8 +51,8 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     first. The line before the last is exactly 'SEARCH: DONE' when you looked in every place where existing work of this
     kind would be, or 'SEARCH: NOT DONE - <the place you did not look>'. This is only about your search of the repos and
     folders for existing work: a database table or its rows (you have no access; the nearest records are below), a count, a date, a
-    record or any other fact you could not check is a NOTE and does not touch this line. A text that builds or adds no command, verb,
-    tool, gate, check, script or harness, also no new logic in an existing one, ends with 'SEARCH: DONE', and a place not looked at is a NOTE;
+    record or any other fact you could not check is a NOTE and does not touch this line. A text that builds or adds no code
+    or database object of any kind, also no new logic in an existing one, ends with 'SEARCH: DONE', and a place not looked at is a NOTE;
     THE OFFICE'S NO-SCRIPTS RULES (Ian's records #1262: "everything in the app (.NET/C#) or the DB, never scripts";
     #133115: new checks and sweeps are C# verbs with tests in EngineeringTools.Core, no new Python): if the text puts a
     NEW check, verb, gate, sweep or route into a .py or .ps1 - a new script, or new logic added to an existing one (e.g. a
@@ -93,9 +93,9 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     stopped run refused is never that list, however many: it saw nothing past its stop. The list rests on offline checks of the later
     steps too, or their saved results if still current. One kind worked as a LOOP is such a list. Else 'VERDICT: CHANGE - all: <the
     checks to run>';
-    LOOP, APP and ALL pass a typo, a crash with one cause (a run's list of refusals is not one) and a mend whose tests come from a
-    finished review, which it names. Never ask them of a text that only reads, counts, looks, installs, moves files or writes
-    documents, nor of a new feature that cures no mistake;
+    LOOP (with its line), APP and ALL pass a typo, a crash with one cause (a run's list of refusals is not one) and a mend whose tests come from a
+    finished review, which it names. Never ask them of a text that only reads, counts, looks, runs, installs, moves files or
+    writes documents, nor of a new feature that cures no mistake;
     ONCE (Ian: MEND, #151652 "We edit like a human"; #166614 "Do NOT duplicate effort. Don't read the same results over and over"):
     READ ONCE, SAVE IT, USE IT; CHECK ONLY WHAT THE CHANGE TOUCHES. The verdict is 'VERDICT: CHANGE - once: <what is done twice or
     too wide, and the smaller way>' when the text: does again a reading, a run or work whose result is saved (name the file); orders
