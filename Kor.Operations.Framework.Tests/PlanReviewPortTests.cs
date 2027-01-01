@@ -165,7 +165,7 @@ public sealed class PlanReviewPortTests : IDisposable
         Check($"23 prior_art over the 7 repos finishes well inside the reviewer's time: took {took.TotalSeconds:0.0} s", took.TotalSeconds <= 60);
         Check("24 the prompt carries the guard's search and forbids the whole-tree search", Reviewer.Prompt.Contains("{prior}") && Reviewer.Prompt.Contains("NEVER the whole of"));
         var args = string.Join(" ", Reviewer.ReviewerArgs);
-        foreach (var flag in new[] { "--allowedTools Read Grep Glob", "--add-dir " + Reviewer.SearchRoot, "--permission-mode dontAsk" })
+        foreach (var flag in new[] { "--allowedTools Read Grep Glob", "--add-dir " + Reviewer.SearchRoot, "--permission-mode dontAsk", "--max-turns 16" })
             Check($"25 the reviewer is started with {flag}", args.Contains(flag));
         foreach (var want in new[] { "#1262", "#133115", "#131911", "EngineeringTools.Core", ".py or .ps1", "VERDICT: CHANGE - put it in C#", "Never yourself suggest a script" })
             Check($"28 the reviewer PROMPT carries the no-scripts rule: {want}", Reviewer.Prompt.Contains(want));
@@ -175,7 +175,9 @@ public sealed class PlanReviewPortTests : IDisposable
             Check($"28 the reviewer PROMPT asks for the loop: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));
         foreach (var want in new[] { "READ ONCE, SAVE IT, USE IT; CHECK ONLY WHAT THE CHANGE TOUCHES", "STOP: are its cost, scope and done-when clear enough to stop on?", "RUN: does each product run it orders" })
             Check($"28 the reviewer PROMPT asks what the cut rules asked: {want}", Reviewer.Prompt.Contains(want));
-        foreach (var want in new[] { "'SEARCH: DONE' when you looked", "'SEARCH: NOT DONE - <the place you did not look>'", "is a NOTE and does not touch this line" })
+        foreach (var want in new[] { "APP (Ian, #171794", "where in the program the general rule sits", "names a SECOND job it will be held against", "VERDICT: CHANGE - app:", "ALL (find everything, then fix once; Ian, #132382, #132913, #133820)", "the ONE list of every fault the cheap checks show now", "VERDICT: CHANGE - all:", "names every offline check and replay that exists for that step", "came back clean on this very input", "VERDICT: CHANGE - run:", "LOOP, APP and ALL pass a typo, a crash with one cause" })
+            Check($"28 the reviewer PROMPT asks for the app, the whole list and clean checks before a run: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));
+        foreach (var want in new[] { "'SEARCH: DONE' when you looked", "'SEARCH: NOT DONE - <the place you did not look>'", "a database table or its rows (you have no access; the nearest records are below)", "is a NOTE and does not touch this line", "also no new logic in an existing one, ends with 'SEARCH: DONE'" })
             Check($"28 the reviewer PROMPT asks for the search line: {want}", Regex.Replace(Reviewer.Prompt, @"\s+", " ").Contains(want));
         Check("28 the PROMPT formats with recall/prior/text only", !Reviewer.FormatPrompt("r", "p", "t").Contains("{recall}"));
         Done("16-25, 28");

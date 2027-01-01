@@ -8,7 +8,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// <summary>
 /// <c>kor plan-review review &lt;file&gt; [--module M]</c> and <c>accept &lt;file&gt; --because "..."</c>, ported from
 /// plan_review_guard.py's review(), accept(), prior_art(), names(), settle() and PROMPT.
-/// review: a fresh <c>claude -p</c> session with no context and read-only tools (Read, Grep, Glob; max 12 turns), given
+/// review: a fresh <c>claude -p</c> session with no context and read-only tools (Read, Grep, Glob; max 16 turns: the prompt's 15 reads and the answer), given
 /// the text, a <c>kor recall</c> of the nearest records and the guard's own bounded prior-art search (git grep over the 7
 /// KOR repos' tracked files, 20 s per repo), answers (1) what already exists, (2) the cheapest way, (3) what is wrong,
 /// (4) VERDICT: GO or VERDICT: CHANGE. Stored as &lt;sha&gt;.txt in the review store. A target may be reviewed again. A GO whose
@@ -20,6 +20,8 @@ namespace Kor.Operations.Framework.PlanReview;
 /// whole where a part is wrong. DOES NOT: see work done without a brief, or a repo with no kor plan-review line (<see cref="Enroll.HookList"/> says which have one).
 /// LOOP (29 Dec, Ian "YES!!!"; Framework docs/THE-LOOP.md) is another: a plan that changes how a program reads, measures or judges, to cure a kind of mistake,
 /// names its score, pass mark, job set aside and outside check, or why the loop does not fit. DOES NOT: check that the score was run, or that the job stayed unopened.
+/// APP and ALL (31 Dec, Ian 18:33; Framework lanes/2026-12-31/BRIEF-READER-NORTH-STAR.md): a fault is cured in the program and not in one job's file, from one whole
+/// list; RUN wants the offline checks clean first. DOES NOT: run those checks, or see that a list the text gives is whole.
 /// ONCE (as ANSWERED until 31 Dec), STOP and RUN (31 Dec, Ian #168665) are the questions that took the place of the refusals cut that day: brief boundaries, FIX ONCE,
 /// FRESH HELPER, WHOLE CHECK FIRST, PRODUCT RUN lines and the plan step.
 /// </summary>
@@ -47,8 +49,10 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     `takeoff` verbs in TakeoffVerbs.cs, tools/, gates already run by the pipeline) and say which one it should EXTEND. A
     search that timed out, was cut short or was not run is NOT evidence of absence: then the verdict is CHANGE - search
     first. The line before the last is exactly 'SEARCH: DONE' when you looked in every place where existing work of this
-    kind would be, or 'SEARCH: NOT DONE - <the place you did not look>'. This is only about your search for existing work: a
-    count, a date, a record or any other fact you could not check is a NOTE and does not touch this line;
+    kind would be, or 'SEARCH: NOT DONE - <the place you did not look>'. This is only about your search of the repos and
+    folders for existing work: a database table or its rows (you have no access; the nearest records are below), a count, a date, a
+    record or any other fact you could not check is a NOTE and does not touch this line. A text that builds or adds no command, verb,
+    tool, gate, check, script or harness, also no new logic in an existing one, ends with 'SEARCH: DONE', and a place not looked at is a NOTE;
     THE OFFICE'S NO-SCRIPTS RULES (Ian's records #1262: "everything in the app (.NET/C#) or the DB, never scripts";
     #133115: new checks and sweeps are C# verbs with tests in EngineeringTools.Core, no new Python): if the text puts a
     NEW check, verb, gate, sweep or route into a .py or .ps1 - a new script, or new logic added to an existing one (e.g. a
@@ -78,10 +82,20 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     Y, taken before the change), its PASS MARK (fixed before the first try), the JOB SET ASIDE (not opened until the end) and the
     OUTSIDE CHECK (Codex, or a person who did not make the fix). Named means it is in the text, or in a file the text points to
     for it. If one is missing, the verdict is 'VERDICT: CHANGE - loop: name <what is missing>', naming each one missing, and says
-    that the way on is `kor loop open` (kor loop --help). It passes
-    without them when it says in one line why the loop does not fit: a typo, a crash with one cause, or a mend whose tests come
-    from a finished review, which it names. Never ask this of a text that only reads, counts, looks, runs, installs, moves or
-    writes documents, nor of a new feature that cures no mistake;
+    that the way on is `kor loop open` (kor loop --help). It passes without them when it says in one line why the loop does not fit;
+    APP (Ian, #171794: "I don't want work done JUST to produce something specific to this project"): a text that cures a fault in
+    what a program reads, draws or writes says where in the program the general rule sits, and names a SECOND job it will be held
+    against, with the count there before (a loop's score over several jobs is enough). A change in one job's own file passes only for
+    a fact about that building (a level, a mark, a strength). Moving, shortening or skipping by hand what the program places is CHANGE,
+    also when called this job's layout or listed as owed: 'VERDICT: CHANGE - app: <what the program should do, and where>';
+    ALL (find everything, then fix once; Ian, #132382, #132913, #133820): a text that mends faults a run, a check or a look has shown
+    gives, or makes before any mending, the ONE list of every fault the cheap checks show now, by kind, and says which it cures. What a
+    stopped run refused is never that list, however many: it saw nothing past its stop. The list rests on offline checks of the later
+    steps too, or their saved results if still current. One kind worked as a LOOP is such a list. Else 'VERDICT: CHANGE - all: <the
+    checks to run>';
+    LOOP, APP and ALL pass a typo, a crash with one cause (a run's list of refusals is not one) and a mend whose tests come from a
+    finished review, which it names. Never ask them of a text that only reads, counts, looks, installs, moves files or writes
+    documents, nor of a new feature that cures no mistake;
     ONCE (Ian: MEND, #151652 "We edit like a human"; #166614 "Do NOT duplicate effort. Don't read the same results over and over"):
     READ ONCE, SAVE IT, USE IT; CHECK ONLY WHAT THE CHANGE TOUCHES. The verdict is 'VERDICT: CHANGE - once: <what is done twice or
     too wide, and the smaller way>' when the text: does again a reading, a run or work whose result is saved (name the file); orders
@@ -91,7 +105,9 @@ narrowed search still times out, say which folder and narrow again. Answer in at
     is no repeat, nor is the one run a new thing needs;
     STOP: are its cost, scope and done-when clear enough to stop on? CHANGE only if a helper could not tell when to stop;
     FOLDERS: a lead's own plan, not a helper's brief, with no line that starts 'Folders:' and names what it will change gets a NOTE asking for it;
-    RUN: does each product run it orders (Revit, ETABS, SAFE) prove something nothing cheaper does? If not, CHANGE, naming that;
+    RUN: does each product run it orders (Revit, ETABS, SAFE) prove something nothing cheaper does? If not, CHANGE, naming that. A
+    text that starts one names every offline check and replay that exists for that step (look for them in the product's tools) and
+    says they came back clean on this very input, or lets the run start only once they have: else 'VERDICT: CHANGE - run: <the checks>';
 (4) the last line exactly 'VERDICT: GO' if it is sound enough to act on (list smaller improvements above as NOTES - they
 do not block), or 'VERDICT: CHANGE - <the change>' ONLY for a fault that would duplicate existing work, waste a run, ship a
 fault or break one of the owner's recorded decisions. Do not withhold GO for refinements: an endless CHANGE costs more than
@@ -188,7 +204,8 @@ THE TEXT:
 
     /// <summary>settle(): the reviewer's last SEARCH line decides, not its prose. GO with NOT DONE becomes CHANGE naming the place it gave; GO with DONE
     /// stays GO whatever stands above it; GO with no such line stands, and one line says it was left out (until 30 Dec prose with no section marks failed closed).
-    /// COVERS: a GO whose reviewer says its search for existing work was not finished. DOES NOT COVER: whether that word is true, or a CHANGE (left as it is).
+    /// COVERS: a GO whose reviewer says its search for existing work was not finished. DOES NOT COVER: whether that word is true, a building plan the reviewer
+    /// takes for one that builds nothing (the prompt asks no finished search of that), or a CHANGE (left as it is).
     /// Same-class fault it would miss: a search that timed out, or skipped a repo, under a line that says DONE.</summary>
     public static string Settle(string output)
     {
@@ -219,7 +236,7 @@ THE TEXT:
     }
 
     public static readonly string[] ReviewerArgs = { "-p", "--disallowedTools", "Bash,Edit,Write,Agent,WebFetch,WebSearch,NotebookEdit",
-        "--allowedTools", "Read", "Grep", "Glob", "--add-dir", SearchRoot, "--permission-mode", "dontAsk", "--max-turns", "12" };
+        "--allowedTools", "Read", "Grep", "Glob", "--add-dir", SearchRoot, "--permission-mode", "dontAsk", "--max-turns", "16" };
 
     /// <summary>review(): exit 0 GO, 3 CHANGE, 2 no verdict.</summary>
     public static int Review(string path, string module, TextWriter output, string korExe, RunProcess? run = null, Func<string, string>? prior = null)
