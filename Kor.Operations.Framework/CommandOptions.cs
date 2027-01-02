@@ -26,7 +26,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
         "--out",                                    // kor pretool --replay
         "--by",                                                          // kor recheck <id> supersede --by <id> (row 9725)
         "--variant", "--seed", "--sample", "--from", "--rule", "--cases",                     // kor recall --hook / --replay --logged / --fresh (rows 9680, 9102)
-        "--until", "--per-file", "--max", "--repos-root", "--line-for", "--rewrite", "--tools", "--allowed",  // kor pretool --replay / --line-for (BRIEF-ONE-PROCESS)
+        "--until", "--per-file", "--max", "--repos-root", "--line-for", "--rewrite", "--tools", "--allowed", "--sandbox",  // kor plan-review --hook; kor pretool --replay / --line-for (BRIEF-ONE-PROCESS)
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>

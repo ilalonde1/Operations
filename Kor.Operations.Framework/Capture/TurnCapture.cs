@@ -110,7 +110,7 @@ public static class TurnCapture
     }
 
     // a prompt line placed before a lone assistant line, so Build reads its tool calls
-    private const string FakePrompt = "{\"type\":\"user\",\"origin\":{\"kind\":\"human\"},\"message\":{\"role\":\"user\",\"content\":\"x\"}}";
+    internal const string FakePrompt = "{\"type\":\"user\",\"origin\":{\"kind\":\"human\"},\"message\":{\"role\":\"user\",\"content\":\"x\"}}";
 
     private sealed class Pending
     {

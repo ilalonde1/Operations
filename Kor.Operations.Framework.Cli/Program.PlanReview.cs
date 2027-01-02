@@ -10,7 +10,8 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// <c>kor plan-review</c>: one plan review by a fresh reader before work starts (Ian, #168665; first ported from Framework
 /// tools/plan_review_guard.py on 14 Dec, #153082, and the SAME store):
-///   kor plan-review --hook                                  PreToolUse on Agent and on a lead's own changes: <see cref="PlanReviewGate"/>, a stored verdict read
+///   kor plan-review --hook                                  PreToolUse on Agent and on a lead's own changes: <see cref="PlanReviewGate"/>
+///   kor plan-review list &lt;file&gt;                         keep a job's list for Ian's ok (<see cref="JobList"/>); exit 0 kept, 2 refused
 ///   kor plan-review review &lt;file&gt; [--module M]              a fresh claude -p second reader; exit 0 GO, 3 CHANGE, 2 none
 ///   kor plan-review accept &lt;file&gt; --because "..."            certify reviewed or edited text (8+ words)
 /// --no-log writes no oversight.GuardRefusal row.
@@ -37,10 +38,12 @@ public static partial class Program
                 var file = o.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("plan-review accept needs <file> --because \"...\"");
                 return Reviewer.Accept(file, o.Get("--because") ?? "", output);
             }
+            case "list":
+                return JobList.Put(o.Positional.ElementAtOrDefault(2) ?? throw new ArgumentException("plan-review list needs <file>"), output);
             case null when hook || o.Get("--dry-run") is not null:
                 return PlanReviewHook(o, stdin, output, hook, board, hookErrorLog);
             default:
-                throw new ArgumentException("plan-review takes --hook, review <file> [--module M] or accept <file> --because \"...\"");
+                throw new ArgumentException("plan-review takes --hook, list <file>, review <file> [--module M] or accept <file> --because \"...\"");
         }
     }
 
@@ -61,7 +64,7 @@ public static partial class Program
         string? reason;
         try
         {
-            var look = Task.Run(() => PlanReviewGate.Decide(payload));
+            var look = Task.Run(() => PlanReviewGate.Decide(payload, facts: PlanReviewGate.Live(o.Get("--sandbox"))));
             reason = look.Wait(PlanReviewLimit) ? look.Result : throw new TimeoutException($"over {PlanReviewLimit.TotalSeconds:0} s");
         }
         catch (Exception thrown) when (thrown is not OutOfMemoryException)
@@ -69,7 +72,7 @@ public static partial class Program
             var e = thrown is AggregateException { InnerException: { } inner } ? inner : thrown;
             Log(e);
             // it never blocks when it cannot look, and the session is told so
-            if (hook) output.WriteLine(PreToolEntry.NoticeJson(PreToolEntry.ToolEvent, $"kor plan-review could not look at this call and allowed it: {OneLine(e.Message)} (logged). Whether this job has a passed plan was NOT checked."));
+            if (hook) output.WriteLine(PreToolEntry.NoticeJson(PreToolEntry.ToolEvent, $"kor plan-review could not look at this call and allowed it: {OneLine(e.Message)} (logged). Whether the plan was passed, or Ian has typed ok, was NOT checked."));
             if (!hook) output.WriteLine($"allow: plan-review could not decide - {OneLine(e.Message)} (logged)");
             return 0;
         }

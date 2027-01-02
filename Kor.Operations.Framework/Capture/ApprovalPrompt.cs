@@ -14,16 +14,16 @@ namespace Kor.Operations.Framework.Capture;
 public static class ApprovalPrompt
 {
     public static bool Typed(JsonElement root, string session, DateTimeOffset now,
-        out DateTimeOffset at, out string text, out string source)
+        out DateTimeOffset at, out string text, out string source, bool headless = false)
     {
         at = default; text = ""; source = "";
-        if (S(root, "sessionId") != session || S(root, "entrypoint") != "cli"
+        if (S(root, "sessionId") != session || !(S(root, "entrypoint") == "cli" || headless && S(root, "entrypoint") == "sdk-cli")
             || True(root, "isMeta") || True(root, "isSidechain") || NonNull(root, "toolUseResult") || NonHuman(root)) return false;
         JsonElement content;
         if (S(root, "type") == "user")
         {
             source = S(root, "promptSource") ?? "";
-            if (source is not ("typed" or "queued") || !root.TryGetProperty("message", out var message)
+            if (!(source is "typed" or "queued" || headless && source == "sdk") || !root.TryGetProperty("message", out var message)
                 || S(message, "role") != "user" || !message.TryGetProperty("content", out content)) return false;
         }
         else if (S(root, "type") == "attachment" && root.TryGetProperty("attachment", out var attachment))

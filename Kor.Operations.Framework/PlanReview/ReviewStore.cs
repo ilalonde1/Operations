@@ -69,24 +69,6 @@ public static class ReviewStore
         finally { lockFile.Unlock(0, 1); }
     }
 
-    /// <summary>The plans this session had read whose text as it is NOW holds a GO (the reader's or an accept), each with its review file's time.
-    /// The ledger is only read: it is replaced whole, never written in place.</summary>
-    public static IEnumerable<(DateTimeOffset At, string Text)> PassedIn(string session)
-    {
-        var file = Path.Combine(BoardReview.StoreDirectory(), "review-ledger.json");
-        if (session.Length == 0 || !File.Exists(file)) yield break;
-        using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (JsonNode.Parse(s)?[session] is not JsonObject entries) yield break;
-        foreach (var (path, _) in entries)
-        {
-            if (!File.Exists(path)) continue;
-            string text;
-            try { text = Py.ReadText(path); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
-            if (StoredVerdict(text) == "GO") yield return (File.GetLastWriteTimeUtc(ReviewFile(text)), text);
-        }
-    }
-
     // ---- the brief a prompt hands over -------------------------------------------------------------------------------
     /// <summary>The prompt designates a brief of its own: 'your brief', 'your whole brief', 'your full brief'.</summary>
     private static readonly Regex BriefPointer = new(@"\byour[ \t]+(?:whole[ \t]+|full[ \t]+|own[ \t]+)?brief\b",
