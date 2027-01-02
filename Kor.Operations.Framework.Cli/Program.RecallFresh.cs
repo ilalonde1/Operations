@@ -48,6 +48,7 @@ public static partial class Program
                                    BrainDb? board, string hookErrorLog, Reviewer.RunProcess run, Stopwatch hookClock, BoardClose.IResolver? resolver = null,
                                    Func<DateTimeOffset, IReadOnlyList<TypedLines.Line>>? hisLines = null)
     {
+        var sent = false;
         try
         {
             var named = PushBack.OneQuestionRules.All.Where(q => q.Named(text)).ToList();
@@ -63,14 +64,18 @@ public static partial class Program
             var asked = named.Select(q => (Question: q, Run: Task.Run(() => Judge(q, input, run, hookClock, q.Deadline, e => LogHookError(hookErrorLog, o, e))))).ToList();
             var judged = asked.Select(a => (a.Question, a.Run.GetAwaiter().GetResult().Verdict, a.Run.Result.Answers)).ToList();
             var refused = judged.Where(j => j.Verdict.Refuse).ToList();
-            if (refused.Count > 0) output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = string.Join("\n\nAND: ", refused.Select(j => j.Verdict.Reason)) }, RecallJson));
+            if (refused.Count > 0)
+            {
+                output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = string.Join("\n\nAND: ", refused.Select(j => j.Verdict.Reason)) }, RecallJson));
+                sent = true;
+            }
             foreach (var (q, v, answers) in judged) LogFresh(q, v, answers);
             if (refused.Count == 0) return false;
             AddLedger(session, "refuse ", new[] { PushBack.ReplyKey(text) });
             LogRefusal(o, string.Join(" + ", refused.Select(j => j.Question.Rule)), string.Join(" | ", refused.Select(j => j.Verdict.Matched ?? j.Verdict.Reason)), session, cwd, board, hookErrorLog);
             return true;
         }
-        catch (Exception e) { LogHookError(hookErrorLog, o, e); return false; }
+        catch (Exception e) { LogHookError(hookErrorLog, o, e); return sent; }   // a block already said stands
 
         void LogFresh(PushBack.OneQuestion q, PushBack.Verdict v, IReadOnlyList<PushBack.FreshAnswer> answers)
         {

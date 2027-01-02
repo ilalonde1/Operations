@@ -40,16 +40,15 @@ public static class Git
     /// streams get at least <see cref="StreamGrace"/> once the process has exited inside its time.
     /// </summary>
     public static Result Exec(string dir, TimeSpan timeout, params string[] args) =>
-        ExecWithEnvironment(dir, timeout, null, null, args);
+        Started(dir, timeout, null, args);
 
     /// <summary><see cref="Exec"/> with <paramref name="input"/> written to git's stdin (UTF-8, no BOM) and then closed, on its
     /// own task so a large answer cannot deadlock against the write. Row 9605: one <c>cat-file --batch-check</c> per object
     /// store instead of a git process per repo.</summary>
     public static Result ExecInput(string dir, TimeSpan timeout, string input, params string[] args) =>
-        ExecWithEnvironment(dir, timeout, null, input, args);
+        Started(dir, timeout, input, args);
 
-    private static Result ExecWithEnvironment(string dir, TimeSpan timeout, IReadOnlyDictionary<string, string>? environment, string? input,
-                                              params string[] args)
+    private static Result Started(string dir, TimeSpan timeout, string? input, string[] args)
     {
         if (TestRunner.Value?.Invoke(dir, timeout, args) is { } injected) return injected;
         var sw = Stopwatch.StartNew();
@@ -67,8 +66,6 @@ public static class Git
         if (input is not null) psi.StandardInputEncoding = new UTF8Encoding(false);
         // Keep command-specific absence diagnostics in English, independent of the user's locale.
         psi.Environment["LC_ALL"] = "C";
-        if (environment is not null)
-            foreach (var (key, value) in environment) psi.Environment[key] = value;
         foreach (var a in args) psi.ArgumentList.Add(a);
         Process? p = null;
         try
@@ -177,20 +174,6 @@ public static class Git
         var r = Exec(dir, timeout, args);
         if (r.Ok) return r.Stdout!;
         throw CouldNotCheck(dir, path, rev, r, timeout);
-    }
-
-    /// <summary>Exactly the tracked paths in a tree, independent of the checkout/index. With an absent private index,
-    /// ls-files --with-tree has no current-index paths to union into the tree. This read creates no index or lock file.</summary>
-    public static IReadOnlyList<string> FilesAt(string dir, string sha, TimeSpan timeout)
-    {
-        var environment = new Dictionary<string, string>
-        {
-            ["GIT_INDEX_FILE"] = Path.Combine(Path.GetTempPath(), "kor-scan-index-" + Guid.NewGuid().ToString("N"))
-        };
-        var r = ExecWithEnvironment(dir, timeout, environment, null, "ls-files", "-z", "--with-tree=" + sha, "--");
-        if (!r.Ok || r.Stdout!.Length > 0 && !r.Stdout.EndsWith('\0'))
-            throw CouldNotCheck(dir, "tracked paths", sha, r, timeout);
-        return r.Stdout!.Split('\0', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     public static RecordRefusedException CouldNotCheck(string dir, string path, string rev, Result result, TimeSpan timeout)

@@ -38,7 +38,7 @@ public static class JobList
     /// <summary>The session's list; null = none was kept. One that cannot be read throws <see cref="IOException"/>.</summary>
     public static Kept? Of(string session) => SessionFile.Read<Kept>(FileOf(session)) is not { } kept ? null : kept.Text is not null ? kept : throw new IOException("the kept list holds no text");
 
-    private static void Change(string session, Func<Kept?, Kept?> change) => SessionFile.Change(FileOf(session), change);
+    private static void Change(string session, Func<Kept?, Kept?> change, bool overDamage = false) => SessionFile.Change(FileOf(session), change, overDamage);
 
     // ---- what a list is ---------------------------------------------------------------------------------------------------------------
 
@@ -65,10 +65,10 @@ public static class JobList
         return true;
     }
 
-    /// <summary>The reply shows the job finished: every line of the list with [x] before it and something after it, up to the next box or an empty line.</summary>
+    /// <summary>The reply shows the job finished: every line of the list with [x] before it and something after it on the same line.</summary>
     public static bool Ticked(string list, string reply)
     {
-        var ticked = Regex.Matches(reply.ReplaceLineEndings("\n"), @"\[x\](?<t>(?:(?!\[[ x]?\]|\n[ \t]*\n)[\s\S])*)", I, Rx).Select(m => Plain(m.Groups["t"].Value)).ToList();
+        var ticked = Regex.Matches(reply.ReplaceLineEndings("\n"), @"\[x\](?<t>(?:(?!\[[ x]?\])[^\n])*)", I, Rx).Select(m => Plain(m.Groups["t"].Value)).ToList();
         return Lines(list).Select(Plain).All(line => ticked.Any(t => t.StartsWith(line + " ", StringComparison.Ordinal)));
     }
 
@@ -86,7 +86,7 @@ public static class JobList
         Change(ReviewStore.Session()!, held => held is { Text: not null, Ended: null } && BoardReview.TextSha(held.Text) == BoardReview.TextSha(text) ? null
             // a file that was there and cannot be read: the same words he said ok to open again, whenever that was, so that damage never loses an ok; that the
             // job had been ticked is lost with it
-            : new Kept(text, held?.Text is null && File.Exists(FileOf(ReviewStore.Session()!)) ? DateTimeOffset.MinValue : DateTimeOffset.UtcNow));
+            : new Kept(text, held?.Text is null && File.Exists(FileOf(ReviewStore.Session()!)) ? DateTimeOffset.MinValue : DateTimeOffset.UtcNow), overDamage: true);
         output.WriteLine($"kept. Now end your reply with these lines, word for word, ask Ian to type {HisOk.Words} alone on the first line, or say what is wrong, and stop; no other answer opens it:\n" + text.Trim() +
             "\n\nWhen the job is done, end your reply with the same lines, each with [x] before it and its proof after it on the same line. That ends the job: the next one needs its own list and its own ok.");
         return 0;

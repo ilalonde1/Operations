@@ -161,7 +161,7 @@ public sealed class WriteLockTests : IDisposable
     [InlineData("cp docs/a.md \"$(cygpath -u \"$TEMP\")/a.md\"; x=$(git log --format='%h > %s' | head -1)")]
     [InlineData("D=/c/x; cat > $D/b.js <<'E'\nconst D=process.argv[2]\nE\nnode -e 'var D=3'; cat $D/b.js > $D/../run.sh")]
     [InlineData("sed -n '/=> Foo/p' docs/a.cs; perl -ne 'print if $. > 10' docs/a.md; sed -n '/Set-Content/p' docs/a.md")]
-    [InlineData("git -c core.quotepath=off add docs/a.md; git -c x=y log")]
+    [InlineData("git -c core.quotepath=off add docs/a.md; git -c x=y log; git restore --staged -- docs/a.md")]
     [InlineData("sed -n 's/-i/x/p' docs/a.md; sed 's/a/b/' docs/a.md; perl -pe 's/a/i/' docs/a.md")]
     [InlineData("cp docs/a.md /c/x/")]
     [InlineData("python - <<'E'\nimport json\nprint(json.load(open('docs/a.json'))['x'])\nE")]
@@ -230,6 +230,7 @@ public sealed class WriteLockTests : IDisposable
         Assert.NotNull(live.RepoOf(Path.Combine(home, ".claude", "settings.local.json")));
         Assert.Null(live.RepoOf(Path.Combine(home, ".claude", "a.json")));
         Assert.NotNull(live.RepoOf(JobList.FileOf("lead")));
+        Assert.NotNull(live.RepoOf(Path.Combine(_dir, "changed-lead.json")));
         Assert.Null(live.RepoOf(Path.Combine(_dir, "a.json")));
     }
 
@@ -326,8 +327,11 @@ public sealed class WriteLockTests : IDisposable
         return d;
     }
 
-    /// <summary>False in a copy of the code outside the eight repos, where the lock has nothing to guard.</summary>
-    private static bool InARepo => WriteLock.Checkout(Path.Combine(Here(), "docs", "a.md")) is not null;
+    /// <summary>Needs this code to stand in one of the eight repos or a worktree of one: skipped, and said so, in any other copy.</summary>
+    private sealed class InARepoFactAttribute : FactAttribute
+    {
+        public InARepoFactAttribute() { if (WriteLock.Checkout(Path.Combine(AppContext.BaseDirectory, "a.md")) is null) Skip = "this copy of the code stands in none of the KOR repos"; }
+    }
 
     // tried on a throwaway repo behind the sandbox's switch, so it is the same everywhere this runs; with more given, on this checkout
     private string? _repo;
@@ -444,6 +448,7 @@ public sealed class WriteLockTests : IDisposable
         void Ends(string reply, bool ends, bool sentBack = false) { Stop(T(), reply, sentBack); Assert.Equal(ends, Locked(T())); }
         Ends(Done.Replace("- [X] The", "- [ ] The"), false);   // one line is not ticked
         Ends(Done.Replace(" (git log 1a2b)", ""), false);       // one has no proof
+        Ends("1. [x] A page that shows the hours\n2. [x] A button that prints it\n3. [x] The old page is gone\nAll done.", false);   // the next line is none
         Ends("Done: " + List, false);
         said.Add(Line("user", "thanks. why so slow??? fuck!!"));   // nothing he types ends it
         Ends("Sorry.", false);
@@ -565,6 +570,7 @@ public sealed class WriteLockTests : IDisposable
         Seen("", () => { File.WriteAllText(P("lanes/note.md"), "x"); G(repo, "add", "lanes/note.md"); G(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a note", "--", "lanes/note.md"); });
         Seen(".claude/settings.local.json", () => File.WriteAllText(P(".claude/settings.local.json"), "{}"));   // git ignores it, and it can switch the lock off
         Seen("", () => { });
+        Seen("", () => G(repo, "add", "-A"));   // staging what was there changes no file
         Seen("", () => File.WriteAllText(P("out/x.txt"), "x"));
         Seen("", () => File.WriteAllText(P("lanes/n.md"), "x"));
         // a reader that turns out to write is seen too
@@ -595,19 +601,36 @@ public sealed class WriteLockTests : IDisposable
     }
 
     /// <summary>A look that fails right after the call is said, and made up for before the next call that may write.</summary>
-    [Fact]
-    public void ALookThatFailedAfterTheCallIsMadeUpFor()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALookThatFailedAfterTheCallIsMadeUpFor(bool gitSaysNo)
     {
         var (repo, t) = (TempRepo(), Transcript());
         Keep(List);
         var said = Call(repo, t, "sometool .", () =>
         {
             File.WriteAllText(Path.Combine(repo, "docs", $"{_z}1.md"), "changed\n");
-            Git.TestRunner.Value = (_, _, _) => new Git.Result(128, "", false);
+            Git.TestRunner.Value = (_, _, _) => gitSaysNo ? new Git.Result(128, "", false) : throw new InvalidOperationException("a fault");
         });
         Git.TestRunner.Value = null;
         Assert.Contains("could NOT be looked at", said.After);
         Assert.Contains($"docs/{_z}1.md was changed without", Call(repo, t, "sometool .", () => { }).Before);
+    }
+
+    /// <summary>A write waits for somebody who reads the file, and when he does not let go it leaves nothing half done behind.</summary>
+    [Fact]
+    public async Task AWriteWaitsForAReader()
+    {
+        var path = SessionFile.Path_("list", "held");
+        SessionFile.Write(path, new List<string> { "a" });
+        var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        var letsGo = Task.Run(async () => { await Task.Delay(300); reader.Dispose(); });
+        SessionFile.Write(path, new List<string> { "b" });
+        await letsGo;
+        Assert.Equal(["b"], SessionFile.Read<List<string>>(path)!);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None)) Assert.ThrowsAny<Exception>(() => SessionFile.Write(path, new List<string> { "c" }));
+        Assert.Equal([path], Directory.GetFiles(_dir, "list-held*"));
     }
 
     [Fact]
@@ -725,10 +748,9 @@ public sealed class WriteLockTests : IDisposable
     }
 
     /// <summary>The sandbox's switch: a headless session's ok counts only behind it, and there only the folders under it are judged.</summary>
-    [Fact]
+    [InARepoFact]
     public void AHeadlessOkCountsOnlyBehindTheSandboxSwitch()
     {
-        if (!InARepo) return;   // the only one that needs a real checkout
         Keep(List);
         var shown = Line("assistant", List);
         Assert.True(Locked(Transcript(0, shown, Line("user", "ok", "sdk-cli")), ""));
@@ -750,7 +772,7 @@ public sealed class WriteLockTests : IDisposable
         }
     }
 
-    /// <summary>Past the 32 MB that are read: an ok that was seen holds, a list without one stays locked, and no transcript is allowed and said.</summary>
+    /// <summary>Past the 32 MB that are read: an ok that was seen holds, and a list without one stays locked.</summary>
     [Fact]
     public void PastWhatIsReadAnOldOkHoldsAndAnOpenListStaysLocked()
     {

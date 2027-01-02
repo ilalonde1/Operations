@@ -135,7 +135,7 @@ internal static class ShellWrites
                         break;
                     }
                     case "archive" when !rest.Any(w => w is "-o" || w.StartsWith("--output", StringComparison.Ordinal)): break;   // to the screen or the next program
-                    case "checkout" or "restore" when rest.SkipWhile(w => w != "--").Skip(1).ToList() is { Count: > 0 } put: put.ForEach(w => Add(At(w, at))); break;
+                    case "checkout" or "restore" when (!rest.Contains("--staged") || rest.Contains("--worktree")) && rest.SkipWhile(w => w != "--").Skip(1).ToList() is { Count: > 0 } put: put.ForEach(w => Add(At(w, at))); break;
                     case "symbolic-ref" when rest.Count(w => !w.StartsWith('-')) < 2 && !rest.Any(w => w is "-d" or "--delete"): break;
                     case "worktree" when rest.ElementAtOrDefault(0) is "add" or "move": Add(At(rest.Skip(1).Where((w, k) => !w.StartsWith('-') && !(rest[k] is "-b" or "-B" or "--reason")).ElementAtOrDefault(rest[0] == "add" ? 0 : 1) ?? "", at)); break;
                     case "bundle" when rest.ElementAtOrDefault(0) == "create": Add(At(rest.Skip(1).FirstOrDefault(w => !w.StartsWith('-')) ?? "", at)); break;

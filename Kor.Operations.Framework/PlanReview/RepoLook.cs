@@ -15,7 +15,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// </summary>
 public static class RepoLook
 {
-    /// <param name="Files">what git calls changed or new, and the settings that hold the lock: the path there, and a stamp of its state and content.</param>
+    /// <param name="Files">what git calls changed or new, and the settings that hold the lock: the path there, and a stamp of its content.</param>
     public sealed record Look(string Root, string Head, Dictionary<string, string> Files);
     public sealed record Before(DateTimeOffset At, string Said, List<Look> Looks);
     /// <param name="Was">its stamp before the call; null = it was clean, or not there.</param>
@@ -79,10 +79,10 @@ public static class RepoLook
         return "LIST: this call changed " + Say(changed) + " and Ian has not typed ok. " + HowToMend;
     }
 
-    internal const string HowToMend = "Put it back now: git restore -- <file>, or remove a new file; where it says it was changed before, do not restore it, tell Ian what was in it. " +
+    internal const string HowToMend = "Put it back now: git restore -- <file>, or remove a new file; a commit: git reset --soft to the one before it; where it says it was changed before, do not restore it, tell Ian what was in it. " +
         "Until then only reading goes on. If it was not this session, say so to Ian: his ok to the list opens it too.";
 
-    internal static string Say(IReadOnlyCollection<Changed> changed) => string.Join(", ", changed.Take(8).Select(c => $"{Path.GetFileName(c.Root)}/{c.Rel}" + (c.Was is not null && c.Rel != Commit ? " (changed before, too)" : ""))) + (changed.Count > 8 ? $" and {changed.Count - 8} more" : "");
+    internal static string Say(IReadOnlyCollection<Changed> changed) => string.Join(", ", changed.Take(8).Select(c => $"{Path.GetFileName(c.Root)}/{c.Rel}" + (c.Rel == Commit ? $", before it {c.Was![..Math.Min(9, c.Was!.Length)]}" : c.Was is not null ? " (changed before, too)" : ""))) + (changed.Count > 8 ? $" and {changed.Count - 8} more" : "");
 
     /// <summary>The commits between the two hold nothing but what needs no ok: the lead's notes and briefs.</summary>
     private static bool OnlyFree(Look was, Look now, string said) =>
@@ -103,11 +103,11 @@ public static class RepoLook
             if (parts[i].StartsWith("# branch.oid ", StringComparison.Ordinal)) head = parts[i][13..];
             var fields = parts[i].Length == 0 ? 0 : parts[i][0] switch { '1' => 9, '2' => 10, 'u' => 11, '?' => 2, _ => 0 };
             if (fields == 0 || parts[i].Split(' ', fields) is not { } f || f.Length < fields) continue;
-            files[f[^1]] = (fields == 2 ? "new" : f[1]) + " " + Content(Path.Combine(root, f[^1]));
+            files[f[^1]] = Content(Path.Combine(root, f[^1]));   // not whether it is staged: git add changes no file
             if (fields == 10) i++;   // a rename names its old path next
         }
         foreach (var settings in new[] { ".claude/settings.local.json", ".claude/settings.json" })
-            if (File.Exists(Path.Combine(root, settings))) files[settings] = "settings " + Content(Path.Combine(root, settings));
+            if (File.Exists(Path.Combine(root, settings))) files[settings] = Content(Path.Combine(root, settings));
         return new(root, head, files);
     }
 
@@ -168,6 +168,6 @@ public static class RepoLook
         if (call.Tool is not ("Bash" or "PowerShell")) return WriteLock.FileTools.Contains(call.Tool) && c.Rel != Commit && call.What.Replace('\\', '/').Equals(Path.Combine(c.Root, c.Rel).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
         if (!(call.What + " " + call.Cwd).Contains(Path.GetFileName(c.Root), StringComparison.OrdinalIgnoreCase)) return false;
         try { return c.Rel == Commit ? MovesACommit.IsMatch(call.What) : call.What.Contains(name, StringComparison.OrdinalIgnoreCase) && ShellWrites.Of(call.What, call.Tool == "Bash" ? Shell.Bash : Shell.PowerShell, call.Cwd).Count > 0; }
-        catch (RegexMatchTimeoutException) { return true; }
+        catch (RegexMatchTimeoutException) { return c.Rel != Commit; }
     }
 }

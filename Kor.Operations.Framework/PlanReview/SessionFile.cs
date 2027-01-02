@@ -24,13 +24,14 @@ internal static class SessionFile
         catch (Exception e) when (e is JsonException or UnauthorizedAccessException) { throw new IOException($"{Path.GetFileName(path)} cannot be read: {e.Message}", e); }
     }
 
-    /// <summary>Read, changed and written while no other process can, so a late one never puts an old text back. <paramref name="change"/> gets null when there is none
-    /// or it cannot be read, and gives back null to leave it alone.</summary>
-    internal static void Change<T>(string path, Func<T?, T?> change) where T : class
+    /// <summary>Read, changed and written while no other process can, so a late one never puts an old text back. <paramref name="change"/> gets null when there is none,
+    /// and gives back null to leave it alone.</summary>
+    /// <param name="overDamage">one that cannot be read is taken for none and written over; else it throws, and nothing of it is lost.</param>
+    internal static void Change<T>(string path, Func<T?, T?> change, bool overDamage = false) where T : class
     {
         using var alone = Alone(path + ".lock");
         T? now;
-        try { now = Read<T>(path); } catch (IOException) { now = null; }
+        try { now = Read<T>(path); } catch (IOException) when (overDamage) { now = null; }
         if (change(now) is { } next) Write(path, next);
     }
 

@@ -11,7 +11,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// certain writes; git commit. Seen right after it ran: whatever any other shell command changed (<see cref="RepoLook"/>).
 /// FREE: a brief (lanes/**/BRIEF-*.md, docs/codex); the lead's own notes (.md and .txt under lanes/); a HANDOVER or STATE file, there or anywhere, only when his last
 /// typed message asks for a handover; what git ignores; everything outside the repos; a helper's own call (the payload's agent_id); a session in which he typed nothing.
-/// LOCKED THOUGH THEY LIE OUTSIDE OR GIT IGNORES THEM: the settings files that can switch this lock off, and the kept lists.
+/// LOCKED THOUGH THEY LIE OUTSIDE OR GIT IGNORES THEM: the settings files that can switch this lock off, and the kept lists with what was changed without an ok.
 /// WHEN SOMETHING CANNOT BE READ a list without his ok stays shut, and one with it stays open (<see cref="WhenItCannotLook"/>).
 /// DOES NOT COVER: a message to a helper already running; what a program does that Start-Process, a build or a test starts; whether the work follows the list.
 /// SAME-CLASS MISS: a change in a repo that the call neither runs in nor names.
@@ -155,12 +155,12 @@ public static class WriteLock
             ? r.Stdout!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null,
         (o, said, roots) => RepoLook.Take(S(o, "session_id"), S(o, "tool_use_id"), said, roots));
 
-    /// <summary>The folder of a file that holds the lock itself: his own Claude settings, and the kept lists.</summary>
+    /// <summary>The folder of a file that holds the lock itself: his own Claude settings, the kept lists, and what was changed without an ok.</summary>
     private static string? OfTheLock(string path)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         return SwitchesItOff.IsMatch(path.Replace('\\', '/')) && Path.GetFullPath(path).StartsWith(Path.Combine(home, ".claude") + "\\", StringComparison.OrdinalIgnoreCase) ? home
-            : Path.GetFileName(path).StartsWith("list-", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(path) is { } dir && dir.Equals(Path.GetFullPath(ReviewStore.Directory_()), StringComparison.OrdinalIgnoreCase) ? dir : null;
+            : Regex.IsMatch(Path.GetFileName(path), @"\A(?:list|look|changed)-", I, Rx) && Path.GetDirectoryName(path) is { } dir && dir.Equals(Path.GetFullPath(ReviewStore.Directory_()), StringComparison.OrdinalIgnoreCase) ? dir : null;
     }
 
     internal static string? Checkout(string path)

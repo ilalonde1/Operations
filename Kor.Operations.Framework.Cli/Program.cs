@@ -268,7 +268,7 @@ public static partial class Program
         return 0;
     }
 
-    /// <summary>The SessionStart hook runs for 30 s; kor fresh stops checking at 10 s and reports what it has.</summary>
+    /// <summary>kor fresh, typed or run by a test, stops checking at 10 s and reports what it has.</summary>
     internal static readonly TimeSpan FreshCap = TimeSpan.FromSeconds(10);
 
     /// <summary>Beyond the cap, how long to wait for a check stuck inside one call (a connect, a git read) before giving up.</summary>
