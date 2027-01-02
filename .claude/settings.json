@@ -97,18 +97,6 @@
         ]
       }
     ],
-    "FileChanged": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/KOR-Operations/kor/kor.exe fresh --file-changed --hook",
-            "timeout": 15,
-            "statusMessage": "Is a changed file the source of a current record? (Knowledge IDE K5/K6; matcher omitted so every watchPaths file fires it)"
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
         "matcher": "*",
