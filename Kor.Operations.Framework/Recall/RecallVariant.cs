@@ -1,8 +1,7 @@
 namespace Kor.Operations.Framework.Recall;
 
 /// <summary>
-/// Board row 9680 (plan item C8): the recall hook's design variants, one code path for the live hook (<c>kor recall --hook --variant V</c>)
-/// and the replay (<c>kor recall --replay ... --variant V</c>), so a variant measured is the variant that would run.
+/// Board row 9680 (plan item C8): the recall hook's design variants, chosen by <c>kor recall --hook --variant V</c>.
 ///   base         the hook before 26 Dec (<c>--variant base</c>): the top <c>--top</c> results over the floor on 3+ shared words, plus the job fix list.
 ///   current      a word result is shown only when one of its shared words NAMES a thing (<see cref="BrainRecall.Names"/>: a row, a job, a
 ///                record id, 150k) that the session's own prompts named before this moment (the current job or row).
@@ -38,7 +37,7 @@ public static class RecallVariants
     /// <summary>What <c>kor recall --hook</c> runs with no <c>--variant</c> - the one place the live hook's variant is chosen, so no repo's
     /// settings.json changes. Row 9680 (Ian 26 Dec 18:2x "as recommended"): specific, measured 41 of 86 relevant on held-back (48%) against the
     /// logged base 9 of 112 (8%), at the cost of traps A and D (pinned in RecallVariantTrapTests) and recall 2 of 45 against 9 of 45.
-    /// <c>--variant base</c> is the old hook. The replay (<c>--replay --variant</c>) names its variants and does not read this. Only the
+    /// <c>--variant base</c> is the old hook. Only the
     /// UserPromptSubmit/PreToolUse word results change: the Stop push-back reads no variant, and job fix lists are kept by specific.</summary>
     public const RecallVariant HookDefault = RecallVariant.Specific;
 
@@ -92,11 +91,11 @@ public static class RecallVariants
         ix.Postings.TryGetValue(id.ToString(System.Globalization.CultureInfo.InvariantCulture), out var list) && list.Any(p => ix.Docs[p.Doc].Board);
 }
 
-/// <summary>The hook's word-and-job decision for one moment, shared by the live hook and the replay (row 9680): what it says, which refs
-/// it shows, and the ledger keys it adds. The ledgers are the caller's (a file per session live, a set per session in the replay).</summary>
+/// <summary>The hook's word-and-job decision for one moment, (row 9680): what it says, which refs
+/// it shows, and the ledger keys it adds. The ledgers are the caller's, a file per session.</summary>
 public static class RecallHookCore
 {
-    public sealed record Said(string Text, List<string> Delivered, List<string> JobKeys, List<(string Ref, string Shown, string Source)> Shown);
+    public sealed record Said(string Text, List<string> Delivered, List<string> JobKeys);
 
     public const string StandingKey = "standing";
 
@@ -109,7 +108,7 @@ public static class RecallHookCore
     }
 
     public static Said? Say(string ev, string text, string jobText, BrainRecall.Index ix, ISet<string> delivered, ISet<string> jobsListed, int top, int leadChars,
-                            RecallVariant variant, IReadOnlySet<string> context, Func<int, bool> cited, Func<BrainRecall.Ranked, bool>? existed = null,
+                            RecallVariant variant, IReadOnlySet<string> context, Func<int, bool> cited,
                             DateTime? at = null)
     {
         var parts = new List<string>();
@@ -117,9 +116,7 @@ public static class RecallHookCore
         var jobKeys = new List<string>();
         if (BrainRecall.QueryWords(text).Count >= BrainRecall.MinTermsHit)
         {
-            IEnumerable<BrainRecall.Ranked> all = BrainRecall.Rank(text, ix);
-            if (existed is not null) all = all.Where(existed);
-            var kept = RecallVariants.Keep(variant, ev, all.ToList(), context, cited, ix, at);
+            var kept = RecallVariants.Keep(variant, ev, BrainRecall.Rank(text, ix).ToList(), context, cited, ix, at);
             var say = BrainRecall.HookText(kept, delivered, top, leadChars, out var refs);
             if (say is not null) { newDelivered.AddRange(refs); parts.Add(say); }
         }
@@ -137,6 +134,6 @@ public static class RecallHookCore
         }
         if (parts.Count == 0) return null;
         var all2 = string.Join("\n", parts);
-        return new Said(all2, newDelivered, jobKeys, RecallReplayLog.RefsIn(all2));
+        return new Said(all2, newDelivered, jobKeys);
     }
 }

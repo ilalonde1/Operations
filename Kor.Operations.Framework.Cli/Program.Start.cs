@@ -12,7 +12,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <c>kor start --module M [--owner O]... [--no-helpers] [--tag T] [--part record|resume|state|memory|records|board|all] [--resume-part] [--page N --pages M] [--newest N] [--hook | --text] [--dir D]
 /// [--session S] [--start-source startup|resume|clear|compact|fork] [--cache-dir D]</c>.
 /// <c>--hook</c> reads the SessionStart JSON on stdin (session_id, source; garbage is ignored) and prints ONE part's
-/// SessionStart JSON (additionalContext at most 9,900 chars; the record part adds watchPaths). Without it, plain text, uncut.
+/// SessionStart JSON (additionalContext at most 9,900 chars). Without it, plain text, uncut.
 /// Board row 1198 (3 Nov): Claude Code caps EACH hook's additionalContext at 10,000 chars, separately, so the hook's
 /// record part leaves STATE NOW and LEGACY MEMORY to parts of their own: <c>--part state</c> (the handover's STATE NOW
 /// whole) and <c>--part memory --page N --pages M</c> (the lane's imported memory index, split at whole lines; a page past
@@ -38,7 +38,7 @@ public static partial class Program
     private static readonly JsonSerializerOptions HookJson = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>The start verb's existing payload and serializer, shared by success and HookFailure; no hand-built JSON.</summary>
-    private static void WriteStartHook(TextWriter output, string context, IReadOnlyList<string>? watch = null)
+    private static void WriteStartHook(TextWriter output, string context)
     {
         var payload = new
         {
@@ -46,7 +46,6 @@ public static partial class Program
             {
                 hookEventName = "SessionStart",
                 additionalContext = context,
-                watchPaths = watch,
             },
         };
         output.WriteLine(JsonSerializer.Serialize(payload, HookJson));
@@ -83,15 +82,14 @@ public static partial class Program
         var deadline = readDeadline ?? (db is not null ? Timeout.InfiniteTimeSpan : StartPart.Deadline);
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
         var texts = new List<string>();
-        IReadOnlyList<string>? watch = null;
         var exe = (Environment.ProcessPath ?? "kor").Replace('\\', '/');
         var start = new ModuleState.Start(session, source, transcript);
         if (part is "record" or "all")
         {
-            (string, IReadOnlyList<string>) Show(ModuleState s)
+            string Show(ModuleState s)
             {
                 // the hook's record part is split (board row 1198): STATE NOW and LEGACY MEMORY are their own parts
-                var rendered = (StartRender.Record(s, budget, split: hook, exe, resumePart: o.Get("--resume-part") is not null), StartRender.WatchPaths(s.Fresh));
+                var rendered = StartRender.Record(s, budget, split: hook, exe, resumePart: o.Get("--resume-part") is not null);
                 StartTrace.Mark("rendered");
                 return rendered;
             }
@@ -129,7 +127,6 @@ public static partial class Program
                 StartCache.PathFor(cacheDir, module, "record", hook), budget, deadline,
                 $"read the record by hand: \"{exe}\" memory --module \"{module}\" and kor events --module \"{module}\"", () => DateTime.Now, Log);
             texts.Add(SecretGuard.Mask(r.Text)!);   // mistake 138: a page from the cache, written before the guard, is masked too
-            watch = r.WatchPaths;
         }
         if (part is "state" or "memory" or "records" or "resume")
         {
@@ -150,10 +147,9 @@ public static partial class Program
                 return paged ? StartRender.NearFull(text, "records", page, pages, budget,
                     text.Contains($"are past page {pages} of the session start", StringComparison.Ordinal)) : text;
             }
-            var r = StartPart.Run(() => (readSide is not null ? Render(readSide())
+            var r = StartPart.Run(() => readSide is not null ? Render(readSide())
                                          : db is not null ? Render(ModuleState.ReadSide(db, module, dir, state, readChecks: index, start: resume ? start : null))
                                          : Render(BrainDb.Read(KorStandardsConnection.Login.Brain, d => ModuleState.ReadSide(d, module, dir, state, readChecks: index, start: resume ? start : null))),
-                                         (IReadOnlyList<string>)Array.Empty<string>()),
                 resume ? StartCache.ResumePathFor(cacheDir, module, session, hook)
                     : StartCache.PathFor(cacheDir, module, state ? "state" : records ? newest is { } n ? $"records-newest{n}"
                     : $"records{page}of{pages}{(paged ? "" : "all")}" : $"memory{page}of{pages}{(index ? "-index" : "")}", hook), budget, deadline,
@@ -183,8 +179,7 @@ public static partial class Program
                         tagOnly ? BoardState.LoadTagged(b, tag!, WaitRemaining, dir)
                             : BoardState.Load(b, owners, withHelpers: !noHelpers, WaitRemaining, dir));
                     if (tag is not null && !tagOnly) state = state.FilterByTag(tag);
-                    return (BoardRender.Render(state, DateTime.Now, budget, command, paged ? page : null, pages, warn: hook && paged),
-                        (IReadOnlyList<string>)Array.Empty<string>());
+                    return BoardRender.Render(state, DateTime.Now, budget, command, paged ? page : null, pages, warn: hook && paged);
                 },
                 // review row 311: a tag-only board has its own cache and its own by-hand line (never the whole vw_Board)
                 StartCache.PathFor(cacheDir, module, BoardRender.CachePart(tag, tagOnly, paged ? page : null, pages), hook), budget, deadline,
@@ -195,7 +190,7 @@ public static partial class Program
         // After every part, so it reads the one part this hook ran (review row 247: placed before the board block it threw
         // on --part board, whose failure a hook logs and exits 0 on - THE BOARD would have vanished from every start).
         if (hook && part is "memory" or "records" or "board" && texts.Count == 1 && texts[0].Length == 0) return 0;
-        if (hook) WriteStartHook(output, texts[0], part == "record" && watch is { Count: > 0 } ? watch : null);
+        if (hook) WriteStartHook(output, texts[0]);
         else output.WriteLine(string.Join("\n\n", texts));
         return 0;
     }

@@ -147,19 +147,6 @@ public static partial class StartRender
         };
     }
 
-    /// <summary>Absolute paths of the files current git-sourced records cite (the FileChanged watch list), at most 200.</summary>
-    public static IReadOnlyList<string> WatchPaths(FreshnessReport fresh, int max = 200)
-    {
-        var dirs = fresh.RepoDirs ?? new Dictionary<string, string>();
-        return fresh.Rows
-            .Where(r => r.Verdict == Verdict.Current && r.SourceKind == "git" && r.Repo is not null && r.Path is not null && dirs.ContainsKey(r.Repo))
-            .OrderByDescending(r => r.Id)
-            .Select(r => Path.GetFullPath(Path.Combine(dirs[r.Repo!], r.Path!)))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(max)
-            .ToList();
-    }
-
     // ---- sections ---------------------------------------------------------------------------------------------------
     private static string Stamp(DateTimeOffset t) => t.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 

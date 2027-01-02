@@ -65,7 +65,7 @@ public static class SampleNote
     /// <summary>The kor capture-tool --only name that makes the note alone.</summary>
     public const string OnlyName = "sample";
 
-    /// <summary>The note for this payload, or null. Throws on a payload that cannot be read; <see cref="HookJson"/> does not.</summary>
+    /// <summary>The note for this payload, or null. Throws on a payload that cannot be read; <see cref="Note"/> does not.</summary>
     /// <param name="grep">also answer a Grep payload (--only sample); without it, Bash alone.</param>
     public static string? Decide(string payload, bool grep)
     {
@@ -274,14 +274,12 @@ public static class SampleNote
     // an escaped backslash and a whole pair are kept as they stand; any other surrogate escape is half a pair
     private static readonly Regex LoneSurrogate = new(@"(?<keep>\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2})|\\u[dD][89a-fA-F][0-9a-fA-F]{2}", Opt);
 
-    /// <summary>The PostToolUse hook JSON carrying the note, or null. Never throws: a note must not cost the capture.</summary>
-    public static string? HookJson(string? payload, bool grep)
+    /// <summary>The note of a PostToolUse payload, or null. Never throws: a note must not cost the capture.</summary>
+    public static string? Note(string? payload, bool grep)
     {
         try
         {
-            return payload is not null && Decide(payload, grep) is { } note
-                ? JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = "PostToolUse", additionalContext = note } })
-                : null;
+            return payload is null ? null : Decide(payload, grep);
         }
         catch (Exception e) when (e is not OutOfMemoryException) { return null; }
     }

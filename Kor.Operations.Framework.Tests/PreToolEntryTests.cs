@@ -509,35 +509,6 @@ public class PreToolEntryTests
         Assert.Contains("NO per-call kor check", JsonNode.Parse(o.ToString())!["hookSpecificOutput"]!["additionalContext"]!.GetValue<string>());
     }
 
-    /// <summary>The replay's --allowed on a repo of its own that wires plan-review alone: a call it lets through counts, one it refuses does
-    /// not, and --allowed N stops at N.</summary>
-    [Theory]
-    [InlineData("claude-code-guide", 0, 2)]
-    [InlineData("general-purpose", 3, 3)]
-    public void TheReplaysAllowedCountDoesWhatItSays(string helper, int denied, int judgedWithTwoAllowed)
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "pretool-" + Guid.NewGuid().ToString("N"));
-        var repo = Path.Combine(dir, "repos", "Fake");
-        Directory.CreateDirectory(Path.Combine(repo, ".claude"));
-        try
-        {
-            File.WriteAllText(Path.Combine(repo, ".claude", "settings.json"), JsonSerializer.Serialize(new { hooks = new { PreToolUse = new[] {
-                new { matcher = "Agent", hooks = new[] { new { type = "command", command = "C:/KOR-Operations/kor/kor.exe plan-review --hook", timeout = 20 } } } } } }));
-            var transcript = Path.Combine(dir, "t.jsonl");
-            File.WriteAllLines(transcript, Enumerable.Range(1, 3).Select(i => JsonSerializer.Serialize(new { type = "assistant", sessionId = "pretool-replay-test", cwd = repo,
-                timestamp = $"2026-12-27T10:00:0{i}Z", message = new { content = new[] { new { type = "tool_use", id = "toolu_" + i, name = "Agent", input = new { subagent_type = helper, prompt = "zz a brief no reader has passed" } } } } })));
-            string Replay(string name, params string[] more)
-            {
-                var o = new StringWriter(); var e = new StringWriter();
-                Assert.True(0 == Program.Run(new[] { "pretool", "--replay", transcript, "--cache-dir", Path.Combine(dir, name), "--repos-root", Path.Combine(dir, "repos") }.Concat(more).ToArray(), o, e), o + e.ToString());
-                return o.ToString();
-            }
-            Assert.Contains($"3 of 3 identical, 0 differ; check outputs identical 3 of 3; {denied} deny", Replay("plain"));
-            Assert.Contains($"{judgedWithTwoAllowed} of {judgedWithTwoAllowed} identical", Replay("two", "--allowed", "2"));
-        }
-        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
-    }
-
     [Fact]
     public void BesideTheOneEntryASecondPerCallLineIsAFindingByName()
     {

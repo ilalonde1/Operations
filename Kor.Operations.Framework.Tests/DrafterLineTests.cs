@@ -6,9 +6,9 @@ namespace Kor.Operations.Framework.Tests;
 
 /// <summary>
 /// KOR.Drafter's one line (#168611), over real scratch repos: which of main and the old branch is read while main is behind,
-/// once it has caught up and once the old branch is gone - by the scan (tracking refs) and by kor testrun landed (fs01's own
-/// refs) - and the baseline rows under the old name counting for main. Does NOT cover the live fs01 or the database's rows.
-/// Same-class fault it would miss: tracking refs that are old because nobody fetched.
+/// once it has caught up and once the old branch is gone - by kor testrun landed (fs01's own refs)
+/// - and the baseline rows under the old name counting for main. Does NOT cover the live fs01 or the database's rows.
+/// Same-class fault it would miss: another branch the work moves to.
 /// </summary>
 public sealed class DrafterLineTests : IDisposable
 {
@@ -55,12 +55,12 @@ public sealed class DrafterLineTests : IDisposable
     private void Push(params string[] branches) =>
         G(work, new[] { "push", "-q", "fs01" }.Concat(branches.Select(b => "HEAD:refs/heads/" + b)).ToArray());
 
-    /// <summary>What the scan reads, and how many of one unlanded run at <paramref name="sha"/> kor testrun landed marks.</summary>
-    private (string Scan, int Landed) Read(string sha, string line = "main")
+    /// <summary>How many of one unlanded run at <paramref name="sha"/> kor testrun landed marks.</summary>
+    private int Landed(string sha, string line = "main")
     {
         f.Memory.Runs.Clear();
         f.Memory.Runs.Add(BaselineFixture.Row("RecordedTestRun", ("Id", 1), ("Repo", "KOR.Drafter"), ("Sha", sha)));
-        return (EphemeralReadScan.Scan(EphemeralReadScan.Identify(work)).Repository.Reference, f.Call<int>("Landed", "KOR.Drafter", line, work));
+        return f.Call<int>("Landed", "KOR.Drafter", line, work);
     }
 
     [Theory]
@@ -70,7 +70,7 @@ public sealed class DrafterLineTests : IDisposable
     {
         var tip = Commit("the work");
         Push(Old);
-        Assert.Equal(("fs01/" + Old, 1), Read(tip, line));
+        Assert.Equal(1, Landed(tip, line));
     }
 
     [Theory]
@@ -80,10 +80,9 @@ public sealed class DrafterLineTests : IDisposable
     {
         Commit("the work");
         Push(Old, "main");
-        Assert.Equal("fs01/main", Read(G(work, "rev-parse", "HEAD"), line).Scan);
         var tip = Commit("the next work, on main");
         Push("main");
-        Assert.Equal(("fs01/main", 1), Read(tip, line));
+        Assert.Equal(1, Landed(tip, line));
     }
 
     [Theory]
@@ -95,12 +94,8 @@ public sealed class DrafterLineTests : IDisposable
         G(work, "fetch", "-q", "--prune", "fs01");
         var tip = Commit("on main");
         Push("main");
-        Assert.Equal(("fs01/main", 1), Read(tip, line));
+        Assert.Equal(1, Landed(tip, line));
     }
-
-    [Fact]
-    public void AKorDrafterThatIsNotThereIsRefusedByItsOwnScan() =>
-        Assert.ThrowsAny<InvalidOperationException>(() => EphemeralReadScan.Scan(new("KOR.Drafter", Path.Combine(root, "absent"), "fs01/main")));
 
     [Fact]
     public void MainNotThereYetReadsTheOldBranchAndAnUnreadableAncestryThrows()

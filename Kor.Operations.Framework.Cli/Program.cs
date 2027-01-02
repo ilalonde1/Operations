@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Kor.Operations.Framework;
 using Kor.Operations.Framework.Enforce;
@@ -13,7 +14,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <c>--hook</c> mode: it prints only when it has something to say and ALWAYS exits 0 - a hook must never fail the
 /// session (or a git command) because the command hiccupped. A failure in hook mode is appended to
 /// %LOCALAPPDATA%\KOR\kor-hook-errors.log so a lost capture is findable. Start failures also emit SessionStart JSON
-/// naming the missing page; fresh/enroll-check retain their verdict lines. This cannot report a hook that never runs kor.
+/// naming the missing page; enroll-check says its own line. This cannot report a hook that never runs kor.
 /// Without <c>--hook</c>: 0 = ok, 1 = a check failed, 2 = usage.
 /// </summary>
 public static partial class Program
@@ -47,7 +48,7 @@ public static partial class Program
     {
         var o = Options.Parse(args.Where(a => a != "--hook").ToArray());
         // A spending gate is never fail-open, even if a caller accidentally supplies --hook.
-        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "board" or "baseline" or "testrun" or "lane" or "loop" or "machine" or "ephemeral-reads")
+        var hook = args.Contains("--hook") && o.Positional.FirstOrDefault() is not ("approval" or "board" or "baseline" or "testrun" or "lane" or "loop" or "machine")
             && !(o.Positional.FirstOrDefault() == "testdiff" && o.Get("--line") is not null);
         try
         {
@@ -60,7 +61,6 @@ public static partial class Program
                 "capture-compact" => CaptureCompact(o, stdin, output, hook, db, hookErrorLog),
                 "capture-end" => CaptureEnd(o, stdin, output, hook, db),
                 "events" => Events(o, output, db),
-                "fresh" => Fresh(o, stdin, output, hook, db),
                 "recheck" => Recheck(o, output, db),
                 "record" => Record(o, output, error, db, board),
                 "memory" => Memory(o, output, db),
@@ -84,7 +84,6 @@ public static partial class Program
                 "gates" => GatesVerb(o, output, db, board),
                 "recall" => RecallVerb(o, stdin, output, hook, db, board, hookErrorLog),
                 "testdiff" => TestDiffVerb(o, output, db),
-                "ephemeral-reads" => EphemeralReadsVerb(args, output, error),
                 "testrun" => TestRunVerb(o, output, db),
                 "baseline" => BaselineVerb(o, output, db),
                 "machine" => MachineVerb(o, output, db),
@@ -113,13 +112,12 @@ public static partial class Program
     }
 
     /// <summary>The single hook failure path: logged, exit 0; start emits SessionStart JSON naming its missing page,
-    /// fresh/enroll-check emit their existing lines. Does not retry, repair wiring, or replace StartPart's cache fallback.</summary>
+    /// enroll-check says it could not check. Does not retry, repair wiring, or replace StartPart's cache fallback.</summary>
     private static int HookFailure(Options o, Exception e, TextWriter output, string hookErrorLog)
     {
         LogHookError(hookErrorLog, o, e);
         if (o.Positional.FirstOrDefault() == "start")
             WriteStartHook(output, $"!! kor start --part {OneLine(o.Get("--part") ?? "all")} FAILED - {OneLine(e.Message)} (logged). This start page is MISSING from this session.");
-        if (IsFreshModule(o)) output.WriteLine($"kor fresh: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
         // row 1209: the enrolment check says it could not check, never nothing (a silent hook reads as a pass)
         if (o.Positional.FirstOrDefault() == "enroll-check") output.WriteLine($"kor enroll-check: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
         // the one entry (BRIEF-ONE-PROCESS): a line it cannot read runs NO check - said to the session, never silent
@@ -127,8 +125,6 @@ public static partial class Program
             output.WriteLine(PreToolNoCheckRan(OneLine(e.Message), Enroll.PreToolEntry.EventOf(o.Arguments) is var ev && Enroll.PreToolEntry.VerbsAt.ContainsKey(ev) ? ev : Enroll.PreToolEntry.ToolEvent));
         return 0;
     }
-
-    private static bool IsFreshModule(Options o) => o.Positional.FirstOrDefault() == "fresh" && o.Get("--file-changed") is null;
 
     private static string OneLine(string? s)
     {
@@ -229,81 +225,8 @@ public static partial class Program
         }
     }
 
-    // ---- K5: nothing stale ------------------------------------------------------------------------------------------
-    private static int Fresh(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
-    {
-        if (o.Get("--file-changed") is not null) return FileChanged(stdin, output, hook, db);
-        var module = o.Get("--module") ?? throw new ArgumentException("fresh needs --module <lane> (or --file-changed)");
-        var cap = double.TryParse(o.Get("--cap"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s)
-                  && s >= 0 ? TimeSpan.FromSeconds(s) : FreshCap;
-        // The cap is honoured inside the check (it stops before the next repo and reports the rest unchecked); the hard
-        // wait (cap + grace) covers a hang inside one call. A caller's unit of work (a test) is always waited out.
-        return FreshReport(module, () => BrainDb.Use(db, d => Freshness.CheckModule(d, module, o.Get("--dir"), budget: cap)),
-                           db is not null ? Timeout.InfiniteTimeSpan : cap + FreshGrace, cap, output, hook);
-    }
-
-    /// <summary>Tests: the fresh hook with an injected check, through the same report and the same hook-failure line.</summary>
-    internal static int RunFreshHookForTests(Func<FreshnessReport> check, string module, TextWriter output, string hookErrorLog)
-    {
-        var o = Options.Parse(new[] { "fresh", "--module", module });
-        try { return FreshReport(module, check, Timeout.InfiniteTimeSpan, FreshCap, output, hook: true); }
-        catch (Exception e) { return HookFailure(o, e, output, hookErrorLog); }
-    }
-
-    private static int FreshReport(string module, Func<FreshnessReport> check, TimeSpan hardWait, TimeSpan cap, TextWriter output, bool hook)
-    {
-        var report = CappedCheck(check, hardWait);
-        if (report is null)
-        {
-            output.WriteLine($"kor fresh: PARTIAL - cap hit after {Secs(cap + FreshGrace)} s - {module}: nothing came back in time (not waited for)");
-            return 0;
-        }
-        // Review row 146: hook or not, ONE verdict line always comes first - a silent hook could not be told from a broken one.
-        output.WriteLine(VerdictLine(module, report));
-        var stale = report.Rows.Where(r => r.Verdict != Verdict.Current).ToList();
-        foreach (var r in hook ? stale : report.Rows)
-        {
-            var tag = r.Verdict switch { Verdict.Stale => "STALE", Verdict.Unverifiable => "UNVERIFIABLE", _ => "current" };
-            output.WriteLine($"{tag} #{r.Id} {r.Kind} {r.Name}  {r.Repo ?? r.SourceKind}:{r.Path}  - {r.Why}");
-            if (r.Verdict == Verdict.Stale)
-                output.WriteLine($"   recheck: kor recheck {r.Id} confirm --because \"...\"  |  supersede --because \"...\" --body-file F  |  withdraw --because \"...\"");
-        }
-        return 0;
-    }
-
-    /// <summary>The SessionStart hook runs for 30 s; kor fresh stops checking at 10 s and reports what it has.</summary>
-    internal static readonly TimeSpan FreshCap = TimeSpan.FromSeconds(10);
-
-    /// <summary>Beyond the cap, how long to wait for a check stuck inside one call (a connect, a git read) before giving up.</summary>
-    internal static readonly TimeSpan FreshGrace = TimeSpan.FromSeconds(5);
-
-    /// <summary>The report, or null when it did not come back within <paramref name="hard"/>. A failure is rethrown as itself.</summary>
-    internal static FreshnessReport? CappedCheck(Func<FreshnessReport> check, TimeSpan hard)
-    {
-        var run = Task.Run(check);
-        try { return run.Wait(hard) ? run.Result : null; }
-        catch (AggregateException x) when (x.InnerException is not null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(x.InnerException).Throw();
-            throw;
-        }
-    }
-
     /// <summary>Seconds with at most one decimal, always with a '.' (review row 154: never the machine's culture).</summary>
     internal static string Secs(TimeSpan t) => Freshness.Secs(t);
-
-    internal static string VerdictLine(string module, FreshnessReport r)
-    {
-        var heads = string.Join(", ", r.RepoHeads.Select(h => $"{h.Key} {(h.Value is null ? "UNREADABLE" : h.Value[..7])}"));
-        var counts = $"{r.Count(Verdict.Current)} current, {r.Count(Verdict.Stale)} stale, {r.Count(Verdict.Unverifiable)} unverifiable";
-        // review row 150: a capped run that read no repo must not claim there were no records
-        var at = heads.Length > 0 ? $" at HEAD {heads}"
-               : r.Partial ? " - no repo was read before the cap"
-               : r.Rows.Count > 0 ? "" : " (no source-checked records)";
-        return r.Partial
-            ? $"kor fresh: PARTIAL - cap hit after {Secs(r.Elapsed)} s - {module}: {counts}{at}"
-            : $"kor fresh: {module} - {counts}{at}";
-    }
 
     /// <summary>
     /// "path[@rev]" -> (path, rev), decided by GIT, not by the text (review row 140: a path may hold '@', as in
@@ -334,26 +257,6 @@ public static partial class Program
         // SHA=true, confirmed non-file=false, unknown=refusal. Never swallow a git failure during suffix parsing.
         return RecordStore.BlobAt(top, rev, relative) is not null;
     };
-
-    /// <summary>FileChanged hook: a terminal message when an edited file is the source of a live record. Writes nothing.</summary>
-    private static int FileChanged(Func<string?> stdin, TextWriter output, bool hook, BrainDb? db)
-    {
-        using var doc = System.Text.Json.JsonDocument.Parse(stdin() ?? throw new ArgumentException("fresh --file-changed reads the hook JSON on stdin"));
-        var path = doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
-                   && doc.RootElement.TryGetProperty("file_path", out var fp) && fp.ValueKind == System.Text.Json.JsonValueKind.String
-            ? fp.GetString()! : throw new ArgumentException("the FileChanged input has no file_path");
-        var report = BrainDb.Use(db, d => Freshness.CheckPath(d, path));
-        var changed = report.Rows.Where(r => r.Verdict != Verdict.Current).ToList();
-        if (changed.Count == 0)
-        {
-            if (!hook) output.WriteLine($"kor fresh: {path} - {report.Rows.Count} record(s) cite it, none changed");
-            return 0;
-        }
-        var text = $"kor: {path} is the source of {string.Join(", ", changed.Select(r => $"#{r.Id} {r.Kind} {r.Name} ({r.Lane})"))}" +
-                   " - it no longer matches the cited blob. Commit, then `kor fresh --module <lane>` and `kor recheck <id> ...`.";
-        output.WriteLine(hook ? System.Text.Json.JsonSerializer.Serialize(new { systemMessage = text }) : text);
-        return 0;
-    }
 
     /// <summary>kor recheck &lt;id&gt; confirm|supersede|withdraw --because "..." [--body-file F] [--says D] [--source-path P] [--dir D];
     /// kor recheck &lt;id&gt; supersede --by &lt;successor id&gt; --because "..." for a non-git record (row 9725, RecordStore.SupersedeBy).</summary>
@@ -414,13 +317,17 @@ public static partial class Program
         var input = stdin();
         var only = o.Get("--only");
         if (only is not null && only != SampleNote.OnlyName) return 0;
-        if ((only is not null || hook) && SampleNote.HookJson(input, grep: only is not null) is { } note)
+        // one JSON object: Claude Code reads two as none
+        ClaudeCapture.HookInput? read = null;
+        try { read = ClaudeCapture.Parse(input ?? ""); } catch (Exception e) when (e is JsonException or InvalidOperationException) { }   // the note says nothing then, and the capture below fails as it did
+        var told = hook || only is not null ? string.Join("\n\n", new[] { LookAfter(o, read, hookErrorLog), SampleNote.Note(input, grep: only is not null) }.OfType<string>()) : "";
+        if (told.Length > 0)
         {
-            output.WriteLine(note);
+            output.WriteLine(JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = read?.EventName ?? "PostToolUse", additionalContext = told } }));
             output.Flush();
         }
         if (only is not null) return 0;
-        var h = ClaudeCapture.Parse(input ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
+        var h = read ?? ClaudeCapture.Parse(input ?? throw new ArgumentException("capture-tool reads the hook JSON on stdin"));
         ApprovalStore.Ingest(h.SessionId, h.TranscriptPath, DateTimeOffset.UtcNow, o.Get("--cache-dir"), db);
         try { return CaptureToolEvent(o, h, output, hook, db); }
         finally
@@ -429,6 +336,17 @@ public static partial class Program
             // back, and a background one that has finished since
             if (h.ToolName is "Bash" or "PowerShell")
                 StoreTestRuns(o, h.SessionId, h.ToolUseId, h.BackgroundTaskId is null || h.Error is not null, h.Error is null ? h.Output : (h.Output ?? "") + "\n" + h.Error, output, hook, db, hookErrorLog);
+        }
+    }
+
+    /// <summary>What a shell call changed while the session's list waits for Ian's ok (<see cref="PlanReview.RepoLook"/>). When it cannot look, that is said.</summary>
+    private static string? LookAfter(Options o, ClaudeCapture.HookInput? h, string hookErrorLog)
+    {
+        try { return h?.ToolName is "Bash" or "PowerShell" ? PlanReview.RepoLook.After(h.SessionId, h.ToolUseId, h.TranscriptPath) : null; }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            LogHookError(hookErrorLog, o, e);
+            return $"LIST: whether this call changed a file without Ian's ok could NOT be looked at: {OneLine(e.Message)} (logged). Look yourself: git status.";
         }
     }
 
@@ -635,7 +553,6 @@ public static partial class Program
         error.WriteLine("       kor capture-end --dry-run   (what sessions left on the disk, by kind: what would go, what stays and why; changes nothing)");
         error.WriteLine("       kor approval find --pattern REGEX --since-hours H [--session ID]");
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
-        error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook] | kor fresh --file-changed [--hook]   (FileChanged JSON on stdin)");
         error.WriteLine("       kor recheck <id> confirm|supersede|withdraw --because \"...\" [--body-file F] [--says D] [--source-path P] [--dir D]");
         error.WriteLine("       kor recheck <id> supersede --by <successor id> --because \"...\"   (row 9725: a run-sourced or unsourced record pointed at its current successor in the same lane)");
         error.WriteLine("       kor record --module M --kind finding|decision|dead-end|lesson|reference --name N --says D --source git:path[@rev]|run:<event id>|query:SELECT... [--session S] [--body-file F] [--dir D]; a lesson also --check row:N|check:N|<path of its hook, guard, gate or test> (row 1997)");
@@ -654,7 +571,6 @@ public static partial class Program
         error.WriteLine("       kor recall --module M \"task\" [--budget tokens (12600)]   (row 1893 pilot: ranked whole sections by SQL Full-Text, with terms found nowhere; read-only)");
         error.WriteLine("       kor recall --job NNNNN   (row 2031: the job's fix list - the open rows on every board that quote Ian for that job; the recall hook adds it once per session when a moment names a job)");
         error.WriteLine("       kor launch [--root R] [--list] [--pick N --dry-run]   (row 2188: the KOR repo menu - description, lead, open board rows read live - starting claude in the chosen folder; refused when elevated)");
-        error.WriteLine("       kor ephemeral-reads [--repo DIR]... [--owed]   (pinned main-line source scan; 1 = findings, 2 = could not scan)");
         error.WriteLine("       kor testdiff <base.trx> <new.trx> [--base-sequence <Sequence.xml>] [--new-sequence <Sequence.xml>]   (W2: compares two test runs by name; INCOMPLETE on an abort or an unfinished case; exit 0 only for NO NEW FAILURES)");
         error.WriteLine("       kor testdiff --line R:L <new.trx> [--project P] | --line R:L --sha S --project P   (reviewed baseline; see testdiff --help)");
         error.WriteLine("       kor testrun record <file.trx> --repo R --sha S --project P [--filter F] [--sequence blame.xml] | landed --repo R --line L   (see testrun --help)");
@@ -667,8 +583,6 @@ public static partial class Program
         error.WriteLine("       kor pretool --check VERB [its arguments] --when MATCHER --within SECONDS [--check ...] --hook   (BRIEF-ONE-PROCESS: the PreToolUse checks enforce|plan-review|recall in ONE process, each on its own matcher and limit, at once; deny wins, contexts joined)");
         error.WriteLine("       kor pretool --event Stop|UserPromptSubmit --check VERB [its arguments] --within SECONDS [--check ...] --hook   (BRIEF-RUN-GATE: the same entry at Stop - capture-check|recall - and at the prompt - context|recall; no --when there; every block reason kept)");
         error.WriteLine("       kor pretool --line-for <repo dir> | --rewrite <repo dir> [--write]   (the kor hook lines the one settings list, Enroll/HookList.cs, gives this repo; its settings.json with its kor lines made from that list, printed or written - other lines stay)");
-        error.WriteLine("       kor pretool --replay @list.txt|file|dir --cache-dir D [--since ISO] [--until ISO] [--per-file N (15)] [--max N (330)] [--tools T,T] [--repos-root R] [--allowed N] [--timing] [--out F.jsonl]   (the differential replay, rolled back)");
-        error.WriteLine("       kor pretool --replay @list.txt|file|dir --gaps [--since ISO] [--until ISO]   (what a tool call cost in real sessions, per tool)");
         error.WriteLine("       kor statusline --hook   (row 1892: Claude Code's status line command; JSON on stdin; stores the real weekly percent at most once per 5 minutes)");
         error.WriteLine("       kor spend   (G6, board row 1559: the one spend line: the real weekly percent when one is stored, else an estimate; kor context carries it at each prompt; warns only)");
         error.WriteLine("       " + BoardAddUsage);

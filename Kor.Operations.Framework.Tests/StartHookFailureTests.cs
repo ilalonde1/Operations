@@ -35,7 +35,6 @@ public class StartHookFailureTests
     }
 
     [Theory]
-    [InlineData("fresh", "kor fresh: COULD NOT CHECK - fresh needs --module <lane> (or --file-changed) (logged)")]
     [InlineData("enroll-check", "kor enroll-check: COULD NOT CHECK - --days takes a whole number above 0, not 'bad' (logged)")]
     public void OtherHookFailureLinesStayByteIdentical(string verb, string expected)
     {
@@ -128,10 +127,10 @@ public class StartHookFailureTests
         var names = valued?.GetValue(null) as string[] ?? new[]
         {
             "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
-            "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue", "--kinds", "--restates", "--timeout",
+            "--says", "--source", "--session", "--description", "--check", "--check-ref", "--issue", "--kinds", "--restates", "--timeout",
             "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff", "--tool", "--pattern", "--memory", "--hits", "--command",
             "--path", "--cwd", "--file", "--what", "--days", "--tag", "--replay", "--since",
-            "--spend-root", "--budget", "--top", "--as-of", "--floor", "--job", "--base-sequence", "--new-sequence",
+            "--spend-root", "--budget", "--top", "--as-of", "--job", "--base-sequence", "--new-sequence",
             "--root", "--pick", "--row", "--projects-dir"
         };
         foreach (var name in names.Concat(new[] { "--owner", "--refuse", "--allow" }))
@@ -171,18 +170,18 @@ public class StartHookFailureTests
         private static readonly string[] Valued =
         {
             "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
-            "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
+            "--says", "--source", "--session", "--description", "--check", "--check-ref", "--issue",
             "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
             "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
             "--replay", "--since", "--spend-root",
-            "--budget", "--top", "--as-of", "--floor", "--job",
+            "--budget", "--top", "--as-of", "--job",
             "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--projects-dir",
         };
 
         /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
         private static readonly string[] Repeated = { "--refuse", "--allow" };   // --plan, --doc and the options of kor context's and kor whole's replays are cut (31 Dec, #168665): unknown in both
 
-        private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--rebuild", "--test", "--list", "--dry-run", "--index" };
+        private static readonly string[] Flags = { "--explain", "--full", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--rebuild", "--test", "--list", "--dry-run", "--index" };
 
         /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
         public List<string> Owners { get; init; } = new();
@@ -221,8 +220,8 @@ public class StartHookFailureTests
 }
 
 /// <summary>Successful records fixtures through the real hook: nonempty JSON matches pre-fix bytes with its clock/path
-/// supplied at runtime, and a page past its contents remains zero bytes. Does not cover populated records or watchPaths;
-/// a serializer change affecting only record-part watchPaths would escape these fixtures.</summary>
+/// supplied at runtime, and a page past its contents remains zero bytes. Does not cover populated records;
+/// a serializer change affecting only the record part would escape these fixtures.</summary>
 [Collection(LiveDb.Name)]
 public class StartHookSuccessTests
 {

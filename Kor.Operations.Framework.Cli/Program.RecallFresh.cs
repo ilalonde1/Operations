@@ -43,19 +43,19 @@ public static partial class Program
     internal static bool FreshSkipped(bool stopActive, Func<string, string?> env) =>
         stopActive || env(PushBack.ReviewerEnv) == "1" || string.Equals(env(FreshOffEnv), "off", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The one look on a Stop. Never throws: any fault is logged and the reply passes.</summary>
-    internal static void FreshStop(Options o, string text, string? session, string? transcript, string? cwd, TextWriter output,
+    /// <summary>The one look on a Stop: true = the reply is sent back to the session. Never throws: any fault is logged and the reply passes.</summary>
+    internal static bool FreshStop(Options o, string text, string? session, string? transcript, string? cwd, TextWriter output,
                                    BrainDb? board, string hookErrorLog, Reviewer.RunProcess run, Stopwatch hookClock, BoardClose.IResolver? resolver = null,
                                    Func<DateTimeOffset, IReadOnlyList<TypedLines.Line>>? hisLines = null)
     {
         try
         {
             var named = PushBack.OneQuestionRules.All.Where(q => q.Named(text)).ToList();
-            if (named.Count == 0 || string.IsNullOrEmpty(transcript) || !File.Exists(transcript) || ReadLedger(session, "refuse ").Contains(PushBack.ReplyKey(text))) return;
+            if (named.Count == 0 || string.IsNullOrEmpty(transcript) || !File.Exists(transcript) || ReadLedger(session, "refuse ").Contains(PushBack.ReplyKey(text))) return false;
             var history = WholeTranscript.ReadAll(transcript);
             var current = history.FindLastIndex(e => e.Kind == WholeKind.Text && e.Input == text);
             var opener = PushBack.OpenerOf(TurnCapture.Turns(transcript), current >= 0 ? history[current].Line : int.MaxValue);
-            if (!PushBack.JudgedOpener(opener.Kind)) return;
+            if (!PushBack.JudgedOpener(opener.Kind)) return false;
             if (current >= 0) history.RemoveRange(current, history.Count - current);
             var bound = new SqlBound(resolver ?? new BoardCloseResolver(localDeadline: TimeSpan.FromSeconds(2), fs01Deadline: TimeSpan.FromSeconds(2)), FreshSqlTime);
             var input = new PushBack.RuleInput(text, PushBack.MessageBefore(history), session ?? "", PushBack.TurnText(opener.Kind, opener.Text, opener.Line, history),
@@ -65,11 +65,12 @@ public static partial class Program
             var refused = judged.Where(j => j.Verdict.Refuse).ToList();
             if (refused.Count > 0) output.WriteLine(JsonSerializer.Serialize(new { decision = "block", reason = string.Join("\n\nAND: ", refused.Select(j => j.Verdict.Reason)) }, RecallJson));
             foreach (var (q, v, answers) in judged) LogFresh(q, v, answers);
-            if (refused.Count == 0) return;
+            if (refused.Count == 0) return false;
             AddLedger(session, "refuse ", new[] { PushBack.ReplyKey(text) });
             LogRefusal(o, string.Join(" + ", refused.Select(j => j.Question.Rule)), string.Join(" | ", refused.Select(j => j.Verdict.Matched ?? j.Verdict.Reason)), session, cwd, board, hookErrorLog);
+            return true;
         }
-        catch (Exception e) { LogHookError(hookErrorLog, o, e); }
+        catch (Exception e) { LogHookError(hookErrorLog, o, e); return false; }
 
         void LogFresh(PushBack.OneQuestion q, PushBack.Verdict v, IReadOnlyList<PushBack.FreshAnswer> answers)
         {

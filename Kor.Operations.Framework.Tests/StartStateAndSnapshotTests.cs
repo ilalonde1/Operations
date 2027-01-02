@@ -280,6 +280,6 @@ public class StartSnapshotLiveTests(Xunit.Abstractions.ITestOutputHelper log)
         Assert.True(BrainDb.IsBlockedWrite(e), e.ToString());
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"{clock.Elapsed.TotalSeconds:0.00} s");
         var shown = StartRender.Record(ModuleState.NotRecorded(read, "SQL 1222"), null, "kor");
-        Assert.Contains("freshness verdicts NOT recorded (SQL 1222) - kor fresh --module \"Framework\" records them", shown);
+        Assert.Contains("freshness verdicts NOT recorded (SQL 1222) - the next start or commit records them", shown);
     }
 }

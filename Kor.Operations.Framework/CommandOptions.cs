@@ -10,29 +10,27 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
     private static readonly string[] Valued =
     {
         "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
-        "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
+        "--says", "--source", "--session", "--description", "--check", "--check-ref", "--issue",
         "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--newest", "--cutoff",
         "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
         "--replay", "--since", "--spend-root",
-        "--budget", "--top", "--as-of", "--floor", "--job", "--since-hours",
+        "--budget", "--top", "--as-of", "--job", "--since-hours",
         "--base-sequence", "--new-sequence", "--root", "--pick", "--row", "--projects-dir",
         "--repo", "--sha", "--project", "--filter", "--sequence", "--line", "--reason",
         "--machine", "--holder", "--purpose", "--wait-seconds",
         "--input", "--owed-row", "--card", "--id", "--superseded-by",   // kor jobs (row 1793)
-        "--judged",                                                      // kor recall --replay --logged (row 9680)
         "--only",                                                        // kor enforce, kor capture-tool
-        "--emit-bash-replay",                       // kor enforce bash guard replay (IAN'S PLAN step 6)
-        "--now",                                                         // a replay clock
-        "--out",                                    // kor pretool --replay
+        "--now",                                                         // the recall hook's clock, for its tests
+        "--out",                                    // kor recall --replay --fresh
         "--by",                                                          // kor recheck <id> supersede --by <id> (row 9725)
-        "--variant", "--seed", "--sample", "--from", "--rule", "--cases",                     // kor recall --hook / --replay --logged / --fresh (rows 9680, 9102)
-        "--until", "--per-file", "--max", "--repos-root", "--line-for", "--rewrite", "--tools", "--allowed", "--sandbox",  // kor plan-review --hook; kor pretool --replay / --line-for (BRIEF-ONE-PROCESS)
+        "--variant", "--seed", "--sample", "--from", "--rule", "--cases",                     // kor recall --hook, --replay --fresh (rows 9680, 9102)
+        "--until", "--line-for", "--rewrite", "--sandbox",   // kor recall --replay --fresh; kor pretool; kor plan-review --hook
     };
 
     /// <summary>Options given more than once, every value kept in order (check-add's examples).</summary>
     private static readonly string[] Repeated = { "--refuse", "--allow" };
 
-    private static readonly string[] Flags = { "--explain", "--full", "--file-changed", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--logged", "--fresh", "--handover", "--alone", "--timing", "--gaps", "--write", "--sweep" };
+    private static readonly string[] Flags = { "--explain", "--full", "--resolved", "--commit-hook", "--no-helpers", "--text", "--offsets", "--all", "--push-back", "--rebuild", "--test", "--list", "--dry-run", "--index", "--resume-part", "--force", "--no-log", "--fresh", "--handover", "--alone", "--write", "--sweep" };
 
     /// <summary>Every --owner given, in order (kor start --part board: one lead, several board names).</summary>
     public List<string> Owners { get; init; } = new();

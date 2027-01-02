@@ -223,16 +223,6 @@ public class StartTests
         Assert.Contains("resolutions in history: 1", text);
     }
 
-    [Fact]
-    public void WatchPathsAreAbsoluteCurrentAndAtMost200()
-    {
-        var s = BigState(0, 50, 0, 10);
-        var w = StartRender.WatchPaths(s.Fresh);
-        Assert.Equal(200, w.Count);
-        Assert.All(w, p => Assert.True(Path.IsPathFullyQualified(p), p));
-        Assert.DoesNotContain(w, p => p.Contains(Path.Combine("docs", "s1.md")));   // a stale record's file is not current
-    }
-
     // ---- which resume ---------------------------------------------------------------------------------------------
     private static ResumeRow R(int id, int minutesAgo, string? session, bool compaction, bool work) =>
         new(id, $"block {id}", compaction ? $"compaction {session}" : "lead kor-brain", DateTimeOffset.Now.AddMinutes(-minutesAgo), session, compaction, work);
@@ -335,7 +325,7 @@ public class StartTests
         var path = StartCache.PathFor(dir, "zz mod", "record", hook: true);
         try
         {
-            var ok = StartPart.Run(() => ("LIVE RENDER", new[] { "C:/x" }), path, 9900, TimeSpan.FromSeconds(30), "by hand", () => DateTime.Now);
+            var ok = StartPart.Run(() => "LIVE RENDER", path, 9900, TimeSpan.FromSeconds(30), "by hand", () => DateTime.Now);
             Assert.True(ok.Live);
             Assert.Equal("LIVE RENDER", File.ReadAllText(path));
             var bad = StartPart.Run(() => throw new InvalidOperationException("KORBRAIN_SQL is not set"), path, 9900, TimeSpan.FromSeconds(30),
@@ -344,8 +334,7 @@ public class StartTests
             Assert.StartsWith("!! UNREADABLE: KORBRAIN_SQL is not set !!", bad.Text);
             Assert.Contains("(1 h 30 min old)", bad.Text);
             Assert.EndsWith("LIVE RENDER", bad.Text);
-            Assert.Empty(bad.WatchPaths);
-            var late = StartPart.Run(() => { Thread.Sleep(3000); return ("never", Array.Empty<string>()); }, path, 9900,
+            var late = StartPart.Run(() => { Thread.Sleep(3000); return "never"; }, path, 9900,
                                      TimeSpan.FromMilliseconds(200), "by hand", () => DateTime.Now);
             Assert.StartsWith("!! PART LATE: not back in 0.2 s !!", late.Text);
             Assert.EndsWith("LIVE RENDER", late.Text);
@@ -368,7 +357,7 @@ public class StartTests
             Thread.Sleep(600);
             granted = gate.TryCommit(() => Interlocked.Increment(ref committed));
             finished.Set();
-            return ("late render", Array.Empty<string>());
+            return "late render";
         }, path, 9900, TimeSpan.FromMilliseconds(100), "by hand", () => DateTime.Now);
         Assert.StartsWith("!! PART LATE", late.Text);
         Assert.True(finished.Wait(TimeSpan.FromSeconds(10)));
@@ -380,7 +369,7 @@ public class StartTests
         var gateSeen = new StartPart.Gate();
         Assert.True(gateSeen.TryCommit(() => { }));
         Assert.False(gateSeen.MarkLate());
-        var onTime = StartPart.Run(gate => (gate.TryCommit(() => committed++) ? "LIVE" : "?", Array.Empty<string>()), path, 9900,
+        var onTime = StartPart.Run(gate => gate.TryCommit(() => committed++) ? "LIVE" : "?", path, 9900,
                                    TimeSpan.FromSeconds(30), "by hand", () => DateTime.Now);
         Assert.Equal("LIVE", onTime.Text);
         Assert.Equal(1, committed);
@@ -580,7 +569,6 @@ public class StartLiveTests(Xunit.Abstractions.ITestOutputHelper log)
         Assert.Contains("2. Q two?", text);
         Assert.Contains($"RESUME - LaneState #{state}", text);
         Assert.Contains("K6 RESUME BODY", text);
-        Assert.Contains(Path.GetFullPath(Path.Combine(FrameworkDir(), Doc)), StartRender.WatchPaths(s.Fresh));
     }
 
     [Fact]
@@ -657,7 +645,7 @@ public class StartLiveTests(Xunit.Abstractions.ITestOutputHelper log)
     }
 
     [Fact]
-    public void LiveTheHookPrintsSessionStartJsonWithinBudgetAndAbsoluteWatchPaths()
+    public void LiveTheHookPrintsSessionStartJsonWithinBudget()
     {
         using var db = BrainDb.OpenRolledBack();
         Finding(db, "k6-watched", RecordStore.AtHead(FrameworkDir(), Doc));
@@ -669,9 +657,7 @@ public class StartLiveTests(Xunit.Abstractions.ITestOutputHelper log)
         var h = doc.RootElement.GetProperty("hookSpecificOutput");
         Assert.Equal("SessionStart", h.GetProperty("hookEventName").GetString());
         Assert.True(h.GetProperty("additionalContext").GetString()!.Length <= StartRender.HookBudget);
-        var watch = h.GetProperty("watchPaths").EnumerateArray().Select(x => x.GetString()!).ToList();
-        Assert.InRange(watch.Count, 1, 200);
-        Assert.All(watch, p => Assert.True(Path.IsPathFullyQualified(p)));
+        Assert.False(h.TryGetProperty("watchPaths", out _));   // nothing listens for a changed file any more
     }
 
     [Theory]

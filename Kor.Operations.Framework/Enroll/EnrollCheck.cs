@@ -33,7 +33,7 @@ public sealed record KorRepo(string Folder)
 /// </list>
 /// What it does NOT check: that kor.exe at the hook's path is the installed version, or that a hook actually ran (only
 /// the session check reads what was BUILT, and only for session-start); hooks that are not kor's (the Python
-/// guards); settings.local.json or user settings, which could add or shadow a hook; a guard line that runs but whose
+/// guards); settings.local.json or user settings, which could add or shadow a hook (writing either waits for Ian's ok, PlanReview.WriteLock); a guard line that runs but whose
 /// exit code is thrown away by something other than the shim's last line; a push to an address that is no remote of the repo
 /// (from an fs01 repo it meets no gate); a server whose core.hooksPath points away from the hook read here. Same-class fault it
 /// would miss: a hook switched off by a field no one compares ("if"). A database read failing at start is reported only then.

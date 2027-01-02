@@ -59,7 +59,7 @@ public sealed class PlanReviewPortTests : IDisposable
     {
         _ran++;
         string? why;
-        try { why = PlanReviewGate.Decide(payload); }
+        try { why = PlanReviewGate.Decide(payload, facts: WriteLockTests.NobodyThere); }
         catch (Exception e) { _fails.Add($"{name}: threw {e.GetType().Name}: {e.Message}"); return; }
         var got = why is null ? "allow" : "deny";
         if (got != want) _fails.Add($"{name}: want {want}, got {got} ({(why ?? "")[..Math.Min(200, (why ?? "").Length)]})");
@@ -272,7 +272,7 @@ public sealed class PlanReviewPortTests : IDisposable
             if (verdict == "CHANGE")
             {
                 Check("once CHANGE: review remedy names accept", r.Out.Contains("accept") && r.Out.Contains("--because"));
-                var reason = PlanReviewGate.Decide(Agent(original)) ?? "";
+                var reason = PlanReviewGate.Decide(Agent(original), facts: WriteLockTests.NobodyThere) ?? "";
                 Check("once CHANGE: hook remedy names the verdict, accept and the review", reason.Contains("said CHANGE") && reason.Contains("accept") && reason.Contains("--because") && reason.Contains(earlier));
             }
             var alias = Path.GetRelativePath(Environment.CurrentDirectory, Path.Combine(Path.GetDirectoryName(target)!, ".", Path.GetFileName(target))).ToUpperInvariant();

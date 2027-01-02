@@ -106,7 +106,7 @@ public static class StartPart
 {
     public static readonly TimeSpan Deadline = TimeSpan.FromSeconds(8);
 
-    public sealed record Result(string Text, bool Live, IReadOnlyList<string> WatchPaths);
+    public sealed record Result(string Text, bool Live);
 
     /// <summary>
     /// Decides, once, between "the part committed" and "the part is late" (review row 193: a late part's task kept running
@@ -142,11 +142,11 @@ public static class StartPart
         }
     }
 
-    public static Result Run(Func<(string Text, IReadOnlyList<string> Watch)> live, string cachePath, int? budget, TimeSpan deadline,
+    public static Result Run(Func<string> live, string cachePath, int? budget, TimeSpan deadline,
                              string byHand, Func<DateTime> now, Action<Exception>? log = null) =>
         Run(_ => live(), cachePath, budget, deadline, byHand, now, log);
 
-    public static Result Run(Func<Gate, (string Text, IReadOnlyList<string> Watch)> live, string cachePath, int? budget, TimeSpan deadline,
+    public static Result Run(Func<Gate, string> live, string cachePath, int? budget, TimeSpan deadline,
                              string byHand, Func<DateTime> now, Action<Exception>? log = null)
     {
         var gate = new Gate();
@@ -157,18 +157,18 @@ public static class StartPart
             {
                 if (gate.MarkLate())
                     return new Result(StartCache.Fallback($"!! PART LATE: not back in {Records.Freshness.Secs(deadline)} s !!", cachePath, now(), budget, byHand),
-                                      false, Array.Empty<string>());
+                                      false);
                 task.Wait();   // it committed at the deadline: what it wrote is shown, never hidden behind a LATE banner
             }
-            var (text, watch) = task.Result;
+            var text = task.Result;
             StartCache.Save(cachePath, text);
-            return new Result(text, true, watch);
+            return new Result(text, true);
         }
         catch (AggregateException x)
         {
             var e = x.InnerException ?? x;
             log?.Invoke(e);
-            return new Result(StartCache.Fallback($"!! UNREADABLE: {OneLine(e)} !!", cachePath, now(), budget, byHand), false, Array.Empty<string>());
+            return new Result(StartCache.Fallback($"!! UNREADABLE: {OneLine(e)} !!", cachePath, now(), budget, byHand), false);
         }
     }
 

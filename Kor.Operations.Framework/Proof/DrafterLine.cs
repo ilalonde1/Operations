@@ -7,8 +7,7 @@ namespace Kor.Operations.Framework.Proof;
 /// <see cref="Old"/> while main stayed at a commit of 2 Nov, so where ONE tip is read, main is read only once it holds the old
 /// branch's tip, or the old branch is gone; until then the old branch is read. The two names are one line
 /// (<see cref="Names"/>): the baseline rows migration 193 seeded under the old name count for main with no migration.
-/// <para>Does NOT check: whether the tracking refs are current (<see cref="Ref"/> never fetches), or whether main holds work of
-/// its own while it is behind. Same-class miss: any other branch the work moves to is not known here.</para>
+/// <para>Does NOT check: whether main holds work of its own while it is behind. Same-class miss: any other branch the work moves to is not known here.</para>
 /// </summary>
 public static class DrafterLine
 {
@@ -36,13 +35,5 @@ public static class DrafterLine
         if (r.Expired || r.ExitCode is not (0 or 1) || r.Stdout is null)
             throw new InvalidOperationException($"could not check whether {tip} holds {sha} in {dir}; fetch fs01 if either is absent locally");
         return r.ExitCode == 0;
-    }
-
-    /// <summary>The fs01 tracking ref to read in the checkout at <paramref name="dir"/>, as last fetched. A folder or a git
-    /// that cannot answer throws.</summary>
-    public static string Ref(string dir, TimeSpan timeout)
-    {
-        string? Tip(string name) => Git.VerifiedSha(dir, $"fs01/{name}^{{commit}}", "KOR.Drafter's line", "fs01/" + name, timeout);
-        return "fs01/" + Current(Tip(Main), Tip(Old), (a, b) => IsAncestor(dir, a, b, timeout));
     }
 }

@@ -16,7 +16,7 @@ namespace Kor.Operations.Framework.Enroll;
 /// matcher, the time limit (none = Claude Code's 60 s), --hook, the one entry's own time limit and the order of its checks.
 /// NOT COMPARED: quoting, the statusMessage, how lines are grouped, any other field of a hook ("if", "async"), the statusLine, and a line
 /// that is not kor's. The crash notice's text is a note, not a finding (<see cref="Notes"/>).
-/// SAME-CLASS MISS: a hook in settings.local.json or in the user's settings, which no one here reads.
+/// SAME-CLASS MISS: a hook in settings.local.json or in the user's settings, which no one here reads; writing either waits for Ian's ok (PlanReview.WriteLock).
 /// </summary>
 public static class HookList
 {
@@ -32,7 +32,7 @@ public static class HookList
 
     private const string Edits = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
     private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief): row 9679 had wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
-        "Enforce came off SendMessage there with it; since 31 Dec plan-review reads a helper's launch (#168665) and a lead's own changes (#171943), so no message is read";
+        "Enforce came off SendMessage there with it; plan-review reads a helper's launch (31 Dec, #168665) and a lead's own changes (1 Jan, #171943), so no message is read";
 
     private static readonly string[] BothShells = { "Bash|PowerShell" };
     private static readonly string[] ThreeChecks = { "enforce", "plan-review", "recall" };
@@ -116,13 +116,10 @@ public static class HookList
                  Pages(BoardPages, r => new[] { "--part", "board" }.Concat(r.Board)), "Reading a page of this lead's rows off the board (the source of truth)"),
         new Hook("SessionStart kor capture-start", "SessionStart", "capture-start", Any, All(15), "Marking this session's start, so a commit made in it is captured"),
         new Hook("SessionStart kor enroll-check", "SessionStart", "enroll-check", Any, All(30), "Is this repo still wired as the one settings list says"),
-        new Hook("FileChanged kor fresh --file-changed", "FileChanged", "fresh", c => c.Has("--file-changed"), All(15, "--file-changed"),
-                 "Marking the records a changed file makes stale"),
-
         // the per-call checks, each repo's in its own order (RepoHooks.Checks)
         new Hook("PreToolUse (Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor enforce", PreToolEntry.ToolEvent, "enforce", Any,
                  PerCall("enforce", 15, _ => Edits, Module), "", Edits.Split('|')),
-        // one plan review by a fresh reader before work starts (Ian, 31 Dec, #168665): a helper's launch, and since 31 Dec 14:16 a lead's own first change
+        // a helper starts on a brief a fresh reader passed (31 Dec, #168665), and no lead changes a file before Ian's ok to its list (1 Jan, #171943)
         new Hook("PreToolUse (Agent|Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) kor plan-review", PreToolEntry.ToolEvent, "plan-review", Any,
                  PerCall("plan-review", 20, _ => "Agent|" + Edits, _ => Array.Empty<string>()), "", ("Agent|" + Edits).Split('|')),
         // row 1893 (the brain): the records nearest the act, before it

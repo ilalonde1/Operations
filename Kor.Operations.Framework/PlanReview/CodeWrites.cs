@@ -19,7 +19,7 @@ internal static class CodeWrites
         @"|\b(?:os\.(?:remove|unlink|rename|replace|makedirs|mkdir|rmdir|removedirs|link|symlink|truncate)|shutil\.\w+|(?:fs|fsp|promises)\.(?:write|append|copy|unlink|rm|rename|mkdir|createWrite|truncate|cp)\w*|(?:write|append|copy)File(?:Sync)?|createWriteStream|urlretrieve|(?:unlink|rename|rm|rmdir|mkdir|cp|copyFile|truncate)Sync|ZipFile(?=\([^\n]*[""'][wax][""'])|FileInput(?=\([^\n]*inplace)|fileinput\.input(?=\([^\n]*inplace)" +
         @"|File(?:\.|\]::)(?:Write|Append|Copy|Move|Delete|Create|Replace|Open)\w*|Directory\]::\w+|unlink|rename|StreamWriter|os\.(?:system|popen|exec\w*|spawn\w*)|subprocess\.\w+|Popen|execSync|spawnSync|execFileSync|exec|spawn|system|eval)\s*\((?<t>[^\n]{0,400})" +
         @"|\.(?:save|savefig|to_(?:csv|excel|json|markdown|html|parquet|pickle)|ez_save|extractall)\s*\((?<t>[^\n]{0,400})" +
-        @"|\bopen\b[^\n;]*?[""']\s*\+?>{1,2}\s*[""']?\s*,?(?<t>[^\n;]*)", C, Rx);
+        @"|(?<=File::Copy[\s\S]*)\b(?:copy|move|cp|mv)\s*\((?<t>[^\n]{0,400})|\bsqlite3\.connect\s*\((?=[\s\S]*(?:\bcommit\s*\(|(?i:create|insert|update|delete|drop)\s))(?<t>[^\n]{0,400})|\bopen\b[^\n;]*?[""']\s*\+?>{1,2}\s*[""']?\s*,?(?<t>[^\n;]*)", C, Rx);
     private static readonly Regex Text = new(@"(?<q>""""""|'''|[""'`])(?<s>(?:(?!\k<q>)[\s\S]){1,260}?)\k<q>", C, Rx);
     private static readonly Regex Name = new(@"(?<![\w.""'])[A-Za-z_]\w*(?![\w']|\s*\()", C, Rx);
     private static readonly HashSet<string> Known = [.. "os sys path io json str int Path pathlib shutil subprocess encoding newline utf fs process argv True False None ensure_ascii indent check capture_output text require const".Split(' ')];
@@ -28,15 +28,15 @@ internal static class CodeWrites
 
     internal static bool Any(string code) => Calls.IsMatch(code);
 
-    /// <summary>The strings that say where the code writes; none when it holds no writing call.</summary>
-    internal static List<string> Places(string code, IReadOnlyList<string> args, string? file = null)
+    /// <summary>The strings that say where the code writes; none when it holds no writing call. Not followed: any string in it may be the place.</summary>
+    internal static (List<string> Places, bool Followed) Places(string code, IReadOnlyList<string> args, string? file = null)
     {
         var found = new List<string>();
         var followed = new HashSet<string>();
         // what is written to a file is no place: of (path, text) the first
         foreach (var target in Calls.Matches(code).Select(m => Regex.IsMatch(m.Value, @"\A\W*(?:\w+(?:\.|\]::))*(?:write|append)(?:All|File)\w*\s*\(", C | RegexOptions.IgnoreCase, Rx) ? At(m.Groups["t"].Value, 0) ?? m.Groups["t"].Value : m.Groups["t"].Value))
-            if (!Follow(target, 0)) return [.. Texts(code), .. args];
-        return found;
+            if (!Follow(target, 0)) return ([.. Texts(code), .. args], false);
+        return (found, true);
 
         bool Follow(string expression, int depth)
         {

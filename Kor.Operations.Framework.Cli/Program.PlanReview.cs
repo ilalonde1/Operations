@@ -10,14 +10,15 @@ namespace Kor.Operations.Framework.Cli;
 /// <summary>
 /// <c>kor plan-review</c>: one plan review by a fresh reader before work starts (Ian, #168665; first ported from Framework
 /// tools/plan_review_guard.py on 14 Dec, #153082, and the SAME store):
-///   kor plan-review --hook                                  PreToolUse on Agent and on a lead's own changes: <see cref="PlanReviewGate"/>
+///   kor plan-review --hook                                  PreToolUse on Agent (<see cref="PlanReviewGate"/>) and on a lead's own changes (<see cref="WriteLock"/>)
 ///   kor plan-review list &lt;file&gt;                         keep a job's list for Ian's ok (<see cref="JobList"/>); exit 0 kept, 2 refused
 ///   kor plan-review review &lt;file&gt; [--module M]              a fresh claude -p second reader; exit 0 GO, 3 CHANGE, 2 none
 ///   kor plan-review accept &lt;file&gt; --because "..."            certify reviewed or edited text (8+ words)
 /// --no-log writes no oversight.GuardRefusal row.
 /// A refusal is logged as the Python's guard_log did: Guard 'plan_review', Rule = the reason up to its first ':', Repo = the
 /// cwd's repo folder name; nothing is written for a personal repo (its CLAUDE.md imports PersonalFramework/RULES.md).
-/// Hook mode never fails the session: a fault in deciding, or one over <see cref="PlanReviewLimit"/>, is logged, allows, and is said to the session.
+/// Hook mode never fails the session: a fault in deciding, or one over <see cref="PlanReviewLimit"/>, is logged. A list that waits for his ok then stays shut; any other call goes
+/// through, and the session is told it was not looked at.
 /// </summary>
 public static partial class Program
 {
@@ -64,17 +65,17 @@ public static partial class Program
         string? reason;
         try
         {
-            var look = Task.Run(() => PlanReviewGate.Decide(payload, facts: PlanReviewGate.Live(o.Get("--sandbox"))));
+            var look = Task.Run(() => PlanReviewGate.Decide(payload, facts: WriteLock.Live(o.Get("--sandbox"))));
             reason = look.Wait(PlanReviewLimit) ? look.Result : throw new TimeoutException($"over {PlanReviewLimit.TotalSeconds:0} s");
         }
         catch (Exception thrown) when (thrown is not OutOfMemoryException)
         {
             var e = thrown is AggregateException { InnerException: { } inner } ? inner : thrown;
             Log(e);
-            // it never blocks when it cannot look, and the session is told so
-            if (hook) output.WriteLine(PreToolEntry.NoticeJson(PreToolEntry.ToolEvent, $"kor plan-review could not look at this call and allowed it: {OneLine(e.Message)} (logged). Whether the plan was passed, or Ian has typed ok, was NOT checked."));
-            if (!hook) output.WriteLine($"allow: plan-review could not decide - {OneLine(e.Message)} (logged)");
-            return 0;
+            // a list without his ok stays shut; else the call goes through, and the session is told it was not looked at
+            if ((reason = WriteLock.WhenItCannotLook(payload)) is null && hook) output.WriteLine(PreToolEntry.NoticeJson(PreToolEntry.ToolEvent, $"kor plan-review let this call through and it was NOT looked at: {OneLine(e.Message)} (logged). Whether the plan was passed, or Ian has typed ok, is not known."));
+            if (reason is null && !hook) output.WriteLine($"allow: plan-review could not decide - {OneLine(e.Message)} (logged)");
+            if (reason is null) return 0;
         }
         if (reason is not null)
         {

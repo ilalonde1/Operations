@@ -209,7 +209,7 @@ public class HookListTests
             Assert.Contains("has not been reviewed by a fresh second reader", o.ToString());
             Assert.False(File.Exists(log), File.Exists(log) ? File.ReadAllText(log) : "");   // no rule faulted on a file that is not there
             using var doc = System.Text.Json.JsonDocument.Parse(payload);
-            Assert.Null(PlanReview.PlanReviewGate.Decide(doc.RootElement, _ => "GO"));
+            Assert.Null(PlanReview.PlanReviewGate.Decide(doc.RootElement, _ => "GO", WriteLockTests.NobodyThere));
         }
         finally { try { Directory.Delete(parent, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

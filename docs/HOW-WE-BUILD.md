@@ -57,7 +57,7 @@ close it on the measurement and write no fix.
 **The loop, for one kind of mistake** (Ian 29 Dec 2026, "YES!!!" to making it permanent; the page is
 `C:\VIsual Studio Projects\Framework\docs\THE-LOOP.md`): pick ONE kind of mistake; build the score, X of Y over several
 jobs, before any change; fix the pass mark; set one job aside unopened; make one change at a time, kept or undone by the
-score; Codex tries to break it before it goes in (the Framework lead starts Codex). kor plan-review sends back a plan
+score; Codex tries to break it before it goes in (the Framework lead starts Codex). kor plan-review sends back a helper's brief
 without these parts, unless it says in one line why the loop does not fit.
 
 **The hard-problem lane** (board row 2251; Ian 20 Nov: "TARGET tough problems ... codex targeted just at those hard but

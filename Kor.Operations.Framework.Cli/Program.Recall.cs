@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Kor.Operations.Framework.Capture;
+using Kor.Operations.Framework.Enroll;
 using Kor.Operations.Framework.PlanReview;
 using Kor.Operations.Framework.Recall;
 using Kor.Operations.Framework.Whole;
@@ -20,8 +21,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <c>--push-back</c> on Stop it is the one look at the message (<see cref="PushBack"/>, <see cref="FreshStop"/>). The hook reads the LOCAL index file (<see cref="IndexPath"/>), never the database on the call: a file older than
 /// <see cref="IndexFreshFor"/> is still used, and a detached <c>kor recall --rebuild</c> is started to refresh it (so a record or board row is
 /// seen by the hook up to about ten minutes after it is written; with no file at all the call builds one and waits).
-/// <c>kor recall --replay transcript.jsonl [--last N]</c>: a dry run over a real transcript on the same index - bytes added per call and
-/// time per call; <c>--replay X --fresh</c> replays the look at the message (Program.RecallFresh.cs). Hook mode fails OPEN: an error adds nothing, logged.
+/// <c>kor recall --replay X --fresh</c> scores the look at the message on real transcripts (Program.RecallFresh.cs). Hook mode fails OPEN: an error adds nothing, logged.
 /// The once-per-session ledger is a file per session under %TEMP%\kor-recall (lines "deliver REF" / "refuse KEY").
 /// </summary>
 public static partial class Program
@@ -41,9 +41,7 @@ public static partial class Program
         if (o.Get("--module") is not null) return ModuleRecallVerb(o, output, db);
         if (o.Positional.ElementAtOrDefault(1) == "--rebuild" || o.Get("--rebuild") is not null) return RecallRebuild(output, db, board);
         if (o.Get("--replay") is { } replay)
-            return o.Get("--fresh") is not null ? RecallFreshReplay(replay, o, output)
-                : o.Get("--logged") is not null ? RecallLogged(replay, o, output, db, board)
-                : RecallReplay(replay, o.Int("--last"), o.Int("--floor") ?? BrainRecall.MinScore, output, db, board);
+            return o.Get("--fresh") is not null ? RecallFreshReplay(replay, o, output) : throw new ArgumentException("--replay scores the look at the message: give --fresh with it");
         if (o.Get("--job") is { } job) return RecallJob(job, output, db, board);
         if (hook) return RecallHook(o, stdin, output, db, board, hookErrorLog);
         var text = o.Positional.ElementAtOrDefault(1);
@@ -197,17 +195,34 @@ public static partial class Program
         if (string.IsNullOrWhiteSpace(text)) return 0;
         if (ev == "Stop")
         {
-            if (o.Get("--push-back") is not null && !FreshSkipped(stopActive, Environment.GetEnvironmentVariable))
-                FreshStop(o, text, session, transcript, cwd, output, board, hookErrorLog, PushBack.FreshRun, Stopwatch.StartNew());
+            var clock = Stopwatch.StartNew();
+            StopReply(o, session, transcript, text, output, hookErrorLog, () => o.Get("--push-back") is not null && !FreshSkipped(stopActive, Environment.GetEnvironmentVariable)
+                && FreshStop(o, text, session, transcript, cwd, output, board, hookErrorLog, PushBack.FreshRun, clock));
             return 0;
         }
         return RecallMomentHook(o, ev!, text, jobText, session, output, db, board);
     }
 
+    /// <summary>The reply a session stops with: when it shows the list ticked the job ends (<see cref="JobList.End"/>), unless <paramref name="sentBack"/>, the look at the
+    /// message, returns it to the session. The end is kept first, so a look cut off by its time limit does not lose it. When it cannot be kept he is told: the old ok would go on.</summary>
+    internal static void StopReply(Options o, string? session, string? transcript, string reply, TextWriter output, string hookErrorLog, Func<bool> sentBack)
+    {
+        DateTimeOffset? ended = null;
+        string? notKept = null;
+        try { if (!string.IsNullOrEmpty(session)) ended = JobList.End(session, transcript, reply); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            LogHookError(hookErrorLog, o, e);
+            notKept = $"kor could not keep that this job ended: {OneLine(e.Message)} (logged). Its ok still stands for the next one.";
+        }
+        if (sentBack()) { if (ended is { } at) JobList.Resume(session!, at); }
+        else if (notKept is not null) output.WriteLine(PreToolEntry.NoticeJson("Stop", notKept));
+    }
+
     private static int RecallMomentHook(Options o, string ev, string text, string? jobText, string? session, TextWriter output, BrainDb? db, BrainDb? board)
     {
         // row 9680: the variant (default RecallVariants.HookDefault = specific since 26 Dec; --variant base is the old hook) decides which word
-        // results may be shown; RecallHookCore is shared with the replay
+        // results may be shown
         var variant = RecallVariants.ForHook(o.Get("--variant"));
         if (variant == RecallVariant.Current && ev == "UserPromptSubmit") AddLedger(session, "ctx ", RecallVariants.ContextWords(text));
         var (terms, worked) = RecallHookCore.TermsFor(text, jobText ?? "");
@@ -218,7 +233,7 @@ public static partial class Program
         // number) brings Ian's standing asks once per session as one line, with the count of open rows naming the job and the
         // `kor recall --job` command that lists them (D9 W8.2: the naming rows themselves are no longer printed, JobAsks.HookText)
         var said = RecallHookCore.Say(ev!, text, jobText ?? "", ix, ReadLedger(session, "deliver "), ReadLedger(session, "job "), o.Int("--top") ?? HookTop,
-                                      HookLeadChars, variant, ReadLedger(session, "ctx "), id => RecallVariants.CitedByOpenRow(ix, id), null, HookClock(o));
+                                      HookLeadChars, variant, ReadLedger(session, "ctx "), id => RecallVariants.CitedByOpenRow(ix, id), HookClock(o));
         if (said is null) return 0;
         AddLedger(session, "deliver ", said.Delivered);
         AddLedger(session, "job ", said.JobKeys);
@@ -249,54 +264,6 @@ public static partial class Program
         if (JobAsks.JobsIn(n, ix).Count == 0) output.WriteLine($"NOTE: no open row names {n} as NNNNN-NN and fewer than two name it, so the hook would not take {n} as a job.");
         output.WriteLine(JobAsks.Text(JobAsks.For(n, ix)));
         return 0;
-    }
-
-    /// <summary>The dry run over one transcript: each real prompt and each judged tool call as the hook would see it (one ledger for the
-    /// whole file), all on one index built now. Reads only.</summary>
-    private static int RecallReplay(string path, int? last, double floor, TextWriter output, BrainDb? db, BrainDb? board)
-    {
-        if (!File.Exists(path)) throw new ArgumentException($"no transcript at {path}");
-        var events = WholeTranscript.ReadAll(path);
-        var moments = RecallMoments(events).ToList();
-        if (last is > 0 && moments.Count > last) moments = moments.Skip(moments.Count - last.Value).ToList();
-        var ix = WithStores((b, w) => BrainRecall.Build(b, w), db, board, 15);
-        int calls = 0, added = 0, bytes = 0, most = 0;
-        long ms = 0, slowest = 0;
-        var delivered = new HashSet<string>();
-        foreach (var (kind, text) in moments)
-        {
-            calls++;
-            if (BrainRecall.QueryWords(text).Count < BrainRecall.MinTermsHit) continue;
-            var sw = Stopwatch.StartNew();
-            var ranked = BrainRecall.Rank(text, ix);
-            sw.Stop();
-            ms += sw.ElapsedMilliseconds;
-            slowest = Math.Max(slowest, sw.ElapsedMilliseconds);
-            var say = BrainRecall.HookText(ranked, delivered, HookTop, HookLeadChars, out var refs, floor);
-            if (say is null) continue;
-            delivered.UnionWith(refs);
-            var json = JsonSerializer.Serialize(new { hookSpecificOutput = new { hookEventName = kind.Split(':')[0], additionalContext = say } }, RecallJson);
-            var n = Encoding.UTF8.GetByteCount(json);
-            added++;
-            bytes += n;
-            most = Math.Max(most, n);
-            output.WriteLine($"ADDED {n} B on {kind}: {BrainRecall.FirstSentence(text, 120)} => {string.Join(" | ", refs)}");
-        }
-        output.WriteLine($"REPLAY {Path.GetFileName(path)} (floor {floor}): {calls} hook calls (prompts + Bash/PowerShell/Write/Agent/SendMessage), {added} added context " +
-                         $"({(calls == 0 ? 0 : 100.0 * added / calls).ToString("0", CultureInfo.InvariantCulture)}%); bytes added: {bytes} total, " +
-                         $"{(calls == 0 ? 0 : bytes / calls)} mean per call, {(added == 0 ? 0 : bytes / added)} mean per call that added, {most} most; " +
-                         $"rank {(calls == 0 ? 0 : ms / calls)} ms mean, {slowest} ms slowest (in memory; the hook also loads the index file).");
-        return 0;
-    }
-
-    private static IEnumerable<(string Kind, string Text)> RecallMoments(IReadOnlyList<WholeEv> events)
-    {
-        foreach (var e in events)
-        {
-            if (e.Kind == WholeKind.Prompt) yield return ("UserPromptSubmit", e.Input);
-            else if (e.Kind == WholeKind.Call && e.Tool is "Bash" or "PowerShell" or "Write" or "Agent" or "Task" or "SendMessage")
-                yield return ("PreToolUse:" + e.Tool, e.Input);
-        }
     }
 
     private static int ModuleRecallVerb(Options o, TextWriter output, BrainDb? db)

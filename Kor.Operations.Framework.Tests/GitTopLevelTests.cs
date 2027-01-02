@@ -72,22 +72,12 @@ public class GitTopLevelTests
     [InlineData("locator", true)]
     [InlineData("worktree-module", false)]
     [InlineData("worktree-module", true)]
-    [InlineData("freshness-path", false)]
-    [InlineData("freshness-path", true)]
-    public void NonRepoDiscoveryAndFileFreshnessSkip(string caller, bool timeout)
+    public void NonRepoDiscoverySkips(string caller, bool timeout)
     {
         using var folder = new NonRepoFolder();
         using var fault = timeout ? new GitFault(a => a.Contains("--show-toplevel")) : null;
         if (caller == "locator") Assert.Null(RepoLocator.Find(Git.Leaf(folder.Dir)!, folder.Dir));
-        else if (caller == "worktree-module") Assert.Null(EnrollCheck.WorktreeModule("zz-unknown-module", folder.Dir));
-        else
-        {
-            // No DB is needed: the non-repo branch must return before any read or write.
-            var report = Freshness.CheckPath(null!, Path.Combine(folder.Dir, "a.md"));
-            Assert.Empty(report.Rows);
-            Assert.Empty(report.RepoHeads);
-            Assert.False(report.Written);
-        }
+        else Assert.Null(EnrollCheck.WorktreeModule("zz-unknown-module", folder.Dir));
         if (fault is not null) Assert.True(fault.Hits > 0);
     }
 

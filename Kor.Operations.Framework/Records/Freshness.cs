@@ -12,7 +12,7 @@ public sealed record Checked(int Id, string Lane, string Name, string Kind, stri
                              string? Blob, string? HeadBlob, Verdict Verdict, string Why);
 
 /// <param name="Partial">the time budget ran out: some rows are Unverifiable "cap hit" and were not written.</param>
-/// <param name="RepoDirs">each repo leaf -> the folder git was read in (K6: the watch list's absolute paths).</param>
+/// <param name="RepoDirs">each repo leaf -> the folder git was read in (K6).</param>
 public sealed record FreshnessReport(IReadOnlyList<Checked> Rows, IReadOnlyDictionary<string, string?> RepoHeads, bool Written,
                                      bool Partial = false, TimeSpan Elapsed = default,
                                      IReadOnlyDictionary<string, string>? RepoDirs = null)
@@ -53,35 +53,6 @@ public static class Freshness
     /// <summary>Every live record citing the repo (any lane) - after a commit, merge or checkout in it.</summary>
     public static FreshnessReport CheckRepo(BrainDb db, string repoLeaf, string? fromDir = null, HeadReader? reader = null) =>
         Check(db, $"{Live} AND m.SourceKind = N'git' AND m.SourceRepo = @a", repoLeaf, null, fromDir, reader, write: true);
-
-    /// <summary>
-    /// FileChanged: the records citing this file, compared against the file AS IT IS NOW in the working tree
-    /// (<c>git hash-object</c>, the blob it would commit as). Writes nothing - HEAD has not moved; the commit re-checks.
-    /// </summary>
-    public static FreshnessReport CheckPath(BrainDb db, string absPath)
-    {
-        var full = Path.GetFullPath(absPath);
-        var dir = Path.GetDirectoryName(full);
-        while (dir is not null && !Directory.Exists(dir)) dir = Path.GetDirectoryName(dir);
-        var top = dir is null ? null : Git.TopLevel(dir);
-        if (top is null) return new FreshnessReport(Array.Empty<Checked>(), new Dictionary<string, string?>(), false);
-        var rel = RecordStore.Relative(top, full);
-        var leaf = Git.Leaf(top)!;
-        HeadTree? Working(string repoDir, IReadOnlyCollection<string> paths)
-        {
-            var blobs = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var p in paths)
-            {
-                var abs = Path.Combine(repoDir, p);
-                if (!File.Exists(abs)) continue;   // deleted in the working tree: reads as missing
-                if (RecordStore.Lower(Git.Run(repoDir, TimeSpan.FromSeconds(3), "hash-object", "--", p)?.Trim()) is { } b) blobs[p] = b;
-                else return null;
-            }
-            return new HeadTree("working-tree", blobs);
-        }
-        return Check(db, $"{Live} AND m.SourceKind = N'git' AND m.SourceRepo = @a AND m.SourcePath = @b", leaf, rel, top,
-                     Working, write: false);
-    }
 
     private sealed record Row(int Id, string Lane, string Name, string Kind, string SourceKind, string? Repo, string? Path,
                               string? Blob, string? Ref, string? Hash);

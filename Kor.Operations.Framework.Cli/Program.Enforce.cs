@@ -26,7 +26,6 @@ public static partial class Program
     /// </summary>
     private static int EnforceVerb(Options o, Func<string?> stdin, TextWriter output, bool hook, BrainDb? db, BrainDb? board, string hookErrorLog)
     {
-        if (o.Get("--emit-bash-replay") is { } rowsFile) return EmitBashReplay(rowsFile, o.Get("--projects-dir"), output, Console.Error);
         var module = o.Get("--module") ?? throw new ArgumentException("enforce needs --module <lane>");
         var raw = stdin();
         if (string.IsNullOrWhiteSpace(raw)) { if (!hook) output.WriteLine("allow: no hook input"); return 0; }
@@ -57,7 +56,7 @@ public static partial class Program
             return 0;
         }
         void Log(Exception e) => LogHookError(hookErrorLog, o, e);
-        // --only bash,asked: those guards alone (the personal folders' line, the replays); a name it does not know runs nothing
+        // --only bash,asked: those guards alone (the personal folders' line); a name it does not know runs nothing
         var only = (o.Get("--only") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(n => n is "bash" or AskedGuard.OnlyName).ToHashSet(StringComparer.Ordinal);
         var all = o.Get("--only") is null;
