@@ -427,15 +427,28 @@ public sealed class SourcesTests : IDisposable
         }
     }
 
-    /// <summary>Stars and underlines are the source's own, but for the bold of the line "Sources:".</summary>
-    [Fact]
-    public void AStarAtTheEdgeOfASourceStays()
+    /// <summary>What markdown puts around a whole line goes, and any other star or underline is the source's own.</summary>
+    [Theory]
+    [InlineData("**Sources:**\n**/*.cs", "**/*.cs")]
+    [InlineData("Sources: **/*.cs", "**/*.cs")]
+    [InlineData("**Sources:** **/*.cs", "**/*.cs")]
+    [InlineData("**Sources:** docs/**", "docs/**")]
+    [InlineData("Sources: __init__.py", "__init__.py")]
+    [InlineData("## Sources\n", null)]
+    [InlineData("## Sources:\n- docs/*\n***\n---", "docs/*")]
+    [InlineData("**Sources: none**", "none")]
+    [InlineData("**Sources: docs/a.md**", "docs/a.md")]
+    [InlineData("_Sources:_ docs/a.md", "docs/a.md")]
+    [InlineData("**Sources**: docs/a.md", "docs/a.md")]
+    [InlineData("Sources:\n**docs/a.md**\n- **docs/b.md**\n* _n.md\n_m.md", "docs/a.md|docs/b.md|_n.md|_m.md")]
+    [InlineData("Sources:\n*.md\n**/x/**", "*.md|**/x/**")]
+    [InlineData("Sources:\n`docs/a.md`\n**skip: docs/b.md - it is not needed**", "docs/a.md", "docs/b.md - it is not needed")]
+    public void AStarIsTheSourcesOwnUnlessItMarksTheWholeLine(string text, string? named, string? skipped = null)
     {
-        Write("docs/sub/d.cs", "x\n"); Write("_n.md", "x\n");
-        Assert.Contains("Sources: 1, 2 things to read", Put("**Sources:**\n**/*.cs").Said);
-        Assert.Contains("Sources: 1, 3 things to read", Put("Sources:\n- docs/*", "- x\n- y\n- a").Said);
-        Assert.Contains("Sources: 1, 1 things to read", Put("Sources:\n_n.md", "- x\n- y\n- b").Said);
-        Assert.Contains("Sources: 1, 1 things to read", Put("Sources: *.md", "- x\n- y\n- c").Said);
+        var (list, sources, skips) = Sources.Parts(List + "\n\n" + text);
+        Assert.Equal(named is null ? List + "\n\n" + text : List, list);
+        Assert.Equal(named, sources is null ? null : string.Join('|', sources));
+        Assert.Equal(skipped ?? "", string.Join('|', skips));
     }
 
     /// <summary>While sources are unread a call that may write is compared after it, and one that could not be looked at is refused, as before his ok.</summary>
@@ -449,8 +462,13 @@ public sealed class SourcesTests : IDisposable
         var payload = JsonSerializer.SerializeToElement(new { session_id = _session });
         Assert.Contains("not every source is read", WriteLock.WhenItCannotLook(payload));
         Read("docs/a.md");
-        using (new FileStream(JobList.FileOf(_session) + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { Assert.Equal("", Open()); Assert.Null(JobList.Tell(_session)); }
-        Assert.Contains("read 1 of 1", Open());
+        FileStream Held() => new(JobList.FileOf(_session) + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using (Held()) Assert.Equal("", Open());   // it opens, and the line waits until it can be kept
+        Assert.Equal(JobList.State.Ok, JobList.Read(_session, T, headless: true)!.List);
+        Assert.NotNull(JobList.Of(_session)!.Line);
+        using (Held()) Assert.Null(JobList.Tell(_session));
+        Assert.Contains("read 1 of 1", JobList.Tell(_session));
+        Assert.Null(JobList.Tell(_session));
         Assert.Null(WriteLock.WhenItCannotLook(payload));
     }
 

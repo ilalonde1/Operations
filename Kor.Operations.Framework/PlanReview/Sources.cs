@@ -56,11 +56,19 @@ public static class Sources
     /// <summary>The list file in its parts: the lines he gets, the sources named (null = no line "Sources:"), and what is skipped.</summary>
     internal static (string List, List<string>? Named, List<string> Skips) Parts(string text)
     {
+        // the marks markdown puts around a whole line go; any other * or _ is the source's own (**/*.cs, __init__.py)
+        static string Bare(string line)
+        {
+            line = Regex.Replace(line.Trim(), @"\A(?:[-*•+]|\d+[.)])\s+", "", I, Rx);
+            return Regex.IsMatch(line, @"\A([-*_])\1{2,}\z", I, Rx) ? "" : Regex.Replace(line, @"\A(\*\*|__)(?![\s/\\])((?:(?!\1).)+)(?<!\s)\1\z", "$2", I, Rx);
+        }
         var lines = text.Split('\n');
-        var at = Array.FindIndex(lines, l => Regex.IsMatch(l, @"\A[\s#*_]*sources[\s*_]*:", I, Rx));
+        var heads = lines.Select(l => Regex.Match(Bare(l), @"\A[\s#]*(?<mark>[*_]*)sources(?<closed>[*_]*)\s*:(?<after>.*)\z", I, Rx)).ToList();
+        var at = heads.FindIndex(h => h.Success);
         if (at < 0) return (text, null, []);
-        // what a bold mark leaves on the line itself goes; a * or _ on a line below may be the source's own
-        var said = lines.Skip(at + 1).Prepend(Regex.Replace(lines[at][(lines[at].IndexOf(':') + 1)..], @"\A\s*(?:\*\*|__)", "", I, Rx)).Select(l => Regex.Replace(l.Trim(), @"\A(?:[-*•+]|\d+[.)])\s+", "", I, Rx).Replace("`", "").Trim()).Where(l => l.Length > 0).ToList();
+        var (opened, after) = (heads[at].Groups["mark"].Value, heads[at].Groups["after"].Value);
+        if (opened.Length > 0 && heads[at].Groups["closed"].Length == 0 && after.StartsWith(opened, StringComparison.Ordinal)) after = after[opened.Length..];   // **Sources:** closes after the colon
+        var said = lines.Skip(at + 1).Prepend(after).Select(l => Bare(l).Replace("`", "").Trim()).Where(l => l.Length > 0).ToList();
         bool Skips(string l) => Regex.IsMatch(l, @"\Askip(?:ped)?\s*:", I, Rx);
         return (string.Join('\n', lines.Take(at)).TrimEnd(), said.Where(l => !Skips(l)).ToList(), said.Where(Skips).Select(l => l[(l.IndexOf(':') + 1)..].Trim()).ToList());
     }
