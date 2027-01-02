@@ -12,6 +12,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// IT OPENS with his ok (<see cref="HisOk"/>), typed after some reply since the list was kept showed him every line of it, word for word; replies and questions may stand
 /// between the two. Any other message leaves it shut, and nothing he types after his ok takes it back. IT ENDS when a reply shows every line ticked with its proof
 /// (<see cref="Ticked"/>, counted when the session stops), or when another list is kept in its place. The next write then needs a new list.
+/// AFTER HIS OK every source the list file names is read first (<see cref="Sources"/>): until then the list is <see cref="State.Unread"/>, which stops what waiting for the ok stops.
 /// The ok is read off the transcript each time; past <see cref="AskedGuard.MostRead"/> of it, or when it cannot be read, the one stored when it was first seen holds.
 /// DOES NOT COVER: a second job begun before the first is ticked, and a session that never ticks; whether the list is what he asked for, or the work what the
 /// list says; whether a proof proves; an ok typed with a picture (not read: he types it again). SAME-CLASS MISS: an ok to another question, typed after the list was shown.
@@ -21,12 +22,19 @@ public static class JobList
     /// <param name="At">when it was kept: a reply before that did not show it, and an ok before that is not for it.</param>
     /// <param name="Ok">the id of his message, once seen.</param>
     /// <param name="Ended">when a reply showed it ticked.</param>
-    public sealed record Kept(string Text, DateTimeOffset At, string? Ok = null, DateTimeOffset? Ended = null);
+    /// <param name="Counted">when its sources were counted; null = it was kept before 2 Jan 2027 and names none: open with his ok alone.</param>
+    /// <param name="Read">when the last of them was read or skipped.</param>
+    /// <param name="Line">the one line he gets about that, until it is said.</param>
+    public sealed record Kept(string Text, DateTimeOffset At, string? Ok = null, DateTimeOffset? Ended = null, DateTimeOffset? Counted = null, DateTimeOffset? Read = null, string? Line = null)
+    {
+        /// <summary>Nothing of it is left to read.</summary>
+        internal bool AllRead => Counted is null || Read is not null;
+    }
 
-    public enum State { NoList, Waiting, Ok, Ended, Unreadable }
+    public enum State { NoList, Waiting, Unread, Ok, Ended, Unreadable }
 
-    /// <summary>Where the session stands: his last typed message, and its list.</summary>
-    public sealed record Standing(string Said, State List);
+    /// <summary>Where the session stands: his last typed message, its list, and what is still to be read.</summary>
+    public sealed record Standing(string Said, State List, string? Left = null);
 
     private const RegexOptions I = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private static readonly TimeSpan Rx = TimeSpan.FromSeconds(1);
@@ -75,19 +83,37 @@ public static class JobList
     // ---- what happens to it -----------------------------------------------------------------------------------------------------------
 
     /// <summary><c>kor plan-review list &lt;file&gt;</c>: 0 kept, 2 refused.</summary>
-    public static int Put(string path, TextWriter output)
+    public static int Put(string path, TextWriter output) => Put(path, output, Sources.Live);
+
+    internal static int Put(string path, TextWriter output, Sources.Books books)
     {
-        var text = Py.ReadText(path);
+        var (text, named, skips) = Sources.Parts(Py.ReadText(path));
         if ((ReviewStore.Session() is null ? "no CLAUDE_CODE_SESSION_ID: a list belongs to a session" : Fault(text)) is { } fault)
         {
             output.WriteLine("refused: " + fault);
             return 2;
         }
-        Change(ReviewStore.Session()!, held => held is { Text: not null, Ended: null } && BoardReview.TextSha(held.Text) == BoardReview.TextSha(text) ? null
+        var session = ReviewStore.Session()!;
+        bool Same(Kept? held) => held is { Text: not null, Ended: null } && BoardReview.TextSha(held.Text) == BoardReview.TextSha(text);
+        var (goesOn, at) = (false, DateTimeOffset.UtcNow);
+        try { goesOn = Same(Of(session)); } catch (IOException) { }
+        if (Sources.Put(session, text, named, skips, goesOn, Environment.CurrentDirectory, books, at) is { } wrong)
+        {
+            output.WriteLine("refused: " + wrong);
+            return 2;
+        }
+        // the same lines again, with a source or a skip more: his ok stays, and what is left to read is looked at anew
+        Change(session, held => Same(held) ? held! with { Counted = at, Read = null, Line = null }
             // a file that was there and cannot be read: the same words he said ok to open again, whenever that was, so that damage never loses an ok; that the
             // job had been ticked is lost with it
-            : new Kept(text, held?.Text is null && File.Exists(FileOf(ReviewStore.Session()!)) ? DateTimeOffset.MinValue : DateTimeOffset.UtcNow), overDamage: true);
-        output.WriteLine($"kept. Now end your reply with these lines, word for word, ask Ian to type {HisOk.Words} alone on the first line, or say what is wrong, and stop; no other answer opens it:\n" + text.Trim() +
+            : new Kept(text, held?.Text is null && File.Exists(FileOf(session)) ? DateTimeOffset.MinValue : DateTimeOffset.UtcNow, Counted: at), overDamage: true);
+        if (goesOn && Of(session)?.Ok is not null)
+        {
+            output.WriteLine("kept, and his ok stands. " + Sources.Said(session, text));
+            return 0;
+        }
+        output.WriteLine($"kept. Now end your reply with these lines, word for word, ask Ian to type {HisOk.Words} alone on the first line, or say what is wrong, and stop; no other answer opens it:\n" + text.Trim() + "\n\n" + Sources.Said(session, text) +
+            "\n\nThe Sources line goes under them. No file changes until each is opened with the Read tool, whole, here or by a read-only helper (Explore), or skipped: a line \"skip: <thing> - <reason>\" under Sources in this file, then this command again. Reading needs no ok: do it now or after."+
             "\n\nWhen the job is done, end your reply with the same lines, each with [x] before it and its proof after it on the same line. That ends the job: the next one needs its own list and its own ok.");
         return 0;
     }
@@ -96,7 +122,7 @@ public static class JobList
     public static DateTimeOffset? End(string session, string? transcript, string reply)
     {
         if (!File.Exists(FileOf(session)) || Of(session) is not { Ended: null } kept || !Ticked(kept.Text, reply)) return null;
-        if (kept.Ok is null && Read(session, transcript ?? "", headless: false)?.List != State.Ok) return null;   // the boxes shown to him before his ok end nothing
+        if (kept.Ok is null && Read(session, transcript ?? "", headless: false)?.List is not (State.Ok or State.Unread)) return null;   // the boxes shown to him before his ok end nothing
         DateTimeOffset? ended = null;
         Change(session, held => held is { Ended: null } && held.At == kept.At ? held with { Ended = ended = DateTimeOffset.UtcNow } : null);
         return ended;
@@ -108,7 +134,40 @@ public static class JobList
     /// <summary>His ok was seen and the job goes on: the quick answer, without the transcript, for a call that writes nothing.</summary>
     internal static bool OkSeen(string session)
     {
-        try { return Of(session) is { Ok: not null, Ended: null }; } catch (IOException) { return false; }
+        try { return Of(session) is { Ok: not null, Ended: null, AllRead: true }; } catch (IOException) { return false; }
+    }
+
+    /// <summary>With his ok typed: open when its sources are read, and what is left when they are not. When that cannot be seen it stays shut, and says why.</summary>
+    private static Standing WithOk(string said, string session, string? transcript, Kept kept)
+    {
+        if (kept.AllRead) return new(said, State.Ok);
+        try
+        {
+            var now = Sources.Now(session, kept.Text, transcript);
+            if (now.Left is not null) return new(said, State.Unread, $"{now}, left: {now.Left}");
+            // what cannot be stored is looked at again at the next call, as his ok is
+            try { Change(session, held => held is { Ended: null, Read: null } && held.At == kept.At && held.Counted == now.At ? held with { Read = DateTimeOffset.UtcNow, Line = now.All == 0 ? null : now + Sources.Skips(session, kept.Text) } : null); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (Of(session)?.Counted != now.At) return new(said, State.Unread, "its sources were counted anew at this moment: try again, and if that does not help keep the list again");   // one may have come in
+            return new(said, State.Ok);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(said, State.Unread, $"what was read cannot be seen ({e.Message}); keep the list again"); }
+    }
+
+    /// <summary>The one line he gets, once: null = there is none to say now.</summary>
+    public static string? Tell(string session)
+    {
+        string? line = null;
+        try { if (Of(session)?.Line is not null) Change(session, held => { line = held?.Line; return line is null ? null : held! with { Line = null }; }); }
+        catch (IOException) { }   // said at the next call
+        return line;
+    }
+
+    /// <summary>A file the session is about to change was not read whole: what is left of it; null = it may be changed.</summary>
+    internal static string? NotRead(string session, string? transcript, string path)
+    {
+        try { return Of(session) is { Counted: not null } kept ? Sources.MayChange(session, kept.Text, transcript, path) : null; }
+        catch (Exception e) when (e is not OutOfMemoryException) { return $"what was read of it cannot be seen ({e.Message})"; }   // not seen is not read
     }
 
     private static bool StillHeld(string session, DateTimeOffset at)
@@ -133,11 +192,11 @@ public static class JobList
                 try { Change(session, held => held is { Ended: null } && held.At == kept.At ? held with { Ok = read.Ok } : null); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             // another list may have been kept, or this one ticked, while the transcript was read
-            return !StillHeld(session, kept.At) ? Read(session, transcript, headless) : new(read.Said, State.Ok);
+            return !StillHeld(session, kept.At) ? Read(session, transcript, headless) : WithOk(read.Said, session, transcript, kept);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException && state != State.NoList)
         {
-            return new("", state == State.Waiting && kept!.Ok is not null ? State.Ok : state);
+            return state == State.Waiting && kept!.Ok is not null ? WithOk("", session, transcript, kept) : new("", state);
         }
     }
 

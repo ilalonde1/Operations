@@ -11,7 +11,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <c>kor plan-review</c>: one plan review by a fresh reader before work starts (Ian, #168665; first ported from Framework
 /// tools/plan_review_guard.py on 14 Dec, #153082, and the SAME store):
 ///   kor plan-review --hook                                  PreToolUse on Agent (<see cref="PlanReviewGate"/>) and on a lead's own changes (<see cref="WriteLock"/>)
-///   kor plan-review list &lt;file&gt;                         keep a job's list for Ian's ok (<see cref="JobList"/>); exit 0 kept, 2 refused
+///   kor plan-review list &lt;file&gt;                         keep a job's list for Ian's ok (<see cref="JobList"/>) and count its sources (<see cref="Sources"/>); exit 0 kept, 2 refused
 ///   kor plan-review review &lt;file&gt; [--module M]              a fresh claude -p second reader; exit 0 GO, 3 CHANGE, 2 none
 ///   kor plan-review accept &lt;file&gt; --because "..."            certify reviewed or edited text (8+ words)
 /// --no-log writes no oversight.GuardRefusal row.
@@ -86,6 +86,9 @@ public static partial class Program
                 : "deny: " + reason);
             return 0;
         }
+        // everything is read: Ian gets his one line from kor itself, and the session the same
+        if (hook && !string.IsNullOrEmpty(hookSession) && Str(payload, "agent_id") is null or "" && JobList.Tell(hookSession) is { } line)
+            output.WriteLine(JsonSerializer.Serialize(new { systemMessage = line, hookSpecificOutput = new { hookEventName = "PreToolUse", additionalContext = $"Sources: {line}. Say this line to Ian in your next reply." } }));
         if (!hook) output.WriteLine("allow");
         return 0;
     }

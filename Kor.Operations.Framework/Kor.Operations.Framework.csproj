@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.4" />
+    <!-- the pages of a PDF somebody has to read, counted and told apart (PlanReview/PdfPages.cs); the version Kor.Opportunities.Knowledge has -->
+    <PackageReference Include="PdfPig" Version="0.1.10" />
   </ItemGroup>
 
   <ItemGroup>

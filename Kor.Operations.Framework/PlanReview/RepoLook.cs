@@ -76,11 +76,11 @@ public static class RepoLook
         if (changed.Count > 0) SessionFile.Change<List<Changed>>(ChangedOf(session), held => [.. held ?? [], .. changed.Where(c => held?.Any(k => k.Root == c.Root && k.Rel == c.Rel) != true)]);
         File.Delete(file);
         if (changed.Count == 0) return null;
-        return "LIST: this call changed " + Say(changed) + " and Ian has not typed ok. " + HowToMend;
+        return "LIST: this call changed " + Say(changed) + ", and Ian has not typed ok to the list, or its sources are not all read. " + HowToMend;
     }
 
     internal const string HowToMend = "Put it back now: git restore -- <file>, or remove a new file; a commit: git reset --soft to the one before it; where it says it was changed before, do not restore it, tell Ian what was in it. " +
-        "Until then only reading goes on. If it was not this session, say so to Ian: his ok to the list opens it too.";
+        "Until then only reading goes on. If it was not this session, say so to Ian: his ok to the list, with its sources read, opens it too.";
 
     internal static string Say(IReadOnlyCollection<Changed> changed) => string.Join(", ", changed.Take(8).Select(c => $"{Path.GetFileName(c.Root)}/{c.Rel}" + (c.Rel == Commit ? $", before it {c.Was![..Math.Min(9, c.Was!.Length)]}" : c.Was is not null ? " (changed before, too)" : ""))) + (changed.Count > 8 ? $" and {changed.Count - 8} more" : "");
 
@@ -131,7 +131,7 @@ public static class RepoLook
 
     private static List<Changed> NotOthers(List<Changed> changed, string session, string? own, DateTimeOffset from, string? projects)
     {
-        projects ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+        projects ??= WhatWasRead.Projects;
         if (!Directory.Exists(projects)) return changed;
         var since = from.AddMinutes(-10);   // a command of theirs may have been running for a while
         var left = changed.ToList();

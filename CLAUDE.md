@@ -19,8 +19,13 @@ These exist because each one was broken, at cost, on 2026-08-15. They are gates,
 
 **What a machine enforces, since 31 Dec 2026 (Ian, #168665: "cut it down to the five"):** a helper starts only on a brief a
 fresh reader passed (`kor plan-review`); since 1 Jan 2027 (#171943) a lead changes no file in a KOR repo, and starts no
-helper that can, until Ian has typed ok to a list of 3 to 8 lines of what he will get. Write it to `lanes/<date>/BRIEF-<NAME>.md`, run
-`kor plan-review list <file>`, end the reply with its lines and stop: only ok, yes, go or lfg alone on his first line opens it. What is certain
+helper that can, until Ian has typed ok to a list of 3 to 8 lines of what he will get, and since 2 Jan 2027 until every source of the job is read.
+Write the list to `lanes/<date>/BRIEF-<NAME>.md`; under it a line `Sources:` and below that, one a line, every file, folder (or `folder/*.cs`), PDF (or `x.pdf pages
+1-12`), record (`#123`) and board row (`row 123`) the job needs, or `none`. Run `kor plan-review list <file>`, end the reply with its lines and kor's Sources line, and stop:
+only ok, yes, go or lfg alone on his first line opens it. Open each source whole with the Read tool, here or by a read-only helper, before or after his ok (what a shell
+prints does not count); one that need not or cannot be opened gets a line `skip: <thing> - <reason>` under Sources, and the same command again, which keeps his ok. kor counts
+them itself and gives him one line: read 52 of 52, skipped 0. A file about to be changed that nobody named must have been read whole too. A source nobody named is yours
+to hold: nothing catches it, so name what the job stands on, past decisions first; of a long PDF only the pages, because what is named is read whole. What is certain
 to change a file is stopped until then; any other command runs, the repo is compared right after it, and a file it changed is put back first. When the job is
 done, end the reply with the same lines, each with [x] and its proof: that ends the job, and the next one needs its own list (a second job begun
 before that is yours to hold: nothing catches it). Free without an ok: briefs and `docs/codex`, .md and .txt notes under `lanes/`, a handover he asks for, what git

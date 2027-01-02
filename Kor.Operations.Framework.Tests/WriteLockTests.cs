@@ -373,7 +373,7 @@ public sealed class WriteLockTests : IDisposable
     private void Keep(string list, StringWriter? said = null)
     {
         var (file, was) = (Path.Combine(_dir, "BRIEF-A.md"), Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID"));
-        File.WriteAllText(file, list);
+        File.WriteAllText(file, list + "\n\nSources: none");
         Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", "lead");
         try { Assert.Equal(0, Cli.Program.Run(["plan-review", "list", file], () => null, said ?? new StringWriter(), new StringWriter(), Path.Combine(_dir, "errors.log"))); }
         finally { Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", was); }
