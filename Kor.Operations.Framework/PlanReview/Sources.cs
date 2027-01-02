@@ -59,7 +59,8 @@ public static class Sources
         var lines = text.Split('\n');
         var at = Array.FindIndex(lines, l => Regex.IsMatch(l, @"\A[\s#*_]*sources[\s*_]*:", I, Rx));
         if (at < 0) return (text, null, []);
-        var said = lines.Skip(at + 1).Prepend(lines[at][(lines[at].IndexOf(':') + 1)..]).Select(l => Regex.Replace(l.Trim().Trim('*', '_'), @"\A(?:[-*•+]|\d+[.)])\s+", "", I, Rx).Replace("`", "").Trim()).Where(l => l.Length > 0).ToList();
+        // what a bold mark leaves on the line itself goes; a * or _ on a line below may be the source's own
+        var said = lines.Skip(at + 1).Prepend(Regex.Replace(lines[at][(lines[at].IndexOf(':') + 1)..], @"\A\s*(?:\*\*|__)", "", I, Rx)).Select(l => Regex.Replace(l.Trim(), @"\A(?:[-*•+]|\d+[.)])\s+", "", I, Rx).Replace("`", "").Trim()).Where(l => l.Length > 0).ToList();
         bool Skips(string l) => Regex.IsMatch(l, @"\Askip(?:ped)?\s*:", I, Rx);
         return (string.Join('\n', lines.Take(at)).TrimEnd(), said.Where(l => !Skips(l)).ToList(), said.Where(Skips).Select(l => l[(l.IndexOf(':') + 1)..].Trim()).ToList());
     }
@@ -180,8 +181,6 @@ public static class Sources
     {
         private readonly List<string> _lines = [];
 
-        internal int Length => _lines.Count;
-
         private (int From, int To) Put(string head, IEnumerable<string> says)
         {
             var from = _lines.Count + 1;
@@ -288,8 +287,14 @@ public static class Sources
         {
             var known = item.Things.Where(t => t.Skip is null && !own.ContainsKey(t.Hash) && others.ContainsKey(t.Hash)).ToList();
             if (known.Count == 0) continue;
-            var lines = item.Kind == Kind.Text ? TextOf(item.Path) : [];
-            var words = item.Kind == Kind.Pdf ? PdfPages.Words(item.Path, known.Select(t => t.From), TimeSpan.FromSeconds(20) - clock.Elapsed) : [];
+            string[] lines = [];
+            Dictionary<int, List<string>> words = [];
+            try
+            {
+                if (item.Kind == Kind.Text) lines = TextOf(item.Path);
+                else words = PdfPages.Words(item.Path, known.Select(t => t.From), TimeSpan.FromSeconds(20) - clock.Elapsed);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }   // then the source itself is opened
             foreach (var t in known)
                 if (item.Kind == Kind.Text ? t.To <= lines.Length && HashOf(lines, t.From, t.To) == t.Hash : words.ContainsKey(t.From))
                     item.Things[item.Things.IndexOf(t)] = print.Again(t, others[t.Hash], item.Kind == Kind.Text ? lines[(t.From - 1)..t.To] : words[t.From]);

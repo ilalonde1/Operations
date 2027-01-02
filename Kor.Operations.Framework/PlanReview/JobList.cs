@@ -158,9 +158,12 @@ public static class JobList
     public static string? Tell(string session)
     {
         string? line = null;
-        try { if (Of(session)?.Line is not null) Change(session, held => { line = held?.Line; return line is null ? null : held! with { Line = null }; }); }
-        catch (IOException) { }   // said at the next call
-        return line;
+        try
+        {
+            if (Of(session)?.Line is not null) Change(session, held => { line = held?.Line; return line is null ? null : held! with { Line = null }; });
+            return line;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }   // it is still kept: said at the next call
     }
 
     /// <summary>A file the session is about to change was not read whole: what is left of it; null = it may be changed.</summary>

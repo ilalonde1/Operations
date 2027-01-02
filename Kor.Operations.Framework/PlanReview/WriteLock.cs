@@ -13,7 +13,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// FREE: a brief (lanes/**/BRIEF-*.md, docs/codex); the lead's own notes (.md and .txt under lanes/); a HANDOVER or STATE file, there or anywhere, only when his last
 /// typed message asks for a handover; what git ignores; everything outside the repos; a helper's own call (the payload's agent_id); a session in which he typed nothing.
 /// LOCKED THOUGH THEY LIE OUTSIDE OR GIT IGNORES THEM: the settings files that can switch this lock off, and the kept lists with what was changed without an ok.
-/// WHEN SOMETHING CANNOT BE READ a list without his ok stays shut, and one with it stays open (<see cref="WhenItCannotLook"/>).
+/// WHEN SOMETHING CANNOT BE READ a list without his ok, or with sources unread, stays shut, and one with both stays open (<see cref="WhenItCannotLook"/>).
 /// DOES NOT COVER: a message to a helper already running; what a program does that Start-Process, a build or a test starts; whether the work follows the list.
 /// SAME-CLASS MISS: a change in a repo that the call neither runs in nor names.
 /// </summary>
@@ -69,7 +69,7 @@ public static class WriteLock
         return null;
     }
 
-    /// <summary>The refusal of a change to a file nobody named and this session has not read whole.</summary>
+    /// <summary>The refusal of a change to a file, named or not, that this session has not read whole.</summary>
     private static string? Unread(JsonElement payload, List<ShellWrites.Written> writes, Facts facts, JobList.Standing job)
     {
         foreach (var path in writes.Where(w => w is { Added: null, Sure: true }).Select(w => w.Path).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -120,7 +120,7 @@ public static class WriteLock
     public static string? RefuseHelper(JsonElement payload, Facts facts) =>
         S(payload, "agent_id").Length == 0 && facts.Job(payload) is { List: not JobList.State.Ok } job ? Refusal("starts a helper that can change files", job) : null;
 
-    /// <summary>The refusal when the call could not be looked at at all: a list that is there and has no ok keeps it shut; null = no list, or one with his ok.</summary>
+    /// <summary>The refusal when the call could not be looked at at all: a list that is there and has no ok keeps it shut; as does one whose sources are not all read; null = no list, or one that is open.</summary>
     public static string? WhenItCannotLook(JsonElement payload)
     {
         if (S(payload, "agent_id").Length > 0) return null;

@@ -208,6 +208,7 @@ public sealed class SourcesTests : IDisposable
         void Still(string left) => Shut("left: " + left);
         Result(P("docs/long.txt"), null);                                                                     // it failed
         Result(P("docs/long.txt"), new { stdout = File.ReadAllText(P("docs/long.txt")), filePath = P("docs/long.txt") }, tool: "Bash");   // a shell printed it
+        Result(P("docs/long.txt"), new { type = "text", file = new { filePath = P("docs/long.txt"), content = File.ReadAllText(P("docs/long.txt")), numLines = 1500, startLine = 1, totalLines = 1500 } }, tool: "Other");   // not the Read tool
         Result(P("docs/long.txt"), new { type = "text", file = new { filePath = P("docs/long.txt"), content = "line 1\nsomething else", numLines = 1500, startLine = 1, totalLines = 1500 } });   // it says 1500 and holds two, one of them another
         Still("lines 1-1000 of docs/long.txt, lines 1001-1500 of docs/long.txt");
         Read("docs/long.txt", 1, 600);
@@ -424,6 +425,33 @@ public sealed class SourcesTests : IDisposable
             Put("Sources: docs/b.md\nskip: docs/b.md - another program holds it");
             Open();
         }
+    }
+
+    /// <summary>Stars and underlines are the source's own, but for the bold of the line "Sources:".</summary>
+    [Fact]
+    public void AStarAtTheEdgeOfASourceStays()
+    {
+        Write("docs/sub/d.cs", "x\n"); Write("_n.md", "x\n");
+        Assert.Contains("Sources: 1, 2 things to read", Put("**Sources:**\n**/*.cs").Said);
+        Assert.Contains("Sources: 1, 3 things to read", Put("Sources:\n- docs/*", "- x\n- y\n- a").Said);
+        Assert.Contains("Sources: 1, 1 things to read", Put("Sources:\n_n.md", "- x\n- y\n- b").Said);
+        Assert.Contains("Sources: 1, 1 things to read", Put("Sources: *.md", "- x\n- y\n- c").Said);
+    }
+
+    /// <summary>While sources are unread a call that may write is compared after it, and one that could not be looked at is refused, as before his ok.</summary>
+    [Fact]
+    public void UntilAllIsReadTheLockLooksAsItDoesBeforeHisOk()
+    {
+        Job("Sources: docs/a.md");
+        Shut("left: docs/a.md");
+        Assert.Equal("", Hook("git log -1", "Bash"));
+        Assert.Single(Directory.GetFiles(_dir, "look-one-c.json"));
+        var payload = JsonSerializer.SerializeToElement(new { session_id = _session });
+        Assert.Contains("not every source is read", WriteLock.WhenItCannotLook(payload));
+        Read("docs/a.md");
+        using (new FileStream(JobList.FileOf(_session) + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { Assert.Equal("", Open()); Assert.Null(JobList.Tell(_session)); }
+        Assert.Contains("read 1 of 1", Open());
+        Assert.Null(WriteLock.WhenItCannotLook(payload));
     }
 
     /// <summary>A source added while a call was looking at the older count: that look opens nothing.</summary>

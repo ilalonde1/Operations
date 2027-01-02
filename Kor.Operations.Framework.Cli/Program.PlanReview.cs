@@ -17,7 +17,7 @@ namespace Kor.Operations.Framework.Cli;
 /// --no-log writes no oversight.GuardRefusal row.
 /// A refusal is logged as the Python's guard_log did: Guard 'plan_review', Rule = the reason up to its first ':', Repo = the
 /// cwd's repo folder name; nothing is written for a personal repo (its CLAUDE.md imports PersonalFramework/RULES.md).
-/// Hook mode never fails the session: a fault in deciding, or one over <see cref="PlanReviewLimit"/>, is logged. A list that waits for his ok then stays shut; any other call goes
+/// Hook mode never fails the session: a fault in deciding, or one over <see cref="PlanReviewLimit"/>, is logged. A list that waits for his ok, or for its sources to be read, then stays shut; any other call goes
 /// through, and the session is told it was not looked at.
 /// </summary>
 public static partial class Program
@@ -72,7 +72,7 @@ public static partial class Program
         {
             var e = thrown is AggregateException { InnerException: { } inner } ? inner : thrown;
             Log(e);
-            // a list without his ok stays shut; else the call goes through, and the session is told it was not looked at
+            // a list without his ok, or with sources unread, stays shut; else the call goes through, and the session is told it was not looked at
             if ((reason = WriteLock.WhenItCannotLook(payload)) is null && hook) output.WriteLine(PreToolEntry.NoticeJson(PreToolEntry.ToolEvent, $"kor plan-review let this call through and it was NOT looked at: {OneLine(e.Message)} (logged). Whether the plan was passed, or Ian has typed ok, is not known."));
             if (reason is null && !hook) output.WriteLine($"allow: plan-review could not decide - {OneLine(e.Message)} (logged)");
             if (reason is null) return 0;
