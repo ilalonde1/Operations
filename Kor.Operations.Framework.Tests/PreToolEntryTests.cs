@@ -19,8 +19,7 @@ namespace Kor.Operations.Framework.Tests;
 /// STOP AND UserPromptSubmit (BRIEF-RUN-GATE item 3): the same bad-check cases on their checks; every block reason kept; the event
 /// name; the real checks alike alone and together. THE CRASH NOTICE (item 2): read off, and only when harmless; through Git Bash and
 /// the built kor.exe, a refusal comes out as the one JSON object, and a kor that is missing or dies says so.
-/// DOES NOT COVER: that the real checks give the same answers in one process as alone (kor pretool --replay does that, on real
-/// calls), or the timing; what Claude Code then does with the output. SAME-CLASS MISS: a race between two real checks that no test
+/// DOES NOT COVER: that the real checks give the same answers in one process as alone on calls other than these, or the timing; what Claude Code then does with the output. SAME-CLASS MISS: a race between two real checks that no test
 /// input here triggers.
 /// </summary>
 [Collection(LiveDb.Name)]   // rolled-back live transactions, and KOR_RECALL_INDEX is changed

@@ -251,7 +251,7 @@ public sealed record ModuleState(string Module, DateTimeOffset ReadAt, Freshness
     {
         CheckLines = read.CheckLines
             .Concat(read.PendingChecks.Select(p => $"#{p.Issue.Id} {p.Issue.Name}: {p.Result.Outcome} - NOT recorded ({why})"))
-            .Append($"freshness verdicts NOT recorded ({why}) - the next start or commit records them")
+            .Append($"freshness verdicts NOT recorded ({why}) - kor fresh --module \"{read.Module}\" records them")
             .ToList(),
         PendingChecks = Array.Empty<(StoredRecord, CheckResult)>(),
     };

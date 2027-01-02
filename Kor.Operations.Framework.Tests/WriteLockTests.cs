@@ -587,6 +587,7 @@ public sealed class WriteLockTests : IDisposable
         }
         File.WriteAllText(Path.Combine(projects, "other.jsonl"), Edit($"C:/another/docs/{_z}3.md", DateTimeOffset.UtcNow) + Edit($"{repo}/docs/{_z}1.md", DateTimeOffset.UtcNow) + Edit($"{repo}/docs/{_z}3.md", DateTimeOffset.UtcNow.AddHours(-3)));
         File.WriteAllText(Path.Combine(projects, "lead", "subagents", "agent-a.jsonl"), Edit($"{repo}/docs/{_z}2.md", DateTimeOffset.UtcNow));
+        File.AppendAllText(Path.Combine(projects, "other.jsonl"), Edit($"{repo}/docs/{_z}3.md", DateTimeOffset.UtcNow).Replace("\"Edit\"", "\"Read\""));   // reading it changed nothing
         File.WriteAllText(Path.Combine(projects, "lead.jsonl"), Edit($"{repo}/docs/{_z}3.md", DateTimeOffset.UtcNow));
         Assert.Null(After($"{_z}1.md"));
         Assert.Null(After($"{_z}2.md"));

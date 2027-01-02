@@ -76,4 +76,20 @@ public class DeadlockRetryTests
         Assert.Throws<SqlException>(() => BrainDb.RetryOnceOnDeadlock<int>(() => { calls++; throw SqlError(547); }, BrainDb.IsDeadlock, _ => { }));
         Assert.Equal(1, calls);
     }
+
+    [Fact]
+    public void WhenTheRetryAlsoFailsTheFreshHookStillExitsZeroWithOneLine()
+    {
+        // The fresh hook's check, failing with 1205 on both attempts, reaches the hook's catch: one COULD NOT CHECK line.
+        var calls = 0;
+        var output = new StringWriter();
+        var log = Path.Combine(Path.GetTempPath(), $"kor-1205-{Guid.NewGuid():N}.log");
+        var code = Program.RunFreshHookForTests(() => BrainDb.RetryOnceOnDeadlock<Records.FreshnessReport>(
+            () => { calls++; throw SqlError(1205); }, BrainDb.IsDeadlock, _ => { }), "Framework", output, log);
+        Assert.Equal((0, 2), (code, calls));
+        var line = Assert.Single(output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        Assert.StartsWith("kor fresh: COULD NOT CHECK - Transaction was deadlocked", line);
+        Assert.EndsWith("(logged)", line);
+        File.Delete(log);
+    }
 }

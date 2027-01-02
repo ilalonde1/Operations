@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Kor.Operations.Framework.PlanReview;
 
 /// <summary>
-/// What a piece of Python, JavaScript, Perl or .NET text that can be seen would write (<see cref="PlanReviewGate.ShellWrites"/>): the strings its writing calls are given,
+/// What a piece of Python, JavaScript, Perl or .NET text that can be seen would write (<see cref="ShellWrites.Of"/>): the strings its writing calls are given,
 /// followed through the names they are kept in. Not run, only read: a call whose place cannot be followed counts for every string in the text.
 /// DOES NOT COVER: a module of its own that writes; a path put together from parts that are no path alone. SAME-CLASS MISS: a writing call not in <see cref="Calls"/>.
 /// </summary>

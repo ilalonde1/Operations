@@ -91,7 +91,7 @@ public static class RecallVariants
         ix.Postings.TryGetValue(id.ToString(System.Globalization.CultureInfo.InvariantCulture), out var list) && list.Any(p => ix.Docs[p.Doc].Board);
 }
 
-/// <summary>The hook's word-and-job decision for one moment, (row 9680): what it says, which refs
+/// <summary>The hook's word-and-job decision for one moment (row 9680): what it says, which refs
 /// it shows, and the ledger keys it adds. The ledgers are the caller's, a file per session.</summary>
 public static class RecallHookCore
 {

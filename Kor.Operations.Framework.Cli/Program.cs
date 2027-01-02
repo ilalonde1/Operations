@@ -14,7 +14,7 @@ namespace Kor.Operations.Framework.Cli;
 /// <c>--hook</c> mode: it prints only when it has something to say and ALWAYS exits 0 - a hook must never fail the
 /// session (or a git command) because the command hiccupped. A failure in hook mode is appended to
 /// %LOCALAPPDATA%\KOR\kor-hook-errors.log so a lost capture is findable. Start failures also emit SessionStart JSON
-/// naming the missing page; enroll-check says its own line. This cannot report a hook that never runs kor.
+/// naming the missing page; fresh and enroll-check say their own line. This cannot report a hook that never runs kor.
 /// Without <c>--hook</c>: 0 = ok, 1 = a check failed, 2 = usage.
 /// </summary>
 public static partial class Program
@@ -61,6 +61,7 @@ public static partial class Program
                 "capture-compact" => CaptureCompact(o, stdin, output, hook, db, hookErrorLog),
                 "capture-end" => CaptureEnd(o, stdin, output, hook, db),
                 "events" => Events(o, output, db),
+                "fresh" => Fresh(o, output, hook, db),
                 "recheck" => Recheck(o, output, db),
                 "record" => Record(o, output, error, db, board),
                 "memory" => Memory(o, output, db),
@@ -118,6 +119,7 @@ public static partial class Program
         LogHookError(hookErrorLog, o, e);
         if (o.Positional.FirstOrDefault() == "start")
             WriteStartHook(output, $"!! kor start --part {OneLine(o.Get("--part") ?? "all")} FAILED - {OneLine(e.Message)} (logged). This start page is MISSING from this session.");
+        if (o.Positional.FirstOrDefault() == "fresh") output.WriteLine($"kor fresh: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
         // row 1209: the enrolment check says it could not check, never nothing (a silent hook reads as a pass)
         if (o.Positional.FirstOrDefault() == "enroll-check") output.WriteLine($"kor enroll-check: COULD NOT CHECK - {OneLine(e.Message)} (logged)");
         // the one entry (BRIEF-ONE-PROCESS): a line it cannot read runs NO check - said to the session, never silent
@@ -225,8 +227,80 @@ public static partial class Program
         }
     }
 
+    // ---- K5: nothing stale ------------------------------------------------------------------------------------------
+    private static int Fresh(Options o, TextWriter output, bool hook, BrainDb? db)
+    {
+        var module = o.Get("--module") ?? throw new ArgumentException("fresh needs --module <lane>");
+        var cap = double.TryParse(o.Get("--cap"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s)
+                  && s >= 0 ? TimeSpan.FromSeconds(s) : FreshCap;
+        // The cap is honoured inside the check (it stops before the next repo and reports the rest unchecked); the hard
+        // wait (cap + grace) covers a hang inside one call. A caller's unit of work (a test) is always waited out.
+        return FreshReport(module, () => BrainDb.Use(db, d => Freshness.CheckModule(d, module, o.Get("--dir"), budget: cap)),
+                           db is not null ? Timeout.InfiniteTimeSpan : cap + FreshGrace, cap, output, hook);
+    }
+
+    /// <summary>Tests: the fresh hook with an injected check, through the same report and the same hook-failure line.</summary>
+    internal static int RunFreshHookForTests(Func<FreshnessReport> check, string module, TextWriter output, string hookErrorLog)
+    {
+        var o = Options.Parse(new[] { "fresh", "--module", module });
+        try { return FreshReport(module, check, Timeout.InfiniteTimeSpan, FreshCap, output, hook: true); }
+        catch (Exception e) { return HookFailure(o, e, output, hookErrorLog); }
+    }
+
+    private static int FreshReport(string module, Func<FreshnessReport> check, TimeSpan hardWait, TimeSpan cap, TextWriter output, bool hook)
+    {
+        var report = CappedCheck(check, hardWait);
+        if (report is null)
+        {
+            output.WriteLine($"kor fresh: PARTIAL - cap hit after {Secs(cap + FreshGrace)} s - {module}: nothing came back in time (not waited for)");
+            return 0;
+        }
+        // Review row 146: hook or not, ONE verdict line always comes first - a silent hook could not be told from a broken one.
+        output.WriteLine(VerdictLine(module, report));
+        var stale = report.Rows.Where(r => r.Verdict != Verdict.Current).ToList();
+        foreach (var r in hook ? stale : report.Rows)
+        {
+            var tag = r.Verdict switch { Verdict.Stale => "STALE", Verdict.Unverifiable => "UNVERIFIABLE", _ => "current" };
+            output.WriteLine($"{tag} #{r.Id} {r.Kind} {r.Name}  {r.Repo ?? r.SourceKind}:{r.Path}  - {r.Why}");
+            if (r.Verdict == Verdict.Stale)
+                output.WriteLine($"   recheck: kor recheck {r.Id} confirm --because \"...\"  |  supersede --because \"...\" --body-file F  |  withdraw --because \"...\"");
+        }
+        return 0;
+    }
+
+    /// <summary>The SessionStart hook runs for 30 s; kor fresh stops checking at 10 s and reports what it has.</summary>
+    internal static readonly TimeSpan FreshCap = TimeSpan.FromSeconds(10);
+
+    /// <summary>Beyond the cap, how long to wait for a check stuck inside one call (a connect, a git read) before giving up.</summary>
+    internal static readonly TimeSpan FreshGrace = TimeSpan.FromSeconds(5);
+
+    /// <summary>The report, or null when it did not come back within <paramref name="hard"/>. A failure is rethrown as itself.</summary>
+    internal static FreshnessReport? CappedCheck(Func<FreshnessReport> check, TimeSpan hard)
+    {
+        var run = Task.Run(check);
+        try { return run.Wait(hard) ? run.Result : null; }
+        catch (AggregateException x) when (x.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(x.InnerException).Throw();
+            throw;
+        }
+    }
+
     /// <summary>Seconds with at most one decimal, always with a '.' (review row 154: never the machine's culture).</summary>
     internal static string Secs(TimeSpan t) => Freshness.Secs(t);
+
+    internal static string VerdictLine(string module, FreshnessReport r)
+    {
+        var heads = string.Join(", ", r.RepoHeads.Select(h => $"{h.Key} {(h.Value is null ? "UNREADABLE" : h.Value[..7])}"));
+        var counts = $"{r.Count(Verdict.Current)} current, {r.Count(Verdict.Stale)} stale, {r.Count(Verdict.Unverifiable)} unverifiable";
+        // review row 150: a capped run that read no repo must not claim there were no records
+        var at = heads.Length > 0 ? $" at HEAD {heads}"
+               : r.Partial ? " - no repo was read before the cap"
+               : r.Rows.Count > 0 ? "" : " (no source-checked records)";
+        return r.Partial
+            ? $"kor fresh: PARTIAL - cap hit after {Secs(r.Elapsed)} s - {module}: {counts}{at}"
+            : $"kor fresh: {module} - {counts}{at}";
+    }
 
     /// <summary>
     /// "path[@rev]" -> (path, rev), decided by GIT, not by the text (review row 140: a path may hold '@', as in
@@ -553,6 +627,7 @@ public static partial class Program
         error.WriteLine("       kor capture-end --dry-run   (what sessions left on the disk, by kind: what would go, what stays and why; changes nothing)");
         error.WriteLine("       kor approval find --pattern REGEX --since-hours H [--session ID]");
         error.WriteLine("       kor events --module M [--last N] [--kind K] [--full]");
+        error.WriteLine("       kor fresh --module M [--dir D] [--cap SECONDS (10)] [--hook]");
         error.WriteLine("       kor recheck <id> confirm|supersede|withdraw --because \"...\" [--body-file F] [--says D] [--source-path P] [--dir D]");
         error.WriteLine("       kor recheck <id> supersede --by <successor id> --because \"...\"   (row 9725: a run-sourced or unsourced record pointed at its current successor in the same lane)");
         error.WriteLine("       kor record --module M --kind finding|decision|dead-end|lesson|reference --name N --says D --source git:path[@rev]|run:<event id>|query:SELECT... [--session S] [--body-file F] [--dir D]; a lesson also --check row:N|check:N|<path of its hook, guard, gate or test> (row 1997)");

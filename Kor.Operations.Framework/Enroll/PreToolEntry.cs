@@ -22,7 +22,7 @@ namespace Kor.Operations.Framework.Enroll;
 /// gives it. DOES NOT COVER: a check's own correctness (each is its own verb, unchanged); a hook that is not kor (kor_handover.py
 /// stays its own entry); Claude Code's 10,000-character cap on ONE hook's additionalContext, which the joined text now shares
 /// (separate hooks each had their own). SAME-CLASS MISS: a check that is correct alone but not thread-safe beside another in
-/// the same process - only the differential replay (kor pretool --replay) looks for that, on the calls it replays.
+/// the same process: PreToolEntryTests looks for that on the calls it gives them, and nothing else does.
 /// NOT TOLD TO THE SESSION: a fault that kills the whole process (a stack overflow, out of memory), with nothing left to say it; a
 /// check that faulted or ran over while another came back (logged, as its own hook's was). When the line cannot be read, the input
 /// names no tool, or every fired check ran over its limit, the session is told that no check ran.

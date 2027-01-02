@@ -29,15 +29,14 @@ public static class WriteLock
 
     private const RegexOptions I = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
     private static readonly TimeSpan Rx = TimeSpan.FromSeconds(1);
-    private static readonly string[] FileTools = { "Edit", "Write", "MultiEdit", "NotebookEdit" };
+    internal static readonly string[] FileTools = { "Edit", "Write", "MultiEdit", "NotebookEdit" };
     private static readonly Regex HandoverFile = new(@"(^|[-_])(HANDOVER|STATE)([-_.]|$)", I, Rx);
     private static readonly Regex AsksHandover = new(@"\bhand(ing|s|ed)?[\s-]?(over|off)\b", I, Rx);
     private static readonly Regex Note = new(@"\Alanes/.*\.(?:md|txt)\z", I, Rx);
     private static readonly Regex PlanFile = new(@"\A(?:lanes/(?:.*/)?BRIEF-[^/]*\.md|docs/codex/.*)\z", I, Rx);
     private static readonly Regex SwitchesItOff = new(@"(?:\A|/)\.claude/settings(?:\.local)?\.json\z", I, Rx);
 
-    private static string S(JsonElement o, string name) =>
-        o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+    private static string S(JsonElement o, string name) => ApprovalPrompt.S(o, name) ?? "";
 
     /// <summary>The refusal of a call, or null = it may run. Without his ok: a call that is certain to write is refused; any other shell call runs, and <see cref="RepoLook"/> compares the repos
     /// it can reach before and after it. What such a call did change closes everything but reading, until it is put back.</summary>

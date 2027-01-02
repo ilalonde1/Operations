@@ -10,7 +10,7 @@ public sealed record CommandOptions(List<string> Positional, Dictionary<string, 
     private static readonly string[] Valued =
     {
         "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
-        "--says", "--source", "--session", "--description", "--check", "--check-ref", "--issue",
+        "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
         "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--newest", "--cutoff",
         "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
         "--replay", "--since", "--spend-root",

@@ -60,7 +60,7 @@ public static class RepoLook
     {
         if (string.IsNullOrEmpty(session) || !File.Exists(LookOf(session, call))) return null;
         try { return Compare(session, LookOf(session, call), transcript, projects); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { File.Move(LookOf(session, call), LookOf(session, call) + ".left", overwrite: true); throw; }
+        catch (Exception e) when (e is not OutOfMemoryException) { File.Move(LookOf(session, call), LookOf(session, call) + ".left", overwrite: true); throw; }
     }
 
     private static string? Compare(string session, string file, string? transcript, string? projects)
@@ -155,7 +155,7 @@ public static class RepoLook
         return left;
     }
 
-    private static string S(JsonElement o, string name) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+    private static string S(JsonElement o, string name) => ApprovalPrompt.S(o, name) ?? "";
 
     private static List<(string Tool, string What, string? Cwd)> CallsOf(JsonElement line) =>
         !line.TryGetProperty("message", out var m) || m.ValueKind != JsonValueKind.Object || !m.TryGetProperty("content", out var c) || c.ValueKind != JsonValueKind.Array ? []
@@ -165,10 +165,9 @@ public static class RepoLook
     private static bool Theirs((string Tool, string What, string? Cwd) call, Changed c)
     {
         var name = Path.GetFileName(c.Rel);
-        if (call.Tool is not ("Bash" or "PowerShell")) return c.Rel != Commit && call.What.Replace('\\', '/').Equals(Path.Combine(c.Root, c.Rel).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        if (call.Tool is not ("Bash" or "PowerShell")) return WriteLock.FileTools.Contains(call.Tool) && c.Rel != Commit && call.What.Replace('\\', '/').Equals(Path.Combine(c.Root, c.Rel).Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
         if (!(call.What + " " + call.Cwd).Contains(Path.GetFileName(c.Root), StringComparison.OrdinalIgnoreCase)) return false;
-        if (c.Rel == Commit) return MovesACommit.IsMatch(call.What);
-        try { return call.What.Contains(name, StringComparison.OrdinalIgnoreCase) && ShellWrites.Of(call.What, call.Tool == "Bash" ? Shell.Bash : Shell.PowerShell, call.Cwd).Count > 0; }
+        try { return c.Rel == Commit ? MovesACommit.IsMatch(call.What) : call.What.Contains(name, StringComparison.OrdinalIgnoreCase) && ShellWrites.Of(call.What, call.Tool == "Bash" ? Shell.Bash : Shell.PowerShell, call.Cwd).Count > 0; }
         catch (RegexMatchTimeoutException) { return true; }
     }
 }

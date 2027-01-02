@@ -15,7 +15,7 @@ namespace Kor.Operations.Framework.Tests;
 /// Covers: the verdicts (old blob stale, HEAD blob current, reverted current, missing path stale, unknown repo
 /// unverifiable + unwritten), superseded never reopened, recheck confirm supersedes, insert refuses a wrong blob, git
 /// output lowercased before compare and write, capture-git re-checks.
-/// Does NOT cover: the hook wiring (settings.json FileChanged/SessionStart - not wired until K6); a file-sourced record
+/// Does NOT cover: the hook wiring (no settings line calls it); a file-sourced record
 /// (FileMemoryLiveTests: an imported memory file that changes reads stale). Same-class miss: a record citing a repo that sits anywhere but beside this checkout reads
 /// unverifiable here though it may be current.
 /// </summary>
@@ -366,6 +366,65 @@ public class FreshnessTests(Xunit.Abstractions.ITestOutputHelper log)
 
     private static readonly FreshnessReport Empty = new(Array.Empty<Checked>(), new Dictionary<string, string?>(), true);
 
+    // ---- review row 146: the fresh hook always says one verdict line, and is capped -------------------------------------
+    private static string[] Lines(StringWriter w) =>
+        w.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private (int Code, string[] Out, string Log) RunFresh(BrainDb? db, params string[] args)
+    {
+        var log = Path.Combine(Path.GetTempPath(), $"kor-k5-{Guid.NewGuid():N}.log");
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var code = Program.Run(args, () => null, output, error, log, db);
+        Assert.Equal("", error.ToString());
+        var logged = File.Exists(log) ? File.ReadAllText(log) : "";
+        if (File.Exists(log)) File.Delete(log);
+        return (code, Lines(output), logged);
+    }
+
+    [Fact]
+    public void LiveTheFreshHookPrintsExactlyOneVerdictLineWhenAllIsCurrent()
+    {
+        using var db = BrainDb.OpenRolledBack();
+        Insert(db, "hook-current", RecordStore.AtHead(FrameworkDir(), Doc));
+        var head = Git.Run(FrameworkDir(), "rev-parse", "HEAD")!.Trim()[..7];
+        var (code, lines, _) = RunFresh(db, "fresh", "--module", Lane, "--dir", RepoDir(), "--hook");
+        Assert.Equal(0, code);
+        Assert.Equal($"kor fresh: {Lane} - 1 current, 0 stale, 0 unverifiable at HEAD Framework {head}", Assert.Single(lines));
+    }
+
+    [Fact]
+    public void LiveTheFreshHookPutsTheVerdictLineFirstThenEachStaleRecord()
+    {
+        using var db = BrainDb.OpenRolledBack();
+        var id = Insert(db, "hook-stale", RecordStore.At(FrameworkDir(), Doc, OldCommit));
+        var (code, lines, _) = RunFresh(db, "fresh", "--module", Lane, "--dir", RepoDir(), "--hook");
+        Assert.Equal(0, code);
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith($"kor fresh: {Lane} - 0 current, 1 stale, 0 unverifiable at HEAD Framework ", lines[0]);
+        Assert.StartsWith($"STALE #{id} finding hook-stale", lines[1]);
+        Assert.StartsWith($"recheck: kor recheck {id} confirm", lines[2]);
+    }
+
+    [Fact]
+    public void LiveTheFreshHookSaysCouldNotCheckOnAnyErrorAndLogsIt()
+    {
+        // usage error (no --module)
+        var (code, lines, log) = RunFresh(null, "fresh", "--hook");
+        Assert.Equal(0, code);
+        Assert.Equal("kor fresh: COULD NOT CHECK - fresh needs --module <lane> (logged)", Assert.Single(lines));
+        Assert.Contains("fresh needs --module", log);
+        // the database gone from under it (a disposed unit of work: the connection is closed)
+        var dead = BrainDb.OpenRolledBack();
+        dead.Dispose();
+        (code, lines, log) = RunFresh(dead, "fresh", "--module", Lane, "--dir", RepoDir(), "--hook");
+        Assert.Equal(0, code);
+        var line = Assert.Single(lines);
+        Assert.StartsWith("kor fresh: COULD NOT CHECK - ", line);
+        Assert.EndsWith(" (logged)", line);
+        Assert.Contains("fresh module=" + Lane, log);
+    }
+
     [Fact]
     public void LiveACappedCheckWritesWhatItCheckedAndReportsTheRestUnchecked()
     {
@@ -381,6 +440,16 @@ public class FreshnessTests(Xunit.Abstractions.ITestOutputHelper log)
         Assert.StartsWith("cap hit after", Only(r, ops).Why);
         Assert.NotNull(Row(db, fw).CheckedAtUtc);    // what it checked is written
         Assert.Null(Row(db, ops).CheckedAtUtc);      // what it did not, is not
+        Assert.StartsWith($"kor fresh: PARTIAL - cap hit after ", Program.VerdictLine(Lane, r));
+        Assert.Contains("1 current, 0 stale, 1 unverifiable at HEAD Framework ", Program.VerdictLine(Lane, r));
+        // and through the verb: --cap 0 checks nothing, still exits 0 with one PARTIAL verdict line
+        var (code, lines, _) = RunFresh(db, "fresh", "--module", Lane, "--dir", RepoDir(), "--cap", "0", "--hook");
+        Assert.Equal(0, code);
+        // the WHOLE line (review row 150): it must not claim there were no records
+        Assert.Matches($@"^kor fresh: PARTIAL - cap hit after \d+(\.\d)? s - {System.Text.RegularExpressions.Regex.Escape(Lane)}: " +
+                       @"0 current, 0 stale, 2 unverifiable - no repo was read before the cap$", Assert.Single(lines.Take(1)));
+        Assert.Equal(3, lines.Length);   // the verdict, then one line per unchecked record (no recheck line: not stale)
+        Assert.Equal(10, Program.FreshCap.TotalSeconds);
     }
 
     [Fact]
@@ -401,6 +470,18 @@ public class FreshnessTests(Xunit.Abstractions.ITestOutputHelper log)
             }
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
+    public void ACappedCheckThatHangsIsNotWaitedForAndAFailureIsItself()
+    {
+        var release = new ManualResetEventSlim();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Null(Program.CappedCheck(() => { release.Wait(TimeSpan.FromSeconds(30)); return Empty; }, TimeSpan.FromMilliseconds(200)));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"waited {sw.Elapsed}");
+        release.Set();
+        var e = Assert.Throws<InvalidOperationException>(() => Program.CappedCheck(() => throw new InvalidOperationException("db down"), TimeSpan.FromSeconds(3)));
+        Assert.Equal("db down", e.Message);
     }
 
     // ---- 171 readiness: a plain OUTPUT clause is refused (error 334) on a table with an enabled trigger -------------------

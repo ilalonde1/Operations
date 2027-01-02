@@ -84,7 +84,8 @@ public static class JobList
             return 2;
         }
         Change(ReviewStore.Session()!, held => held is { Text: not null, Ended: null } && BoardReview.TextSha(held.Text) == BoardReview.TextSha(text) ? null
-            // a file that was there and cannot be read: the same words he said ok to open again, whenever that was
+            // a file that was there and cannot be read: the same words he said ok to open again, whenever that was, so that damage never loses an ok; that the
+            // job had been ticked is lost with it
             : new Kept(text, held?.Text is null && File.Exists(FileOf(ReviewStore.Session()!)) ? DateTimeOffset.MinValue : DateTimeOffset.UtcNow));
         output.WriteLine($"kept. Now end your reply with these lines, word for word, ask Ian to type {HisOk.Words} alone on the first line, or say what is wrong, and stop; no other answer opens it:\n" + text.Trim() +
             "\n\nWhen the job is done, end your reply with the same lines, each with [x] before it and its proof after it on the same line. That ends the job: the next one needs its own list and its own ok.");

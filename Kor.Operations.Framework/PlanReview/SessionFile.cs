@@ -39,8 +39,10 @@ internal static class SessionFile
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N");
         File.WriteAllText(temp, JsonSerializer.Serialize(what));
-        try { File.Move(temp, path, overwrite: true); }
-        catch { File.Delete(temp); throw; }
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); ; Thread.Sleep(20))
+            try { File.Move(temp, path, overwrite: true); return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && clock.Elapsed < TimeSpan.FromSeconds(2)) { }   // somebody reads it at this moment
+            catch { File.Delete(temp); throw; }
     }
 
     private static FileStream Alone(string path)

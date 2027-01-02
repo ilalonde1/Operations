@@ -18,8 +18,7 @@ public static class PlanReviewGate
     /// <summary>A helper of one of these types cannot start work, so its brief is never judged (web-fetch has one tool, WebFetch; statusline-setup edits one settings line, so it waits for his ok).</summary>
     public static readonly IReadOnlySet<string> ReadOnlyAgents = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "explore", "claude-code-guide", "statusline-setup", "web-fetch" };
 
-    private static string S(JsonElement o, string name) =>
-        o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+    private static string S(JsonElement o, string name) => Capture.ApprovalPrompt.S(o, name) ?? "";
 
     /// <summary>The refusal of one PreToolUse payload, or null = allow. <paramref name="verdict"/>: a text's stored verdict (tests give a stand-in).</summary>
     public static string? Decide(JsonElement payload, Func<string, string?>? verdict = null, WriteLock.Facts? facts = null)

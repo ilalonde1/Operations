@@ -35,6 +35,7 @@ public class StartHookFailureTests
     }
 
     [Theory]
+    [InlineData("fresh", "kor fresh: COULD NOT CHECK - fresh needs --module <lane> (logged)")]
     [InlineData("enroll-check", "kor enroll-check: COULD NOT CHECK - --days takes a whole number above 0, not 'bad' (logged)")]
     public void OtherHookFailureLinesStayByteIdentical(string verb, string expected)
     {
@@ -127,7 +128,7 @@ public class StartHookFailureTests
         var names = valued?.GetValue(null) as string[] ?? new[]
         {
             "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
-            "--says", "--source", "--session", "--description", "--check", "--check-ref", "--issue", "--kinds", "--restates", "--timeout",
+            "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue", "--kinds", "--restates", "--timeout",
             "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff", "--tool", "--pattern", "--memory", "--hits", "--command",
             "--path", "--cwd", "--file", "--what", "--days", "--tag", "--replay", "--since",
             "--spend-root", "--budget", "--top", "--as-of", "--job", "--base-sequence", "--new-sequence",
@@ -170,7 +171,7 @@ public class StartHookFailureTests
         private static readonly string[] Valued =
         {
             "--module", "--dir", "--result", "--last", "--kind", "--because", "--body-file", "--source-path", "--name",
-            "--says", "--source", "--session", "--description", "--check", "--check-ref", "--issue",
+            "--says", "--source", "--cap", "--session", "--description", "--check", "--check-ref", "--issue",
             "--kinds", "--restates", "--timeout", "--part", "--start-source", "--cache-dir", "--page", "--pages", "--cutoff",
             "--tool", "--pattern", "--memory", "--hits", "--command", "--path", "--cwd", "--file", "--what", "--days", "--tag",
             "--replay", "--since", "--spend-root",

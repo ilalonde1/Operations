@@ -24,7 +24,8 @@ helper that can, until Ian has typed ok to a list of 3 to 8 lines of what he wil
 to change a file is stopped until then; any other command runs, the repo is compared right after it, and a file it changed is put back first. When the job is
 done, end the reply with the same lines, each with [x] and its proof: that ends the job, and the next one needs its own list (a second job begun
 before that is yours to hold: nothing catches it). Free without an ok: briefs and `docs/codex`, .md and .txt notes under `lanes/`, a handover he asks for, what git
-ignores, everything outside the 8 repos, a running helper's own calls; a short list of commands is never allowed (`kor enforce`); every commit is reviewed before
+ignores, everything outside the 8 repos (but not the .claude settings that could switch
+this off, nor the kept lists), a running helper's own calls; a short list of commands is never allowed (`kor enforce`); every commit is reviewed before
 it lands on a server; a fresh reader looks at the message before Ian sees it (a done claim not proven, a thing he already said, a
 handover without its text); saving runs by itself and stops nobody. Every other rule here is yours to hold: nothing will stop you.
 
