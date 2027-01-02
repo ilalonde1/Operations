@@ -19,7 +19,7 @@ namespace Kor.Operations.Framework.PlanReview;
 /// </summary>
 public static class JobList
 {
-    /// <param name="Before">the hashes of this session's earlier lists: one of them taken up again needs a new ok.</param>
+    /// <param name="Before">the hashes of this session's earlier lists: an ok typed before this one was kept is not for it.</param>
     /// <param name="Ok">the id of his message, once seen.</param>
     public sealed record Kept(string Text, DateTimeOffset At, IReadOnlyList<string> Before, string? Ok = null);
 
@@ -77,8 +77,8 @@ public static class JobList
     }
 
     // his words, off what he typed on 18 Dec to 1 Jan (1,533 messages)
-    private const string Yes = @"(?:all good|sounds good|looks good|ok|okay|yes|yep|yup|yeah|go|good|sure|fine|do it|lfg|(?:all )?as (?:you )?recommended?|do as you recommend)";
-    private const string On = @"(?:" + Yes + @"|to (?:both|all|it|that|this|merge|go|(?:all )?(?:your|the|those|these) (?!first|second|third|last|next|one|two|other|rest|\d)\w+)|carry on|x ?\d|please|thanks|thank you|go ahead|go for it|now|for me|that'?s (?:good|fine|it|the (?:plan|one))" +
+    private const string Yes = @"(?:go ahead|go for it|all good|sounds good|looks good|ok|okay|yes|yep|yup|yeah|go|good|sure|fine|do it|lfg|(?:all )?as (?:you )?recommended?|do as you recommend)";
+    private const string On = @"(?:" + Yes + @"|to (?:both|all|it|that|this|merge|go|(?:all )?(?:your|the|those|these) (?!first|second|third|last|next|one|two|other|rest|\d)\w+)|carry on|x ?\d|please|thanks|thank you|now|for me|that'?s (?:good|fine|it|the (?:plan|one))" +
         @"|(?:that |it )?(?:sounds|looks) (?:good|right|great|fine|like a (?:real )?(?:solid|good) plan)|let'?s (?:go|do it|do this|get going|get it done)|efficiently|well|then|finally|already" +
         @"|ffs|wtf|jfc|(?:for )?fuck(?:'?s)? ?(?:sakes?|yes)?|fucking|damn ?it|god ?damn ?it|jesus(?: christ)?|holy (?:shit|fuck)|tedious)";
     private static readonly Regex Start = new(@"\A\W*" + Yes + @"(?:[\s.,;:!/–—-]+" + On + @"\b)*(?=[\s.,;:!/–—-]|\z)", I, Rx);
@@ -143,10 +143,10 @@ public static class JobList
                 }
                 catch (JsonException) { }   // a half-written line is none
             }
-            var again = kept is not null && kept.Before.Contains(Board.BoardReview.TextSha(kept.Text));
+            var later = kept is { Before.Count: > 0 };   // a list in another's place, a shorter one too, needs an ok typed after it
             for (var k = typed.Count - 1; kept is not null && k >= 0; k--)
             {
-                if (again && typed[k].At < kept.At) break;
+                if (later && typed[k].At < kept.At) break;
                 if (!Start.IsMatch(typed[k].Text) && !Bare.IsMatch(typed[k].Text)) continue;   // no yes: the reply need not be looked up
                 var since = k > 0 ? typed[k - 1].Line : 0;
                 if (TurnCapture.TurnsOf([TurnCapture.FakePrompt, .. Enumerable.Range(since, typed[k].Line - since).Select(Line)]).FirstOrDefault(t => Shown(kept.Text, t.FinalReply)) is not { } shown || !IsOk(typed[k].Text, shown.FinalReply)) continue;

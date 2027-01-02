@@ -382,6 +382,8 @@ public sealed class PlanReviewLeadTests : IDisposable
         Assert.True(Locked(Transcript(0, open)));
         Keep(List);
         Assert.True(Locked(Transcript(0, open)));
+        Keep(List[..List.LastIndexOf('\n')] + "\n- The old page is");   // a part of what he said ok to
+        Assert.True(Locked(Transcript(0, open)));
     }
 
     /// <summary>The sandbox's switch: a headless session's ok counts only behind it, and there only the folders under it are judged.</summary>
@@ -450,6 +452,10 @@ public sealed class PlanReviewLeadTests : IDisposable
     [InlineData("yes, make it blue", false)]
     [InlineData("sure seems like there's a lot to fix", false)]
     [InlineData("no", false)]
+    [InlineData("go ahead", true)]
+    [InlineData("go for it!", true)]
+    [InlineData("yes, go ahead", true)]
+    [InlineData("go ahead but drop line 2", false)]
     [InlineData("go back", false)]
     [InlineData("yes to the first", false)]
     public void HisOkIsAYesAndNothingElse(string text, bool ok) => Assert.Equal(ok, JobList.IsOk(text, "I will do the filter bar work and the report. ok?"));

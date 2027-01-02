@@ -32,7 +32,7 @@ public static class HookList
 
     private const string Edits = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
     private const string GetsPlanReview = "plan-review is a CHANGE of 27 Dec (MEND in every project, #151652; it reviews a helper's brief): row 9679 had wired only Framework, Operations and KOR.Drafter, and no reason for leaving this repo out is on record. " +
-        "Enforce came off SendMessage there with it; since 31 Dec plan-review reads a helper's launch and a lead's own changes (#168665), so no message is read";
+        "Enforce came off SendMessage there with it; since 31 Dec plan-review reads a helper's launch (#168665) and a lead's own changes (#171943), so no message is read";
 
     private static readonly string[] BothShells = { "Bash|PowerShell" };
     private static readonly string[] ThreeChecks = { "enforce", "plan-review", "recall" };
