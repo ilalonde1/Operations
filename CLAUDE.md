@@ -18,7 +18,9 @@ line, the apps are the cars; these ten hold for both.
 These exist because each one was broken, at cost, on 2026-08-15. They are gates, not advice.
 
 **What a machine enforces, since 31 Dec 2026 (Ian, #168665: "cut it down to the five"):** a helper starts only on a brief a
-fresh reader passed (`kor plan-review`); a short list of commands is never allowed (`kor enforce`); every commit is reviewed before
+fresh reader passed (`kor plan-review`); since 1 Jan 2027 (#171943) a lead changes no file in a KOR repo until Ian has typed ok
+to a list of 3 to 8 lines of what he will get (write it, `kor plan-review list <file>`, end the reply with its lines, stop; a new job needs a new
+list, by you: nothing catches that); a short list of commands is never allowed (`kor enforce`); every commit is reviewed before
 it lands on a server; a fresh reader looks at the message before Ian sees it (a done claim not proven, a thing he already said, a
 handover without its text); saving runs by itself and stops nobody. Every other rule here is yours to hold: nothing will stop you.
 
